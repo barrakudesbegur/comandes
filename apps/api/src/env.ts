@@ -141,6 +141,46 @@ function isLocalhostOrigin(origin: string): boolean {
   }
 }
 
+/** A Stripe secret key: a restricted `rk_` (docs/ops/secrets.md) or a standard `sk_`, in test or live mode. */
+const STRIPE_SECRET_KEY = /^(?:rk|sk)_(test|live)_[0-9A-Za-z]+$/u;
+/** A webhook endpoint's signing secret. */
+const STRIPE_WEBHOOK_SECRET = /^whsec_[\w+/=]+$/u;
+
+/**
+ * Stripe, when both keys are set. A secret that isn't shaped like a Stripe key (once, the text of the
+ * `wrangler secret put` command pasted in its place), or a secret key of the other mode than the publishable key,
+ * switches Stripe off with an error in the log, instead of every payment failing at Stripe with a 401: apps then
+ * offer only paying at handover. A malformed webhook secret switches off only the webhooks. Never logs a value.
+ */
+function stripeConfig(value: z.output<typeof EnvSchema>): StripeConfig | undefined {
+  const secretKey = value.STRIPE_SECRET_KEY;
+  const publishableKey = value.STRIPE_PUBLISHABLE_KEY;
+  if (secretKey === undefined || publishableKey === undefined) return undefined;
+  const livemode = publishableKey.startsWith('pk_live_');
+  const mode = STRIPE_SECRET_KEY.exec(secretKey)?.[1];
+  if (mode === undefined) {
+    console.error('STRIPE_SECRET_KEY is not a Stripe secret key (rk_ or sk_, test or live): Stripe is off.');
+    return undefined;
+  }
+  if ((mode === 'live') !== livemode) {
+    console.error(`STRIPE_SECRET_KEY is a ${mode} key but STRIPE_PUBLISHABLE_KEY isn't: Stripe is off.`);
+    return undefined;
+  }
+  let webhookSecret = value.STRIPE_WEBHOOK_SECRET;
+  if (webhookSecret !== undefined && !STRIPE_WEBHOOK_SECRET.test(webhookSecret)) {
+    console.error('STRIPE_WEBHOOK_SECRET is not a webhook signing secret (whsec_…): Stripe webhooks are off.');
+    webhookSecret = undefined;
+  }
+  const configuration = value.STRIPE_PAYMENT_METHOD_CONFIGURATION;
+  return {
+    secretKey,
+    publishableKey,
+    livemode,
+    ...(webhookSecret === undefined ? {} : { webhookSecret }),
+    ...(configuration === undefined ? {} : { paymentMethodConfiguration: configuration }),
+  };
+}
+
 export function config(env: Env): Config {
   const cached = cache.get(env);
   if (cached !== undefined) return cached;
@@ -150,6 +190,7 @@ export function config(env: Env): Config {
     throw new ConfigError(`The Worker's env is not valid: ${fields}`);
   }
   const value = parsed.data;
+  const stripe = stripeConfig(value);
   const result: Config = {
     environment: value.ENVIRONMENT,
     publicOrigin: value.PUBLIC_ORIGIN,
@@ -163,19 +204,7 @@ export function config(env: Env): Config {
     ...(value.ACCESS_OIDC_ISSUER !== undefined && value.ACCESS_OIDC_CLIENT_ID !== undefined
       ? { access: { issuer: value.ACCESS_OIDC_ISSUER.replace(/\/$/u, ''), clientId: value.ACCESS_OIDC_CLIENT_ID } }
       : {}),
-    ...(value.STRIPE_SECRET_KEY !== undefined && value.STRIPE_PUBLISHABLE_KEY !== undefined
-      ? {
-          stripe: {
-            secretKey: value.STRIPE_SECRET_KEY,
-            publishableKey: value.STRIPE_PUBLISHABLE_KEY,
-            livemode: value.STRIPE_PUBLISHABLE_KEY.startsWith('pk_live_'),
-            ...(value.STRIPE_WEBHOOK_SECRET === undefined ? {} : { webhookSecret: value.STRIPE_WEBHOOK_SECRET }),
-            ...(value.STRIPE_PAYMENT_METHOD_CONFIGURATION === undefined
-              ? {}
-              : { paymentMethodConfiguration: value.STRIPE_PAYMENT_METHOD_CONFIGURATION }),
-          },
-        }
-      : {}),
+    ...(stripe === undefined ? {} : { stripe }),
     ...(value.VAPID_PUBLIC_KEY !== undefined &&
     value.VAPID_PRIVATE_KEY !== undefined &&
     value.VAPID_SUBJECT !== undefined

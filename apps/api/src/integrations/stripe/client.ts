@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { STRIPE_MINIMUM_CENTS } from '@comandes/domain';
+
 import { ApiProblem } from '../../http/problem.ts';
 
 /**
@@ -83,9 +85,16 @@ export class StripeApiError extends Error {
   }
 }
 
+/** How long to wait after a failure only a fix on our side can cure (a refused key, a parameter Stripe rejects). */
+const MISCONFIGURED_RETRY_SECONDS = 60;
+
 /**
- * The API problem for a Stripe failure: a declined card is `paymentFailed`; Stripe being slow, down or rate
- * limiting is `paymentProviderUnavailable`; anything else is a bug on our side (`internal`, logged).
+ * The API problem for a Stripe failure, never a bare `internal`:
+ * - a declined card is `paymentFailed`; an amount under Stripe's minimum is `amountTooLow`;
+ * - Stripe being slow, down or rate limiting is `paymentProviderUnavailable`, worth retrying soon;
+ * - anything else is ours to fix, and the caller can't: a key Stripe refuses (401, such as a secret set to something
+ *   that isn't a key) or that lacks a permission (403), a parameter it rejects (400), an answer we can't read. That's
+ *   `paymentProviderUnavailable` too, so apps fall back to paying at handover, and the cause goes to the log.
  */
 export function toStripeProblem(error: unknown): ApiProblem {
   if (error instanceof ApiProblem) return error;
@@ -93,12 +102,19 @@ export function toStripeProblem(error: unknown): ApiProblem {
     if (error.type === 'card_error') {
       return new ApiProblem('paymentFailed', error.declineCode === undefined ? {} : { declineCode: error.declineCode });
     }
+    if (error.code === 'amount_too_small') {
+      return new ApiProblem('amountTooLow', { minimumCents: STRIPE_MINIMUM_CENTS });
+    }
     if (error.retryable || error.status === 429 || error.status >= 500) {
       return new ApiProblem('paymentProviderUnavailable', { retryAfterSeconds: error.status === 429 ? 2 : 5 });
     }
   }
   console.error('Stripe call failed', error);
-  return new ApiProblem('internal');
+  return new ApiProblem(
+    'paymentProviderUnavailable',
+    { retryAfterSeconds: MISCONFIGURED_RETRY_SECONDS },
+    'Card payments aren’t available right now. Paying at handover still works.',
+  );
 }
 
 export interface StripeRequestOptions {

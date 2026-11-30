@@ -166,8 +166,8 @@ export function paymentsWith(client: StripeClient, options: PaymentsOptions = {}
   async function createIntent(input: IntentInput, shape: StripeParams): Promise<IntentResult> {
     checkAmount(input.amountCents);
     checkKey(input.idempotencyKey);
-    const intent = await call(() =>
-      client.request(
+    return call(async () => {
+      const intent = await client.request(
         StripePaymentIntent,
         'POST',
         '/v1/payment_intents',
@@ -179,13 +179,13 @@ export function paymentsWith(client: StripeClient, options: PaymentsOptions = {}
           ...shape,
         },
         { idempotencyKey: input.idempotencyKey },
-      ),
-    );
-    if (intent.amount !== input.amountCents || intent.currency !== 'eur') {
-      // A reused idempotency key with other parameters: Stripe would have refused, so this is a bug.
-      throw new Error(`PaymentIntent ${intent.id} doesn't match what was asked for`);
-    }
-    return intentResult(intent);
+      );
+      if (intent.amount !== input.amountCents || intent.currency !== 'eur') {
+        // A reused idempotency key with other parameters: Stripe would have refused, so this is a bug.
+        throw new Error(`PaymentIntent ${intent.id} doesn't match what was asked for`);
+      }
+      return intentResult(intent);
+    });
   }
 
   return {

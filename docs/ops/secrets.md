@@ -115,6 +115,8 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
   ! pbpaste | tr -d '\n' | npx wrangler secret put STRIPE_SECRET_KEY --env staging --cwd apps/api && pbcopy < /dev/null
   ! pbpaste | tr -d '\n' | npx wrangler secret put STRIPE_SECRET_KEY --env production --cwd apps/api && pbcopy < /dev/null
   ```
+- **Copy the key last**, after copying the command: `pbpaste` sends whatever the clipboard holds. On 30 Nov staging's secret became the text of this command, and every pay-now order failed at Stripe with a 401.
+- **The Worker checks the shape** (`src/env.ts`): a value that isn't an `rk_`/`sk_` key, or whose mode differs from `STRIPE_PUBLISHABLE_KEY`'s, switches Stripe off (customer apps then offer only paying at handover) and logs `STRIPE_SECRET_KEY is not a Stripe secret key…` in Workers Logs, never the value. A malformed `STRIPE_WEBHOOK_SECRET` switches off only the webhooks. A key Stripe still refuses (revoked, missing permission) answers `paymentProviderUnavailable` (503), with the cause in the log.
 
 ### `STRIPE_PUBLISHABLE_KEY`
 - **What:** the publishable key (`pk_test_…` on staging, `pk_live_…` on production). Clients get it from `GET /v1/events/{id}`. It's public by design, but it's a secret here because it contains the Stripe account id, which stays out of the repo.
