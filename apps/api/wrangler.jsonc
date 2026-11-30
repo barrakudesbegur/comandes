@@ -106,7 +106,9 @@
         // SameSite=Strict on the API's host, so a page on localhost never sends it and can't keep a session here
         // anyway. Run a local member web against `wrangler dev` instead.
         "MEMBER_WEB_ORIGINS": "https://equip-comandes-staging.barrakudesbegur.org",
-        "TAP_TO_PAY_PLATFORMS": "",
+        // Android only: Stripe needs nothing more for Tap to Pay on Android (docs/ops/infra.md › Is Android Tap to
+        // Pay on for this account?). iOS stays out until Apple grants the Tap to Pay entitlement.
+        "TAP_TO_PAY_PLATFORMS": "android",
       },
       // Staging's Zero Trust list Worker has no token, so it never edits the real list: each call is a logged no-op
       // (docs/ops/secrets.md › comandes-access-sync). Deploy it before this environment.
@@ -140,7 +142,8 @@
         "ENVIRONMENT": "production",
         "PUBLIC_ORIGIN": "https://comandes.barrakudesbegur.org",
         "MEMBER_WEB_ORIGINS": "https://equip-comandes.barrakudesbegur.org",
-        "TAP_TO_PAY_PLATFORMS": "",
+        // Android only, as in staging: iOS stays out until Apple grants the Tap to Pay entitlement.
+        "TAP_TO_PAY_PLATFORMS": "android",
         // and put its id here. Until then online payments stay off in production.
       },
       // The Zero Trust list Worker (apps/access-sync). Deploy it before this environment: a binding to a missing

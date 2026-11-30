@@ -587,13 +587,14 @@ describe('Stripe Terminal', () => {
     const info = await callApp(`/events/${event.id}/terminal?platform=android`, { headers: owner.auth });
     expectStatus(info, 200);
     expect(info.body).toEqual({ locationId: 'tml_FDOt2wlRZEdpd7', tapToPay: { kind: 'enabled' } });
-    // Before Apple or Stripe approve a platform, TAP_TO_PAY_PLATFORMS leaves it out.
+    // Before Apple or Stripe approve a platform, TAP_TO_PAY_PLATFORMS leaves it out: staging and production are
+    // `android` only until Apple grants the Tap to Pay entitlement.
     const notApproved = await callApp(
       `/events/${event.id}/terminal?platform=ios`,
       { headers: owner.auth },
       {
         ...stripeEnv,
-        TAP_TO_PAY_PLATFORMS: '',
+        TAP_TO_PAY_PLATFORMS: 'android',
       },
     );
     expect(notApproved.body).toEqual({
