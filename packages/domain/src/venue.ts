@@ -144,6 +144,47 @@ export function findTable(map: Pick<VenueMapContent, 'tables'>, tableId: TableId
   return map.tables.find((table) => table.id === tableId);
 }
 
+// Table links ------------------------------------------------------------------------------------------------------
+
+/**
+ * The link a table's QR code opens: a template per event, with `{tableId}` (required) and `{eventSlug}` (optional).
+ * Copied with the venue map, since printed QR codes depend on both.
+ */
+export const TABLE_LINK_PLACEHOLDERS = ['tableId', 'eventSlug'] as const;
+export type TableLinkPlaceholder = (typeof TABLE_LINK_PLACEHOLDERS)[number];
+
+export const MAX_TABLE_LINK_TEMPLATE_LENGTH = 300;
+
+/**
+ * A table link template: `https://` and a host (or `http://` only for localhost), then a path that names
+ * `{tableId}`, and maybe `{eventSlug}`. No other placeholders, none in the host, and only URL characters.
+ */
+export const TABLE_LINK_TEMPLATE_PATTERN =
+  /^(?=.*\{tableId\})(?:https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|http:\/\/(?:localhost|127\.0\.0\.1))(?::\d{1,5})?\/(?:[\w\-.~!$&'()*+,;=:@/?#%]|\{tableId\}|\{eventSlug\})*$/u;
+
+export function isTableLinkTemplate(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= MAX_TABLE_LINK_TEMPLATE_LENGTH &&
+    TABLE_LINK_TEMPLATE_PATTERN.test(value)
+  );
+}
+
+/** The template an event gets when none is set: the customer app's table page on this environment's origin. */
+export function defaultTableLinkTemplate(origin: string): string {
+  return `${origin.replace(/\/+$/u, '')}/{eventSlug}/t/{tableId}`;
+}
+
+/** Production's default: `https://comandes.barrakudesbegur.org/{eventSlug}/t/{tableId}`. */
+export const DEFAULT_TABLE_LINK_TEMPLATE = defaultTableLinkTemplate('https://comandes.barrakudesbegur.org');
+
+/** A table's link, for its QR code: the template with its placeholders filled in. */
+export function tableLink(template: string, values: { readonly tableId: TableId; readonly eventSlug: string }): string {
+  return template
+    .replaceAll('{tableId}', encodeURIComponent(values.tableId))
+    .replaceAll('{eventSlug}', encodeURIComponent(values.eventSlug));
+}
+
 /** Pairs of member and table: the tables a member delivers to. Changeable at any time by a manager. */
 export interface Assignment {
   readonly memberId: MemberId;

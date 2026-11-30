@@ -11,12 +11,15 @@ import {
   checkCustomerOrder,
   copyVenueMap,
   currentPurchasePrice,
+  DEFAULT_TABLE_LINK_TEMPLATE,
   DEFAULT_UNPAID_ORDER_LIMITS,
+  defaultTableLinkTemplate,
   deliveryAudience,
   ENTRY_AUDIENCES,
   EVENT_LOG_ENTRY_TYPES,
   FRESH_PIN_STATE,
   hasGap,
+  isTableLinkTemplate,
   isWeakPin,
   LANDMARK_ICONS,
   landmarkIcon,
@@ -32,6 +35,7 @@ import {
   recordPinAttempt,
   redactSecrets,
   replaceAssignments,
+  tableLink,
   validateProduct,
   validateVenueMap,
   type VenueMapContent,
@@ -425,6 +429,47 @@ describe('the venue map', () => {
       Array.from({ length: 6 }, () => 'pin'),
     );
     for (const icon of LANDMARK_ICONS) expect(landmarkIcon(icon)).toBe(icon);
+  });
+
+  it('makes table links from the event’s template', () => {
+    expect(DEFAULT_TABLE_LINK_TEMPLATE).toBe('https://comandes.barrakudesbegur.org/{eventSlug}/t/{tableId}');
+    expect(defaultTableLinkTemplate('https://comandes-staging.barrakudesbegur.org/')).toBe(
+      'https://comandes-staging.barrakudesbegur.org/{eventSlug}/t/{tableId}',
+    );
+    expect(tableLink(DEFAULT_TABLE_LINK_TEMPLATE, { tableId: table('k7m2q'), eventSlug: 'quina-2026' })).toBe(
+      'https://comandes.barrakudesbegur.org/quina-2026/t/k7m2q',
+    );
+    expect(
+      tableLink('https://quina.barrakudesbegur.org/?taula={tableId}&t2={tableId}', {
+        tableId: table('a1b2c'),
+        eventSlug: 'quina-2026',
+      }),
+    ).toBe('https://quina.barrakudesbegur.org/?taula=a1b2c&t2=a1b2c');
+  });
+
+  it('accepts only https table link templates that name the table', () => {
+    for (const template of [
+      DEFAULT_TABLE_LINK_TEMPLATE,
+      'https://quina.barrakudesbegur.org/?taula={tableId}',
+      'https://quina.barrakudesbegur.org:8443/{eventSlug}#{tableId}',
+      'http://localhost:5173/{eventSlug}/t/{tableId}',
+      'http://127.0.0.1/t/{tableId}',
+    ]) {
+      expect(isTableLinkTemplate(template)).toBe(true);
+    }
+    for (const template of [
+      'https://comandes.barrakudesbegur.org/{eventSlug}/t/',
+      'http://comandes.barrakudesbegur.org/t/{tableId}',
+      'https://{eventSlug}.barrakudesbegur.org/t/{tableId}',
+      'https://comandes.barrakudesbegur.org/t/{tableId}/{table}',
+      'https://comandes.barrakudesbegur.org/t /{tableId}',
+      'javascript:alert({tableId})',
+      'https://comandes.barrakudesbegur.org',
+      `https://comandes.barrakudesbegur.org/${'x'.repeat(300)}/{tableId}`,
+      42,
+    ]) {
+      expect(isTableLinkTemplate(template)).toBe(false);
+    }
   });
 
   it('keeps every table id when copied to another event', () => {

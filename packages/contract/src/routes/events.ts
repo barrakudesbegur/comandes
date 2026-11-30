@@ -82,7 +82,7 @@ export const copyEventFrom = operation({
   summary: 'Copy from another event',
   description:
     'Copies the menu, stations and venue map (or the parts named) from another event into this draft. Table ids are ' +
-    'kept, so printed QR codes keep working.',
+    'kept, and the venue map brings the `tableLinkTemplate` with it, so printed QR codes keep working.',
   tag: 'Events',
   auth: ['member'],
   access: 'admin',

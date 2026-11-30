@@ -17,6 +17,7 @@ import {
   parseId,
   type EventId,
   type OrderId,
+  DEFAULT_TABLE_LINK_TEMPLATE,
 } from '@comandes/domain';
 
 import { keys, queryClient, upsertOrder, type Api, type Event } from '@/api';
@@ -78,6 +79,7 @@ function event(eventId: EventId): Event {
     id: eventId,
     slug: 'quina-2026',
     name: 'Quina Musical 2026',
+    tableLinkTemplate: DEFAULT_TABLE_LINK_TEMPLATE,
     status: 'open',
     timeZone: 'Europe/Madrid',
     currency: 'eur',

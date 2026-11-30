@@ -1703,6 +1703,9 @@
             "type": "string",
             "description": "Needed for the event’s Stripe Terminal Location."
           },
+          "tableLinkTemplate": {
+            "$ref": "#/components/schemas/TableLinkTemplate"
+          },
           "customerRateLimits": {
             "$ref": "#/components/schemas/CustomerRateLimits"
           },
@@ -1744,6 +1747,7 @@
           "customerOrdering",
           "unpaidOrderLimits",
           "notices",
+          "tableLinkTemplate",
           "customerRateLimits",
           "managerIds",
           "createdAt",
@@ -1783,6 +1787,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "tableLinkTemplate": {
+            "$ref": "#/components/schemas/TableLinkTemplate",
+            "description": "Default: this environment’s customer app, `<origin>/{eventSlug}/t/{tableId}` (in production `https://comandes.barrakudesbegur.org/{eventSlug}/t/{tableId}`). The server fills it in."
           },
           "defaultVatRate": {
             "$ref": "#/components/schemas/VatRate"
@@ -1898,6 +1906,17 @@
                 "type": "null"
               }
             ]
+          },
+          "tableLinkTemplate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableLinkTemplate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` goes back to the default, this environment’s customer app."
           },
           "defaultVatRate": {
             "$ref": "#/components/schemas/VatRate"
@@ -6956,6 +6975,16 @@
         "description": "A table: 5 lowercase Crockford base32 characters (no i, l, o or u). Printed in QR links, and kept when a venue map is copied to another event, so the same QR works at every event that copies the map.",
         "examples": ["k7m2q"]
       },
+      "TableLinkTemplate": {
+        "type": "string",
+        "maxLength": 300,
+        "pattern": "^(?=.*\\{tableId\\})(?:https:\\/\\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|http:\\/\\/(?:localhost|127\\.0\\.0\\.1))(?::\\d{1,5})?\\/(?:[\\w\\-.~!$&'()*+,;=:@/?#%]|\\{tableId\\}|\\{eventSlug\\})*$",
+        "description": "The link a table’s QR code opens, with `{tableId}` (required) and `{eventSlug}` (optional) to fill in (`tableLink` in @comandes/domain). `https://`, or `http://` only for localhost. Copied with the venue map, since printed QR codes depend on both.",
+        "examples": [
+          "https://comandes.barrakudesbegur.org/{eventSlug}/t/{tableId}",
+          "https://quina.barrakudesbegur.org/?taula={tableId}"
+        ]
+      },
       "Tables": {
         "type": "object",
         "properties": {
@@ -10770,7 +10799,7 @@
       "post": {
         "operationId": "copyEventFrom",
         "summary": "Copy from another event",
-        "description": "Copies the menu, stations and venue map (or the parts named) from another event into this draft. Table ids are kept, so printed QR codes keep working.\n\n**Who:** Admins only.\n\n**Auth:** a member session.",
+        "description": "Copies the menu, stations and venue map (or the parts named) from another event into this draft. Table ids are kept, and the venue map brings the `tableLinkTemplate` with it, so printed QR codes keep working.\n\n**Who:** Admins only.\n\n**Auth:** a member session.",
         "tags": ["Events"],
         "parameters": [
           {

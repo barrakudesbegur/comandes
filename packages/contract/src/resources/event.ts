@@ -2,9 +2,13 @@ import { z } from 'zod';
 
 import {
   DEFAULT_CUSTOMER_RATE_LIMITS,
+  DEFAULT_TABLE_LINK_TEMPLATE,
   DEFAULT_UNPAID_ORDER_LIMITS,
   EVENT_STATUSES,
+  isTableLinkTemplate,
+  MAX_TABLE_LINK_TEMPLATE_LENGTH,
   RATE_LIMIT_PERIODS,
+  TABLE_LINK_TEMPLATE_PATTERN,
 } from '@comandes/domain';
 
 import {
@@ -188,11 +192,28 @@ export const CustomerRateLimits = component(
   },
 );
 
+export const TableLinkTemplate = component(
+  'TableLinkTemplate',
+  z
+    .string()
+    .max(MAX_TABLE_LINK_TEMPLATE_LENGTH)
+    .regex(TABLE_LINK_TEMPLATE_PATTERN)
+    .refine((value) => isTableLinkTemplate(value), { error: 'Not a table link template' }),
+  {
+    description:
+      'The link a table’s QR code opens, with `{tableId}` (required) and `{eventSlug}` (optional) to fill in ' +
+      '(`tableLink` in @comandes/domain). `https://`, or `http://` only for localhost. Copied with the venue map, ' +
+      'since printed QR codes depend on both.',
+    examples: [DEFAULT_TABLE_LINK_TEMPLATE, 'https://quina.barrakudesbegur.org/?taula={tableId}'],
+  },
+);
+
 export const Event = component(
   'Event',
   z.object({
     ...publicEventShape,
     venueAddress: z.string().exactOptional().meta({ description: 'Needed for the event’s Stripe Terminal Location.' }),
+    tableLinkTemplate: TableLinkTemplate,
     customerRateLimits: CustomerRateLimits,
     managerIds: z.array(MemberId),
     sheetUrl: Url.exactOptional().meta({ description: 'The event’s Google Sheet.' }),
@@ -213,6 +234,11 @@ export const EventInput = component(
     startsAt: Timestamp.exactOptional(),
     endsAt: Timestamp.exactOptional(),
     venueAddress: text(200).exactOptional(),
+    tableLinkTemplate: TableLinkTemplate.exactOptional().meta({
+      description:
+        'Default: this environment’s customer app, `<origin>/{eventSlug}/t/{tableId}` (in production ' +
+        `\`${DEFAULT_TABLE_LINK_TEMPLATE}\`). The server fills it in.`,
+    }),
     defaultVatRate: VatRate.exactOptional(),
     unpaidOrderLimits: UnpaidOrderLimits.exactOptional(),
     customerRateLimits: CustomerRateLimits.exactOptional(),
@@ -230,6 +256,9 @@ export const EventPatch = component(
     startsAt: Timestamp.nullable().exactOptional(),
     endsAt: Timestamp.nullable().exactOptional(),
     venueAddress: text(200).nullable().exactOptional(),
+    tableLinkTemplate: TableLinkTemplate.nullable()
+      .exactOptional()
+      .meta({ description: '`null` goes back to the default, this environment’s customer app.' }),
     defaultVatRate: VatRate.exactOptional(),
     unpaidOrderLimits: UnpaidOrderLimits.exactOptional(),
     customerRateLimits: CustomerRateLimits.exactOptional(),

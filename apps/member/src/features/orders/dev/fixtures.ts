@@ -14,6 +14,7 @@ import {
   type OrderStatus,
   type PaymentMethod,
   type TableId,
+  DEFAULT_TABLE_LINK_TEMPLATE,
 } from '@comandes/domain';
 
 import type { Event, Me, Menu, MenuEntry, Order, Tables } from '@/api';
@@ -111,6 +112,7 @@ export function event(): Event {
     id: EVENT_ID,
     slug: 'quina-2026',
     name: 'Quina Musical 2026',
+    tableLinkTemplate: DEFAULT_TABLE_LINK_TEMPLATE,
     status: 'open',
     startsAt: at(0),
     timeZone: 'Europe/Madrid',
