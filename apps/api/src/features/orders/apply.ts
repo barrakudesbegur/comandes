@@ -45,7 +45,10 @@ export function orderActor(ctx: CommandContext<unknown>): OrderActor {
 }
 
 /** A domain order back as a stored one (parsed: it's what we write, and it brands the fields again). */
-export function toDoc(order: Order, from: Pick<OrderDoc, 'payments' | 'refunds' | 'history' | 'updatedAt' | 'seq' | 'placedSeq'>): OrderDoc {
+export function toDoc(
+  order: Order,
+  from: Pick<OrderDoc, 'payments' | 'refunds' | 'history' | 'updatedAt' | 'seq' | 'placedSeq'>,
+): OrderDoc {
   return OrderDoc.parse({
     ...order,
     payments: from.payments,
@@ -75,19 +78,18 @@ export function nextOrderNumber(room: RoomState, except: OrderId): number {
 }
 
 /** Marks the pending PaymentIntents cancelled; the outbox cancels them at Stripe once the command commits. */
-export function cancelPendingPayments(ctx: CommandContext<unknown>, doc: OrderDoc): { doc: OrderDoc; cancelled: boolean } {
-  let cancelled = false;
-  const payments = doc.payments.map((payment) => {
-    if (payment.status !== 'pending') return payment;
-    cancelled = true;
-    return {
-      ...payment,
-      status: 'cancelled' as const,
-      ...(payment.stripePaymentIntentId === undefined ? {} : { stripeCancel: 'pending' as const }),
-    };
-  });
-  void ctx;
-  return { doc: cancelled ? { ...doc, payments } : doc, cancelled };
+export function cancelPendingPayments(doc: OrderDoc): { doc: OrderDoc; cancelled: boolean } {
+  if (!doc.payments.some((payment) => payment.status === 'pending')) return { doc, cancelled: false };
+  const payments = doc.payments.map((payment) =>
+    payment.status !== 'pending'
+      ? payment
+      : {
+          ...payment,
+          status: 'cancelled' as const,
+          ...(payment.stripePaymentIntentId === undefined ? {} : { stripeCancel: 'pending' as const }),
+        },
+  );
+  return { doc: { ...doc, payments }, cancelled: true };
 }
 
 /**
@@ -128,7 +130,7 @@ export function applyCommand(
         break;
       }
       case 'cancelPendingPayments': {
-        const outcome = cancelPendingPayments(ctx, next);
+        const outcome = cancelPendingPayments(next);
         next = outcome.doc;
         if (outcome.cancelled) types.push('payment.updated');
         break;

@@ -43,9 +43,7 @@ import { commitSucceededPayment } from './settle.ts';
  */
 
 function paymentOf(doc: OrderDoc, paymentId: string | undefined, paymentIntentId: string): PaymentDoc | undefined {
-  return doc.payments.find(
-    (payment) => payment.id === paymentId || payment.stripePaymentIntentId === paymentIntentId,
-  );
+  return doc.payments.find((payment) => payment.id === paymentId || payment.stripePaymentIntentId === paymentIntentId);
 }
 
 function withPayment(doc: OrderDoc, payment: PaymentDoc): OrderDoc {
@@ -105,7 +103,9 @@ export const stripeIntentUpdated = defineCommand({
       case 'canceled': {
         if (payment.status === 'succeeded') return { changed: false };
         if (payment.status === 'cancelled') {
-          if (payment.stripeCancel === 'pending') putOrder(ctx.room, withPayment(doc, { ...payment, stripeCancel: 'done' }));
+          if (payment.stripeCancel === 'pending') {
+            putOrder(ctx.room, withPayment(doc, { ...payment, stripeCancel: 'done' }));
+          }
           return { changed: false };
         }
         const cancelled: PaymentDoc = {
@@ -271,11 +271,18 @@ function matchByNumber(room: RoomState, number: number, amountCents: number): Or
   );
 }
 
-function unmatchedChanged(ctx: CommandContext<unknown>, type: 'unmatched_payment.created' | 'unmatched_payment.attached', id: string): void {
+function unmatchedChanged(
+  ctx: CommandContext<unknown>,
+  type: 'unmatched_payment.created' | 'unmatched_payment.attached',
+  id: string,
+): void {
   ctx.emit({
     type,
     members: { type: 'changed', resource: 'unmatchedPayments', change: ctx.change(type) },
-    audit: { action: type === 'unmatched_payment.created' ? 'payment.unmatched' : 'unmatchedPayment.attach', target: { kind: 'payment', id } },
+    audit: {
+      action: type === 'unmatched_payment.created' ? 'payment.unmatched' : 'unmatchedPayment.attach',
+      target: { kind: 'payment', id },
+    },
   });
 }
 
@@ -286,7 +293,10 @@ export const terminalAppPayment = defineCommand({
     note: z.string().max(500).exactOptional(),
     orderNumber: z.int().min(1).exactOptional(),
     cardBrand: z.string().max(40).exactOptional(),
-    last4: z.string().regex(/^\d{4}$/u).exactOptional(),
+    last4: z
+      .string()
+      .regex(/^\d{4}$/u)
+      .exactOptional(),
     takenAt: Timestamp,
   }),
   access: { callers: [] },
@@ -365,7 +375,11 @@ export const attachUnmatched = defineCommand({
     const doc = targetOrder(ctx, input.orderId);
     if (found.status === 'attached') {
       if (found.orderId === doc.id) return orderView(doc, 'member');
-      throw new ApiProblem('invalidTransition', { orderId: doc.id, orderStatus: doc.status, command: 'unmatchedPayment.attach' });
+      throw new ApiProblem('invalidTransition', {
+        orderId: doc.id,
+        orderStatus: doc.status,
+        command: 'unmatchedPayment.attach',
+      });
     }
     payableOrder(doc, 'unmatchedPayment.attach');
     const balance = decisionMoney(doc).balanceCents;
@@ -397,4 +411,3 @@ export const attachUnmatched = defineCommand({
     return orderView(committed, 'member');
   },
 });
-

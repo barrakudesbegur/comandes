@@ -309,6 +309,13 @@ export default defineConfig(
     },
   },
 
+  // typescript-eslint's no-unsafe-class-instance-assignment overflows the stack comparing the full oRPC router type
+  // (114 procedures) in the Worker's handler setup. TypeScript itself checks these assignments; only this rule is off.
+  {
+    files: ['apps/api/src/app.ts'],
+    rules: { '@typescript-eslint/no-unsafe-class-instance-assignment': 'off' },
+  },
+
   // Node scripts print.
   {
     files: ['scripts/**/*.ts', 'packages/*/scripts/**/*.ts', 'apps/*/scripts/**/*.ts'],

@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
 import { type OrderLineSummary, OrderId as OrderIdSchema, type PayLink } from '@comandes/contract';
-import { activeLines, type Cents, type OrderId, type PaymentId, type PayToken, STRIPE_MINIMUM_CENTS } from '@comandes/domain';
+import {
+  activeLines,
+  type Cents,
+  type OrderId,
+  type PaymentId,
+  type PayToken,
+  STRIPE_MINIMUM_CENTS,
+} from '@comandes/domain';
 
 import { hashToken, newId, token } from '../../auth/crypto.ts';
 import { ApiProblem } from '../../http/problem.ts';
@@ -87,17 +94,27 @@ function runOnline(ctx: CommandContext<OnlinePrepared>, doc: OrderDoc, viaPayLin
   const { prepared } = ctx;
   const reuse = plan.reuse;
   if (reuse?.clientSecret !== undefined && (prepared.intent === undefined || reuse.id === prepared.paymentId)) {
-    return { paymentId: reuse.id, clientSecret: reuse.clientSecret, amountCents: reuse.amountCents, currency: 'eur' as const };
+    return {
+      paymentId: reuse.id,
+      clientSecret: reuse.clientSecret,
+      amountCents: reuse.amountCents,
+      currency: 'eur' as const,
+    };
   }
   const { intent } = prepared;
   if (intent?.amountCents !== plan.amountCents) {
     throw new ApiProblem('conflict', {}, 'What the order owes changed meanwhile. Try again.');
   }
-  let cancelledOthers = false;
+  const cancelledOthers = doc.payments.some(
+    (payment) => payment.method === 'customerPhone' && payment.status === 'pending',
+  );
   const payments = doc.payments.map((payment): PaymentDoc => {
     if (payment.method !== 'customerPhone' || payment.status !== 'pending') return payment;
-    cancelledOthers = true;
-    return { ...payment, status: 'cancelled', ...(payment.stripePaymentIntentId === undefined ? {} : { stripeCancel: 'pending' }) };
+    return {
+      ...payment,
+      status: 'cancelled',
+      ...(payment.stripePaymentIntentId === undefined ? {} : { stripeCancel: 'pending' }),
+    };
   });
   const payment: PaymentDoc = {
     id: prepared.paymentId,
@@ -116,7 +133,12 @@ function runOnline(ctx: CommandContext<OnlinePrepared>, doc: OrderDoc, viaPayLin
     types: cancelledOthers ? ['payment.updated', 'payment.created'] : ['payment.created'],
     action: viaPayLink ? 'payment.payLink' : 'payment.online',
   });
-  return { paymentId: payment.id, clientSecret: intent.clientSecret, amountCents: intent.amountCents, currency: 'eur' as const };
+  return {
+    paymentId: payment.id,
+    clientSecret: intent.clientSecret,
+    amountCents: intent.amountCents,
+    currency: 'eur' as const,
+  };
 }
 
 function customersOrder(room: RoomState, tokenHash: string, orderId: OrderId): OrderDoc {
@@ -151,7 +173,9 @@ const PayTokenRow = z.object({ order_id: OrderIdSchema, expires_at: z.string() }
 /** The order a pay token reaches, while it's valid. */
 function payLinkOrder(room: RoomState, tokenHash: string, nowMs: number): { doc: OrderDoc; expiresAt: string } {
   const row = room.sql.one(PayTokenRow, 'SELECT order_id, expires_at FROM pay_tokens WHERE token_hash = ?', tokenHash);
-  if (row === undefined || ms(row.expires_at) <= nowMs) throw new ApiProblem('notFound', {}, 'This pay link has expired.');
+  if (row === undefined || ms(row.expires_at) <= nowMs) {
+    throw new ApiProblem('notFound', {}, 'This pay link has expired.');
+  }
   const doc = findOrder(room, row.order_id);
   if (doc === undefined) throw new ApiProblem('notFound');
   return { doc, expiresAt: row.expires_at };
@@ -171,7 +195,11 @@ export const createPayLink = defineCommand({
   run(ctx, input) {
     const doc = targetOrder(ctx, input.orderId);
     if (doc.status === 'cancelled' || doc.status === 'expired' || decisionMoney(doc).balanceCents === 0) {
-      throw new ApiProblem('invalidTransition', { orderId: doc.id, orderStatus: doc.status, command: 'payLink.create' });
+      throw new ApiProblem('invalidTransition', {
+        orderId: doc.id,
+        orderStatus: doc.status,
+        command: 'payLink.create',
+      });
     }
     const expiresAt = new Date(ctx.nowMs + PAY_LINK_TTL_MS).toISOString();
     ctx.sql.exec(
@@ -197,27 +225,26 @@ export const getPayLink = defineQuery({
   run(ctx): z.output<typeof PayLink> {
     if (ctx.caller.kind !== 'pay') throw new ApiProblem('unauthorized');
     const { doc, expiresAt } = payLinkOrder(ctx.room, ctx.caller.tokenHash, Date.parse(ctx.now));
-    const lines = activeLines(doc).map(
-      (line): LineSummary =>
-        line.kind === 'customAmount'
-          ? {
-              id: line.id,
-              name: line.description,
-              optionNames: [],
-              quantity: line.quantity,
-              totalCents: line.totalCents,
-              giveAway: line.giveAway !== undefined,
-            }
-          : {
-              id: line.id,
-              name: line.productName,
-              ...opt('variantName', line.variantName),
-              optionNames: line.options.map((option) => option.name),
-              quantity: line.quantity,
-              totalCents: line.totalCents,
-              giveAway: line.giveAway !== undefined,
-              ...opt('illustration', line.illustration),
-            },
+    const lines = activeLines(doc).map((line): LineSummary =>
+      line.kind === 'customAmount'
+        ? {
+            id: line.id,
+            name: line.description,
+            optionNames: [],
+            quantity: line.quantity,
+            totalCents: line.totalCents,
+            giveAway: line.giveAway !== undefined,
+          }
+        : {
+            id: line.id,
+            name: line.productName,
+            ...opt('variantName', line.variantName),
+            optionNames: line.options.map((option) => option.name),
+            quantity: line.quantity,
+            totalCents: line.totalCents,
+            giveAway: line.giveAway !== undefined,
+            ...opt('illustration', line.illustration),
+          },
     );
     return {
       eventId: ctx.room.eventId,

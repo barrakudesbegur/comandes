@@ -165,8 +165,9 @@ export function liveMetrics(room: RoomState, now: string, withMoney: boolean): M
   const limitedStock = [...room.entries().values()]
     .flatMap((entry) => {
       if (entry.availability.kind === 'limited') return [{ entry, remaining: entry.availability.remaining }];
-      if (entry.availability.kind === 'soldOut' && entry.availability.cause === 'stock')
+      if (entry.availability.kind === 'soldOut' && entry.availability.cause === 'stock') {
         return [{ entry, remaining: 0 }];
+      }
       return [];
     })
     .sort((a, b) => thenByName(a.remaining - b.remaining, a.entry.name, b.entry.name))

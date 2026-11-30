@@ -74,9 +74,15 @@ function channelOf(caller: RoomCaller): OrderChannel {
 
 function lineInputs(input: CreateInput): LineInput[] {
   return input.lines.map((line): LineInput => {
-    const giveAway = line.giveAway === undefined ? undefined : { reason: line.giveAway.reason, ...opt('note', line.giveAway.note) };
+    const giveAway =
+      line.giveAway === undefined ? undefined : { reason: line.giveAway.reason, ...opt('note', line.giveAway.note) };
     return line.kind === 'customAmount'
-      ? { kind: 'customAmount', description: line.description, amountCents: line.amountCents, ...opt('giveAway', giveAway) }
+      ? {
+          kind: 'customAmount',
+          description: line.description,
+          amountCents: line.amountCents,
+          ...opt('giveAway', giveAway),
+        }
       : {
           kind: 'menuEntry',
           menuEntryId: line.menuEntryId,
@@ -93,7 +99,9 @@ function lineInputs(input: CreateInput): LineInput[] {
 function resolveHandover(room: RoomState, handover: HandoverIn): Handover {
   if (handover.kind !== 'delivery') return handover;
   const { destination } = handover;
-  if (destination.kind === 'place') return { kind: 'delivery', destination: { kind: 'place', place: destination.place } };
+  if (destination.kind === 'place') {
+    return { kind: 'delivery', destination: { kind: 'place', place: destination.place } };
+  }
   const table = readVenue(room.sql).doc.tables.find((candidate) => candidate.id === destination.tableId);
   if (table === undefined) throw new ApiProblem('unknownTable', { tableId: destination.tableId });
   return { kind: 'delivery', destination: { kind: 'table', tableId: table.id, tableLabel: table.label } };
@@ -229,7 +237,14 @@ export const create = defineCommand({
         id: newId('line'),
         ...(giveAway === undefined || member === undefined
           ? {}
-          : { giveAway: { reason: giveAway.reason, ...opt('note', giveAway.note), memberId: member.memberId, at: ctx.now } }),
+          : {
+              giveAway: {
+                reason: giveAway.reason,
+                ...opt('note', giveAway.note),
+                memberId: member.memberId,
+                at: ctx.now,
+              },
+            }),
       };
     });
     const created = createOrder({
@@ -257,7 +272,9 @@ export const create = defineCommand({
     });
     let types: EventLogEntryType[] = [];
     for (const effect of created.value.effects) {
-      if (effect.kind === 'assignNumber') doc = { ...doc, number: nextOrderNumber(ctx.room, doc.id), placedSeq: ctx.nextSeq() };
+      if (effect.kind === 'assignNumber') {
+        doc = { ...doc, number: nextOrderNumber(ctx.room, doc.id), placedSeq: ctx.nextSeq() };
+      }
       if (effect.kind === 'log') types.push(effect.type);
     }
 
@@ -271,7 +288,10 @@ export const create = defineCommand({
         types = [...types, ...settled.types];
       } else {
         if (intent?.amountCents !== priced.totalCents) {
-          throw new ApiProblem('priceChanged', { totalCents: priced.totalCents, expectedTotalCents: intent?.amountCents ?? 0 });
+          throw new ApiProblem('priceChanged', {
+            totalCents: priced.totalCents,
+            expectedTotalCents: intent?.amountCents ?? 0,
+          });
         }
         const pending: PaymentDoc = {
           id: intent.paymentId,
@@ -284,7 +304,12 @@ export const create = defineCommand({
           clientSecret: intent.clientSecret,
         };
         doc = { ...doc, payments: [pending] };
-        payment = { paymentId: intent.paymentId, clientSecret: intent.clientSecret, amountCents: intent.amountCents, currency: 'eur' };
+        payment = {
+          paymentId: intent.paymentId,
+          clientSecret: intent.clientSecret,
+          amountCents: intent.amountCents,
+          currency: 'eur',
+        };
       }
     }
     doc = commitOrder(ctx, { before: undefined, after: doc, types, action: 'order.place' });

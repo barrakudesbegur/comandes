@@ -20,22 +20,14 @@ import {
 import { ApiProblem, fromDomainProblem } from '../../http/problem.ts';
 import { type AlarmTask, alarmTasks } from '../../room/alarms.ts';
 import { type CommandContext, defineCommand } from '../../room/framework.ts';
-import { lifecycleHooks } from '../../room/handlers/event.ts';
 import { requireCustomer } from '../../room/handlers/customers.ts';
+import { lifecycleHooks } from '../../room/handlers/event.ts';
 import type { RoomState } from '../../room/state.ts';
 import { emitCashBoxChanged } from '../cash/boxes.ts';
 import { movesCash } from '../payments/refunds.ts';
 import { applyCommand } from './apply.ts';
 import { commitOrder } from './emit.ts';
-import {
-  decisionContext,
-  findOrder,
-  type OrderDoc,
-  orders,
-  orderView,
-  type RefundDoc,
-  refundView,
-} from './store.ts';
+import { decisionContext, findOrder, type OrderDoc, orders, orderView, type RefundDoc, refundView } from './store.ts';
 import { ms, opt } from './util.ts';
 
 /**
@@ -188,7 +180,12 @@ export const cancel = defineCommand({
       if (ctx.room.status !== 'open' && doc.status !== 'awaitingPayment') {
         throw new ApiProblem('eventNotOpen', { eventStatus: ctx.room.status });
       }
-      const allowed = checkOrderActor(doc, command, { kind: 'customer', customerId: customer.id }, decisionContext(doc));
+      const allowed = checkOrderActor(
+        doc,
+        command,
+        { kind: 'customer', customerId: customer.id },
+        decisionContext(doc),
+      );
       if (!allowed.ok) {
         const problem = allowed.error.code === 'cancelNeedsBar' ? { ...allowed.error, orderId: doc.id } : allowed.error;
         throw fromDomainProblem(problem);
@@ -294,7 +291,10 @@ export const expire = defineCommand({
  * Closing the event (domain › planEventClose): every order still placed or ready is closed as handed over with
  * `autoClosed`, and orders paid now still waiting expire. Idempotent, so W2b's close hook may call it too.
  */
-export function closeLeftoverOrders(ctx: CommandContext<unknown>): { readonly autoClosed: number; readonly expired: number } {
+export function closeLeftoverOrders(ctx: CommandContext<unknown>): {
+  readonly autoClosed: number;
+  readonly expired: number;
+} {
   let autoClosed = 0;
   let expired = 0;
   for (const doc of [...orders(ctx.room).values()]) {

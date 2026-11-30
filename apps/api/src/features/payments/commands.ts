@@ -1,11 +1,6 @@
 import { z } from 'zod';
 
-import {
-  OrderId as OrderIdSchema,
-  PaymentId as PaymentIdSchema,
-  PaymentInput,
-  RefundInput,
-} from '@comandes/contract';
+import { OrderId as OrderIdSchema, PaymentId as PaymentIdSchema, PaymentInput, RefundInput } from '@comandes/contract';
 import {
   calculateChange,
   checkNewPayment,
@@ -173,7 +168,11 @@ export const cancel = defineCommand({
     const payment = doc.payments.find((candidate) => candidate.id === input.paymentId);
     if (payment === undefined) throw new ApiProblem('notFound');
     if (payment.status !== 'pending') {
-      throw new ApiProblem('invalidTransition', { orderId: doc.id, orderStatus: doc.status, command: 'payment.cancel' });
+      throw new ApiProblem('invalidTransition', {
+        orderId: doc.id,
+        orderStatus: doc.status,
+        command: 'payment.cancel',
+      });
     }
     const cancelled: PaymentDoc = {
       ...payment,

@@ -4,8 +4,17 @@ import { describe, expect, it } from 'vitest';
 import type { MemberId } from '@comandes/domain';
 
 import { queryRoom } from '../src/room/stub.ts';
-import { eventIdOf, type Person } from './event-fixtures.ts';
-import { call, expectStatus, field } from './helpers.ts';
+import {
+  addEntry,
+  createCategory,
+  createProduct,
+  createStation,
+  creating,
+  eventIdOf,
+  person,
+  type Person,
+} from './event-fixtures.ts';
+import { call, createEvent, expectStatus, field, fillOrganization, text } from './helpers.ts';
 import { must, seededNight } from './seed-night.ts';
 
 /** Metrics and the report against a seeded night (test/seed-night.ts). */
@@ -67,6 +76,53 @@ describe('live metrics', () => {
     expectStatus(metrics, 200);
     expect(metrics.body).not.toHaveProperty('income');
     expect(field(metrics.body, 'orders', 'waiting')).toBe(1);
+  });
+
+  it('counts an order placed and paid through the API', async () => {
+    const owner = await person({ admin: true });
+    await fillOrganization(owner);
+    const event = await createEvent(owner);
+    const categoryId = await createCategory(owner);
+    const stationId = await createStation(owner, event.id);
+    const product = await createProduct(owner, {
+      name: 'Refresc',
+      categoryId,
+      variants: [{ name: 'Refresc', defaultPriceCents: 200 }],
+    });
+    const entry = await addEntry(owner, event.id, { productId: product.id, stationId });
+    expectStatus(await call(`/events/${event.id}/open`, { method: 'POST', headers: owner.auth }), 200);
+    const placed = await call(`/events/${event.id}/orders`, {
+      method: 'POST',
+      headers: creating(owner),
+      json: {
+        lines: [
+          { kind: 'menuEntry', menuEntryId: entry.id, variantId: product.variantIds[0], optionIds: [], quantity: 3 },
+        ],
+        handover: { kind: 'onTheSpot' },
+      },
+    });
+    expectStatus(placed, 201);
+    const orderId = text(placed.body, 'order', 'id');
+    const paid = await call(`/events/${event.id}/orders/${orderId}/payments`, {
+      method: 'POST',
+      headers: creating(owner),
+      json: { method: 'cash', amountCents: 600, tenderedCents: 1000 },
+    });
+    expectStatus(paid, 201);
+
+    const metrics = await call(`/events/${event.id}/metrics`, { headers: owner.auth });
+    expect(metrics.body).toMatchObject({
+      orders: { handedOver: 1, byChannel: { customer: 0, member: 1 } },
+      topEntries: [{ menuEntryId: entry.id, name: 'Refresc', quantity: 3 }],
+      income: { totalCents: 600, byMethod: [{ method: 'cash', amountCents: 600 }] },
+    });
+    const report = await call(`/events/${event.id}/report`, { headers: owner.auth });
+    expect(report.body).toMatchObject({
+      unitsSold: 3,
+      byMethod: [{ method: 'cash', count: 1, paymentsCents: 600 }],
+      byMember: [{ memberId: owner.id, orders: 1, paymentsCents: 600 }],
+      byCashBox: [{ expectedCents: 600 }],
+    });
   });
 
   it('is for members only', async () => {

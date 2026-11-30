@@ -39,7 +39,7 @@ async function storedRoom(
 
 describe('closing the event', () => {
   it('leaves no order open, and the report is final once every box that held cash is counted', async () => {
-    const { owner, event, o2, o3, o6 } = await seededNight({ counted: false });
+    const { owner, event, menu, o2, o3, o6 } = await seededNight({ counted: false });
     const closed = await openAndClose(owner, event.id);
     expect(field(closed.body, 'status')).toBe('closed');
 
@@ -58,9 +58,7 @@ describe('closing the event', () => {
 
     // The bar's box held cash and isn't counted yet: not final.
     expect(field(report.body, 'final')).toBe(false);
-    const boxes = await call(`/events/${event.id}/cash-boxes`, { headers: owner.auth });
-    const box = String(field(boxes.body, 'items', 0, 'id'));
-    const counted = await call(`/events/${event.id}/cash-boxes/${box}/count`, {
+    const counted = await call(`/events/${event.id}/cash-boxes/${menu.barBox}/count`, {
       method: 'POST',
       headers: owner.auth,
       json: { countedCents: 800 },
@@ -68,11 +66,9 @@ describe('closing the event', () => {
     expectStatus(counted, 200);
     const final = await call(`/events/${event.id}/report`, { headers: owner.auth });
     expect(field(final.body, 'final')).toBe(true);
-    expect(field(final.body, 'byCashBox', 0)).toMatchObject({
-      expectedCents: 800,
-      countedCents: 800,
-      differenceCents: 0,
-    });
+    expect(field(final.body, 'byCashBox')).toEqual([
+      { cashBoxId: menu.barBox, label: 'Barra', expectedCents: 800, countedCents: 800, differenceCents: 0 },
+    ]);
 
     // Reopening to fix a mistake: not final any more.
     expectStatus(await call(`/events/${event.id}/reopen`, { method: 'POST', headers: owner.auth }), 200);

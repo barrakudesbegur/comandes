@@ -49,8 +49,7 @@ export function paymentChanged(before: OrderDoc | undefined, after: OrderDoc): b
   const was = moneyOf(before);
   const now = moneyOf(after);
   const moneyMoved = was.paidCents !== now.paidCents || was.refunded !== now.refunded;
-  const closing =
-    (after.status === 'cancelled' || after.status === 'expired') && before.status !== after.status;
+  const closing = (after.status === 'cancelled' || after.status === 'expired') && before.status !== after.status;
   if (closing) return moneyMoved;
   return moneyMoved || was.paymentState !== now.paymentState;
 }
@@ -143,7 +142,9 @@ export function commitOrder(ctx: CommandContext<unknown>, change: OrderChange): 
         : {}),
     };
     const seq = ctx.emit(entry);
-    if (seq !== first + index) throw new Error(`Order ${doc.id}: expected log seq ${String(first + index)}, got ${String(seq)}`);
+    if (seq !== first + index) {
+      throw new Error(`Order ${doc.id}: expected log seq ${String(first + index)}, got ${String(seq)}`);
+    }
   }
   return doc;
 }

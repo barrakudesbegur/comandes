@@ -203,7 +203,9 @@ export function cashBoxView(
 export function cashBoxViews(room: RoomState, boxes: readonly CashBoxDoc[] = allBoxes(room)): CashBoxView[] {
   const moved = movements(room);
   return [...boxes]
-    .sort((a, b) => (a.kind === b.kind ? byKey((box: CashBoxDoc) => box.createdAt)(a, b) : a.kind === 'station' ? -1 : 1))
+    .sort((a, b) =>
+      a.kind === b.kind ? byKey((box: CashBoxDoc) => box.createdAt)(a, b) : a.kind === 'station' ? -1 : 1,
+    )
     .map((box) => cashBoxView(room, box, moved));
 }
 

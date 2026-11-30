@@ -206,7 +206,12 @@ export const outboxResult = defineCommand({
         const refund = refundById(doc, input.refundId);
         if (refund?.status !== 'pending' || refund.stripeRefundId !== undefined) return { changed: false };
         if (input.kind === 'refund') {
-          const status = input.status === 'succeeded' ? 'succeeded' : input.status === 'failed' || input.status === 'canceled' ? 'failed' : 'pending';
+          const status =
+            input.status === 'succeeded'
+              ? 'succeeded'
+              : input.status === 'failed' || input.status === 'canceled'
+                ? 'failed'
+                : 'pending';
           applyStripeRefund(
             ctx,
             doc,
@@ -250,7 +255,10 @@ export const outboxResult = defineCommand({
         const { retryAt: _retryAt, ...rest } = payment;
         putOrder(
           ctx.room,
-          replacePayment(doc, next === undefined ? { ...rest, attempts, stripeCancel: 'done' } : { ...rest, attempts, retryAt: next }),
+          replacePayment(
+            doc,
+            next === undefined ? { ...rest, attempts, stripeCancel: 'done' } : { ...rest, attempts, retryAt: next },
+          ),
         );
         return { changed: true };
       }

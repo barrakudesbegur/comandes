@@ -34,11 +34,17 @@ const getPayLink = os.payments.getPayLink.handler(async ({ context: ctx, input }
 
 async function payPayLink(ctx: ApiContext, eventId: EventId, payToken: PayToken) {
   const key = idempotencyKeyOf(ctx);
-  const { value } = await callRoom(ctx.env, eventId, 'payments.payPayLink', {}, {
-    caller: await payCaller(ctx, payToken),
-    requestId: ctx.requestId,
-    ...opt('idempotencyKey', key),
-  });
+  const { value } = await callRoom(
+    ctx.env,
+    eventId,
+    'payments.payPayLink',
+    {},
+    {
+      caller: await payCaller(ctx, payToken),
+      requestId: ctx.requestId,
+      ...opt('idempotencyKey', key),
+    },
+  );
   return value;
 }
 

@@ -74,7 +74,11 @@ export const count = defineCommand({
     emitCashBoxChanged(ctx, {
       action: 'cashBox.count',
       id: box.id,
-      after: { expectedCents: counted.expectedCents, countedCents: counted.countedCents, differenceCents: counted.differenceCents },
+      after: {
+        expectedCents: counted.expectedCents,
+        countedCents: counted.countedCents,
+        differenceCents: counted.differenceCents,
+      },
       ...opt('reason', input.body.note),
     });
     return cashBoxView(ctx.room, updated, moved);

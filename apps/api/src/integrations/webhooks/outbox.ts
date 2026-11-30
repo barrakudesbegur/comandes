@@ -15,13 +15,14 @@ import type { AlarmHost } from '../../room/alarms.ts';
 import { docColumn } from '../../room/sql.ts';
 import type { RoomState } from '../../room/state.ts';
 import type { LogEntry } from '../../room/types.ts';
+import { type Failing, markDirty, type OutboxDoc, outboxDoc } from '../outbox-state.ts';
 import { type DeliveryView, pruneDeliveries, recordDeliveries } from './deliveries.ts';
 import { messageIdFor, webhookHeaders } from './signing.ts';
 
 /**
- * The webhook outbox (Standard Webhooks), run by the room's alarm (`alarmTasks.webhooks`). It is the event log
- * itself plus, per endpoint, a cursor (`webhook_cursors`: how far it got) and a row only for a message that failed
- * on its own (`webhook_retries`). The guarantees, as told to quina:
+ * The webhook outbox (Standard Webhooks), run by the room's alarm. It is the event log itself, plus each endpoint's
+ * cursor in the room's outbox state (../outbox-state.ts), plus a row only for a message that failed on its own
+ * (`webhook_retries`). The guarantees, as told to quina:
  * - at least once: a `webhook-id` is the same on every attempt (receivers drop duplicates by it, and by
  *   `order.version`);
  * - normally in `seq` order per endpoint, with no ordering promise across retries;
@@ -29,24 +30,18 @@ import { messageIdFor, webhookHeaders } from './signing.ts';
  *
  * Failures:
  * - an endpoint that's down (network error, timeout, 5xx, 408, 425, 429) backs off as a whole on the domain's
- *   schedule (5 s … 24 h): later messages wait for it and go out in order once it answers again, so an outage costs
- *   one cursor row per attempt instead of a row per message;
- * - a message an endpoint refuses (any other 4xx) is retried on its own with the same schedule, and the endpoint
- *   carries on with the next one;
- * - a message older than 24 h is given up and logged as failed.
+ *   schedule (5 s … about 24 h): later messages wait for it and go out in order once it answers again, so an outage
+ *   costs one state write per attempt instead of a row per message;
+ * - a message an endpoint refuses (any other 4xx) is retried on its own with the same schedule (`webhook_retries`),
+ *   and the endpoint carries on with the next one;
+ * - a message older than 24 h is given up, and logged as failed.
  *
- * Rows written (Workers Free shares 100k a day with quina): cursors are persisted lazily, at most every 30 s or 50
- * entries per endpoint, and at once when their failure state changes. A room evicted with an unpersisted cursor
- * delivers those entries again, with the same ids. Each attempt is one D1 row in the delivery log, in one batch.
+ * Every attempt is one row of the D1 delivery log («recent deliveries»), written in one batch per run.
  */
 
-/** How long the room waits after a change before delivering, so a burst of commands goes out in one run. */
-const COALESCE_MS = 500;
 /** How long the endpoint list is trusted before it's read from D1 again. */
 const ENDPOINTS_TTL_MS = 60_000;
-const PERSIST_EVERY_MS = 30_000;
-const PERSIST_EVERY_ENTRIES = 50;
-/** Entries read from the log per run; a run that has more schedules the next one at once. */
+/** Entries read from the log per run; a run that leaves more schedules the next one at once. */
 const BATCH = 200;
 const TIMEOUT_MS = 10_000;
 /** A message older than this is given up: receivers only care about the current state by then. */
@@ -63,27 +58,6 @@ export interface Subscription {
   readonly createdAtMs: number;
 }
 
-const Failing = z.object({
-  /** The message being retried: the endpoint's next one. */
-  headSeq: z.int().min(0),
-  attempts: z.int().min(1),
-  firstAttemptAt: z.int(),
-  nextAt: z.int(),
-});
-type Failing = z.output<typeof Failing>;
-
-const CursorDoc = z.object({ failing: Failing.exactOptional() });
-
-interface Cursor {
-  readonly endpointId: WebhookEndpointId;
-  deliveredSeq: number;
-  persistedSeq: number;
-  persistedAt: number;
-  /** Whether the stored row is behind this one. */
-  dirty: boolean;
-  failing?: Failing;
-}
-
 const RetryDoc = z.object({
   endpointId: z.string(),
   seq: z.int().min(1),
@@ -92,23 +66,21 @@ const RetryDoc = z.object({
   nextAt: z.int(),
 });
 type RetryDoc = z.output<typeof RetryDoc>;
+const RetryRow = z.object({ message_id: z.string(), doc: docColumn(RetryDoc) });
 
-interface OutboxMemory {
+interface WebhookMemory {
   subscriptions?: { readonly list: readonly Subscription[]; readonly loadedAt: number; readonly atSeq: number };
-  cursors?: Map<WebhookEndpointId, Cursor>;
-  /** The earliest per-message retry, `null` when not known yet. */
+  /** The earliest per-message retry; `null` until read. */
   retryNextAt: number | undefined | null;
-  pendingSince?: number;
-  running: boolean;
   lastPruneAt: number;
 }
 
-const memories = new WeakMap<RoomState, OutboxMemory>();
+const memories = new WeakMap<RoomState, WebhookMemory>();
 
-function memoryOf(room: RoomState): OutboxMemory {
+function memoryOf(room: RoomState): WebhookMemory {
   let memory = memories.get(room);
   if (memory === undefined) {
-    memory = { retryNextAt: null, running: false, lastPruneAt: 0 };
+    memory = { retryNextAt: null, lastPruneAt: 0 };
     memories.set(room, memory);
   }
   return memory;
@@ -120,15 +92,7 @@ function earliest(a: number | undefined, b: number | undefined): number | undefi
   return Math.min(a, b);
 }
 
-function coalesced(memory: OutboxMemory, nowMs: number): number {
-  memory.pendingSince ??= nowMs;
-  return memory.pendingSince + COALESCE_MS;
-}
-
-const RetryRow = z.object({ message_id: z.string(), doc: docColumn(RetryDoc) });
-const CursorRow = z.object({ endpoint_id: z.string(), delivered_seq: z.int(), doc: docColumn(CursorDoc) });
-
-function loadRetryNextAt(host: AlarmHost): number | undefined {
+function loadRetryNextAt(host: Pick<AlarmHost, 'sql'>): number | undefined {
   let next: number | undefined;
   for (const row of host.sql.all(RetryRow, 'SELECT message_id, doc FROM webhook_retries')) {
     next = earliest(next, row.doc.nextAt);
@@ -136,80 +100,75 @@ function loadRetryNextAt(host: AlarmHost): number | undefined {
   return next;
 }
 
-/** When the outbox next has work: synchronous and from memory, since it runs after every command. */
-export function outboxNextAt(host: AlarmHost, nowMs: number): number | undefined {
-  if (!host.room.configured) return undefined;
+/**
+ * When the webhooks next have work, from memory (it runs after every command): `'now'` for new entries to look at,
+ * or the time of the next retry.
+ */
+export function webhooksNextAt(host: AlarmHost, nowMs: number): number | 'now' | undefined {
   const memory = memoryOf(host.room);
-  if (memory.running) return undefined;
   memory.retryNextAt ??= loadRetryNextAt(host);
-  let next = memory.retryNextAt;
   const lastSeq = host.room.lastSeq;
   const subscriptions = memory.subscriptions;
   if (subscriptions === undefined || nowMs - subscriptions.loadedAt >= ENDPOINTS_TTL_MS) {
     // Endpoints unknown or stale: worth a look only if the log moved since the last one.
-    if (subscriptions === undefined || lastSeq > subscriptions.atSeq) next = earliest(next, coalesced(memory, nowMs));
+    return subscriptions === undefined || lastSeq > subscriptions.atSeq ? 'now' : memory.retryNextAt;
   }
-  for (const cursor of memory.cursors?.values() ?? []) {
+  const doc = outboxDoc(host.room);
+  let next = memory.retryNextAt;
+  for (const subscription of subscriptions.list) {
+    const cursor = doc.endpoints[subscription.id];
+    if (cursor === undefined) return 'now';
     if (cursor.failing !== undefined) next = earliest(next, cursor.failing.nextAt);
-    else if (lastSeq > cursor.deliveredSeq) next = earliest(next, coalesced(memory, nowMs));
-    if (cursor.dirty) next = earliest(next, cursor.persistedAt + PERSIST_EVERY_MS);
+    else if (lastSeq > cursor.seq) return 'now';
   }
   return next;
 }
 
-export interface OutboxRunOptions {
-  /** Replaces D1's endpoint list (tests). */
-  readonly subscriptions?: readonly Subscription[];
-}
-
 /** Delivers what's due: new log entries per endpoint, then the per-message retries. */
-export async function runOutbox(host: AlarmHost, nowMs: number, options: OutboxRunOptions = {}): Promise<void> {
-  if (!host.room.configured) return;
+export async function runWebhooks(
+  host: AlarmHost,
+  nowMs: number,
+  options: { readonly subscriptions?: readonly Subscription[] } = {},
+): Promise<void> {
   const memory = memoryOf(host.room);
-  if (memory.running) return;
-  memory.running = true;
-  delete memory.pendingSince;
   const deliveries: DeliveryView[] = [];
-  try {
-    const subscriptions = await loadSubscriptions(host, memory, nowMs, options);
-    const cursors = loadCursors(host, memory, subscriptions, nowMs);
-    const due = subscriptions.filter((subscription) => {
-      const cursor = cursors.get(subscription.id);
-      return cursor !== undefined && (cursor.failing === undefined || cursor.failing.nextAt <= nowMs);
-    });
-    const from = Math.min(...due.map((subscription) => cursors.get(subscription.id)?.deliveredSeq ?? 0));
-    const batch = due.length === 0 ? [] : host.log.since(from, BATCH).entries;
-    await Promise.all(
-      due.map(async (subscription) => {
-        const cursor = cursors.get(subscription.id);
-        if (cursor !== undefined) await deliverEntries(host, subscription, cursor, batch, nowMs, deliveries);
-      }),
-    );
-    await runRetries(host, memory, subscriptions, nowMs, deliveries);
-    persistCursors(host, cursors, nowMs);
-  } finally {
-    memory.running = false;
+  const subscriptions = await loadSubscriptions(host, memory, nowMs, options.subscriptions);
+  const doc = outboxDoc(host.room);
+  startNewCursors(host, doc, subscriptions);
+  const due = subscriptions.filter((subscription) => {
+    const failing = doc.endpoints[subscription.id]?.failing;
+    return failing === undefined || failing.nextAt <= nowMs;
+  });
+  if (due.length > 0) {
+    const from = Math.min(...due.map((subscription) => doc.endpoints[subscription.id]?.seq ?? 0));
+    const entries = host.log.since(from, BATCH).entries;
+    await Promise.all(due.map((subscription) => deliverEntries(host, doc, subscription, entries, nowMs, deliveries)));
   }
+  await runRetries(host, memory, subscriptions, nowMs, deliveries);
   await recordDeliveries(host.env.DB, deliveries);
-  if (nowMs - memory.lastPruneAt >= PRUNE_EVERY_MS) {
+  if (nowMs - memory.lastPruneAt >= PRUNE_EVERY_MS && subscriptions.length > 0) {
     memory.lastPruneAt = nowMs;
-    await pruneDeliveries(host.env.DB, [...(memory.cursors?.keys() ?? [])], nowMs);
+    await pruneDeliveries(
+      host.env.DB,
+      subscriptions.map((subscription) => subscription.id),
+      nowMs,
+    );
   }
 }
 
 async function loadSubscriptions(
   host: AlarmHost,
-  memory: OutboxMemory,
+  memory: WebhookMemory,
   nowMs: number,
-  options: OutboxRunOptions,
+  given: readonly Subscription[] | undefined,
 ): Promise<readonly Subscription[]> {
-  if (options.subscriptions !== undefined) {
-    memory.subscriptions = { list: options.subscriptions, loadedAt: nowMs, atSeq: host.room.lastSeq };
-    return options.subscriptions;
+  const atSeq = host.room.lastSeq;
+  if (given !== undefined) {
+    memory.subscriptions = { list: given, loadedAt: nowMs, atSeq };
+    return given;
   }
   const cached = memory.subscriptions;
   if (cached !== undefined && nowMs - cached.loadedAt < ENDPOINTS_TTL_MS) return cached.list;
-  const atSeq = host.room.lastSeq;
   try {
     const eventId = host.room.eventId;
     const endpoints = await listWebhookEndpoints(host.env.DB);
@@ -239,78 +198,17 @@ async function loadSubscriptions(
   }
 }
 
-/** The stored cursors, plus a new one for an endpoint seen for the first time: it starts at its creation. */
-function loadCursors(
-  host: AlarmHost,
-  memory: OutboxMemory,
-  subscriptions: readonly Subscription[],
-  nowMs: number,
-): Map<WebhookEndpointId, Cursor> {
-  if (memory.cursors === undefined) {
-    const cursors = new Map<WebhookEndpointId, Cursor>();
-    for (const row of host.sql.all(CursorRow, 'SELECT endpoint_id, delivered_seq, doc FROM webhook_cursors')) {
-      const subscription = subscriptions.find((candidate) => candidate.id === row.endpoint_id);
-      if (subscription === undefined) continue;
-      cursors.set(subscription.id, {
-        endpointId: subscription.id,
-        deliveredSeq: row.delivered_seq,
-        persistedSeq: row.delivered_seq,
-        persistedAt: nowMs,
-        dirty: false,
-        ...(row.doc.failing === undefined ? {} : { failing: row.doc.failing }),
-      });
-    }
-    memory.cursors = cursors;
-  }
-  const cursors = memory.cursors;
+/** An endpoint seen for the first time starts at its creation: it gets what happened after it was added. */
+function startNewCursors(host: AlarmHost, doc: OutboxDoc, subscriptions: readonly Subscription[]): void {
   for (const subscription of subscriptions) {
-    if (cursors.has(subscription.id)) continue;
+    if (doc.endpoints[subscription.id] !== undefined) continue;
     const before = new Date(subscription.createdAtMs).toISOString();
     const start =
       host.sql.one(z.object({ s: z.int().nullable() }), 'SELECT max(last_seq) AS s FROM log WHERE at < ?', before)?.s ??
       0;
-    cursors.set(subscription.id, {
-      endpointId: subscription.id,
-      deliveredSeq: start,
-      persistedSeq: -1,
-      persistedAt: nowMs,
-      dirty: true,
-    });
+    doc.endpoints[subscription.id] = { seq: start };
+    markDirty(host.room);
   }
-  for (const id of cursors.keys()) {
-    if (!subscriptions.some((subscription) => subscription.id === id)) cursors.delete(id);
-  }
-  return cursors;
-}
-
-function persistCursors(host: AlarmHost, cursors: ReadonlyMap<WebhookEndpointId, Cursor>, nowMs: number): void {
-  for (const cursor of cursors.values()) {
-    if (!cursor.dirty) continue;
-    const due =
-      cursor.persistedSeq < 0 ||
-      cursor.deliveredSeq - cursor.persistedSeq >= PERSIST_EVERY_ENTRIES ||
-      nowMs - cursor.persistedAt >= PERSIST_EVERY_MS;
-    if (due) persistCursor(host, cursor, nowMs);
-  }
-}
-
-function persistCursor(host: AlarmHost, cursor: Cursor, nowMs: number): void {
-  host.sql.exec(
-    `INSERT INTO webhook_cursors (endpoint_id, delivered_seq, doc) VALUES (?, ?, ?)
-     ON CONFLICT (endpoint_id) DO UPDATE SET delivered_seq = excluded.delivered_seq, doc = excluded.doc`,
-    cursor.endpointId,
-    cursor.deliveredSeq,
-    JSON.stringify(cursor.failing === undefined ? {} : { failing: cursor.failing }),
-  );
-  cursor.persistedSeq = cursor.deliveredSeq;
-  cursor.persistedAt = nowMs;
-  cursor.dirty = false;
-}
-
-function advance(cursor: Cursor, seq: number): void {
-  if (seq <= cursor.deliveredSeq) return;
-  cursor.deliveredSeq = seq;
-  cursor.dirty = true;
 }
 
 // One message ---------------------------------------------------------------------------------------------------------
@@ -354,7 +252,10 @@ export async function sendWebhook(
 }
 
 /** The webhook body for a log entry, checked against the contract. `undefined` if the entry has none, or it's bad. */
-export function webhookBody(eventId: EventId, entry: LogEntry): { readonly type: WebhookEventType; readonly body: string } | undefined {
+export function webhookBody(
+  eventId: EventId,
+  entry: LogEntry,
+): { readonly type: WebhookEventType; readonly body: string } | undefined {
   if (entry.webhook === undefined) return undefined;
   const parsed = WebhookPayload.safeParse({
     type: entry.webhook.type,
@@ -374,13 +275,17 @@ export function webhookBody(eventId: EventId, entry: LogEntry): { readonly type:
   return { type: parsed.data.type, body: JSON.stringify(parsed.data) };
 }
 
+interface Attempt {
+  readonly subscription: Subscription;
+  readonly messageId: DeliveryView['messageId'];
+  readonly type: WebhookEventType;
+  readonly eventId: EventId;
+  readonly seq: number;
+  readonly attempt: number;
+}
+
 function delivery(
-  subscription: Subscription,
-  messageId: DeliveryView['messageId'],
-  type: WebhookEventType,
-  eventId: EventId,
-  seq: number,
-  attempt: number,
+  attempt: Attempt,
   status: DeliveryView['status'],
   nowMs: number,
   responseStatus?: number,
@@ -388,12 +293,12 @@ function delivery(
 ): DeliveryView {
   return {
     id: newId('webhookDelivery'),
-    messageId,
-    endpointId: subscription.id,
-    type,
-    eventId,
-    seq,
-    attempt,
+    messageId: attempt.messageId,
+    endpointId: attempt.subscription.id,
+    type: attempt.type,
+    eventId: attempt.eventId,
+    seq: attempt.seq,
+    attempt: attempt.attempt,
     status,
     at: new Date(nowMs).toISOString(),
     ...(responseStatus === undefined ? {} : { responseStatus }),
@@ -403,71 +308,78 @@ function delivery(
 
 async function deliverEntries(
   host: AlarmHost,
+  doc: OutboxDoc,
   subscription: Subscription,
-  cursor: Cursor,
   entries: readonly LogEntry[],
   nowMs: number,
   deliveries: DeliveryView[],
 ): Promise<void> {
   const eventId = host.room.eventId;
+  const cursor = doc.endpoints[subscription.id];
+  if (cursor === undefined) return;
+  const startSeq = cursor.seq;
   for (const entry of entries) {
-    if (entry.seq <= cursor.deliveredSeq) continue;
-    const message = entry.webhook !== undefined && subscription.types.has(entry.webhook.type) ? webhookBody(eventId, entry) : undefined;
+    if (entry.seq <= cursor.seq) continue;
+    const message =
+      entry.webhook !== undefined && subscription.types.has(entry.webhook.type)
+        ? webhookBody(eventId, entry)
+        : undefined;
     if (message === undefined) {
-      advance(cursor, entry.seq);
+      cursor.seq = entry.seq;
       continue;
     }
-    const messageId = await messageIdFor(eventId, entry.seq, subscription.id, Date.parse(entry.at));
     const head = cursor.failing?.headSeq === entry.seq ? cursor.failing : undefined;
-    const attempt = (head?.attempts ?? 0) + 1;
+    const attempt: Attempt = {
+      subscription,
+      messageId: await messageIdFor(eventId, entry.seq, subscription.id, Date.parse(entry.at)),
+      type: message.type,
+      eventId,
+      seq: entry.seq,
+      attempt: (head?.attempts ?? 0) + 1,
+    };
+    markDirty(host.room);
     if (nowMs - Date.parse(entry.at) > MAX_MESSAGE_AGE_MS) {
-      deliveries.push(delivery(subscription, messageId, message.type, eventId, entry.seq, attempt, 'failed', nowMs));
-      advance(cursor, entry.seq);
+      deliveries.push(delivery(attempt, 'failed', nowMs));
+      cursor.seq = entry.seq;
+      delete cursor.failing;
       continue;
     }
-    const result = await sendWebhook(subscription, messageId, message.body, nowMs);
+    const result = await sendWebhook(subscription, attempt.messageId, message.body, nowMs);
     if (result.kind === 'delivered') {
-      deliveries.push(
-        delivery(subscription, messageId, message.type, eventId, entry.seq, attempt, 'succeeded', nowMs, result.status),
-      );
-      advance(cursor, entry.seq);
-      if (cursor.failing !== undefined) {
-        delete cursor.failing;
-        persistCursor(host, cursor, nowMs);
-      }
+      deliveries.push(delivery(attempt, 'succeeded', nowMs, result.status));
+      cursor.seq = entry.seq;
+      delete cursor.failing;
       continue;
     }
-    if (result.kind === 'refused') {
-      const firstAttemptAt = head?.firstAttemptAt ?? nowMs;
-      const nextAt = nextWebhookAttemptAt(firstAttemptAt, attempt);
-      if (nextAt === undefined) {
-        deliveries.push(
-          delivery(subscription, messageId, message.type, eventId, entry.seq, attempt, 'failed', nowMs, result.status),
-        );
-      } else {
-        saveRetry(host, messageId, { endpointId: subscription.id, seq: entry.seq, attempts: attempt, firstAttemptAt, nextAt });
-        deliveries.push(
-          delivery(subscription, messageId, message.type, eventId, entry.seq, attempt, 'pending', nowMs, result.status, nextAt),
-        );
-      }
-      advance(cursor, entry.seq);
-      if (cursor.failing !== undefined) {
-        delete cursor.failing;
-        persistCursor(host, cursor, nowMs);
-      }
-      continue;
-    }
-    // The endpoint is down: back off as a whole, and keep this message at the head.
     const firstAttemptAt = head?.firstAttemptAt ?? nowMs;
-    const nextAt = nextWebhookAttemptAt(firstAttemptAt, attempt) ?? nowMs + LAST_DELAY_MS;
-    cursor.failing = { headSeq: entry.seq, attempts: attempt, firstAttemptAt, nextAt };
-    cursor.dirty = true;
-    deliveries.push(
-      delivery(subscription, messageId, message.type, eventId, entry.seq, attempt, 'pending', nowMs, result.status, nextAt),
-    );
-    persistCursor(host, cursor, nowMs);
+    if (result.kind === 'refused') {
+      const nextAt = nextWebhookAttemptAt(firstAttemptAt, attempt.attempt);
+      if (nextAt === undefined) {
+        deliveries.push(delivery(attempt, 'failed', nowMs, result.status));
+      } else {
+        saveRetry(host, attempt.messageId, {
+          endpointId: subscription.id,
+          seq: entry.seq,
+          attempts: attempt.attempt,
+          firstAttemptAt,
+          nextAt,
+        });
+        deliveries.push(delivery(attempt, 'pending', nowMs, result.status, nextAt));
+      }
+      cursor.seq = entry.seq;
+      delete cursor.failing;
+      continue;
+    }
+    // The endpoint is down: back off as a whole, with this message at the head.
+    const nextAt = nextWebhookAttemptAt(firstAttemptAt, attempt.attempt) ?? nowMs + LAST_DELAY_MS;
+    const failing: Failing = { headSeq: entry.seq, attempts: attempt.attempt, firstAttemptAt, nextAt };
+    cursor.failing = failing;
+    deliveries.push(delivery(attempt, 'pending', nowMs, result.status, nextAt));
     return;
   }
+  // Skipping entries an endpoint doesn't want needs no write of its own: it's saved with the next real change, and
+  // looking at them again after an eviction sends nothing. A long skip is saved, so that look stays short.
+  if (cursor.seq - startSeq >= BATCH) markDirty(host.room);
 }
 
 function saveRetry(host: AlarmHost, messageId: string, doc: RetryDoc): void {
@@ -484,12 +396,12 @@ function saveRetry(host: AlarmHost, messageId: string, doc: RetryDoc): void {
 
 async function runRetries(
   host: AlarmHost,
-  memory: OutboxMemory,
+  memory: WebhookMemory,
   subscriptions: readonly Subscription[],
   nowMs: number,
   deliveries: DeliveryView[],
 ): Promise<void> {
-  if (memory.retryNextAt === null) memory.retryNextAt = loadRetryNextAt(host);
+  memory.retryNextAt ??= loadRetryNextAt(host);
   if (memory.retryNextAt === undefined || memory.retryNextAt > nowMs) return;
   const eventId = host.room.eventId;
   for (const row of host.sql.all(RetryRow, 'SELECT message_id, doc FROM webhook_retries')) {
@@ -508,51 +420,38 @@ async function runRetries(
       host.sql.exec('DELETE FROM webhook_retries WHERE message_id = ?', row.message_id);
       continue;
     }
-    const messageId = await messageIdFor(eventId, retry.seq, subscription.id, Date.parse(entry.at));
-    const attempt = retry.attempts + 1;
-    const result = await sendWebhook(subscription, messageId, message.body, nowMs);
-    const responseStatus = result.status;
+    const attempt: Attempt = {
+      subscription,
+      messageId: await messageIdFor(eventId, retry.seq, subscription.id, Date.parse(entry.at)),
+      type: message.type,
+      eventId,
+      seq: retry.seq,
+      attempt: retry.attempts + 1,
+    };
+    const result = await sendWebhook(subscription, attempt.messageId, message.body, nowMs);
     if (result.kind === 'delivered') {
       host.sql.exec('DELETE FROM webhook_retries WHERE message_id = ?', row.message_id);
-      deliveries.push(
-        delivery(subscription, messageId, message.type, eventId, retry.seq, attempt, 'succeeded', nowMs, responseStatus),
-      );
+      deliveries.push(delivery(attempt, 'succeeded', nowMs, result.status));
       continue;
     }
-    const nextAt = nextWebhookAttemptAt(retry.firstAttemptAt, attempt);
+    const nextAt = nextWebhookAttemptAt(retry.firstAttemptAt, attempt.attempt);
     if (nextAt === undefined || nowMs - Date.parse(entry.at) > MAX_MESSAGE_AGE_MS) {
       host.sql.exec('DELETE FROM webhook_retries WHERE message_id = ?', row.message_id);
-      deliveries.push(
-        delivery(subscription, messageId, message.type, eventId, retry.seq, attempt, 'failed', nowMs, responseStatus),
-      );
+      deliveries.push(delivery(attempt, 'failed', nowMs, result.status));
       continue;
     }
-    saveRetry(host, row.message_id, { ...retry, attempts: attempt, nextAt });
-    deliveries.push(
-      delivery(subscription, messageId, message.type, eventId, retry.seq, attempt, 'pending', nowMs, responseStatus, nextAt),
-    );
+    saveRetry(host, row.message_id, { ...retry, attempts: attempt.attempt, nextAt });
+    deliveries.push(delivery(attempt, 'pending', nowMs, result.status, nextAt));
   }
   memory.retryNextAt = loadRetryNextAt(host);
 }
 
-/** What the tests read: the cursors as stored, and the retries waiting. */
-export function outboxState(host: Pick<AlarmHost, 'sql'>): {
-  readonly cursors: readonly { readonly endpointId: string; readonly deliveredSeq: number; readonly failing?: Failing }[];
-  readonly retries: readonly RetryDoc[];
-} {
-  return {
-    cursors: host.sql
-      .all(CursorRow, 'SELECT endpoint_id, delivered_seq, doc FROM webhook_cursors')
-      .map((row) => ({
-        endpointId: row.endpoint_id,
-        deliveredSeq: row.delivered_seq,
-        ...(row.doc.failing === undefined ? {} : { failing: row.doc.failing }),
-      })),
-    retries: host.sql.all(RetryRow, 'SELECT message_id, doc FROM webhook_retries').map((row) => row.doc),
-  };
+/** The per-message retries waiting (tests). */
+export function pendingRetries(host: Pick<AlarmHost, 'sql'>): readonly RetryDoc[] {
+  return host.sql.all(RetryRow, 'SELECT message_id, doc FROM webhook_retries').map((row) => row.doc);
 }
 
-/** Forgets the room's in-memory outbox state (tests: as if the room had been evicted). */
-export function forgetOutbox(room: RoomState): void {
+/** Forgets the room's in-memory webhook state (tests: as an eviction would). */
+export function forgetWebhooks(room: RoomState): void {
   memories.delete(room);
 }

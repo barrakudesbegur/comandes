@@ -172,7 +172,7 @@ export async function seededNight(options: { readonly counted?: boolean } = {}) 
   );
   const [beerProduct, sandwichProduct, waterProduct] = products;
   if (beerProduct === undefined || sandwichProduct === undefined || waterProduct === undefined)
-    throw new Error('No products');
+    {throw new Error('No products');}
   const item = async (product: typeof beerProduct, stationId: string) => {
     const entry = await addEntry(owner, event.id, { productId: product.id, stationId });
     return { entryId: entry.id, productId: product.id, variantId: product.variantIds[0] ?? '' };
