@@ -5,6 +5,8 @@ import { EventId } from '@comandes/contract';
 import type { EventId as EventIdValue } from '@comandes/domain';
 
 import { useLiveConnection } from '@/api';
+// W6: Stripe Terminal for the whole event (warm-up at launch; the charge sheet is on several screens).
+import { TapToPayProvider } from '@/features/selling/tap-to-pay/TapToPayProvider';
 import { EventProvider } from '@/shell/event-context';
 
 /**
@@ -18,13 +20,15 @@ export default function EventLayout(): ReactNode {
   return (
     <EventProvider eventId={parsed.data}>
       <LiveEvent eventId={parsed.data} />
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="index" />
-        <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
-        <Stack.Screen name="bar" options={{ animation: 'fade' }} />
-        <Stack.Screen name="manage" />
-        <Stack.Screen name="metrics" />
-      </Stack>
+      <TapToPayProvider eventId={parsed.data}>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+          <Stack.Screen name="bar" options={{ animation: 'fade' }} />
+          <Stack.Screen name="manage" />
+          <Stack.Screen name="metrics" />
+        </Stack>
+      </TapToPayProvider>
     </EventProvider>
   );
 }

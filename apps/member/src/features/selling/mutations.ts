@@ -1,4 +1,356 @@
 /**
- * The selling feature's mutations (W6). Define each with `defineMutation` from `@/api` (ARCHITECTURE.md › Data),
- * here, so it's registered at startup: src/features/mutations.ts imports this file.
+ * The selling feature's mutations (ARCHITECTURE.md › Data), registered at startup through src/features/mutations.ts.
+ * Every one is optimistic where that's safe, carries its Idempotency-Key in its persisted variables, and names the
+ * acting member it was tapped for (shared devices), so a change queued offline keeps who did it.
+ *
+ * A charge's target is an order, or a sale whose order goes with it (charge/sale.ts): each call on a sale sends the
+ * order first with the sale's own key, which creates it once and replays it after.
  */
+import type { QueryClient } from '@tanstack/react-query';
+
+import {
+  cents,
+  parseId,
+  reserveStock,
+  type Cents,
+  type EventId,
+  type GiveAwayReason,
+  type MemberId,
+  type OrderId,
+  type PaymentId,
+} from '@comandes/domain';
+
+import {
+  defineMutation,
+  keys,
+  optimisticUpdate,
+  takeSnapshot,
+  upsertOrder,
+  type ApiError,
+  type Menu,
+  type Order,
+} from '@/api';
+import { t } from '@/strings';
+
+import { applyGiveAway, applyPayment, applyPendingPayment, giveAwayLines } from './charge/order-patch.ts';
+import type { SaleOrder } from './charge/sale.ts';
+import { sellingApi } from './data/source.ts';
+
+export type ChargeTarget =
+  | { readonly kind: 'order'; readonly eventId: EventId; readonly orderId: OrderId }
+  | { readonly kind: 'sale'; readonly sale: SaleOrder };
+
+type Payment = Order['payments'][number];
+
+interface Acting {
+  /** Shared devices: the member picked when this was tapped. */
+  readonly actingMember?: MemberId;
+}
+
+function callOptions(idempotencyKey: string, input: Acting): { idempotencyKey: string; actingMember?: MemberId } {
+  return input.actingMember === undefined ? { idempotencyKey } : { idempotencyKey, actingMember: input.actingMember };
+}
+
+export function targetEventId(target: ChargeTarget): EventId {
+  return target.kind === 'order' ? target.eventId : target.sale.eventId;
+}
+
+/** The order to pay: the one given, or the sale's, created now or replayed. */
+async function ensureOrder(target: ChargeTarget, input: Acting): Promise<{ orderId: OrderId; created?: Order }> {
+  if (target.kind === 'order') return { orderId: target.orderId };
+  const { sale } = target;
+  const { order } = await sellingApi().orders.create(
+    { params: { eventId: sale.eventId }, body: sale.body },
+    callOptions(sale.orderKey, input),
+  );
+  return { orderId: order.id, created: order };
+}
+
+/** The sale's limited entries count down at once («Queden 8» → «Queden 7»); a failure puts them back. */
+async function reserveOptimistically(client: QueryClient, sale: SaleOrder) {
+  return optimisticUpdate<Menu>(client, keys.event.menu(sale.eventId), (menu) => {
+    if (menu === undefined) return menu;
+    const requests = sale.body.lines.flatMap((line) => {
+      const menuEntryId = line.kind === 'menuEntry' ? parseId('menuEntry', line.menuEntryId) : undefined;
+      return menuEntryId === undefined || line.kind !== 'menuEntry' ? [] : [{ menuEntryId, quantity: line.quantity }];
+    });
+    const reserved = reserveStock((id) => menu.entries.find((entry) => entry.id === id)?.availability, requests);
+    if (!reserved.ok) return menu;
+    const after = new Map(reserved.value.map((change) => [change.menuEntryId, change.after]));
+    return {
+      ...menu,
+      entries: menu.entries.map((entry) => {
+        const availability = after.get(entry.id);
+        return availability === undefined ? entry : { ...entry, availability };
+      }),
+    };
+  });
+}
+
+/** Patches a cached order (its detail and the open list) the way the server will. */
+async function patchOrder(client: QueryClient, eventId: EventId, orderId: OrderId, patch: (order: Order) => Order) {
+  const detail = keys.orders.detail(eventId, orderId);
+  const open = keys.orders.open(eventId);
+  await Promise.all([client.cancelQueries({ queryKey: detail }), client.cancelQueries({ queryKey: open })]);
+  const snapshot = takeSnapshot(client, detail, open);
+  client.setQueryData<Order>(detail, (order) => (order === undefined ? order : patch(order)));
+  client.setQueryData<Order[]>(open, (orders) => orders?.map((order) => (order.id === orderId ? patch(order) : order)));
+  return snapshot;
+}
+
+function orderProblemMessage(error: ApiError): string | undefined {
+  const problem = error.problem;
+  if (problem?.code === 'soldOut') return t.errors.soldOut(problem.remaining);
+  return undefined;
+}
+
+// «Cobrar després», and an «Invitació» on a sale ------------------------------------------------------------------
+
+export interface PlaceOrderInput extends Acting {
+  readonly sale: SaleOrder;
+  /** The first time this sale is sent: count its stock down at once. */
+  readonly reserve: boolean;
+}
+
+export const placeOrder = defineMutation({
+  key: ['selling', 'placeOrder'],
+  // The order's key is the sale's, not this call's: every send of the sale is the same request (charge/sale.ts).
+  run: async (input: PlaceOrderInput) =>
+    (
+      await sellingApi().orders.create(
+        { params: { eventId: input.sale.eventId }, body: input.sale.body },
+        callOptions(input.sale.orderKey, input),
+      )
+    ).order,
+  optimistic: (client, input) =>
+    input.reserve ? reserveOptimistically(client, input.sale) : Promise.resolve(undefined),
+  onSuccess: (client, order) => {
+    upsertOrder(client, order);
+  },
+  errorMessage: (error) => orderProblemMessage(error) ?? null,
+});
+
+// Cash and the datàfon: they succeed at once, so they're optimistic ----------------------------------------------
+
+export type ImmediatePayment =
+  | { readonly method: 'cash'; readonly amountCents: Cents; readonly tenderedCents?: Cents }
+  | { readonly method: 'externalTerminal'; readonly amountCents: Cents };
+
+export interface TakePaymentInput extends Acting {
+  readonly target: ChargeTarget;
+  readonly payment: ImmediatePayment;
+  readonly reserve: boolean;
+}
+
+export interface TakePaymentResult {
+  readonly orderId: OrderId;
+  readonly created: Order | undefined;
+  readonly payment: Payment;
+  readonly change:
+    | {
+        readonly changeCents: Cents;
+        readonly pieces: readonly {
+          readonly valueCents: Cents;
+          readonly kind: 'note' | 'coin';
+          readonly count: number;
+        }[];
+      }
+    | undefined;
+}
+
+export const takePayment = defineMutation({
+  key: ['selling', 'takePayment'],
+  run: async (input: TakePaymentInput, { idempotencyKey }): Promise<TakePaymentResult> => {
+    const { orderId, created } = await ensureOrder(input.target, input);
+    const eventId = targetEventId(input.target);
+    const result = await sellingApi().payments.create(
+      { params: { eventId, orderId }, body: input.payment },
+      callOptions(idempotencyKey, input),
+    );
+    return { orderId, created, payment: result.payment, change: result.change };
+  },
+  optimistic: (client, input) => {
+    const { target } = input;
+    if (target.kind === 'order') {
+      return patchOrder(client, target.eventId, target.orderId, (order) =>
+        applyPayment(order, input.payment.amountCents),
+      );
+    }
+    return input.reserve ? reserveOptimistically(client, target.sale) : Promise.resolve(undefined);
+  },
+  onSuccess: (client, result, input) => {
+    if (result.created !== undefined) {
+      upsertOrder(client, applyPayment(result.created, input.payment.amountCents, result.payment));
+    }
+  },
+  invalidate: (input) => {
+    const target = input.target;
+    return target.kind === 'order' ? [keys.orders.detail(target.eventId, target.orderId)] : [];
+  },
+  errorMessage: (error) => orderProblemMessage(error) ?? null,
+});
+
+// «Invitació» on an order: every line given away -------------------------------------------------------------------
+
+export interface GiveAwayOrderInput extends Acting {
+  readonly eventId: EventId;
+  readonly orderId: OrderId;
+  readonly reason: GiveAwayReason;
+  readonly note?: string;
+  /** Who it's recorded for, for the optimistic mark (the server records it from the session). */
+  readonly memberId: MemberId;
+  readonly at: string;
+}
+
+export const giveAwayOrder = defineMutation({
+  key: ['selling', 'giveAwayOrder'],
+  run: async (input: GiveAwayOrderInput, { idempotencyKey }) => {
+    const params = { eventId: input.eventId, orderId: input.orderId };
+    let order = await sellingApi().orders.get({ params });
+    const body =
+      input.note === undefined || input.note.trim() === ''
+        ? { reason: input.reason }
+        : { reason: input.reason, note: input.note.trim() };
+    // One call per line, each guarded by the version the last one returned; each line has its own key, derived
+    // from this call's, so a retry after a drop replays the lines already given away.
+    for (const [index, line] of giveAwayLines(order).entries()) {
+      const result = await sellingApi().orders.giveAwayLine(
+        { params: { ...params, lineId: line.id }, body },
+        { ...callOptions(`${idempotencyKey}.${String(index)}`, input), ifMatch: order },
+      );
+      order = result.order;
+    }
+    return order;
+  },
+  optimistic: (client, input) =>
+    patchOrder(client, input.eventId, input.orderId, (order) =>
+      applyGiveAway(order, {
+        reason: input.reason,
+        memberId: input.memberId,
+        at: input.at,
+        ...(input.note === undefined ? {} : { note: input.note }),
+      }),
+    ),
+  onSuccess: (client, order) => {
+    upsertOrder(client, order);
+  },
+});
+
+// Tap to Pay: no optimism, honest pending states --------------------------------------------------------------------
+
+export interface StartCardPaymentInput extends Acting {
+  readonly target: ChargeTarget;
+  readonly amountCents: Cents;
+}
+
+export interface StartCardPaymentResult {
+  readonly orderId: OrderId;
+  readonly created: Order | undefined;
+  readonly payment: Payment;
+  readonly clientSecret: string;
+}
+
+export const startCardPayment = defineMutation({
+  key: ['selling', 'startCardPayment'],
+  run: async (input: StartCardPaymentInput, { idempotencyKey }): Promise<StartCardPaymentResult> => {
+    const { orderId, created } = await ensureOrder(input.target, input);
+    const eventId = targetEventId(input.target);
+    const result = await sellingApi().payments.create(
+      { params: { eventId, orderId }, body: { method: 'tapToPay', amountCents: input.amountCents } },
+      callOptions(idempotencyKey, input),
+    );
+    const clientSecret = result.terminal?.clientSecret;
+    if (clientSecret === undefined) throw new Error('A Tap to Pay payment came back without its client secret');
+    return { orderId, created, payment: result.payment, clientSecret };
+  },
+  onSuccess: (client, result, input) => {
+    if (result.created !== undefined) {
+      upsertOrder(client, applyPendingPayment(result.created, result.payment));
+      return;
+    }
+    const eventId = targetEventId(input.target);
+    client.setQueryData<Order>(keys.orders.detail(eventId, result.orderId), (order) =>
+      order === undefined ? order : applyPendingPayment(order, result.payment),
+    );
+  },
+  // The Tap to Pay panel says what went wrong itself.
+  errorMessage: () => null,
+  retries: 1,
+});
+
+export interface CancelCardPaymentInput extends Acting {
+  readonly eventId: EventId;
+  readonly orderId: OrderId;
+  readonly paymentId: PaymentId;
+}
+
+/** A Tap to Pay the customer walked away from: the pending payment goes, so nothing stays half-charged. */
+export const cancelCardPayment = defineMutation({
+  key: ['selling', 'cancelCardPayment'],
+  run: (input: CancelCardPaymentInput, { idempotencyKey }) =>
+    sellingApi().payments.cancel(
+      { params: { eventId: input.eventId, orderId: input.orderId, paymentId: input.paymentId } },
+      callOptions(idempotencyKey, input),
+    ),
+  onSuccess: (client, order) => {
+    upsertOrder(client, order);
+  },
+  errorMessage: () => null,
+  scope: null,
+});
+
+/**
+ * The card was charged on this phone (the Terminal SDK said so): the order counts it as paid until the server's
+ * webhook update arrives on the socket. A cache patch, not a request.
+ */
+export function noteCardPaid(client: QueryClient, eventId: EventId, orderId: OrderId, paymentId: PaymentId): void {
+  const settle = (order: Order): Order => {
+    const payment = order.payments.find((candidate) => candidate.id === paymentId);
+    if (payment?.status !== 'pending') return order;
+    const settled = applyPayment(order, payment.amountCents);
+    return {
+      ...settled,
+      payments: order.payments.map((candidate) =>
+        candidate.id === paymentId ? { ...candidate, status: 'succeeded' } : candidate,
+      ),
+      money: { ...settled.money, pendingCents: cents(Math.max(0, order.money.pendingCents - payment.amountCents)) },
+    };
+  };
+  client.setQueryData<Order>(keys.orders.detail(eventId, orderId), (order) =>
+    order === undefined ? order : settle(order),
+  );
+  client.setQueryData<Order[]>(keys.orders.open(eventId), (orders) =>
+    orders?.map((order) => (order.id === orderId ? settle(order) : order)),
+  );
+}
+
+// «QR per pagar» ------------------------------------------------------------------------------------------------------
+
+export interface IssuePayLinkInput extends Acting {
+  readonly target: ChargeTarget;
+}
+
+export interface IssuePayLinkResult {
+  readonly orderId: OrderId;
+  readonly created: Order | undefined;
+  readonly url: string;
+  readonly expiresAt: string;
+}
+
+export const issuePayLink = defineMutation({
+  key: ['selling', 'issuePayLink'],
+  run: async (input: IssuePayLinkInput, { idempotencyKey }): Promise<IssuePayLinkResult> => {
+    const { orderId, created } = await ensureOrder(input.target, input);
+    const eventId = targetEventId(input.target);
+    const link = await sellingApi().orders.createPayLink(
+      { params: { eventId, orderId } },
+      callOptions(idempotencyKey, input),
+    );
+    return { orderId, created, url: link.url, expiresAt: link.expiresAt };
+  },
+  onSuccess: (client, result) => {
+    if (result.created !== undefined) upsertOrder(client, result.created);
+  },
+  errorMessage: () => null,
+  retries: 1,
+});

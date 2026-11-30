@@ -1,0 +1,387 @@
+import {
+  calculateChange,
+  cents,
+  formatEur,
+  minCents,
+  STRIPE_MINIMUM_CENTS,
+  ZERO_CENTS,
+  type Cents,
+  type ChangePiece,
+  type GiveAwayReason,
+  type PaymentId,
+} from '@comandes/domain';
+
+import { moneyEntryCents, nextMoneyEntry, type KeypadKey } from '@/ui/money-entry';
+
+import { s } from '../strings.ts';
+
+/**
+ * The charge sheet's state machine (screens.md › Charge sheet; Main mockup › CHARGE … DONE). Pure: the sheet
+ * dispatches what the member taps and what the payment layers report, and draws the state. Unit tested in
+ * test/selling-charge.test.ts.
+ *
+ * - `methods`: the amount and the methods, in the spec's order. «Cobrar una part» picks a smaller amount (split).
+ * - `cash`: what the customer hands over (quick notes add up, or the keypad), the change shown big.
+ * - `terminal`: Datàfon, a confirm.
+ * - `tapToPay`: honest phases, from preparing the reader to the card being processed.
+ * - `qr`: the pay QR until the order's balance drops.
+ * - `giveAway`: a reason (a note for «other»).
+ * - `success`: what was taken, the change, and what's still owed (then «Cobrar la resta»).
+ */
+export type ChargeMethod = 'tapToPay' | 'cash' | 'externalTerminal' | 'payLink' | 'giveAway';
+
+/** The methods in the order the spec lists them. */
+export const CHARGE_METHODS: readonly ChargeMethod[] = ['tapToPay', 'cash', 'externalTerminal', 'payLink', 'giveAway'];
+
+export type TapPhase = 'preparing' | 'creating' | 'waiting' | 'processing' | 'failed';
+
+export type ChargeView =
+  | { readonly view: 'methods' }
+  | { readonly view: 'part'; readonly entry: string }
+  | { readonly view: 'cash'; readonly amountCents: Cents; readonly entry: string; readonly tenderedCents: Cents }
+  | { readonly view: 'terminal'; readonly amountCents: Cents }
+  | {
+      readonly view: 'tapToPay';
+      readonly amountCents: Cents;
+      readonly phase: TapPhase;
+      readonly message?: string;
+      readonly paymentId?: PaymentId;
+    }
+  | {
+      readonly view: 'qr';
+      readonly amountCents: Cents;
+      /** The balance when the QR was asked for: when it drops, the customer paid. */
+      readonly startBalanceCents: Cents;
+      readonly phase: 'creating' | 'showing' | 'failed';
+      readonly url?: string;
+      readonly expiresAt?: string;
+    }
+  | { readonly view: 'giveAway'; readonly reason?: GiveAwayReason; readonly note: string }
+  | {
+      readonly view: 'success';
+      readonly method: ChargeMethod;
+      readonly amountCents: Cents;
+      readonly changeCents?: Cents;
+      readonly pieces?: readonly ChangePiece[];
+      /** Still owed after this payment. */
+      readonly leftCents: Cents;
+      /** Taken offline: it goes when the connection comes back. */
+      readonly queued: boolean;
+      readonly reason?: GiveAwayReason;
+    };
+
+export interface ChargeState {
+  readonly screen: ChargeView;
+  /** A part of the balance picked with «Cobrar una part»; without it, the whole balance. */
+  readonly partCents?: Cents;
+}
+
+export const INITIAL_CHARGE: ChargeState = { screen: { view: 'methods' } };
+
+export type ChargeEvent =
+  | { readonly type: 'choose'; readonly method: ChargeMethod }
+  | { readonly type: 'back' }
+  | { readonly type: 'editPart' }
+  | { readonly type: 'partKey'; readonly key: KeypadKey }
+  | { readonly type: 'partConfirm' }
+  | { readonly type: 'wholeBalance' }
+  | { readonly type: 'cashKey'; readonly key: KeypadKey }
+  | { readonly type: 'cashAdd'; readonly cents: Cents }
+  | { readonly type: 'cashExact' }
+  | { readonly type: 'cashClear' }
+  | {
+      readonly type: 'tap';
+      readonly phase: TapPhase;
+      readonly message?: string;
+      readonly paymentId?: PaymentId;
+    }
+  | { readonly type: 'qrIssued'; readonly url: string; readonly expiresAt: string }
+  | { readonly type: 'qrFailed' }
+  | { readonly type: 'giveAwayReason'; readonly reason: GiveAwayReason }
+  | { readonly type: 'giveAwayNote'; readonly note: string }
+  | {
+      readonly type: 'paid';
+      readonly method: ChargeMethod;
+      readonly amountCents: Cents;
+      readonly changeCents?: Cents;
+      readonly pieces?: readonly ChangePiece[];
+      readonly queued?: boolean;
+      readonly reason?: GiveAwayReason;
+    }
+  /** The order's balance as the cache has it now (after a socket update, or an optimistic patch). */
+  | { readonly type: 'balance' }
+  | { readonly type: 'chargeRest' };
+
+export interface ChargeContext {
+  /** What the order (or the sale) still owes now. */
+  readonly balanceCents: Cents;
+}
+
+/** What this payment charges: the part picked, or the whole balance, never more than the balance. */
+export function chargeAmount(state: ChargeState, context: ChargeContext): Cents {
+  return state.partCents === undefined ? context.balanceCents : minCents(state.partCents, context.balanceCents);
+}
+
+/** The keypad text for an amount: 1500 → «15», 1550 → «15,50». */
+export function entryFor(amount: Cents): string {
+  const euros = Math.floor(amount / 100);
+  const rest = amount % 100;
+  return rest === 0 ? String(euros) : `${String(euros)},${String(rest).padStart(2, '0')}`;
+}
+
+/** The most a keypad entry can say (4 euro digits): quick notes stop adding past it. */
+const MAX_TENDER = cents(999_999);
+
+function choose(state: ChargeState, method: ChargeMethod, amount: Cents, context: ChargeContext): ChargeState {
+  switch (method) {
+    case 'cash':
+      return { ...state, screen: { view: 'cash', amountCents: amount, entry: '', tenderedCents: ZERO_CENTS } };
+    case 'externalTerminal':
+      return { ...state, screen: { view: 'terminal', amountCents: amount } };
+    case 'tapToPay':
+      return { ...state, screen: { view: 'tapToPay', amountCents: amount, phase: 'preparing' } };
+    case 'payLink':
+      return {
+        ...state,
+        screen: { view: 'qr', amountCents: amount, startBalanceCents: context.balanceCents, phase: 'creating' },
+      };
+    case 'giveAway':
+      return { ...state, screen: { view: 'giveAway', note: '' } };
+  }
+}
+
+export function chargeReducer(state: ChargeState, event: ChargeEvent, context: ChargeContext): ChargeState {
+  const screen = state.screen;
+  const amount = chargeAmount(state, context);
+  switch (event.type) {
+    case 'choose':
+      return screen.view === 'methods' ? choose(state, event.method, amount, context) : state;
+    case 'back':
+      if (screen.view === 'methods' || screen.view === 'success') return state;
+      if (screen.view === 'tapToPay' && screen.phase === 'processing') return state;
+      return { ...state, screen: { view: 'methods' } };
+    case 'editPart':
+      if (screen.view !== 'methods') return state;
+      return {
+        ...state,
+        screen: { view: 'part', entry: state.partCents === undefined ? '' : entryFor(state.partCents) },
+      };
+    case 'partKey':
+      if (screen.view !== 'part') return state;
+      return { ...state, screen: { view: 'part', entry: nextMoneyEntry(screen.entry, event.key) } };
+    case 'partConfirm': {
+      if (screen.view !== 'part') return state;
+      const part = moneyEntryCents(screen.entry);
+      if (part <= 0 || part > context.balanceCents) return state;
+      const { partCents: _dropped, ...rest } = state;
+      return part === context.balanceCents
+        ? { ...rest, screen: { view: 'methods' } }
+        : { ...rest, partCents: part, screen: { view: 'methods' } };
+    }
+    case 'wholeBalance': {
+      const { partCents: _dropped, ...rest } = state;
+      return { ...rest, screen: screen.view === 'part' ? { view: 'methods' } : screen };
+    }
+    case 'cashKey': {
+      if (screen.view !== 'cash') return state;
+      const entry = nextMoneyEntry(screen.entry, event.key);
+      return { ...state, screen: { ...screen, entry, tenderedCents: moneyEntryCents(entry) } };
+    }
+    case 'cashAdd': {
+      if (screen.view !== 'cash') return state;
+      const tendered = minCents(MAX_TENDER, cents(screen.tenderedCents + event.cents));
+      return { ...state, screen: { ...screen, tenderedCents: tendered, entry: entryFor(tendered) } };
+    }
+    case 'cashExact':
+      if (screen.view !== 'cash') return state;
+      return {
+        ...state,
+        screen: { ...screen, tenderedCents: screen.amountCents, entry: entryFor(screen.amountCents) },
+      };
+    case 'cashClear':
+      if (screen.view !== 'cash') return state;
+      return { ...state, screen: { ...screen, tenderedCents: ZERO_CENTS, entry: '' } };
+    case 'tap': {
+      if (screen.view !== 'tapToPay') return state;
+      const { message: _message, ...kept } = screen;
+      return {
+        ...state,
+        screen: {
+          ...kept,
+          phase: event.phase,
+          ...(event.message === undefined ? {} : { message: event.message }),
+          ...(event.paymentId === undefined ? {} : { paymentId: event.paymentId }),
+        },
+      };
+    }
+    case 'qrIssued':
+      if (screen.view !== 'qr') return state;
+      return { ...state, screen: { ...screen, phase: 'showing', url: event.url, expiresAt: event.expiresAt } };
+    case 'qrFailed':
+      if (screen.view !== 'qr') return state;
+      return { ...state, screen: { ...screen, phase: 'failed' } };
+    case 'giveAwayReason':
+      if (screen.view !== 'giveAway') return state;
+      return { ...state, screen: { ...screen, reason: event.reason } };
+    case 'giveAwayNote':
+      if (screen.view !== 'giveAway') return state;
+      return { ...state, screen: { ...screen, note: event.note } };
+    case 'paid': {
+      if (screen.view === 'success') return state;
+      const left = cents(Math.max(0, context.balanceCents - event.amountCents));
+      const { partCents: _dropped, ...rest } = state;
+      return {
+        ...rest,
+        screen: {
+          view: 'success',
+          method: event.method,
+          amountCents: event.amountCents,
+          ...(event.changeCents === undefined ? {} : { changeCents: event.changeCents }),
+          ...(event.pieces === undefined ? {} : { pieces: event.pieces }),
+          leftCents: event.method === 'giveAway' ? ZERO_CENTS : left,
+          queued: event.queued ?? false,
+          ...(event.reason === undefined ? {} : { reason: event.reason }),
+        },
+      };
+    }
+    case 'balance': {
+      // The customer paid the QR (or a card payment settled) while the sheet was showing it.
+      if (screen.view === 'qr' && context.balanceCents < screen.startBalanceCents) {
+        const paid = cents(screen.startBalanceCents - context.balanceCents);
+        const { partCents: _dropped, ...rest } = state;
+        return {
+          ...rest,
+          screen: {
+            view: 'success',
+            method: 'payLink',
+            amountCents: paid,
+            leftCents: context.balanceCents,
+            queued: false,
+          },
+        };
+      }
+      return state;
+    }
+    case 'chargeRest':
+      if (screen.view !== 'success' || screen.leftCents <= 0) return state;
+      return { screen: { view: 'methods' } };
+  }
+}
+
+// What the cash view shows -------------------------------------------------------------------------------------------
+
+export interface CashSummary {
+  readonly enough: boolean;
+  readonly changeCents: Cents | undefined;
+  readonly pieces: readonly ChangePiece[];
+  readonly missingCents: Cents;
+}
+
+export function cashSummary(screen: Extract<ChargeView, { view: 'cash' }>): CashSummary {
+  const change = calculateChange(screen.amountCents, screen.tenderedCents);
+  const enough = change !== undefined && screen.amountCents > 0;
+  return {
+    enough,
+    changeCents: change?.changeCents,
+    pieces: change?.pieces ?? [],
+    missingCents: cents(Math.max(0, screen.amountCents - screen.tenderedCents)),
+  };
+}
+
+/** The quick buttons: what each adds to what the customer handed over. */
+export const QUICK_NOTES: readonly Cents[] = [cents(500), cents(1000), cents(2000), cents(5000)];
+
+/** «2 × 5,00 €» for the change pills. */
+export function pieceLabel(piece: ChangePiece): string {
+  return s.cash.piece(piece.count, formatEur(piece.valueCents));
+}
+
+// Which methods can be used now ----------------------------------------------------------------------------------------
+
+export type TapToPayAvailability =
+  /** This build, platform, event or device can't: the method isn't shown at all. */
+  | { readonly kind: 'hidden' }
+  /** It can, but not right now (no connection, terms to accept, the reader failing). */
+  | { readonly kind: 'blocked'; readonly hint: string }
+  | { readonly kind: 'ready' }
+  /** Still connecting: picking it waits for the reader. */
+  | { readonly kind: 'warming' };
+
+export interface MethodContext {
+  readonly amountCents: Cents;
+  readonly balanceCents: Cents;
+  readonly paidCents: Cents;
+  readonly online: boolean;
+  /** The event takes card payments (its `stripe` settings are there). */
+  readonly cards: boolean;
+  readonly tapToPay: TapToPayAvailability;
+  /** A sale's order was sent but hasn't come back yet. */
+  readonly orderPending: boolean;
+  /** Methods the caller allows (the bar might leave some out). */
+  readonly allowed?: readonly ChargeMethod[];
+}
+
+export interface MethodState {
+  readonly method: ChargeMethod;
+  readonly shown: boolean;
+  readonly enabled: boolean;
+  readonly hint?: string;
+}
+
+/** Each method in the spec's order, whether it's shown, whether it can be picked now, and why not. */
+export function methodStates(context: MethodContext): readonly MethodState[] {
+  const nothing = context.amountCents <= 0;
+  const belowCardMinimum = context.amountCents < STRIPE_MINIMUM_CENTS;
+  const cardHint = !context.cards
+    ? s.charge.cardsOff
+    : !context.online
+      ? s.charge.needsNetwork
+      : belowCardMinimum
+        ? s.charge.minimum(formatEur(STRIPE_MINIMUM_CENTS))
+        : undefined;
+  return CHARGE_METHODS.map((method): MethodState => {
+    const allowed = context.allowed === undefined || context.allowed.includes(method);
+    if (!allowed) return { method, shown: false, enabled: false };
+    if (nothing) {
+      return {
+        method,
+        shown: method !== 'tapToPay' || context.tapToPay.kind !== 'hidden',
+        enabled: false,
+        hint: s.charge.nothingDue,
+      };
+    }
+    switch (method) {
+      case 'tapToPay': {
+        const tap = context.tapToPay;
+        if (tap.kind === 'hidden' || !context.cards) return { method, shown: false, enabled: false };
+        if (cardHint !== undefined) return { method, shown: true, enabled: false, hint: cardHint };
+        if (tap.kind === 'blocked') return { method, shown: true, enabled: false, hint: tap.hint };
+        return { method, shown: true, enabled: true, ...(tap.kind === 'warming' ? { hint: s.tap.connecting } : {}) };
+      }
+      case 'cash':
+      case 'externalTerminal':
+        return { method, shown: true, enabled: true };
+      case 'payLink':
+        return cardHint === undefined
+          ? { method, shown: true, enabled: true }
+          : { method, shown: true, enabled: false, hint: cardHint };
+      case 'giveAway': {
+        if (context.paidCents > 0) return { method, shown: true, enabled: false, hint: s.charge.alreadyPaid };
+        if (context.orderPending) return { method, shown: true, enabled: false, hint: s.charge.sending };
+        if (context.amountCents < context.balanceCents) {
+          return { method, shown: true, enabled: false, hint: s.charge.giveAwayWhole };
+        }
+        return { method, shown: true, enabled: true };
+      }
+    }
+  });
+}
+
+/** Whether closing now would leave a half-done payment: then the sheet asks first. */
+export function isBusy(screen: ChargeView): boolean {
+  return (
+    (screen.view === 'tapToPay' &&
+      (screen.phase === 'creating' || screen.phase === 'waiting' || screen.phase === 'processing')) ||
+    (screen.view === 'qr' && screen.phase !== 'failed')
+  );
+}

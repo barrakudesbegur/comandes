@@ -8,14 +8,20 @@ import { dark, light } from '@comandes/theme';
  * Build-time switches, read from the environment of `expo start`, `eas build` or the web export:
  * - `EAS_PROJECT_ID`: the EAS project, once it exists. It turns on push tokens and OTA updates. Until then the app
  *   builds and runs without them.
- * - `TAP_TO_PAY=1`: adds Stripe Terminal's config plugin, the Tap to Pay entitlement on iOS and the NFC usage text.
- *   Off by default while Apple's approval is pending; W6 turns it on for the builds that may take payments.
+ * - `TAP_TO_PAY_IOS=1`, `TAP_TO_PAY_ANDROID=1` (or `TAP_TO_PAY=1` for both): Tap to Pay in that platform's build. iOS
+ *   adds the proximity-reader entitlement and the NFC text; Android the NFC permission; either adds Stripe Terminal's
+ *   config plugin. Off by default: the personal Apple account can't sign the entitlement (docs/ops/mobile.md), so
+ *   iPhone builds keep it off until the organization account has Apple's approval. Set them in the EAS environments.
+ *   At runtime the app also asks the API whether Tap to Pay is enabled for this platform and version (W6).
  *
  * The Stripe Terminal SDK is linked into every native build (it's a dependency), so the location and Bluetooth usage
  * texts are always there: App Review rejects a binary that references those APIs without them.
  */
 const projectId = process.env.EAS_PROJECT_ID;
-const tapToPay = process.env.TAP_TO_PAY === '1';
+const tapToPayBoth = process.env.TAP_TO_PAY === '1';
+const tapToPayIos = tapToPayBoth || process.env.TAP_TO_PAY_IOS === '1';
+const tapToPayAndroid = tapToPayBoth || process.env.TAP_TO_PAY_ANDROID === '1';
+const tapToPay = tapToPayIos || tapToPayAndroid;
 
 const BUNDLE_ID = 'org.barrakudesbegur.comandes';
 
@@ -57,10 +63,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       NSBluetoothAlwaysUsageDescription: usage.bluetooth,
       NSBluetoothPeripheralUsageDescription: usage.bluetooth,
       NSLocalNetworkUsageDescription: usage.localNetwork,
-      ...(tapToPay ? { NFCReaderUsageDescription: usage.nfc } : {}),
+      ...(tapToPayIos ? { NFCReaderUsageDescription: usage.nfc } : {}),
       ITSAppUsesNonExemptEncryption: false,
     },
-    ...(tapToPay ? { entitlements: { 'com.apple.developer.proximity-reader.payment.acceptance': true } } : {}),
+    ...(tapToPayIos ? { entitlements: { 'com.apple.developer.proximity-reader.payment.acceptance': true } } : {}),
   },
   android: {
     package: BUNDLE_ID,
@@ -71,7 +77,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
-    permissions: tapToPay ? ['android.permission.NFC'] : [],
+    permissions: tapToPayAndroid ? ['android.permission.NFC'] : [],
   },
   web: {
     output: 'single',
@@ -130,6 +136,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   extra: {
     ...(projectId === undefined ? {} : { eas: { projectId } }),
-    tapToPay,
+    tapToPay: { ios: tapToPayIos, android: tapToPayAndroid },
   },
 });
