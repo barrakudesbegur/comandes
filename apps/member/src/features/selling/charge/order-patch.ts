@@ -5,6 +5,7 @@ import {
   sumCents,
   ZERO_CENTS,
   type Cents,
+  type CollaboratorId,
   type GiveAwayReason,
   type MemberId,
 } from '@comandes/domain';
@@ -57,6 +58,9 @@ export function applyGiveAway(
   giveAway: {
     readonly reason: GiveAwayReason;
     readonly note?: string;
+    readonly collaboratorId?: CollaboratorId;
+    readonly collaboratorName?: string;
+    readonly recipientMemberId?: MemberId;
     readonly memberId: MemberId;
     readonly at: string;
   },
@@ -69,6 +73,9 @@ export function applyGiveAway(
     memberId: giveAway.memberId,
     at: giveAway.at,
     ...(giveAway.note === undefined || giveAway.note.trim() === '' ? {} : { note: giveAway.note.trim() }),
+    ...(giveAway.collaboratorId === undefined ? {} : { collaboratorId: giveAway.collaboratorId }),
+    ...(giveAway.collaboratorName === undefined ? {} : { collaboratorName: giveAway.collaboratorName }),
+    ...(giveAway.recipientMemberId === undefined ? {} : { recipientMemberId: giveAway.recipientMemberId }),
   };
   const amount = sumCents(lines.map((line) => line.totalCents));
   const dueCents = maxCents(ZERO_CENTS, cents(order.money.dueCents - amount));

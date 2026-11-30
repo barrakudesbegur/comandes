@@ -83,7 +83,14 @@ function channelOf(caller: RoomCaller): OrderChannel {
 function lineInputs(input: CreateInput): LineInput[] {
   return input.lines.map((line): LineInput => {
     const giveAway =
-      line.giveAway === undefined ? undefined : { reason: line.giveAway.reason, ...opt('note', line.giveAway.note) };
+      line.giveAway === undefined
+        ? undefined
+        : {
+            reason: line.giveAway.reason,
+            ...opt('note', line.giveAway.note),
+            ...opt('collaboratorId', line.giveAway.collaboratorId),
+            ...opt('recipientMemberId', line.giveAway.recipientMemberId),
+          };
     return line.kind === 'customAmount'
       ? {
           kind: 'customAmount',
@@ -184,6 +191,7 @@ function plan(
     channel,
     defaultVatRate: room.event.defaultVatRate,
     stockItemOf: (id) => room.stockItem(id),
+    collaboratorExists: (id) => room.collaborator(id) !== undefined,
     ...opt('expectedTotalCents', channel === 'customer' ? input.expectedTotalCents : undefined),
   });
   if (!priced.ok) throw fromDomainProblem(priced.error);
@@ -288,6 +296,14 @@ export const create = defineCommand({
               giveAway: {
                 reason: giveAway.reason,
                 ...opt('note', giveAway.note),
+                ...opt('collaboratorId', giveAway.collaboratorId),
+                ...opt(
+                  'collaboratorName',
+                  giveAway.collaboratorId === undefined
+                    ? undefined
+                    : ctx.room.collaborator(giveAway.collaboratorId)?.name,
+                ),
+                ...opt('recipientMemberId', giveAway.recipientMemberId),
                 memberId: member.memberId,
                 at: ctx.now,
               },

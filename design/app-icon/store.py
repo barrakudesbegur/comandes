@@ -39,10 +39,10 @@ LIGHT = icon.LIGHT
 W, H = 1024, 500
 
 # Each app's ground and accent, from the icon's variants: production is grape on the theme's lilac ground,
-# «comandes prova» is orange on the peach of the food cards, so the two listings never look alike.
+# «Comandes prova» is orange on the peach of the food cards, so the two listings never look alike.
 VARIANTS = {
     "production": {
-        "name": "comandes",
+        "name": "Comandes",
         "ground": LIGHT["bg"],
         "accent": LIGHT["primary"],
         "title": LIGHT["primary"],
@@ -51,7 +51,7 @@ VARIANTS = {
         "chip": None,
     },
     "preview": {
-        "name": "comandes",
+        "name": "Comandes",
         "ground": LIGHT["cat-food"],
         "accent": n.ORANGE,
         "title": LIGHT["text"],

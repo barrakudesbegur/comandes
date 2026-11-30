@@ -35,8 +35,8 @@ function themeTokens(): Plugin {
 function manifest(): string {
   return JSON.stringify(
     {
-      name: 'comandes · Barrakudes',
-      short_name: 'comandes',
+      name: 'Comandes · Barrakudes',
+      short_name: 'Comandes',
       lang: 'ca',
       // No start_url: the Home Screen app opens the page it was added from (the event, or the order).
       display: 'standalone',

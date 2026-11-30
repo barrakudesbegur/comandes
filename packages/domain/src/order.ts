@@ -12,6 +12,7 @@ import {
 } from './enums.ts';
 import type {
   ApiClientId,
+  CollaboratorId,
   CustomerId,
   DeviceId,
   EventId,
@@ -41,6 +42,12 @@ export type Handover =
 export interface GiveAway {
   readonly reason: GiveAwayReason;
   readonly note?: string;
+  /** With `collaborator`: who it went to, and their name as it was then. */
+  readonly collaboratorId?: CollaboratorId;
+  readonly collaboratorName?: string;
+  /** With `member`: whose own drink it was, when the member said. */
+  readonly recipientMemberId?: MemberId;
+  /** Who gave it away. */
   readonly memberId: MemberId;
   readonly at: Timestamp;
 }

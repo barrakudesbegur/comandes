@@ -2,6 +2,7 @@ import type { AnyProcedure } from '@orpc/server';
 
 // W2a: orders, payments, cash (./cash, ./orders, ./payments). W2b: menu, stations, venue, metrics.
 import { CASH_PROCEDURES } from './cash/procedures.ts';
+import { COLLABORATOR_PROCEDURES } from './collaborators/procedures.ts';
 import { MENU_PROCEDURES } from './menu/procedures.ts';
 import { REPORT_PROCEDURES } from './metrics/procedures.ts';
 import { ORDER_PROCEDURES } from './orders/procedures.ts';
@@ -27,4 +28,5 @@ export const FEATURE_PROCEDURES: Record<string, Record<string, AnyProcedure>> = 
   stations: STATION_PROCEDURES,
   venue: VENUE_PROCEDURES,
   reports: REPORT_PROCEDURES,
+  collaborators: COLLABORATOR_PROCEDURES,
 };

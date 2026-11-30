@@ -29,6 +29,7 @@ export * from './realtime/streams.ts';
 export * from './realtime/webhooks.ts';
 export * from './registry.ts';
 export * from './resources/admin.ts';
+export * from './resources/collaborator.ts';
 export * from './resources/customer.ts';
 export * from './resources/event.ts';
 export * from './resources/member.ts';

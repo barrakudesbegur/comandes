@@ -56,6 +56,11 @@ export const MIGRATIONS: readonly (readonly string[])[] = [
     // linked to it. One row each, written once per command that moves its count.
     `CREATE TABLE IF NOT EXISTS stock_items (id TEXT PRIMARY KEY, doc TEXT NOT NULL) WITHOUT ROWID`,
   ],
+  [
+    // Collaborators (the DJ, the band, the crew): one row each, written only when a manager changes them. What they
+    // were given is counted from the orders, so a give-away writes no row here.
+    `CREATE TABLE IF NOT EXISTS collaborators (id TEXT PRIMARY KEY, doc TEXT NOT NULL) WITHOUT ROWID`,
+  ],
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

@@ -10,7 +10,7 @@ import { dark, light } from '@comandes/theme';
  * checked here:
  * - `APP_VARIANT`: `development`, `preview` or `production` (the default). Each is its own app on the phone, with its
  *   own name, ids and icon ground, so the three can sit side by side: «Comandes dev» (green), «Comandes prova»
- *   (orange) and «comandes» (grape). eas.json sets it per profile.
+ *   (orange) and «Comandes» (grape). eas.json sets it per profile.
  * - `APPLE_ACCOUNT=personal`: the iPhone build is signed by the personal Apple account, which can't hold the real
  *   bundle id (a bundle id never moves between accounts). Production then uses `….preview` on iOS, keeping its name
  *   and icon. The `production-personal` profile sets it (docs/ops/mobile.md).

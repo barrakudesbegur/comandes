@@ -28,6 +28,7 @@ import {
 import { ManagerNav, NotAllowed, SectionTitle } from './components.tsx';
 import { usingFake } from './data/backend.ts';
 import {
+  collaboratorsQuery,
   eventSettingsQuery,
   menuEntriesQuery,
   organizationQuery,
@@ -39,7 +40,18 @@ import { guardChange, useManagerAccess } from './guard.tsx';
 import { openEvent, reopenEvent, setCustomerOrdering } from './mutations.ts';
 import { m } from './strings.ts';
 
-type Tool = 'menu' | 'stock' | 'stations' | 'map' | 'assign' | 'people' | 'cash' | 'cards' | 'customers' | 'metrics';
+type Tool =
+  | 'menu'
+  | 'stock'
+  | 'collaborators'
+  | 'stations'
+  | 'map'
+  | 'assign'
+  | 'people'
+  | 'cash'
+  | 'cards'
+  | 'customers'
+  | 'metrics';
 
 /** The manager tools (screens.md › Manager tools): the event's state, then one row per tool. */
 export function ManageScreen(): ReactNode {
@@ -63,6 +75,7 @@ function ManageHub(): ReactNode {
   const event = useQuery(eventSettingsQuery(eventId)).data;
   const entries = useQuery(menuEntriesQuery(eventId)).data;
   const stockItems = useQuery(stockItemsQuery(eventId)).data;
+  const collaborators = useQuery(collaboratorsQuery(eventId)).data;
   const map = useQuery(venueMapQuery(eventId)).data;
   const unmatched = useQuery(unmatchedPaymentsQuery(eventId)).data ?? [];
   const organization = useQuery(organizationQuery());
@@ -78,6 +91,9 @@ function ManageHub(): ReactNode {
         return;
       case 'stock':
         router.push({ pathname: '/[eventId]/manage/stock', params });
+        return;
+      case 'collaborators':
+        router.push({ pathname: '/[eventId]/manage/collaborators', params });
         return;
       case 'stations':
         router.push({ pathname: '/[eventId]/manage/stations', params });
@@ -286,6 +302,17 @@ function ManageHub(): ReactNode {
           stockItems === undefined ? undefined : m.stock.hubHint(stockItems.length),
           stockItems?.some((item) => item.remaining === 0) === true ? (
             <Pill label={m.stock.soldOut} tone="warn" />
+          ) : undefined,
+        )}
+        {tool(
+          'collaborators',
+          m.hub.collaborators,
+          'gift',
+          collaborators === undefined ? undefined : m.collaborators.hubHint(collaborators.length),
+          collaborators?.some(
+            (collaborator) => collaborator.allowance !== undefined && collaborator.used > collaborator.allowance,
+          ) === true ? (
+            <Pill label={m.collaborators.overHub} tone="warn" />
           ) : undefined,
         )}
         {tool('stations', m.hub.stations, 'station')}

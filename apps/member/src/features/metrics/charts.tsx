@@ -4,9 +4,9 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 
 import { springs } from '@/motion';
 import { useTheme } from '@/theme';
-import { readAs, Text } from '@/ui';
+import { Pill, readAs, Text } from '@/ui';
 
-import { barWidths, percentLabel, shares } from './format.ts';
+import { barWidths, percentLabel, shares, type CollaboratorFigure } from './format.ts';
 
 /**
  * The metrics' charts (Metrics.dc.html), kept honest and simple: horizontal bars measured from zero on a grey track,
@@ -245,6 +245,32 @@ export function SummaryLine({
       </View>
       <Text variant="amount" size={16} {...(tone === undefined ? {} : { tone })}>
         {value}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * One collaborator in the figures: name and what they do, the units given and how their allowance stands (in the
+ * warning or the bad tone once used up or past it), and the value or the units on the right.
+ */
+export function CollaboratorRow({ figure }: { readonly figure: CollaboratorFigure }): ReactNode {
+  const tone = figure.tone === 'bad' ? 'bad' : figure.tone === 'warn' ? 'warn' : undefined;
+  return (
+    <View {...readAs(figure.aria)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <Text variant="bodyStrong" size={15} numberOfLines={1} style={{ flexShrink: 1 }}>
+            {figure.name}
+          </Text>
+          {figure.kind === undefined ? null : <Pill label={figure.kind} tone="info" />}
+        </View>
+        <Text variant="caption" {...(tone === undefined ? {} : { tone })}>
+          {figure.detail}
+        </Text>
+      </View>
+      <Text variant="amount" size={16}>
+        {figure.value}
       </Text>
     </View>
   );

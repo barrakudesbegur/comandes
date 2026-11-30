@@ -152,6 +152,8 @@ const giveAwayLine = os.orders.giveAwayLine.handler(async ({ context: ctx, input
       ifMatch: versionFromIfMatch(input.headers['if-match']),
       reason: input.body.reason,
       ...opt('note', input.body.note),
+      ...opt('collaboratorId', input.body.collaboratorId),
+      ...opt('recipientMemberId', input.body.recipientMemberId),
     },
     { approvalAction: 'order.giveAwayPaidLine' },
   );

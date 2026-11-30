@@ -22,6 +22,10 @@ export const TAGS = [
     name: 'Stock',
     description: 'Stock items: physical things counted for an event, shared by the entries linked to them.',
   },
+  {
+    name: 'Collaborators',
+    description: 'Who helps make the event happen (the DJ, the band, the crew), and their free drinks.',
+  },
   { name: 'Venue', description: 'Tables, the venue map and assigned tables.' },
   { name: 'Customers', description: 'Anonymous customers and their push subscriptions.' },
   { name: 'Orders', description: 'Placing orders and moving them to handover.' },

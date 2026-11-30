@@ -16,9 +16,12 @@ import {
   reserveStock,
   reserveStockItems,
   withStockAvailability,
+  sameCollaboratorName,
   type Cents,
+  type CollaboratorId,
+  type CollaboratorKind,
   type EventId,
-  type GiveAwayReason,
+  type GiveAwayInput,
   type MemberId,
   type OrderId,
   type PaymentId,
@@ -30,12 +33,15 @@ import {
   keys,
   queryClient,
   takeSnapshot,
+  toApiError,
   upsertOrder,
   type ApiError,
+  type Collaborator,
   type Menu,
   type Order,
   type StockItem,
 } from '@/api';
+import type { QuerySnapshot } from '@/api/mutation-core';
 import { haptics } from '@/platform/haptics';
 import { toast } from '@/ui/toast-store';
 
@@ -125,6 +131,93 @@ async function reserveOptimistically(client: QueryClient, sale: SaleOrder) {
   return snapshot;
 }
 
+// «Invitació» to a collaborator -----------------------------------------------------------------------------------
+
+/**
+ * A collaborator added with a give-away («+ Nou»): created first, once (its own Idempotency-Key), so a give-away
+ * queued offline adds them when it goes. Until then it shows under `localId`.
+ */
+export interface NewCollaborator {
+  readonly localId: CollaboratorId;
+  readonly key: string;
+  readonly name: string;
+  readonly kind: CollaboratorKind;
+}
+
+/** The new collaborator's id: created now, replayed, or the one already on the list with that name. */
+async function ensureCollaborator(eventId: EventId, adding: NewCollaborator, input: Acting): Promise<CollaboratorId> {
+  try {
+    const created = await sellingApi().collaborators.create(
+      { params: { eventId }, body: { name: adding.name, kind: adding.kind } },
+      callOptions(adding.key, input),
+    );
+    return created.id;
+  } catch (error) {
+    const problem = toApiError(error);
+    if (!problem.is('conflict')) throw problem;
+    // Someone added the same name meanwhile: that's who it is.
+    const { items } = await sellingApi().collaborators.list({ params: { eventId } });
+    const found = items.find((candidate) => sameCollaboratorName(candidate.name, adding.name));
+    if (found === undefined) throw problem;
+    return found.id;
+  }
+}
+
+/** A give-away with its new collaborator's real id in place of the local one. */
+function withCollaborator<T extends { readonly collaboratorId?: string }>(
+  giveAway: T,
+  id: CollaboratorId,
+): T & { readonly collaboratorId: CollaboratorId } {
+  return { ...giveAway, collaboratorId: id };
+}
+
+/**
+ * «Queden 3» goes down at once: the collaborator's `used` grows by the units given, and a new one shows under its
+ * local id. The server's `collaborator.updated` (or the read after) settles it.
+ */
+async function countForCollaborator(
+  client: QueryClient,
+  eventId: EventId,
+  giveAway: GiveAwayInput,
+  units: number,
+  adding: NewCollaborator | undefined,
+) {
+  const key = keys.event.collaborators(eventId);
+  await client.cancelQueries({ queryKey: key });
+  const snapshot = takeSnapshot(client, key);
+  const now = new Date().toISOString();
+  client.setQueryData<Collaborator[]>(key, (items) => {
+    const list = items ?? [];
+    if (adding !== undefined) {
+      const local: Collaborator = {
+        id: adding.localId,
+        name: adding.name,
+        kind: adding.kind,
+        used: units,
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+      return [...list, local].sort((a, b) => a.name.localeCompare(b.name, 'ca'));
+    }
+    return list.map((item) => (item.id === giveAway.collaboratorId ? { ...item, used: item.used + units } : item));
+  });
+  return snapshot;
+}
+
+/** One snapshot of several, so a rollback puts every part back. */
+function joinSnapshots(...snapshots: readonly (QuerySnapshot | undefined)[]): QuerySnapshot {
+  return { entries: snapshots.flatMap((snapshot) => snapshot?.entries ?? []) };
+}
+
+/** The units a sale gives away (every line, when it's an «Invitació»). */
+function givenUnits(sale: SaleOrder): number {
+  return sale.body.lines.reduce(
+    (total, line) => total + (line.giveAway === undefined ? 0 : line.kind === 'menuEntry' ? line.quantity : 1),
+    0,
+  );
+}
+
 /** Patches a cached order (its detail and the open list) the way the server will. */
 async function patchOrder(client: QueryClient, eventId: EventId, orderId: OrderId, patch: (order: Order) => Order) {
   const detail = keys.orders.detail(eventId, orderId);
@@ -163,6 +256,23 @@ export interface PlaceOrderInput extends Acting {
   readonly sale: SaleOrder;
   /** The first time this sale is sent: count its stock down at once. */
   readonly reserve: boolean;
+  /** An «Invitació» to a collaborator added right then («+ Nou»): created first, and named in every line. */
+  readonly newCollaborator?: NewCollaborator;
+  /** An «Invitació» to a collaborator: what to count against their allowance on screen. */
+  readonly giveAway?: GiveAwayInput;
+}
+
+/** The sale's order body, with the new collaborator's real id once it exists. */
+async function saleBody(input: PlaceOrderInput): Promise<SaleOrder['body']> {
+  const { sale, newCollaborator } = input;
+  if (newCollaborator === undefined) return sale.body;
+  const id = await ensureCollaborator(sale.eventId, newCollaborator, input);
+  return {
+    ...sale.body,
+    lines: sale.body.lines.map((line) =>
+      line.giveAway === undefined ? line : { ...line, giveAway: withCollaborator(line.giveAway, id) },
+    ),
+  };
 }
 
 export const placeOrder = defineMutation({
@@ -171,15 +281,27 @@ export const placeOrder = defineMutation({
   run: async (input: PlaceOrderInput) =>
     (
       await sellingApi().orders.create(
-        { params: { eventId: input.sale.eventId }, body: input.sale.body },
+        { params: { eventId: input.sale.eventId }, body: await saleBody(input) },
         callOptions(input.sale.orderKey, input),
       )
     ).order,
-  optimistic: (client, input) =>
-    input.reserve ? reserveOptimistically(client, input.sale) : Promise.resolve(undefined),
+  optimistic: async (client, input) => {
+    const reserved = input.reserve ? await reserveOptimistically(client, input.sale) : undefined;
+    if (input.giveAway?.reason !== 'collaborator') return reserved;
+    const counted = await countForCollaborator(
+      client,
+      input.sale.eventId,
+      input.giveAway,
+      givenUnits(input.sale),
+      input.newCollaborator,
+    );
+    return joinSnapshots(reserved, counted);
+  },
   onSuccess: (client, order) => {
     upsertOrder(client, order);
   },
+  invalidate: (input) =>
+    input.giveAway?.reason === 'collaborator' ? [keys.event.collaborators(input.sale.eventId)] : [],
   errorMessage: (error, input) => orderProblem(error, input.sale.eventId),
 });
 
@@ -248,8 +370,12 @@ export const takePayment = defineMutation({
 export interface GiveAwayOrderInput extends Acting {
   readonly eventId: EventId;
   readonly orderId: OrderId;
-  readonly reason: GiveAwayReason;
-  readonly note?: string;
+  /** «A qui?»: the reason, and the collaborator or member it went to. */
+  readonly giveAway: GiveAwayInput;
+  /** A collaborator added right then («+ Nou»): created first. */
+  readonly newCollaborator?: NewCollaborator;
+  /** Their name, for the optimistic mark. */
+  readonly collaboratorName?: string;
   /** Who it's recorded for, for the optimistic mark (the server records it from the session). */
   readonly memberId: MemberId;
   readonly at: string;
@@ -259,11 +385,11 @@ export const giveAwayOrder = defineMutation({
   key: ['selling', 'giveAwayOrder'],
   run: async (input: GiveAwayOrderInput, { idempotencyKey }) => {
     const params = { eventId: input.eventId, orderId: input.orderId };
-    let order = await sellingApi().orders.get({ params });
     const body =
-      input.note === undefined || input.note.trim() === ''
-        ? { reason: input.reason }
-        : { reason: input.reason, note: input.note.trim() };
+      input.newCollaborator === undefined
+        ? input.giveAway
+        : withCollaborator(input.giveAway, await ensureCollaborator(input.eventId, input.newCollaborator, input));
+    let order = await sellingApi().orders.get({ params });
     // One call per line, each guarded by the version the last one returned; each line has its own key, derived
     // from this call's, so a retry after a drop replays the lines already given away.
     for (const [index, line] of giveAwayLines(order).entries()) {
@@ -275,18 +401,26 @@ export const giveAwayOrder = defineMutation({
     }
     return order;
   },
-  optimistic: (client, input) =>
-    patchOrder(client, input.eventId, input.orderId, (order) =>
+  optimistic: async (client, input) => {
+    const cached = client.getQueryData<Order>(keys.orders.detail(input.eventId, input.orderId));
+    const units = cached === undefined ? 0 : giveAwayLines(cached).reduce((total, line) => total + line.quantity, 0);
+    const patched = await patchOrder(client, input.eventId, input.orderId, (order) =>
       applyGiveAway(order, {
-        reason: input.reason,
+        ...input.giveAway,
+        ...(input.newCollaborator === undefined ? {} : { collaboratorId: input.newCollaborator.localId }),
+        ...(input.collaboratorName === undefined ? {} : { collaboratorName: input.collaboratorName }),
         memberId: input.memberId,
         at: input.at,
-        ...(input.note === undefined ? {} : { note: input.note }),
       }),
-    ),
+    );
+    if (input.giveAway.reason !== 'collaborator') return patched;
+    const counted = await countForCollaborator(client, input.eventId, input.giveAway, units, input.newCollaborator);
+    return joinSnapshots(patched, counted);
+  },
   onSuccess: (client, order) => {
     upsertOrder(client, order);
   },
+  invalidate: (input) => (input.giveAway.reason === 'collaborator' ? [keys.event.collaborators(input.eventId)] : []),
 });
 
 // Tap to Pay: no optimism, honest pending states --------------------------------------------------------------------

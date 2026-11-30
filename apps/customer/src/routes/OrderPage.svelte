@@ -251,7 +251,7 @@
             <ol class="help card" transition:slide={{ duration: reduced ? 0 : 200 }}>
               <li>Toca <strong>Compartir</strong> <Icon name="share" size={16} stroke={2.4} /> a sota.</li>
               <li>Tria <strong>Afegir a la pantalla d'inici</strong>.</li>
-              <li>Obre comandes des de la pantalla d'inici i toca <strong>Avisa'm</strong>.</li>
+              <li>Obre Comandes des de la pantalla d'inici i toca <strong>Avisa'm</strong>.</li>
             </ol>
           {/if}
         {/if}

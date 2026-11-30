@@ -14,6 +14,7 @@ export * from './api-clients.ts';
 export * from './audit.ts';
 export type * from './brand.ts';
 export * from './cash-box.ts';
+export * from './collaborators.ts';
 export * from './catalog.ts';
 export * from './change.ts';
 export * from './customers.ts';

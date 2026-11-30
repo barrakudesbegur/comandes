@@ -8,11 +8,12 @@ import {
   Menu as MenuSchema,
   Order as OrderSchema,
   StockItem as StockItemSchema,
+  Collaborator as CollaboratorSchema,
 } from '@comandes/contract';
 
 import { ApiError } from './errors.ts';
 import { noteUnreadableOrder } from './outdated.ts';
-import type { Event, MemberSocketMessage, Menu, Order, StockItem } from './types.ts';
+import type { Collaborator, Event, MemberSocketMessage, Menu, Order, StockItem } from './types.ts';
 
 /**
  * The member app reads the API strictly (decided with the lead, 30 Nov). `@comandes/client` returns `Lenient<…>`
@@ -138,6 +139,7 @@ export type StrictSocketMessage =
       readonly menu: Menu | undefined;
       readonly orders: readonly Order[];
       readonly stockItems: readonly StockItem[] | undefined;
+      readonly collaborators: readonly Collaborator[] | undefined;
     }
   /** An order changed into something this version can't read: drop it from the caches (it's noted as unreadable). */
   | { readonly kind: 'unreadableOrder'; readonly seq: number; readonly orderId: string }
@@ -145,10 +147,11 @@ export type StrictSocketMessage =
   | {
       readonly kind: 'skip';
       readonly seq: number | undefined;
-      readonly refetch: 'menu' | 'event' | 'stockItems' | undefined;
+      readonly refetch: 'menu' | 'event' | 'stockItems' | 'collaborators' | undefined;
     };
 
 const StockItemList = z.array(StockItemSchema);
+const CollaboratorList = z.array(CollaboratorSchema);
 
 function seqOf(value: Readonly<Record<string, unknown>>): number | undefined {
   const seq = value['seq'];
@@ -166,6 +169,8 @@ export function strictSocketMessage(raw: unknown): StrictSocketMessage {
       const menu = MenuSchema.safeParse(raw['menu']);
       // Only items that parse: one this version can't read is left out, and the screen reads the list again.
       const stockItems = raw['stockItems'] === undefined ? undefined : StockItemList.safeParse(raw['stockItems']);
+      const collaborators =
+        raw['collaborators'] === undefined ? undefined : CollaboratorList.safeParse(raw['collaborators']);
       const orders: Order[] = [];
       for (const order of Array.isArray(raw['orders']) ? raw['orders'] : []) {
         const one = OrderSchema.safeParse(order);
@@ -180,6 +185,7 @@ export function strictSocketMessage(raw: unknown): StrictSocketMessage {
         menu: menu.success ? menu.data : undefined,
         orders,
         stockItems: stockItems?.success === true ? stockItems.data : undefined,
+        collaborators: collaborators?.success === true ? collaborators.data : undefined,
       };
     }
     case 'order.upserted': {
@@ -194,6 +200,9 @@ export function strictSocketMessage(raw: unknown): StrictSocketMessage {
       return { kind: 'skip', seq, refetch: 'event' };
     case 'stock_item.updated':
       return { kind: 'skip', seq, refetch: 'stockItems' };
+    case 'collaborator.updated':
+    case 'collaborator.removed':
+      return { kind: 'skip', seq, refetch: 'collaborators' };
     default:
       return { kind: 'skip', seq, refetch: undefined };
   }

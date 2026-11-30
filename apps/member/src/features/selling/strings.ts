@@ -3,7 +3,13 @@
  * (CLAUDE.md › UI). Generic words (Tancar, Continuar…) stay in src/strings.ts. Words follow GLOSSARY.md: «comanda»,
  * «lliurament», «invitació» for a give-away, «datàfon» for the external card terminal.
  */
-import { formatEur, type Cents } from '@comandes/domain';
+import {
+  formatEur,
+  type Cents,
+  type CollaboratorKind,
+  type GiveAwayReason,
+  type GiveAwayRecipient,
+} from '@comandes/domain';
 
 import { onlyRemaining, remaining } from '@/strings';
 
@@ -208,18 +214,61 @@ export const s = {
   },
 
   giveAway: {
-    title: 'Per què és una invitació?',
+    title: 'A qui?',
+    /** The «A qui?» chips. */
+    to: {
+      collaborator: 'Col·laborador',
+      member: 'Membre',
+      customer: 'Client',
+      other: 'Altres',
+    } satisfies Record<GiveAwayRecipient, string>,
+    toHint: {
+      collaborator: 'DJ, grup, muntatge…',
+      member: 'La seva beguda',
+      customer: 'Un error, una espera',
+      other: 'Amb una nota',
+    } satisfies Record<GiveAwayRecipient, string>,
+    /** Every reason, the earlier ones too, for «Fet!» and lists. */
     reasons: {
-      member: 'Membre de Barrakudes',
+      collaborator: 'Col·laborador',
+      member: 'Membre',
+      customer: 'Client',
+      other: 'Altres',
       prize: 'Premi',
       invitation: 'Cortesia',
-      other: 'Una altra (amb nota)',
-    },
+    } satisfies Record<GiveAwayReason, string>,
+    kinds: {
+      dj: 'DJ',
+      band: 'Grup',
+      crew: 'Muntatge',
+      townHall: 'Ajuntament',
+      other: 'Altres',
+    } satisfies Record<CollaboratorKind, string>,
+    whichCollaborator: 'Quin col·laborador?',
+    whichMember: 'De qui és?',
+    none: 'Encara no hi ha cap col·laborador.',
+    add: 'Nou',
+    addA11y: 'Afegir un col·laborador',
+    name: 'Nom',
+    namePlaceholder: 'DJ Pau',
+    nameKnown: (name: string) => `Ja és a la llista: ${name}`,
+    kind: 'Què fa?',
+    unlimited: 'Sense límit',
+    left: remaining,
+    usedUp: 'Esgotades',
+    over: (n: number) => `${String(n)} de més`,
+    alreadyUsedUp: (name: string, n: number) => `${name} ja ha gastat les ${String(n)}. Pots invitar igualment.`,
+    goesOver: (name: string, n: number) => `Amb aquesta, ${name} en té ${String(n)} de més. Pots invitar igualment.`,
+    me: (name: string) => `${name} (jo)`,
+    memberDetail: (name: string) => `Membre: ${name}`,
     note: 'Nota',
+    noteOptional: 'Nota (si vols)',
     notePlaceholder: 'Per què?',
+    customerPlaceholder: 'Ha esperat molt',
     confirm: 'Invitar',
     needsNote: 'Escriu el motiu',
-    detail: (reason: string) => `Motiu: ${reason} · no compta com a cobrament`,
+    detail: (to: string) => `A: ${to} · no compta com a cobrament`,
+    picked: (what: string) => `Triat: ${what}`,
   },
 
   tap: {

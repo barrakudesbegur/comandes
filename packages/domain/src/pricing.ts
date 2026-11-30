@@ -1,5 +1,15 @@
+import { giveAwayIssue } from './collaborators.ts';
 import type { GiveAwayReason, OrderChannel } from './enums.ts';
-import type { MenuEntryId, OptionGroupId, OptionId, ProductId, StationId, VariantId } from './ids.ts';
+import type {
+  CollaboratorId,
+  MemberId,
+  MenuEntryId,
+  OptionGroupId,
+  OptionId,
+  ProductId,
+  StationId,
+  VariantId,
+} from './ids.ts';
 import { resolveIllustration } from './illustration.ts';
 import { type Illustration, isOnSale, type MenuEntry, showsVariants } from './menu.ts';
 import { type Cents, cents, multiplyCents, sumCents } from './money.ts';
@@ -31,6 +41,10 @@ export interface GiveAwayInput {
   readonly reason: GiveAwayReason;
   /** Required when the reason is `other`. */
   readonly note?: string;
+  /** Required with `collaborator`, and only then (collaborators.ts › giveAwayIssue). */
+  readonly collaboratorId?: CollaboratorId;
+  /** Only with `member`: whose own drink it is. */
+  readonly recipientMemberId?: MemberId;
 }
 
 export interface MenuEntryLineInput {
@@ -99,6 +113,8 @@ export type LineSnapshot = MenuEntryLineSnapshot | CustomAmountLineSnapshot;
 export interface PricingContext {
   readonly channel: OrderChannel;
   readonly defaultVatRate: VatRate;
+  /** Whether the event has this collaborator. Left out, a give-away's collaborator isn't looked up. */
+  readonly collaboratorExists?: (id: CollaboratorId) => boolean;
 }
 
 function selectionProblem(
@@ -109,7 +125,10 @@ function selectionProblem(
   return { code: 'invalidSelection', issue, lineIndex, ...extra };
 }
 
-/** Give-aways are for members, and the reason `other` needs a note. */
+/**
+ * Give-aways are for members, the reason `other` needs a note, and `collaborator` needs one of the event's
+ * collaborators (collaborators.ts › giveAwayIssue).
+ */
 function checkGiveAway(
   giveAway: GiveAwayInput | undefined,
   context: PricingContext & { readonly lineIndex: number },
@@ -117,10 +136,8 @@ function checkGiveAway(
 ): DomainProblem | undefined {
   if (giveAway === undefined) return undefined;
   if (context.channel !== 'member') return selectionProblem('giveAwayNotAllowed', context.lineIndex, extra);
-  if (giveAway.reason === 'other' && (giveAway.note?.trim() ?? '') === '') {
-    return selectionProblem('giveAwayNoteRequired', context.lineIndex, extra);
-  }
-  return undefined;
+  const issue = giveAwayIssue(giveAway, context.collaboratorExists);
+  return issue === undefined ? undefined : selectionProblem(issue, context.lineIndex, extra);
 }
 
 /**

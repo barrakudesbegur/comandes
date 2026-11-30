@@ -14,6 +14,7 @@ import {
 import { moneyEntryCents, nextMoneyEntry, type KeypadKey } from '@/ui/money-entry';
 
 import { s } from '../strings.ts';
+import { EMPTY_GIVE_AWAY, giveAwayReducer, type GiveAwayDraft, type GiveAwayEvent } from './give-away.ts';
 
 /**
  * The charge sheet's state machine (screens.md › Charge sheet; Main mockup › CHARGE … DONE). Pure: the sheet
@@ -25,7 +26,7 @@ import { s } from '../strings.ts';
  * - `terminal`: Datàfon, a confirm.
  * - `tapToPay`: honest phases, from preparing the reader to the card being processed.
  * - `qr`: the pay QR until the order's balance drops.
- * - `giveAway`: a reason (a note for «other»).
+ * - `giveAway`: «A qui?» (give-away.ts): a collaborator, a member, a customer, or a note.
  * - `success`: what was taken, the change, and what's still owed (then «Cobrar la resta»).
  */
 export type ChargeMethod = 'tapToPay' | 'cash' | 'externalTerminal' | 'payLink' | 'giveAway';
@@ -56,7 +57,7 @@ export type ChargeView =
       readonly url?: string;
       readonly expiresAt?: string;
     }
-  | { readonly view: 'giveAway'; readonly reason?: GiveAwayReason; readonly note: string }
+  | ({ readonly view: 'giveAway' } & GiveAwayDraft)
   | {
       readonly view: 'success';
       readonly method: ChargeMethod;
@@ -68,6 +69,8 @@ export type ChargeView =
       /** Taken offline: it goes when the connection comes back. */
       readonly queued: boolean;
       readonly reason?: GiveAwayReason;
+      /** A give-away's «A qui?»: «DJ Pau», «Membre: Laia», «Client». */
+      readonly givenTo?: string;
     };
 
 export interface ChargeState {
@@ -97,8 +100,7 @@ export type ChargeEvent =
     }
   | { readonly type: 'qrIssued'; readonly url: string; readonly expiresAt: string }
   | { readonly type: 'qrFailed' }
-  | { readonly type: 'giveAwayReason'; readonly reason: GiveAwayReason }
-  | { readonly type: 'giveAwayNote'; readonly note: string }
+  | GiveAwayEvent
   | {
       readonly type: 'paid';
       readonly method: ChargeMethod;
@@ -107,6 +109,7 @@ export type ChargeEvent =
       readonly pieces?: readonly ChangePiece[];
       readonly queued?: boolean;
       readonly reason?: GiveAwayReason;
+      readonly givenTo?: string;
     }
   /** The order's balance as the cache has it now (after a socket update, or an optimistic patch). */
   | { readonly type: 'balance' }
@@ -146,7 +149,7 @@ function choose(state: ChargeState, method: ChargeMethod, amount: Cents, context
         screen: { view: 'qr', amountCents: amount, startBalanceCents: context.balanceCents, phase: 'creating' },
       };
     case 'giveAway':
-      return { ...state, screen: { view: 'giveAway', note: '' } };
+      return { ...state, screen: { view: 'giveAway', ...EMPTY_GIVE_AWAY } };
   }
 }
 
@@ -220,12 +223,17 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent, context: C
     case 'qrFailed':
       if (screen.view !== 'qr') return state;
       return { ...state, screen: { ...screen, phase: 'failed' } };
-    case 'giveAwayReason':
+    case 'giveAwayTo':
+    case 'giveAwayCollaborator':
+    case 'giveAwayAdd':
+    case 'giveAwayAddName':
+    case 'giveAwayAddKind':
+    case 'giveAwayMember':
+    case 'giveAwayNote': {
       if (screen.view !== 'giveAway') return state;
-      return { ...state, screen: { ...screen, reason: event.reason } };
-    case 'giveAwayNote':
-      if (screen.view !== 'giveAway') return state;
-      return { ...state, screen: { ...screen, note: event.note } };
+      const { view: _view, ...draft } = screen;
+      return { ...state, screen: { view: 'giveAway', ...giveAwayReducer(draft, event) } };
+    }
     case 'paid': {
       if (screen.view === 'success') return state;
       const left = cents(Math.max(0, context.balanceCents - event.amountCents));
@@ -241,6 +249,7 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent, context: C
           leftCents: event.method === 'giveAway' ? ZERO_CENTS : left,
           queued: event.queued ?? false,
           ...(event.reason === undefined ? {} : { reason: event.reason }),
+          ...(event.givenTo === undefined ? {} : { givenTo: event.givenTo }),
         },
       };
     }

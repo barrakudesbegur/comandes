@@ -28,8 +28,16 @@ import {
   Text,
 } from '@/ui';
 
-import { BarList, Figure, SplitBar, SummaryLine } from './charts.tsx';
-import { clockTime, formatDuration, largestFirst, methodLabel, percentLabel, shares } from './format.ts';
+import { BarList, CollaboratorRow, Figure, SplitBar, SummaryLine } from './charts.tsx';
+import {
+  clockTime,
+  collaboratorFigures,
+  formatDuration,
+  largestFirst,
+  methodLabel,
+  percentLabel,
+  shares,
+} from './format.ts';
 import { ReportLinks } from './links.tsx';
 import { ReportView } from './ReportView.tsx';
 import { ms } from './strings.ts';
@@ -147,6 +155,9 @@ function Live({ manager }: { readonly manager: boolean }): ReactNode {
       {income === undefined ? null : <Income income={income} />}
       <Orders metrics={metrics} />
       <TopEntries metrics={metrics} entries={entries} />
+      {metrics.giveAways === undefined ? null : (
+        <GiveAways giveAways={metrics.giveAways} withMoney={income !== undefined} />
+      )}
       <LimitedStock metrics={metrics} entries={entries} />
       <Channels metrics={metrics} />
     </Animated.View>
@@ -297,6 +308,52 @@ function TopEntries({
             leading: stickerFor(entries, row.menuEntryId, row.name),
           }))}
         />
+      )}
+    </Card>
+  );
+}
+
+/**
+ * Give-aways, by who they went to («A qui?») and by collaborator: units for everyone, their value at menu price for
+ * managers (the API leaves it out for the rest, and «Veure com a membre» hides it).
+ */
+function GiveAways({
+  giveAways,
+  withMoney,
+}: {
+  readonly giveAways: NonNullable<Metrics['giveAways']>;
+  readonly withMoney: boolean;
+}): ReactNode {
+  const { colors } = useTheme();
+  const collaborators = collaboratorFigures(giveAways.byCollaborator, withMoney);
+  return (
+    <Card padding={16} style={{ gap: 14 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+        <Text variant="h" size={18} accessibilityRole="header">
+          {ms.giveAwaysTitle}
+        </Text>
+        <Text variant="sub">· {ms.giveAwaysToWhom}</Text>
+      </View>
+      {giveAways.byReason.length === 0 ? (
+        <Text variant="sub">{ms.noGiveAways}</Text>
+      ) : (
+        <BarList
+          rows={giveAways.byReason.map((row) => ({
+            key: row.reason,
+            label: ms.report.giveAwayReasons[row.reason],
+            value: row.quantity,
+            valueLabel: String(row.quantity),
+            ...(withMoney && row.valueCents !== undefined ? { aside: formatEur(row.valueCents) } : {}),
+          }))}
+        />
+      )}
+      {collaborators.length === 0 ? null : (
+        <View style={{ gap: 4, paddingTop: 10, borderTopWidth: 2, borderColor: colors.line, borderStyle: 'dashed' }}>
+          <Text variant="label">{ms.byCollaborator}</Text>
+          {collaborators.map((figure) => (
+            <CollaboratorRow key={figure.key} figure={figure} />
+          ))}
+        </View>
       )}
     </Card>
   );

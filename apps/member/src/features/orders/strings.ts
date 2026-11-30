@@ -156,6 +156,8 @@ export const s = {
 
   giveAwayReasons: {
     member: 'Membre',
+    collaborator: 'Col·laborador',
+    customer: 'Client',
     prize: 'Premi',
     invitation: 'Cortesia',
     other: 'Una altra',

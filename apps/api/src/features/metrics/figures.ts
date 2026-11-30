@@ -3,7 +3,10 @@ import type { z } from 'zod';
 import type { Metrics, Report } from '@comandes/contract';
 import {
   cents,
+  collaboratorUsage,
   GIVE_AWAY_REASONS,
+  GIVE_AWAY_RECIPIENTS,
+  type GiveAwayReason,
   type MemberId,
   type MenuEntryId,
   PAYMENT_METHODS,
@@ -138,6 +141,61 @@ function giveAwayValue(sales: readonly OrderDoc[]): number {
   return total;
 }
 
+/** Reasons in the order «A qui?» shows them, then the earlier ones. */
+const REASON_ORDER: readonly GiveAwayReason[] = [
+  ...GIVE_AWAY_RECIPIENTS,
+  ...GIVE_AWAY_REASONS.filter((reason) => !(GIVE_AWAY_RECIPIENTS as readonly GiveAwayReason[]).includes(reason)),
+];
+
+interface GiveAwayTally {
+  readonly byReason: { readonly reason: GiveAwayReason; readonly quantity: number; readonly valueCents: number }[];
+  readonly byCollaborator: CollaboratorRow[];
+}
+
+type CollaboratorRow = ReportView['giveAwaysByCollaborator'] extends readonly (infer R)[] | undefined ? R : never;
+
+/**
+ * Give-aways by who they went to (units and value), and per collaborator: every collaborator on the list, given
+ * something or not, plus any given something who has left it, most given first.
+ */
+function tallyGiveAways(room: RoomState, sales: readonly OrderDoc[]): GiveAwayTally {
+  const reasons = new Map<GiveAwayReason, { quantity: number; valueCents: number }>();
+  const names = new Map<string, string>();
+  for (const doc of sales) {
+    for (const line of activeLines(doc)) {
+      if (line.giveAway === undefined) continue;
+      const row = reasons.get(line.giveAway.reason) ?? { quantity: 0, valueCents: 0 };
+      row.quantity += line.quantity;
+      row.valueCents += line.totalCents;
+      reasons.set(line.giveAway.reason, row);
+      const { collaboratorId, collaboratorName } = line.giveAway;
+      if (collaboratorId !== undefined && collaboratorName !== undefined) names.set(collaboratorId, collaboratorName);
+    }
+  }
+  const usage = collaboratorUsage(sales);
+  const listed = room.collaborators();
+  const ids = new Set([...listed.keys(), ...usage.keys()]);
+  const byCollaborator = [...ids].map((id): CollaboratorRow => {
+    const doc = listed.get(id);
+    const used = usage.get(id);
+    return {
+      collaboratorId: id,
+      name: doc?.name ?? names.get(id) ?? id,
+      ...(doc === undefined ? {} : { kind: doc.kind }),
+      ...(doc?.allowance === undefined ? {} : { allowance: doc.allowance }),
+      quantity: used?.units ?? 0,
+      valueCents: used?.valueCents ?? cents(0),
+    };
+  });
+  return {
+    byReason: REASON_ORDER.flatMap((reason) => {
+      const row = reasons.get(reason);
+      return row === undefined ? [] : [{ reason, ...row }];
+    }),
+    byCollaborator: sortedByCount(byCollaborator),
+  };
+}
+
 // Live metrics ----------------------------------------------------------------------------------------------------------
 
 export const TOP_ENTRIES = 10;
@@ -173,6 +231,7 @@ export function liveMetrics(room: RoomState, now: string, withMoney: boolean): M
     .sort((a, b) => thenByName(a.remaining - b.remaining, a.entry.name, b.entry.name))
     .map(({ entry, remaining }) => ({ menuEntryId: entry.id, name: entry.name, remaining }));
 
+  const given = tallyGiveAways(room, sales);
   const metrics: MetricsView = {
     at: now,
     orders: {
@@ -188,6 +247,16 @@ export function liveMetrics(room: RoomState, now: string, withMoney: boolean): M
     },
     topEntries,
     limitedStock,
+    giveAways: {
+      byReason: given.byReason.map((row) => ({
+        reason: row.reason,
+        quantity: row.quantity,
+        ...(withMoney ? { valueCents: cents(row.valueCents) } : {}),
+      })),
+      byCollaborator: given.byCollaborator.map(({ valueCents, ...row }) =>
+        withMoney && valueCents !== undefined ? { ...row, valueCents } : row,
+      ),
+    },
   };
   if (!withMoney) return metrics;
   const money = tallyMoney(all);
@@ -239,17 +308,11 @@ export function eventReport(room: RoomState, now: string): ReportView {
     return row;
   };
   const byStation = new Map<StationId, { orders: number; units: number; grossCents: number }>();
-  const giveAways = new Map<string, { quantity: number; valueCents: number }>();
+  const given = tallyGiveAways(room, sales);
   for (const doc of sales) {
     if (doc.placedBy !== undefined) memberRow(doc.placedBy.memberId).orders += 1;
     const stationsOfOrder = new Set<StationId>();
     for (const line of activeLines(doc)) {
-      if (line.giveAway !== undefined) {
-        const row = giveAways.get(line.giveAway.reason) ?? { quantity: 0, valueCents: 0 };
-        row.quantity += line.quantity;
-        row.valueCents += line.totalCents;
-        giveAways.set(line.giveAway.reason, row);
-      }
       if (line.kind !== 'menuEntry') continue;
       stationsOfOrder.add(line.stationId);
       const row = byStation.get(line.stationId) ?? { orders: 0, units: 0, grossCents: 0 };
@@ -347,10 +410,12 @@ export function eventReport(room: RoomState, now: string): ReportView {
         ? {}
         : { countedCents: box.count.countedCents, differenceCents: box.count.differenceCents }),
     })),
-    giveAways: GIVE_AWAY_REASONS.flatMap((reason) => {
-      const row = giveAways.get(reason);
-      return row === undefined ? [] : [{ reason, quantity: row.quantity, valueCents: cents(row.valueCents) }];
-    }),
+    giveAways: given.byReason.map((row) => ({
+      reason: row.reason,
+      quantity: row.quantity,
+      valueCents: cents(row.valueCents),
+    })),
+    giveAwaysByCollaborator: given.byCollaborator,
     refunds: REFUND_REASONS.flatMap((reason) => {
       const row = refunds.get(reason);
       return row === undefined ? [] : [{ reason, count: row.count, amountCents: cents(row.amountCents) }];
@@ -388,6 +453,14 @@ function refundedByLine(doc: OrderDoc): Map<string, number> {
   return result;
 }
 
+/** A give-away's collaborator for the detail rows: their name now, or as it was given if they've left the list. */
+function collaboratorOf(room: RoomState, giveAway: NonNullable<Line['giveAway']>) {
+  const { collaboratorId } = giveAway;
+  if (collaboratorId === undefined) return {};
+  const name = room.collaborator(collaboratorId)?.name ?? giveAway.collaboratorName;
+  return { collaboratorId, ...(name === undefined ? {} : { collaboratorName: name }) };
+}
+
 function lineRow(doc: OrderDoc, line: Line, room: RoomState, refunded: ReadonlyMap<string, number>): ReportLine {
   const methods = [
     ...new Set(doc.payments.filter((payment) => payment.status === 'succeeded').map((payment) => payment.method)),
@@ -412,6 +485,10 @@ function lineRow(doc: OrderDoc, line: Line, room: RoomState, refunded: ReadonlyM
           giveAway: {
             reason: line.giveAway.reason,
             ...(line.giveAway.note === undefined ? {} : { note: line.giveAway.note }),
+            ...collaboratorOf(room, line.giveAway),
+            ...(line.giveAway.recipientMemberId === undefined
+              ? {}
+              : { recipientMemberId: line.giveAway.recipientMemberId }),
             memberId: line.giveAway.memberId,
           },
         }),

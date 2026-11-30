@@ -34,7 +34,8 @@ export type EditKind = 'remove' | 'giveAway' | 'cancel';
 type Choice = RemovalChoice | GiveAwayReason | CancelChoice;
 
 const REMOVE_CHOICES: readonly RemovalChoice[] = ['idCheckFailed', 'cancelled', 'mistake', 'other'];
-const GIVE_AWAY_CHOICES: readonly GiveAwayReason[] = ['member', 'prize', 'invitation', 'other'];
+// «A qui?» for one line; a collaborator's drink goes through the charge sheet's «Invitació», which lists them.
+const GIVE_AWAY_CHOICES: readonly GiveAwayReason[] = ['customer', 'member', 'other'];
 const CANCEL_CHOICES: readonly CancelChoice[] = ['customer', 'duplicate', 'other'];
 
 const isRemovalChoice = (value: Choice): value is RemovalChoice => REMOVE_CHOICES.some((c) => c === value);

@@ -30,6 +30,15 @@ What each EventRoom command writes to SQLite, counted with the cursors' own `row
 
 A stock change never rewrites the entries linked to the item: their `soldOut` and «Queden N» are worked out when shown. Customers get `menu.entry_updated` (in the same log row) only when what an entry shows changed: sold out, back, or its count once 5 or fewer are left.
 
+### Collaborators
+
+| Command | Rows written | Notes |
+|---|---|---|
+| `collaborators.create` | 3 | collaborator + log + idempotency (required) |
+| `collaborators.update` | 2, or 0 for the same values | collaborator + log |
+| `collaborators.delete` | 2 | only one nothing was given to |
+| `orders.create` / `giveAwayLine` with a give-away to a collaborator | the same as without ✓ | what each collaborator was given is counted from the orders in memory; members get `collaborator.updated` in the order's log row |
+
 No precomputed counters: a counter row would cost a write on every order change, while adding up a night's ~400 orders in memory costs nothing.
 
 A night's estimate for W2b: the menu set up beforehand (~40 entries × 3), then quina's PATCHes during the event. With about 30 rounds × 2 card entries × (unavailable, then available at the new price) ≈ 120 PATCHes, that's about 300 rows. Repeats cost nothing.

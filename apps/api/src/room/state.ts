@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   Category,
+  Collaborator,
   CustomerOrdering,
   Event,
   EventStatus as EventStatusSchema,
@@ -11,6 +12,7 @@ import {
   StockItem,
 } from '@comandes/contract';
 import {
+  type CollaboratorId,
   type EventId,
   type EventStatus,
   type MenuEntryId,
@@ -45,6 +47,9 @@ export type EventDoc = z.output<typeof EventDoc>;
 export type CategoryDoc = z.output<typeof Category>;
 export type MenuEntryDoc = z.output<typeof MenuEntry>;
 export type StockItemDoc = z.output<typeof StockItem>;
+/** A collaborator as the room stores it: what they were given (`used`) is counted from the orders when shown. */
+export const StoredCollaborator = Collaborator.omit({ used: true });
+export type CollaboratorDoc = z.output<typeof StoredCollaborator>;
 /**
  * A station as the room stores it. `prepares` came later: a station stored before it prepares, as every station did
  * then.
@@ -75,6 +80,7 @@ export class RoomState {
   #categories: Map<string, CategoryDoc> | undefined;
   #stations: Map<StationId, StationDoc> | undefined;
   #stockItems: Map<StockItemId, StockItemDoc> | undefined;
+  #collaborators: Map<CollaboratorId, CollaboratorDoc> | undefined;
   readonly #memos = new Map<string, unknown>();
 
   readonly sql: RoomSql;
@@ -117,6 +123,7 @@ export class RoomState {
     this.#categories = undefined;
     this.#stations = undefined;
     this.#stockItems = undefined;
+    this.#collaborators = undefined;
     this.#memos.clear();
   }
 
@@ -250,6 +257,34 @@ export class RoomState {
       JSON.stringify(item),
     );
     this.stockItems().set(item.id, item);
+  }
+
+  // Collaborators --------------------------------------------------------------------------------------------------
+
+  collaborators(): Map<CollaboratorId, CollaboratorDoc> {
+    if (this.#collaborators === undefined) {
+      const rows = this.sql.all(z.object({ doc: docColumn(StoredCollaborator) }), 'SELECT doc FROM collaborators');
+      this.#collaborators = new Map(rows.map((row) => [row.doc.id, row.doc]));
+    }
+    return this.#collaborators;
+  }
+
+  collaborator(id: CollaboratorId): CollaboratorDoc | undefined {
+    return this.collaborators().get(id);
+  }
+
+  putCollaborator(collaborator: CollaboratorDoc): void {
+    this.sql.exec(
+      'INSERT INTO collaborators (id, doc) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET doc = excluded.doc',
+      collaborator.id,
+      JSON.stringify(collaborator),
+    );
+    this.collaborators().set(collaborator.id, collaborator);
+  }
+
+  removeCollaborator(id: CollaboratorId): void {
+    this.sql.exec('DELETE FROM collaborators WHERE id = ?', id);
+    this.collaborators().delete(id);
   }
 
   // Stations -------------------------------------------------------------------------------------------------------

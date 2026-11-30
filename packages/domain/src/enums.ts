@@ -99,7 +99,12 @@ export type PaymentChoice = (typeof PAYMENT_CHOICES)[number];
 export const LINE_KINDS = ['menuEntry', 'customAmount'] as const;
 export type LineKind = (typeof LINE_KINDS)[number];
 
-export const GIVE_AWAY_REASONS = ['member', 'prize', 'invitation', 'other'] as const;
+/**
+ * Why a line is given away. The charge sheet's «A qui?» offers `collaborator` (with the event's collaborator),
+ * `member` (a member's own drink), `customer` (a compensation: a mistake, a wait) and `other` (with a note);
+ * `prize` and `invitation` («Cortesia») are the earlier reasons, still accepted. See collaborators.ts.
+ */
+export const GIVE_AWAY_REASONS = ['member', 'prize', 'invitation', 'other', 'collaborator', 'customer'] as const;
 export type GiveAwayReason = (typeof GIVE_AWAY_REASONS)[number];
 
 export const LINE_REMOVAL_REASONS = ['idCheckFailed', 'cancelled', 'other'] as const;

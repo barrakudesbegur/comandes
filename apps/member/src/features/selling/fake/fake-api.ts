@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 import { createComandesClient } from '@comandes/client';
 import {
+  CollaboratorInput,
   EventId as EventIdSchema,
   GiveAwayInput,
   Order as OrderSchema,
@@ -129,6 +130,7 @@ function venueMap(): unknown {
 function broadcast(target: FakeRoom, orderId: OrderId | undefined): void {
   queryClient.setQueryData(keys.event.menu(target.eventId), target.menu);
   queryClient.setQueryData(keys.event.stockItems(target.eventId), [...target.stockItems]);
+  queryClient.setQueryData(keys.event.collaborators(target.eventId), target.collaborators);
   if (orderId !== undefined) upsertOrder(queryClient, target.view(orderId));
 }
 
@@ -147,6 +149,21 @@ function route(method: string, path: string, init: RequestInit, headers: Headers
   if (method === 'GET' && resource === 'menu' && id === undefined) return json({ status: 200, body: here.menu });
   if (method === 'GET' && resource === 'tables') return json({ status: 200, body: here.tables });
   if (method === 'GET' && resource === 'stock-items') return json({ status: 200, body: { items: here.stockItems } });
+  if (method === 'GET' && resource === 'collaborators') {
+    return json({ status: 200, body: { items: here.collaborators } });
+  }
+  if (method === 'GET' && resource === 'roster') {
+    return json({
+      status: 200,
+      body: { members: [{ id: fakeMemberId, shortName: 'Tu', name: 'Tu', manager: true, hasPin: true }] },
+    });
+  }
+  if (method === 'POST' && resource === 'collaborators' && id === undefined) {
+    const body = CollaboratorInput.parse(readBody(init));
+    const reply = here.idempotent(key, () => here.createCollaborator(body));
+    broadcast(here, undefined);
+    return json(reply);
+  }
   if (method === 'GET' && resource === 'venue-map') return json({ status: 200, body: venueMap() }, { etag: '"1"' });
   if (method === 'GET' && resource === 'terminal') {
     return json({

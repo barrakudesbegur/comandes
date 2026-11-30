@@ -1,6 +1,6 @@
 # Infrastructure
 
-What exists for comandes in Cloudflare, Stripe and Google, the ids, how to recreate each piece, and what needs the user. Set up on 30 Nov 2026 by the infra workstream (W0c).
+What exists for Comandes in Cloudflare, Stripe and Google, the ids, how to recreate each piece, and what needs the user. Set up on 30 Nov 2026 by the infra workstream (W0c).
 
 No secret, key, token or account id is written here. The Cloudflare account id comes from `npx wrangler whoami`; Stripe's from `stripe get /v1/account`. Resource ids, the Access client id and the team domain are fine to keep here. The secrets are listed in [secrets.md](secrets.md).
 
@@ -70,7 +70,7 @@ On Free, the Durable Object quota (100k SQLite rows written a day) is the whole 
 | List id | `a19172ac-fea3-46f2-a561-9e96501fe82e` |
 | Type | User Emails |
 | Entries | none (empty on purpose) |
-| Description | External members of comandes, who log in with a one-time email code. comandes edits this list when someone is invited or removed. |
+| Description | External members of Comandes, who log in with a one-time email code. Comandes edits this list when someone is invited or removed. |
 
 **The application `comandes`** (Access for SaaS, OIDC)
 
@@ -89,9 +89,9 @@ On Free, the Durable Object quota (100k SQLite rows written a day) is the whole 
 | Redirect URLs | `comandes://auth`, `https://equip-comandes.barrakudesbegur.org/auth`, `https://equip-comandes-staging.barrakudesbegur.org/auth`, `http://localhost:8081/auth` |
 | PKCE | on |
 | Allow PKCE without client secret | on (a public client: the app can't keep a secret) |
-| Client secret | **exists.** Access makes one for every OIDC app and shows it only at creation. It was not copied, and comandes doesn't need it. See Needs the user. |
+| Client secret | **exists.** Access makes one for every OIDC app and shows it only at creation. It was not copied, and Comandes doesn't need it. See Needs the user. |
 | Access token lifetime | 5 minutes (default) |
-| Refresh tokens | off. comandes uses Access only at login, then issues its own sessions (ADR 0005). |
+| Refresh tokens | off. Comandes uses Access only at login, then issues its own sessions (ADR 0005). |
 | Advanced OIDC flows | none (no hybrid, no implicit) |
 | Policies, in order | 1. **Is Barrakudes official email** (the existing reusable policy, id `6d79bfe9-7b90-43dd-b1ad-1e36b7d430c2`, Allow, email domain `barrakudesbegur.org`). 2. **Is in comandes-external list** (new, id `36410d4d-5c63-4c89-868f-8f023c883b63`, Allow, Include: Email list `comandes-external`). Separate Allow policies are ORed. |
 | Login methods | Google and One-time PIN, picked one by one. "Accept all available identity providers" is off, so a provider added later doesn't open this app. |
@@ -102,7 +102,7 @@ The discovery document, checked on 30 Nov, lists `grant_types_supported: ["autho
 **Important for the member app's web build: the token endpoint doesn't do CORS.** A preflight `OPTIONS` to `<issuer>/token` answers 404 with no `Access-Control-*` headers, and the `POST` answers without `Access-Control-Allow-Origin` (checked 30 Nov from `https://equip-comandes.barrakudesbegur.org` and `http://localhost:8081`). So a browser can't exchange the code itself. The fix:
 - the app runs the authorization request with PKCE as planned;
 - it then sends `{ code, codeVerifier, redirectUri }` to `POST /v1/auth/session`;
-- the Worker exchanges the code at the token endpoint (server to server, no CORS), checks the ID token against the JWKS, and issues comandes' sessions.
+- the Worker exchanges the code at the token endpoint (server to server, no CORS), checks the ID token against the JWKS, and issues Comandes' sessions.
 
 Native builds could exchange the code themselves, but one path for every platform is simpler.
 
@@ -120,7 +120,7 @@ Checked with the Stripe CLI (logged in to "Barrakudes de Begur"), in test mode a
 | `card_payments` capability | active | active |
 | Requirements due | none | none |
 | Terminal | a connection token was created fine; one default Terminal configuration exists | the same |
-| Terminal Locations, readers | none yet (comandes creates one Location per event) | none yet |
+| Terminal Locations, readers | none yet (Comandes creates one Location per event) | none yet |
 | Webhook endpoints | none | none |
 
 **Payment-method domains** (ids not recorded: they contain part of the account id)
@@ -133,9 +133,9 @@ Checked with the Stripe CLI (logged in to "Barrakudes de Begur"), in test mode a
 | `quina-dev.barrakudesbegur.org` | enabled; all active | **disabled** |
 | `barrakudesbegur.org` | enabled; Apple Pay **inactive** (the association file isn't served there), the rest active | enabled; all active |
 
-Stripe already shows Apple Pay active on both comandes names, although neither name resolves yet. So Stripe doesn't seem to need Apple's domain-association file on them any more. If Apple Pay doesn't show on a real iPhone once staging is up, serve the file from `/.well-known/apple-developer-merchantid-domain-association` (from `https://stripe.com/files/apple-pay/apple-developer-merchantid-domain-association`) and press "Verify" again in the Dashboard.
+Stripe already shows Apple Pay active on both Comandes names, although neither name resolves yet. So Stripe doesn't seem to need Apple's domain-association file on them any more. If Apple Pay doesn't show on a real iPhone once staging is up, serve the file from `/.well-known/apple-developer-merchantid-domain-association` (from `https://stripe.com/files/apple-pay/apple-developer-merchantid-domain-association`) and press "Verify" again in the Dashboard.
 
-**Payment Method Configuration** for comandes' online PaymentIntents and the customer app's Elements (`STRIPE_PAYMENT_METHOD_CONFIGURATION`, a Worker secret, `STRIPE_PAYMENT_METHOD_CONFIGURATION`). Customers pay by card, Apple Pay or Google Pay only; without it, the Payment Element offered every method the account enables (MB WAY, Bancontact, EPS…). The id isn't secret: `GET /v1/events/{id}` hands it out. The account's "Default" configuration is untouched (quina uses it).
+**Payment Method Configuration** for Comandes' online PaymentIntents and the customer app's Elements (`STRIPE_PAYMENT_METHOD_CONFIGURATION`, a Worker secret, `STRIPE_PAYMENT_METHOD_CONFIGURATION`). Customers pay by card, Apple Pay or Google Pay only; without it, the Payment Element offered every method the account enables (MB WAY, Bancontact, EPS…). The id isn't secret: `GET /v1/events/{id}` hands it out. The account's "Default" configuration is untouched (quina uses it).
 
 | Name | Test mode | Live mode |
 |---|---|---|
@@ -148,7 +148,7 @@ Stripe already shows Apple Pay active on both comandes names, although neither n
 Sources: [iPhone](https://docs.stripe.com/terminal/payments/setup-reader/tap-to-pay?platform=ios), [Android](https://docs.stripe.com/terminal/payments/setup-reader/tap-to-pay?platform=android).
 
 **Both platforms**
-- A Terminal **Location** is required to connect (comandes makes one per event, with the venue's Spanish address).
+- A Terminal **Location** is required to connect (Comandes makes one per event, with the venue's Spanish address).
 - Connection tokens come from the Worker (`POST /v1/terminal/connection-token`).
 - PIN entry is supported. Contactless cards above the regional limit, and some issuers' SCA requests, ask for a PIN. Wallets (Apple Pay, Google Pay) usually don't.
 - One active reader connection per device. Connect in the background at startup, and use automatic reconnection when the app returns to the foreground.
@@ -167,6 +167,19 @@ Sources: [iPhone](https://docs.stripe.com/terminal/payments/setup-reader/tap-to-
 - The `MODIFY_AUDIO_SETTINGS` permission must be in the merged manifest (the SDK declares it), so the payment sounds aren't muted.
 - Implement the update-requirements callback to warn about coming OS, patch or SDK minimums.
 - Issue #1124 (Play-installed builds) still applies: test a Play-installed build early.
+
+#### Is Android Tap to Pay on for this account? (checked 30 Nov 2026)
+
+**Yes, as far as Stripe is concerned. Nothing to enable, nothing to request.**
+
+- Stripe's Tap to Pay page lists **ES under "Availability in (Public preview)"**, and the regional page lists Tap to Pay on Android and on iPhone as readers for ES. Public preview here is a country rollout, not an account gate: the docs name no request form, no waiting list and no support ticket. (A request form exists only for *private* previews, which this isn't.)
+- **No account capability to switch on.** `GET /v1/accounts/<id>` in test mode and in live mode returns the same list (`card_payments` active, charges and payouts enabled, no requirements due, none pending) and has **no `card_present_payments` capability at all**: that one only shows on Connect connected accounts. A standard account takes Terminal payments without it.
+- **No dashboard switch anywhere.** Checked in live mode: Settings › Terminal settings has only "Hardware orders" and "Encryption"; Settings › Account features lists four unrelated flags; Settings › Product previews has one unrelated preview (Global Payouts). Terminal › Overview redirects to a "Sell in person with Stripe" wizard that only picks between ready-made apps and custom software — comandes needs neither, since it calls the API directly.
+- **Terminal configuration:** one default per mode (live `tmc_…MeW`, test `tmc_test_…O7k`), both empty, no Tap to Pay or reader-type fields. No Locations and no readers in either mode.
+- **The flow comandes uses was tried end to end in test mode:** a Location with the Begur address (`country: ES`) was created and deleted again; a connection token scoped to that Location works (also checked on 30 Nov by W0c); and a `card_present` PaymentIntent of 250 cents in EUR with `capture_method: automatic` — exactly what `payments.ts` sends — came back `requires_payment_method`, ready for the SDK to confirm on the device. The rest needs a real phone: emulators are refused, and the **simulated** reader enforces the same device checks.
+- **SDK:** `@stripe/stripe-terminal-react-native` 6.0.0 pulls `com.stripe:stripeterminal-taptopay:6.0.0` (its `taptopay.enabled` is on by default), which is the version the docs ask for.
+- **Still off in the Workers:** `TAP_TO_PAY_PLATFORMS` is `""` in `wrangler.jsonc` for staging and production (only local dev has `android,ios`), so the API answers `notApproved`. Adding `android` there is the one switch left — best done together with the first Play-installed build, so the live-mode test of issue #1124 happens on the real path.
+- **The user's own Android phone is rooted, so it can't be the test phone.** The SDK refuses rooted devices and unlocked bootloaders; that's Stripe's payment-security rule, not a setting. The early live-mode test needs an unrooted phone with the Play-installed build.
 
 ### Google (the reports in Google Sheets)
 
@@ -264,11 +277,11 @@ No sign-in, two-factor, CAPTCHA or terms screen came up during this setup. These
       - Admin console › Apps › Google Workspace › Drive and Docs › Sharing settings: sharing outside the organization allowed, at least to allowlisted domains, with `comandes-reports.iam.gserviceaccount.com` on the list;
       - the shared drive's own settings: "Allow people outside barrakudesbegur.org to access files" on.
    4. The drive's id is the last part of its URL (`https://drive.google.com/drive/folders/<id>`). It goes into `GOOGLE_SHARED_DRIVE_ID`.
-7. **The Access client secret:** not needed, because comandes is a public client with PKCE. If a confidential client is ever wanted (only the Worker exchanges codes, so it could hold one), press **Reset secret** on the app's page, copy it once, and `npx wrangler secret put ACCESS_OIDC_CLIENT_SECRET --env production --cwd apps/api`. That would also need code to send it.
+7. **The Access client secret:** not needed, because Comandes is a public client with PKCE. If a confidential client is ever wanted (only the Worker exchanges codes, so it could hold one), press **Reset secret** on the app's page, copy it once, and `npx wrangler secret put ACCESS_OIDC_CLIENT_SECRET --env production --cwd apps/api`. That would also need code to send it.
 8. **An Expo access token**, only if the Expo project turns on enhanced push security (secrets.md › `EXPO_ACCESS_TOKEN`).
 
 ## Open points for the lead
 
 - **The names in `apps/api/wrangler.jsonc` don't match** what exists: it says `comandes` (production D1), `comandes-files` and `comandes-files-staging`. The real names are `comandes-production`, `comandes-production-files` and `comandes-staging-files` (the snippet above).
-- **Staging and production share the Access app and the `comandes-external` list.** That's fine for logging in, because comandes itself decides who is a member (`POST /v1/auth/session` refuses anyone who isn't). But staging removing an invitation could remove an address that production still needs. Settled on 30 Nov: only production has the `comandes-access-sync` Worker and its binding, so staging never edits the list. If staging needs invitations, add a second list `comandes-external-staging` as a third Allow policy, with a `comandes-access-sync-staging` Worker of its own (secrets.md).
+- **Staging and production share the Access app and the `comandes-external` list.** That's fine for logging in, because Comandes itself decides who is a member (`POST /v1/auth/session` refuses anyone who isn't). But staging removing an invitation could remove an address that production still needs. Settled on 30 Nov: only production has the `comandes-access-sync` Worker and its binding, so staging never edits the list. If staging needs invitations, add a second list `comandes-external-staging` as a third Allow policy, with a `comandes-access-sync-staging` Worker of its own (secrets.md).
 - **Apple Pay and the association file:** see Stripe above. The spec's note that Apple Pay "verifies once the deployed customer app serves Apple's domain-association file" looks outdated, because Stripe already shows it active.

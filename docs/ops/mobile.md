@@ -13,7 +13,7 @@ Run every `eas` command through the root script, which pins eas-cli and runs it 
 | `development` | developers: a dev client that loads JavaScript from Metro | `wrangler dev` on the laptop | `org.barrakudesbegur.comandes.dev`, ad hoc on the personal Apple account | APK, `….dev` | `development` |
 | `development-simulator` | the same, for the iOS Simulator | the same | Simulator build | – | `development` |
 | `preview` | staging tests, 4–17 Dec | staging | `org.barrakudesbegur.comandes.preview`, the personal Apple account, **TestFlight** | APK from the EAS link, `….preview` | `preview` |
-| `preview-play` | staging from Play, for Tap to Pay on Android against Stripe test mode | staging | (not used) | AAB, `….preview`, the «comandes prova» app, **Play internal testing** | `preview` |
+| `preview-play` | staging from Play, for Tap to Pay on Android against Stripe test mode | staging | (not used) | AAB, `….preview`, the «Comandes prova» app, **Play internal testing** | `preview` |
 | `production` | the night, and the 22 Dec rehearsal | production | `org.barrakudesbegur.comandes`, the **organization** Apple account (once it exists), TestFlight | AAB, `org.barrakudesbegur.comandes`, **Play production** | `production` |
 | `production-personal` | iPhones on the night if the organization account isn't ready: production's API, name and icon in the personal account's TestFlight app (`APPLE_ACCOUNT=personal`), Tap to Pay off | production | `org.barrakudesbegur.comandes.preview`, the personal Apple account, TestFlight | (not used) | `production` |
 
@@ -43,9 +43,9 @@ Run every `eas` command through the root script, which pins eas-cli and runs it 
 
   | Variant | Name | iOS and Android id | Icon ground |
   |---|---|---|---|
-  | `development` | comandes dev | `org.barrakudesbegur.comandes.dev` | green |
-  | `preview` | comandes prova | `org.barrakudesbegur.comandes.preview` | orange |
-  | `production` | comandes | `org.barrakudesbegur.comandes` | grape |
+  | `development` | Comandes dev | `org.barrakudesbegur.comandes.dev` | green |
+  | `preview` | Comandes prova | `org.barrakudesbegur.comandes.preview` | orange |
+  | `production` | Comandes | `org.barrakudesbegur.comandes` | grape |
 
   `APPLE_ACCOUNT=personal` (the `production-personal` profile) keeps production's name and icon, but uses `….preview` on iOS. The URL scheme is `comandes` for all of them, because `comandes://auth` is the redirect registered in Access. On Android, with two variants installed, sign-in may ask which app should open the link.
 - **Runtime version policy `fingerprint`**, `expo-updates` installed, and `apps/member/fingerprint.config.cjs`.
@@ -110,8 +110,8 @@ Everything on the personal Apple team `QWUV9H4A3G` (individual):
 
 | What | Id |
 |---|---|
-| Bundle id `org.barrakudesbegur.comandes.preview` («comandes prova», Push Notifications on) | `NVJ36VFZ4Z` |
-| App Store Connect app «comandes prova», Catalan, SKU `comandes-preview`, full access | Apple ID `6841015174` (`ascAppId` in `eas.json`) |
+| Bundle id `org.barrakudesbegur.comandes.preview` («Comandes prova», Push Notifications on) | `NVJ36VFZ4Z` |
+| App Store Connect app «Comandes prova», Catalan, SKU `comandes-preview`, full access | Apple ID `6841015174` (`ascAppId` in `eas.json`) |
 | Distribution certificate, made by EAS through the API key | serial `7FBB50C97F1A0B7AEB203E7EB098363E`, expires 30 Nov 2027 |
 | App Store provisioning profile, made by EAS | `5942LR6RUV`, expires 30 Nov 2027 |
 | APNs key «comandes APNs», Sandbox & Production, team scoped, on EAS for the app | Key ID `VDYG8U4D2F` |
@@ -124,7 +124,7 @@ Everything on the personal Apple team `QWUV9H4A3G` (individual):
 - **No `--what-to-test`:** on our Expo plan EAS refuses the changelog («available for Enterprise plan only») and the submission isn't scheduled. Write «What to Test» in App Store Connect › TestFlight instead, if it matters.
 
 **Still for the user, testers** (internal testing, no review, up to 100): each member becomes a user of the personal team, then joins «Membres Barrakudes».
-1. App Store Connect › Users and Access › **+**: their email, role **Marketing** (the least role Apple lets be an internal tester: Account Holder, Admin, App Manager, Developer or Marketing), **only** the app «comandes prova» (not all apps), no access to certificates. Apple emails them; they accept with their Apple Account. An individual team holds up to 50 users.
+1. App Store Connect › Users and Access › **+**: their email, role **Marketing** (the least role Apple lets be an internal tester: Account Holder, Admin, App Manager, Developer or Marketing), **only** the app «Comandes prova» (not all apps), no access to certificates. Apple emails them; they accept with their Apple Account. An individual team holds up to 50 users.
 2. Once they've accepted: TestFlight › Internal Testing › «Membres Barrakudes» › Testers › **+**. TestFlight emails them; they install TestFlight on the iPhone, then the app.
 
 Both steps also work through the App Store Connect API with the same key (`POST /v1/userInvitations` with `roles: ["MARKETING"]`, `allAppsVisible: false`, `provisioningAllowed: false` and the app in `visibleApps`; then `POST /v1/betaTesters` with the group), from the gitignored `.secrets/testers.txt`.
@@ -136,21 +136,24 @@ Both apps live on the user's **personal** Play Console developer account. Each i
 
 | App | Package | Build profile | Internal testing opt-in link |
 |---|---|---|---|
-| «comandes» | `org.barrakudesbegur.comandes` | `production` | https://play.google.com/apps/internaltest/4701476619526064117 |
-| «comandes prova» | `org.barrakudesbegur.comandes.preview` | `preview-play` (staging, Stripe test mode) | https://play.google.com/apps/internaltest/4700908618543574756 |
+| «Comandes» | `org.barrakudesbegur.comandes` | `production` | https://play.google.com/apps/internaltest/4701476619526064117 |
+| «Comandes prova» | `org.barrakudesbegur.comandes.preview` | `preview-play` (staging, Stripe test mode) | https://play.google.com/apps/internaltest/4700908618543574756 |
 
-- **Releases:** `0.1.0 (2)` on «comandes» and `0.1.0 (3)` on «comandes prova», both rolled out to **internal testing** on 30 Nov with the note «Primera versió per a l'equip.» Nothing is on production, closed or open testing.
+- **Releases:** internal testing now carries `0.1.0 (3)` on «Comandes» and `0.1.0 (6)` on «Comandes prova» (they replaced the first `(2)` and `(3)` at 17:16 on 30 Nov), note «Primera versió per a l'equip.» Closed testing: see **Closed testing and the first review** below. Nothing is on open testing; production is planned for «Comandes» only (below).
 - **The first upload** went through `eas submit` (the service account, step 7) as a *draft* release, then «Save and publish» in the Console. Play now binds the package name when the app is created, so the API accepts the first bundle; it only refuses non-draft releases on an app that has never been rolled out. Since that rollout, `releaseStatus: completed` passes Play's validation, so `eas.json` uses it again.
-- **Testers:** the email list «Membres Barrakudes» (it belongs to the developer account, so both apps share it). For now it holds only the account owner. Testers see a temporary name («org.barrakudesbegur.comandes (unreviewed)») until the app's first review passes. That review needs the store listing (done, below) and every App content item, and the last three wait on **Sign in details** (step 3 below).
-- **Store listing, done on both apps (30 Nov), waiting in Publishing overview:**
-  - Main store listing in Catalan (`ca`, the default), Spanish (`es-ES`) and English (`en-US`): the name («comandes» or «comandes prova»), a short and a full description for members only (prova's says it's the test version, on the test server with test payments). They went in through the Android Publisher API (`edits.listings`, `edits.details`, `edits.images`) with the service account (step 7), committed as edits. To change a text, edit it in Play Console › Grow users › Store presence › Store listings, or commit another API edit.
+- **Testers:** the email list «Membres Barrakudes» (it belongs to the developer account, so both apps share it; 19 accounts on 30 Nov). Testers see a temporary name («org.barrakudesbegur.comandes (unreviewed)») until the app's first review passes. Internal testing releases are never reviewed, so that first review only happens through a closed (or wider) release (below).
+- **Store listing, done on both apps (30 Nov):**
+  - Main store listing in Catalan (`ca`, the default), Spanish (`es-ES`) and English (`en-US`): the name («Comandes» or «Comandes prova»), a short and a full description for members only (prova's says it's the test version, on the test server with test payments). They went in through the Android Publisher API (`edits.listings`, `edits.details`, `edits.images`) with the service account (step 7), committed as edits. To change a text, edit it in Play Console › Grow users › Store presence › Store listings › Default store listing (Edit; «Next language» walks ca → en-US → es-ES; Next › Review › Save), or commit another API edit.
+  - **Rename and members-only wording (the user's call, 30 Nov evening):** the name becomes «Comandes Barrakudes» («Comandes Barrakudes (prova)» for prova). The short description becomes «Només per a membres de Barrakudes» / «Solo para miembros de Barrakudes» / «For Barrakudes members only», and prova's keeps the test note: «Versió de prova. Només per a membres de Barrakudes», «Versión de prueba. Solo para miembros de Barrakudes», «Test version. For Barrakudes members only». Each full description gains a first line: «Només per a membres de Barrakudes: cal un compte de Barrakudes per entrar.» / «Solo para miembros de Barrakudes: necesitas una cuenta de Barrakudes para entrar.» / «For Barrakudes members only: you need a Barrakudes account to sign in.» The rest is unchanged. The Review step asks for an **AI asset declaration**, and the user chose «Don't label assets».
+    - «Comandes prova»: **saved** on 30 Nov. It waits in Publishing overview as a change not yet sent (prova has no reviewed track, so it can't be sent on its own).
+    - «Comandes»: **not saved yet**. On its Review step the AI declaration shows «Label assets as created or edited using AI», greyed out, and the «Label AI-generated assets» dialog has most graphics ticked. This most likely came from a misclick while the listing was going into review. Saving now would label the graphics as AI, against the user's choice. To fix: in the Asset library (Grow users › Store presence), or in that dialog, untick every graphic without pressing «Label assets and submit», so «Don't label assets» can be picked; then redo the edits above and Save. They then wait in Publishing overview as a new batch, behind the changes already in review.
   - Graphics, on the Catalan listing (the translations fall back to them): the 512 px icon, the 1024 × 500 feature graphic, five phone screenshots (Nova, the charge sheet, Comandes, Per portar, and the bar view), and two tablet screenshots (the bar and its «Venda» panel) as both 7- and 10-inch sets. All are made from `design/app-icon/` (`store.py` and `store-screenshots.mjs`, see its README) and sit in `design/app-icon/store/`.
   - Store settings: category **Business**; contact email the association's public one from `GET /v1/organization` (no phone, no website).
 - **App content, done on both apps:**
-  - Privacy policy: `https://comandes.barrakudesbegur.org/privadesa`, set on both apps on 30 Nov. It's the app-wide page of the customer app (no event in the URL), and it covers members and customers: what each app keeps, the legal bases, Stripe, Cloudflare, Google and Expo, transfers, retention and rights. Who's responsible and the contact email come from `GET /v1/organization`, never from git; `/avis-legal` and `/galetes` sit beside it. Play saved it as a pending change in Publishing overview, which sends together with the other app-content items once «Send app for review» unlocks (step 3 below); internal testing doesn't wait for it.
+  - Privacy policy: `https://comandes.barrakudesbegur.org/privadesa`, set on both apps on 30 Nov. It's the app-wide page of the customer app (no event in the URL), and it covers members and customers: what each app keeps, the legal bases, Stripe, Cloudflare, Google and Expo, transfers, retention and rights. Who's responsible and the contact email come from `GET /v1/organization`, never from git; `/avis-legal` and `/galetes` sit beside it. It goes to review with the other app-content items (sent on «Comandes» on 30 Nov, below); internal testing doesn't wait for it.
   - Ads: none. Advertising ID: not used (the bundle doesn't ask for `AD_ID`). Government app: no. Financial features: none (the app takes payments for the bar through Stripe; it offers no financial service). Health: none.
   - Content rating (IARC, «All other app types»): no violence, sex, language or drugs; online content (the menu) yes; **promotes or sells alcohol: yes** (it's a bar), so it's rated 18 / PEGI 18. No user-to-user sharing, no location shared with other users, no digital purchases.
-  - Data safety, **saved as a draft** (Play won't take it before the target audience): encrypted in transit; no account creation in the app, sign-in with accounts created outside it (through the organization); deletion on request, with `https://comandes.barrakudesbegur.org/privadesa` as the link (its «Els teus drets» says how, what's kept by law, and for how long); nothing shared with third parties. Collected, not optional unless noted:
+  - Data safety, **submitted** (30 Nov): encrypted in transit; no account creation in the app, sign-in with accounts created outside it (through the organization); deletion on request, with `https://comandes.barrakudesbegur.org/privadesa` as the link (its «Els teus drets» says how, what's kept by law, and for how long); nothing shared with third parties. Collected, not optional unless noted:
     - name, email address, user ids: app functionality and account management (user ids also security);
     - other info (the link to the Google profile photo, from Google sign-in), stored: app functionality and account management;
     - user payment info (card reads through Stripe Terminal / Tap to Pay), processed ephemerally: app functionality and security;
@@ -159,23 +162,28 @@ Both apps live on the user's **personal** Play Console developer account. Each i
     - diagnostics (Stripe Terminal): analytics;
     - device or other ids (device registration, push token): app functionality, account management and security.
 
-**Still for the user (Play Console › each app):**
-1. **Testers:** Test and release › Testing › Internal testing › Testers › «Membres Barrakudes» › add the members' Google account emails (up to 100) › Save. Send them the opt-in links above: each opens the link on their phone signed in with that account, accepts, then installs from Play. For Tap to Pay on Android against Stripe test mode, install «comandes prova».
-2. **Privacy policy:** done (above). If the policy's text ever changes, it's in `apps/customer/src/components/legal/`; the URL stays.
-3. **Sign in details** (App content), the one blocker left, on both apps. It unlocks **Target audience** (pick 18 and over), which unlocks **Submit** on the drafted Data safety, which unlocks **Send app for review** in Publishing overview (internal testing only; nothing else is set up). That first review is what replaces the «(unreviewed)» name with the real one. Tried again on 30 Nov: answering «Yes, restricted» with a name and the note below but no username or password, Play refuses to save until you tick «Sign in details in this declaration provide full access to all the features and content within this app». That isn't true without a reviewer account, so it was left for you. Either:
-   - give Play a member account that can sign in (a dedicated Google account invited as a member, its password typed by you into the form; never commit it), then tick the box; or
-   - tick it knowingly with only this note in «Any other information required to access your app» (500 characters at most), accepting that review may reject it:
-   > comandes is the internal staff tool of a non-profit youth association (Associació Juvenil Barrakudes), used by its members to take and charge orders at the association's own events. Only members invited by an admin can sign in, with their association Google account or a one-time email code (Cloudflare Access). It is distributed only to members through Play internal testing, never publicly, so there is no demo or reviewer account. Customers never use this app: they order on the web.
+    **Submitted on 30 Nov** on both apps, after checking every answer against the list above (nothing changed); its store preview leaves out the payment info, since it's processed ephemerally.
+  - Sign in details (30 Nov, both apps), the user's call: «Yes, restricted», with «Sign in details in this declaration provide full access…» ticked and **no username or password**. Play refuses an entry without a name and at least one instruction, so it holds the name «Members» and the note «Internal app for association members.» and nothing else. «Allow Google to use these sign-in details for testing» stayed on (Play's default; there's nothing to use). Review may reject it for lack of an account.
+  - Target audience (30 Nov, both apps): **18 and over** only. «Restrict users that Google has determined to be minors» (optional) left off.
+  - App content shows «You're all caught up» on both apps.
+- **Closed testing and the first review (30 Nov):** «Send app for review» in Publishing overview stays locked until a closed, open or production release exists, because internal testing is never reviewed. So, on the lead's call, each app gets the track «Closed testing - Alpha», with countries **Spain only** (unsynced from production) and testers the list «Membres Barrakudes» (no feedback URL). The internal testing tracks and their opt-in links stay as they were.
+  - «Comandes»: the internal `0.1.0 (3)` promoted to closed testing, release notes `<ca>` only, «Primera versió per a l'equip.», and **Publishing overview › Submit 15 changes for review** sent on 30 Nov (closed release, Spain, testers, store listings, all App content, store settings). Play runs quick checks for up to 14 minutes first, and says a review usually takes up to 7 days. To withdraw: Publishing overview › «Remove changes». Opt-in links, live once the review passes: web `https://play.google.com/apps/testing/org.barrakudesbegur.comandes`, Android `https://play.google.com/store/apps/details?id=org.barrakudesbegur.comandes`.
+    The plan then changed (30 Nov evening, the user's call): «Comandes» goes to **production** instead, so its closed track stays unused. The submission above was left in review: «Remove changes» would withdraw all 15 changes, App content included. The production release (the internal build, all countries and regions, Catalan notes) is made and sent from the lead's session, which holds the user's approval.
+  - «Comandes prova»: **stays internal only.** Its closed track keeps Spain and the testers as pending, unsent settings. The draft closed release (`0.1.0 (6)`, promoted from internal) was discarded on 30 Nov, so the track has no release.
 
-   Then Target audience › 18 and over, Data safety › Submit (the draft is complete), and Publishing overview › **Send app for review**, on each app.
-4. **Before closed or open testing:** a personal developer account also needs a closed test with 12 testers for 14 days before production can be requested; internal testing has no such rule.
+**Still for the user (Play Console › each app):**
+1. **Testers:** Test and release › Testing › Internal testing › Testers › «Membres Barrakudes» › add the members' Google account emails (up to 100) › Save. Send them the opt-in links above: each opens the link on their phone signed in with that account, accepts, then installs from Play. For Tap to Pay on Android against Stripe test mode, install «Comandes prova».
+2. **Privacy policy:** done (above). If the policy's text ever changes, it's in `apps/customer/src/components/legal/`; the URL stays.
+3. **Sign in details, Target audience, Data safety:** done on both apps (30 Nov, above). If review rejects «Comandes» for lack of access, the fix is a reviewer account: a dedicated Google account invited as a member, its password typed by you into Sign in details (never committed).
+4. **«Comandes» listing rename:** clear the AI labels, then save the new name and descriptions (Store listing, above).
+5. **Production («Comandes»):** Test and release › Production showed «Create new release» on 30 Nov, not gated behind the closed-test rule (12 testers for 14 days) that newer personal accounts get. The release is being prepared from the lead's session (above).
 
 ### 7. The Play service account (done 30 Nov)
 - **Google Cloud project** `comandes-play` (new), with the **Google Play Android Developer API** enabled.
 - **Service account** `comandes-play@comandes-play.iam.gserviceaccount.com`. Its JSON key is `.secrets/play-service-account.json` at the repo root (gitignored, `chmod 600`).
 - **On EAS (30 Nov):** the same key is uploaded to EAS and assigned for Play Store submissions to both packages (`eas credentials -p android` › a profile › Google Service Account › Manage your Google Service Account Key for Play Store Submissions › Set up; for the second package, «Choose an existing key»). `eas.json` names no key file, so `eas submit` uses the one on EAS, on a laptop and in the workflows. `submit.preview-play.android` sends to `track: internal`, `submit.production.android` to `track: production`, both `releaseStatus: completed`. Check: expo.dev › Credentials › Android › each package › Service credentials.
-- **Play Console › Users and permissions:** the service account, on «comandes» and «comandes prova» only, with View app information, Edit and delete draft apps, Release apps to testing tracks, and Manage testing tracks and edit tester lists. No admin, no financial data. While the apps are drafts, that's enough to commit store listing edits (done 30 Nov); once they're published, listing edits through the API may also need «Manage store presence».
-- **For the production workflow** (Releases, below) it also needs **Release to production, exclude devices, and use Play App Signing** on «comandes» only: Play Console › Users and permissions › the service account › App permissions › «Comandes Barrakudes» › tick it › Apply › Save. Without it, `submit_android` fails with a permissions error and nothing reaches production.
+- **Play Console › Users and permissions:** the service account, on «Comandes» and «Comandes prova» only, with View app information, Edit and delete draft apps, Release apps to testing tracks, and Manage testing tracks and edit tester lists. No admin, no financial data. While the apps are drafts, that's enough to commit store listing edits (done 30 Nov); once they're published, listing edits through the API may also need «Manage store presence».
+- **Production releases (30 Nov):** on «Comandes Barrakudes» only, it also has **Release to production, exclude devices, and use Play App Signing** (Play Console › Users and permissions › the service account › App permissions › «Comandes Barrakudes» › Manage permissions; Play added the permissions that one depends on, 8 in all). The production workflow and `eas submit --profile production` need it.
 - **Checked:** both first uploads went through `eas submit` with it, and an API edit opened and deleted on both apps.
 - **Another laptop:** copy the key file to the same path. **Rotate it:**
   ```sh
@@ -191,8 +199,8 @@ Expo Push reaches Android through Firebase Cloud Messaging (FCM v1). Everything 
 | What | Id |
 |---|---|
 | Firebase project | `comandes-play` (number `125571099672`) |
-| Android app «comandes», `org.barrakudesbegur.comandes` | `1:125571099672:android:ee59b38c1912fbd589e76d` |
-| Android app «comandes prova», `org.barrakudesbegur.comandes.preview` | `1:125571099672:android:e9285db6551ee80f89e76d` |
+| Android app «Comandes», `org.barrakudesbegur.comandes` | `1:125571099672:android:ee59b38c1912fbd589e76d` |
+| Android app «Comandes prova», `org.barrakudesbegur.comandes.preview` | `1:125571099672:android:e9285db6551ee80f89e76d` |
 | Service account for FCM v1, role Firebase Cloud Messaging API Admin only | `expo-fcm@comandes-play.iam.gserviceaccount.com` |
 
 - **`google-services.json`** (one file for both packages) is the gitignored `.secrets/google-services.json`, and the EAS file variable `GOOGLE_SERVICES_JSON` (visibility secret) in the `preview` and `production` environments. `app.config.ts` passes it on as `android.googleServicesFile`. Not in `development`: the `….dev` package isn't a Firebase app, and the Google services plugin fails a build whose package isn't in the file. For dev pushes, add `org.barrakudesbegur.comandes.dev` to Firebase first, then download the file again and set it in all three environments.
@@ -222,7 +230,7 @@ Both workflows decide the same way. The **fingerprint** of each platform ([Updat
 ### `prova.yml`: «Comandes prova», on every push to main
 - **When:** every push to `main` that touches `apps/member/**` or `packages/**`, except tests, Markdown and the workflows themselves.
 - **Update:** channel `preview`, environment `preview`, one update per platform, with the commit message.
-- **Build:** Android `preview-play`, submitted to Play **internal testing** of «Comandes Barrakudes (prova)»; iOS `preview`, submitted to **TestFlight** («comandes prova», the internal group gets every build).
+- **Build:** Android `preview-play`, submitted to Play **internal testing** of «Comandes Barrakudes (prova)»; iOS `preview`, submitted to **TestFlight** («Comandes prova», the internal group gets every build).
 - One run at a time: a newer push waits, and replaces any run already waiting.
 - By hand: `npm run eas -- workflow:run .eas/workflows/prova.yml --ref main`. Add `-F force_build=true` to build even when the fingerprint matches (below).
 
@@ -237,10 +245,8 @@ Both workflows decide the same way. The **fingerprint** of each platform ([Updat
 - **`force_build`** (both workflows, by hand: `-F force_build=true`): build and submit even when a build with this fingerprint exists. The fingerprint skips the app's name, icons, splash and `google-services.json` on purpose (`fingerprint.config.cjs`), so a change to those reaches phones only through a new build, and this is how to ask for one.
 
 **One-time setup** (all on EAS, nothing in the repo):
-- **Done 30 Nov:** the GitHub repo linked, base directory `apps/member`; the Play key on EAS for both packages (step 7); `EXPO_PUBLIC_API_ORIGIN` in the `preview` and `production` environments (step 3).
-- **The user, still:**
-  1. The App Store Connect API key on EAS for `….preview` (step 4 › 6). Until then the iOS submission fails; builds and updates don't need it.
-  2. Play's production permission for the service account (step 7).
+- **Done 30 Nov:** the GitHub repo linked, base directory `apps/member`; the Play key on EAS for both packages, and production rights for it on «Comandes Barrakudes» (step 7); `EXPO_PUBLIC_API_ORIGIN` in the `preview` and `production` environments (step 3).
+- **The user, still:** the App Store Connect API key on EAS for `….preview` (step 4 › 6). Until then the iOS submission fails; builds and updates don't need it.
 
 ### How to ship
 - **A JavaScript fix** (screens, texts, logic, assets): merge to `main`. `prova.yml` sends it to the prova apps as an update within minutes. Check it on a prova phone (close the app fully and reopen it), then cut production, below. Nothing to build.
@@ -262,11 +268,11 @@ npm run eas -- build --profile development --platform ios            # dev clien
 npm run eas -- build --profile development --platform android        # dev client APK
 npm run eas -- build --profile development-simulator --platform ios
 
-npm run eas -- build --profile preview --platform ios --auto-submit --non-interactive   # → TestFlight («comandes prova»)
+npm run eas -- build --profile preview --platform ios --auto-submit --non-interactive   # → TestFlight («Comandes prova»)
 npm run eas -- build --profile preview --platform android            # APK: install from the link or QR eas prints
-npm run eas -- build --profile preview-play --platform android --auto-submit       # → «comandes prova», Play internal testing (staging)
+npm run eas -- build --profile preview-play --platform android --auto-submit       # → «Comandes prova», Play internal testing (staging)
 
-npm run eas -- build --profile production --platform android --auto-submit        # → «comandes», Play production (prefer production.yml: it runs the guard)
+npm run eas -- build --profile production --platform android --auto-submit        # → «Comandes», Play production (prefer production.yml: it runs the guard)
 npm run eas -- build --profile production --platform ios --auto-submit            # once the organization account exists
 npm run eas -- build --profile production-personal --platform ios --auto-submit   # the night, without it
 ```

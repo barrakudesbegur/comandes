@@ -1,4 +1,8 @@
-import type { PaymentMethod } from '@comandes/domain';
+import { formatEur, type Cents, type PaymentMethod } from '@comandes/domain';
+
+import { allowanceLabel, type AllowanceTone } from '@/features/manage/collaborators/model';
+import { collaboratorStrings } from '@/features/manage/collaborators/strings';
+import type { Report } from '@/features/manage/data/types';
 
 import { ms } from './strings.ts';
 
@@ -86,4 +90,51 @@ export function largestFirst<T>(rows: readonly T[], value: (row: T) => number): 
 export function csvFileName(slug: string, at: Date): string {
   const day = `${String(at.getFullYear())}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
   return `${slug}-${day}.csv`;
+}
+
+// Give-aways by collaborator ---------------------------------------------------------------------------------------
+
+export type CollaboratorGiveAways = NonNullable<Report['giveAwaysByCollaborator']>[number];
+
+export interface CollaboratorFigure {
+  readonly key: string;
+  /** «DJ Pau», and what they do: «DJ». */
+  readonly name: string;
+  readonly kind: string | undefined;
+  /** «7 invitacions · 1 de més», «2 invitacions · Queden 4», «14 invitacions». */
+  readonly detail: string;
+  /** How the allowance stands: `bad` past it, `warn` used up or at the last one. */
+  readonly tone: AllowanceTone;
+  /** What it cost at menu price (managers), or the units. */
+  readonly value: string;
+  readonly aria: string;
+}
+
+/**
+ * The collaborators' rows of the figures: units, their allowance as it stands, and their value at menu price when the
+ * reader sees money (and `withMoney`). As the API sends them: most given first.
+ */
+export function collaboratorFigures(
+  rows: readonly CollaboratorGiveAways[],
+  withMoney: boolean,
+): readonly CollaboratorFigure[] {
+  return rows.map((row) => {
+    const allowance = row.allowance === undefined ? undefined : allowanceLabel(row.allowance, row.quantity);
+    const units = collaboratorStrings.used(row.quantity);
+    const detail = allowance === undefined ? units : `${units} · ${allowance.text}`;
+    const money: Cents | undefined = withMoney ? row.valueCents : undefined;
+    const value = money === undefined ? String(row.quantity) : formatEur(money);
+    const kind = row.kind === undefined ? undefined : collaboratorStrings.kinds[row.kind];
+    return {
+      key: row.collaboratorId,
+      name: row.name,
+      kind,
+      detail,
+      tone: allowance?.tone ?? 'neutral',
+      value,
+      aria: [row.name, kind, detail, money === undefined ? undefined : value]
+        .filter((part) => part !== undefined)
+        .join(', '),
+    };
+  });
 }

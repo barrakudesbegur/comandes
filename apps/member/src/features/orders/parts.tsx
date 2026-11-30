@@ -183,7 +183,7 @@ export function TickBox({ on }: { readonly on: boolean }): ReactNode {
   );
 }
 
-/** The tag of a removed or given-away line: «Treta · sense DNI», «Invitació · Premi». */
+/** The tag of a removed or given-away line: «Treta · sense DNI», «Invitació · DJ Pau», «Invitació · Client». */
 export function lineTag(line: OrderLine): LineRowProps['tag'] {
   if (line.removed !== undefined) {
     const reason =
@@ -196,7 +196,7 @@ export function lineTag(line: OrderLine): LineRowProps['tag'] {
     const reason =
       line.giveAway.reason === 'other'
         ? (line.giveAway.note ?? s.giveAwayReasons.other)
-        : s.giveAwayReasons[line.giveAway.reason];
+        : (line.giveAway.collaboratorName ?? s.giveAwayReasons[line.giveAway.reason]);
     return { label: s.detail.giveAwayTag(reason), tone: 'ok' };
   }
   return undefined;

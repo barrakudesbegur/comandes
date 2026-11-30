@@ -18,7 +18,7 @@
 {#if last === undefined}
   <main class="page center">
     <Sticker src={PLACEHOLDER_ILLUSTRATION} size={140} eager />
-    <h1>comandes</h1>
+    <h1>Comandes</h1>
     <p class="lead">Escaneja el QR de la teva taula per veure el menú i demanar des del mòbil.</p>
     <nav class="legal-nav" aria-label="Informació legal">
       <a href={paths.site('privadesa')}>Privadesa</a>

@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
-import { CASH_BOX_KINDS, GIVE_AWAY_REASONS } from '@comandes/domain';
+import { CASH_BOX_KINDS, MAX_ALLOWANCE } from '@comandes/domain';
 
 import {
   Cents,
   CashBoxId,
+  CollaboratorId,
   EventId,
   MemberId,
   MenuEntryId,
@@ -19,7 +20,9 @@ import {
   Url,
 } from '../primitives.ts';
 import { component } from '../registry.ts';
+import { CollaboratorKind } from './collaborator.ts';
 import { DevicePlatform } from './member.ts';
+import { GiveAwayReason } from './order.ts';
 import { PaymentMethod, RefundReason, VatBreakdownRow } from './payment.ts';
 
 /** Stations, cash boxes, Stripe Terminal, unmatched payments, metrics and the report. */
@@ -137,6 +140,21 @@ export const PayLinkIssued = component(
 
 const entryCount = z.object({ menuEntryId: MenuEntryId, name: z.string(), quantity: z.int().min(0) });
 
+/** Give-aways to one collaborator: every collaborator of the event, given something or not. */
+export const CollaboratorGiveAways = component(
+  'CollaboratorGiveAways',
+  z.object({
+    collaboratorId: CollaboratorId,
+    name: z.string(),
+    kind: CollaboratorKind.exactOptional().meta({ description: 'Absent for a collaborator no longer on the list.' }),
+    allowance: z.int().min(0).max(MAX_ALLOWANCE).exactOptional(),
+    quantity: z.int().min(0).meta({ description: 'Units given away to them.' }),
+    valueCents: NonNegativeCents.exactOptional().meta({
+      description: 'Those units at the menu price they were ordered at. Money figures: managers and admins only.',
+    }),
+  }),
+);
+
 export const Metrics = component(
   'Metrics',
   z.object({
@@ -150,6 +168,19 @@ export const Metrics = component(
       byChannel: z.object({ customer: z.int().min(0), member: z.int().min(0) }),
     }),
     topEntries: z.array(entryCount).meta({ description: 'Units sold, most first.' }),
+    giveAways: z
+      .object({
+        byReason: z.array(
+          z.object({
+            reason: GiveAwayReason,
+            quantity: z.int().min(0),
+            valueCents: NonNegativeCents.exactOptional().meta({ description: 'Money figures only.' }),
+          }),
+        ),
+        byCollaborator: z.array(CollaboratorGiveAways).meta({ description: 'Most given first.' }),
+      })
+      .exactOptional()
+      .meta({ description: 'Give-aways by who they went to, and by collaborator.' }),
     limitedStock: z.array(z.object({ menuEntryId: MenuEntryId, name: z.string(), remaining: z.int().min(0) })),
     income: z
       .object({
@@ -209,9 +240,11 @@ export const Report = component(
         differenceCents: Cents.exactOptional(),
       }),
     ),
-    giveAways: z.array(
-      z.object({ reason: z.enum(GIVE_AWAY_REASONS), quantity: z.int().min(0), valueCents: NonNegativeCents }),
-    ),
+    giveAways: z.array(z.object({ reason: GiveAwayReason, quantity: z.int().min(0), valueCents: NonNegativeCents })),
+    giveAwaysByCollaborator: z
+      .array(CollaboratorGiveAways)
+      .exactOptional()
+      .meta({ description: 'Every collaborator, with what they were given and its value, most given first.' }),
     refunds: z.array(z.object({ reason: RefundReason, count: z.int().min(0), amountCents: NonNegativeCents })),
     vat: z.array(VatBreakdownRow),
     unpaidAutoClosed: z

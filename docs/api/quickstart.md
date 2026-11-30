@@ -415,7 +415,7 @@ if (created.customer !== undefined) localStorage.setItem(TOKEN_KEY, created.cust
 
 ## 7. Pay with Stripe
 
-comandes' PaymentIntents have a fixed shape: the order's amount, in EUR, automatic payment methods narrowed by a Payment Method Configuration (card, Apple Pay and Google Pay only), `automatic_async` capture, and no `setup_future_usage`. So you can use Stripe's **deferred intent** flow: mount the Express Checkout Element (Apple Pay, Google Pay) and the Payment Element (cards) with the amount you show, place the order when the customer confirms, then confirm the payment with the client secret you got back.
+Comandes' PaymentIntents have a fixed shape: the order's amount, in EUR, automatic payment methods narrowed by a Payment Method Configuration (card, Apple Pay and Google Pay only), `automatic_async` capture, and no `setup_future_usage`. So you can use Stripe's **deferred intent** flow: mount the Express Checkout Element (Apple Pay, Google Pay) and the Payment Element (cards) with the amount you show, place the order when the customer confirms, then confirm the payment with the client secret you got back.
 
 ```ts
 import { loadStripe } from '@stripe/stripe-js';
@@ -484,7 +484,7 @@ curl -X POST "$API/events/$EVENT_ID/orders/$ORDER_ID/online-payment" \
 const { clientSecret } = await client.payments.createOnline({ params: { eventId, orderId } });
 ```
 
-**When the payment succeeds,** Stripe tells comandes, and the order becomes `placed` and gets its `number`. That arrives on the customer's stream as `order.placed`, usually within seconds. Until then, show «Pagant…», not the order number.
+**When the payment succeeds,** Stripe tells Comandes, and the order becomes `placed` and gets its `number`. That arrives on the customer's stream as `order.placed`, usually within seconds. Until then, show «Pagant…», not the order number.
 
 In test mode, pay with Stripe's test card `4242 4242 4242 4242`, any future date and any CVC.
 

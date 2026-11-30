@@ -9,6 +9,7 @@ import { remaining, remainingVerb } from '@/strings';
 
 import { cashStrings } from './cash/strings.ts';
 import { closeStrings } from './close/strings.ts';
+import { collaboratorStrings } from './collaborators/strings.ts';
 import { stockStrings } from './stock/strings.ts';
 
 function plural(n: number, one: string, many: string): string {
@@ -20,6 +21,7 @@ export const m = {
   cash: cashStrings,
   close: closeStrings,
   stock: stockStrings,
+  collaborators: collaboratorStrings,
 
   access: {
     title: 'Cal un responsable',
@@ -88,6 +90,7 @@ export const m = {
     customers: 'Clients',
     customersHint: 'Bloquejar qui fa comandes de broma',
     stock: 'Estoc',
+    collaborators: 'Col·laboradors',
     metrics: 'Xifres',
     admin: 'Administració',
   },

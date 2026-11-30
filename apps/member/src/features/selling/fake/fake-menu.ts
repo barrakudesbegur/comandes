@@ -11,7 +11,7 @@ import {
   type TableId,
 } from '@comandes/domain';
 
-import type { Menu, MenuEntry, StockItem, Tables } from '@/api/types';
+import type { Collaborator, Menu, MenuEntry, StockItem, Tables } from '@/api/types';
 
 /**
  * The Quina Musical's menu as the mockups show it (design/mockups/Main.dc.html), padded with the night's other
@@ -116,6 +116,23 @@ export function fakeStockItems(): StockItem[] {
     remaining: item.remaining,
     initial: item.initial,
     version: item.initial - item.remaining + 1,
+    updatedAt: UPDATED_AT,
+  }));
+}
+
+/** The fake's collaborators: the DJ and the band with allowances, the crew and the town hall without. */
+export function fakeCollaborators(): Omit<Collaborator, 'used'>[] {
+  const people = [
+    { name: 'DJ Pau', kind: 'dj', allowance: 6 },
+    { name: 'Els Catarres', kind: 'band', allowance: 20 },
+    { name: 'Muntatge', kind: 'crew' },
+    { name: 'Ajuntament', kind: 'townHall', allowance: 4 },
+  ] as const;
+  return people.map((person, index) => ({
+    id: fakeId('collaborator', index + 1),
+    ...person,
+    version: 1,
+    createdAt: UPDATED_AT,
     updatedAt: UPDATED_AT,
   }));
 }

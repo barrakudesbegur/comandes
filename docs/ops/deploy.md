@@ -1,6 +1,6 @@
 # Deploying
 
-How comandes gets to Cloudflare, how to undo a deploy, and the CI checks around it. Written by W11 on 30 Nov 2026. The phone builds are in [mobile.md](mobile.md); the secrets in [secrets.md](secrets.md); the resources in [infra.md](infra.md).
+How Comandes gets to Cloudflare, how to undo a deploy, and the CI checks around it. Written by W11 on 30 Nov 2026. The phone builds are in [mobile.md](mobile.md); the secrets in [secrets.md](secrets.md); the resources in [infra.md](infra.md).
 
 ## What goes where
 
@@ -135,7 +135,7 @@ Know before you roll back:
 
 ## Gradual deployments
 
-`npx wrangler versions upload --env staging --cwd apps/api`, then `npx wrangler versions deploy <new>@10% <old>@90% --env staging --cwd apps/api`, then 100%. With Durable Objects, each object runs one version, so one event is always all on one version: a percentage splits events, not requests. comandes runs one event at a time, so gradual deployments add nothing on the night. They're fine for staging experiments. `wrangler deploy` is the normal path, and it's the one that applies Durable Object class changes.
+`npx wrangler versions upload --env staging --cwd apps/api`, then `npx wrangler versions deploy <new>@10% <old>@90% --env staging --cwd apps/api`, then 100%. With Durable Objects, each object runs one version, so one event is always all on one version: a percentage splits events, not requests. Comandes runs one event at a time, so gradual deployments add nothing on the night. They're fine for staging experiments. `wrangler deploy` is the normal path, and it's the one that applies Durable Object class changes.
 
 ## The member web build
 

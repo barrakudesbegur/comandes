@@ -7,7 +7,7 @@ The things comandes keeps, their rules, and how orders move. Terms follow [GLOSS
 | Scope | Stored in | Things |
 |---|---|---|
 | Across events | D1 | members, invitations, sessions, devices, events (registry), the catalog, API clients, webhook endpoints, the global audit log |
-| One event | that event's Durable Object | managers, stations, the menu, the venue map, assigned tables, customers, orders, payments, refunds, cash boxes, the event's audit log, the live event log, the webhook outbox |
+| One event | that event's Durable Object | managers, stations, the menu, stock items, collaborators, the venue map, assigned tables, customers, orders, payments, refunds, cash boxes, the event's audit log, the live event log, the webhook outbox |
 | Files | R2 | product photos, exports, audit archives |
 
 An event's Durable Object is the only writer for that event's data (ADR 0003). Every change it makes also appends an entry to the event log, with a sequence number (`seq`). That log is what the streams and the webhooks send out.
@@ -40,7 +40,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - `id`, `slug` (used in links), `name`, planned dates
 - `status`: `draft` | `open` | `closed`
 - `venueAddress`: needed to create the event's Stripe Terminal Location
-- Copying from an earlier event copies its menu, stations and venue map.
+- Copying from an earlier event copies its menu, stations, venue map and collaborators.
 
 **Catalog**
 - **Category:** `name`, sort order, an optional `icon`. The starter icons are the hand-drawn drink-token icons in `design/icons/`.
@@ -107,6 +107,12 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - Managers add them, set the count after counting, and add or take with ± (a box arrived, a can broke), in «Estoc».
 - Copying an event copies its stock items, starting again from their first count.
 
+**Collaborator**
+- Someone who helps make the event happen without being a member: `name` (unique in the event, case and accents aside), `kind` (`dj` | `band` | `crew` | `townHall` | `other`; on screen «DJ», «Grup», «Muntatge», «Ajuntament», «Altres»), an optional `allowance` (free drinks, in units), an optional `note`, and a `version`.
+- What each was given (`used`) is never stored: it's counted from the orders whenever it's shown (`collaboratorUsage` in `packages/domain`), so a give-away writes nothing besides its order.
+- Any member can add one with a name and a kind (the charge sheet's «Nou»). An allowance, a change and removing one need a manager. One who was given something can't be removed, so the report keeps them.
+- Copying an event copies its collaborators with their allowances, under new ids, and nothing given yet.
+
 **Venue map**
 - One document per event, with a `version`, made of:
   - **tables:** `id`, `label` (short free text, unique in the event), shape (`round` | `rect`), position, size, rotation, `areaId`
@@ -151,7 +157,14 @@ Progress:
 - `menuEntryId` and `quantity`
 - A snapshot taken at placing, which never changes afterwards: product name, variant name, the options picked with their price changes, `unitPrice`, `vatRate`, `alcohol`, `stationId`
 - `note`: optional; only when the entry allows notes
-- `giveAway`: optional, with a `reason` (`member` | `prize` | `invitation` | `other`), a note when the reason is `other`, and who gave it
+- `giveAway`: optional, with who gave it and a `reason`, which answers «A qui?»:
+  - `collaborator`, with the `collaboratorId` and their name as it was then (`collaboratorName`);
+  - `member`: a member's own drink, optionally naming whose (`recipientMemberId`);
+  - `customer`: a compensation (a mistake, a wait);
+  - `other`, with a note;
+  - and the earlier `prize` and `invitation` («Cortesia»), still accepted.
+
+  An optional note goes with any of them.
 - `removed`: optional, with a `reason` (`idCheckFailed` | `cancelled` | `other`), who removed it, and when. A removed line counts for nothing and gives its stock back.
 - A **custom amount** is a line with no menu entry: a `description` and an `amount`, at the event's default VAT rate, and no stock effect.
 
@@ -264,6 +277,11 @@ stateDiagram-v2
     - a cash payment is refunded from the member's cash box;
     - an external-terminal payment shows "refund it on the terminal", and the refund is recorded.
 
+### Collaborators' allowances
+- A collaborator's `used` is the units of the give-away lines naming them, on orders placed, ready or handed over, without removed lines. A cancelled order gives them back.
+- An allowance never refuses a give-away. The charge sheet shows «Queden N», and warns (with the warning haptic) when one goes past it. The report shows who went past.
+- Live metrics and the report count give-aways by reason and by collaborator: units, and their value at the menu price they were ordered at (the value for managers and admins only). The sheet has a «Col·laboradors» tab, and the CSV a «Col·laborador» column.
+
 ### Cash boxes
 - Each station has a box, and so does each member who takes cash on their own phone. The device picks the box:
   - a shared device uses its station's box;
@@ -276,6 +294,7 @@ stateDiagram-v2
 ### Who may do what
 - **Any member at an open event (everyday work):**
   - place orders, including custom amounts and give-aways;
+  - add a collaborator with a name and a kind;
   - mark tickets ready and undo it;
   - take and hand over orders;
   - take payments;
@@ -285,6 +304,7 @@ stateDiagram-v2
   - refunds, and cancelling paid or ready orders;
   - the menu, prices, availability and stock;
   - stations, the venue map and assigned tables;
+  - collaborators' allowances, changes and removal;
   - pausing customer ordering and blocking customers;
   - cash counts;
   - opening and closing the event;

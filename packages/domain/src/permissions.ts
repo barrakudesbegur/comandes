@@ -42,6 +42,8 @@ export const ACTION_RULES = {
   'roster.read': { level: 'member', eventStatuses: ANY },
   'metrics.read': { level: 'member', eventStatuses: ANY },
   'cashBox.readOwn': { level: 'member', eventStatuses: ANY },
+  // The charge sheet's quick «+ Nou»: a name and a kind, nothing that gives more than «Altres» with a note
+  'collaborator.add': { level: 'member', eventStatuses: PREPARING },
 
   // Managers of the event
   'refund.create': { level: 'manager', eventStatuses: OPEN_OR_CLOSED },
@@ -71,6 +73,8 @@ export const ACTION_RULES = {
   'sheet.sync': { level: 'manager', eventStatuses: OPEN_OR_CLOSED },
   'unmatchedPayment.attach': { level: 'manager', eventStatuses: OPEN_OR_CLOSED },
   'menu.readPriceHistory': { level: 'manager', eventStatuses: ANY },
+  // Collaborators: allowances, edits and removal
+  'collaborator.edit': { level: 'manager', eventStatuses: ANY },
 
   // Admins
   'member.manage': { level: 'admin' },

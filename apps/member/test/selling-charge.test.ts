@@ -153,19 +153,21 @@ describe('the charge sheet', () => {
     });
   });
 
-  it('gives away with a reason, and nothing is left', () => {
+  it('gives away to whoever «A qui?» names, and nothing is left', () => {
     const state = run([
       { type: 'choose', method: 'giveAway' },
-      { type: 'giveAwayReason', reason: 'other' },
-      { type: 'giveAwayNote', note: 'Músic' },
+      { type: 'giveAwayTo', to: 'other' },
+      { type: 'giveAwayNote', note: 'Aniversari' },
     ]);
-    expect(state.screen).toMatchObject({ view: 'giveAway', reason: 'other', note: 'Músic' });
+    expect(state.screen).toMatchObject({ view: 'giveAway', to: 'other', note: 'Aniversari' });
     const done = chargeReducer(
       state,
-      { type: 'paid', method: 'giveAway', amountCents: cents(750), reason: 'other' },
+      { type: 'paid', method: 'giveAway', amountCents: cents(750), reason: 'other', givenTo: 'Aniversari' },
       { balanceCents: cents(750) },
     );
-    expect(done.screen).toMatchObject({ view: 'success', method: 'giveAway', leftCents: 0 });
+    expect(done.screen).toMatchObject({ view: 'success', method: 'giveAway', leftCents: 0, givenTo: 'Aniversari' });
+    // «A qui?» events outside it change nothing.
+    expect(run([{ type: 'giveAwayTo', to: 'customer' }]).screen).toStrictEqual({ view: 'methods' });
   });
 
   it('ignores events that don’t belong to the view', () => {

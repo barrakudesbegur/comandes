@@ -1,6 +1,6 @@
 # L'assaig: the rehearsal script (Tue 22 Dec 2026)
 
-A joint rehearsal of comandes and quina on **production, in Stripe live mode**, on a separate event, "Assaig". Real payments of €0.50–€1, all refunded at the end. The night's runbook is [runbook.md](runbook.md); run its setup checklist first, in a shortened form.
+A joint rehearsal of Comandes and quina on **production, in Stripe live mode**, on a separate event, "Assaig". Real payments of €0.50–€1, all refunded at the end. The night's runbook is [runbook.md](runbook.md); run its setup checklist first, in a shortened form.
 
 Mark each scenario pass or fail in the results table at the end, with a note. Anything that fails becomes an issue before 24 Dec.
 
@@ -22,7 +22,7 @@ Each scenario says who does what, and what should happen.
 ## 1. Payment methods
 
 **1.1 Customer app, pay now (Apple Pay and Google Pay)**
-1. C1 scans table 3's QR (comandes' own link `comandes.barrakudesbegur.org/<slug>/t/<tableId>`), orders the €0.50 drink, "Recollir a la barra", pays with Apple Pay.
+1. C1 scans table 3's QR (Comandes' own link `comandes.barrakudesbegur.org/<slug>/t/<tableId>`), orders the €0.50 drink, "Recollir a la barra", pays with Apple Pay.
 2. C2 does the same with Google Pay, and then once with the card form.
 - Expect: each order rings on the bar view with its number; C1 and C2 see "Rebuda"; Stripe shows the payments with the order's metadata.
 
@@ -33,7 +33,7 @@ Each scenario says who does what, and what should happen.
 - Expect: success screen and haptic; the order handed over on the spot; the payment in Stripe as `card_present`.
 
 **1.3 Stripe's own Terminal app** (only if iPhone Tap to Pay isn't approved)
-1. M1 places an order in comandes, "Cobrar després", and notes its number.
+1. M1 places an order in Comandes, "Cobrar després", and notes its number.
 2. In Stripe's Terminal app (Terminal Operator role), M1 charges €0.50 and types the order number as the note.
 3. Repeat with a wrong number in the note.
 - Expect: the first payment attaches itself to the order. The second shows in the unmatched card payments list, and MG attaches it to the right order.

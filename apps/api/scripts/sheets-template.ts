@@ -358,7 +358,7 @@ function protect(range: Grid, description: string): GoogleRequest {
   return { addProtectedRange: { protectedRange: { range, description, warningOnly: true } } };
 }
 
-const WRITTEN_BY_COMANDES = 'Ho escriu comandes: es perd a la propera actualització.';
+const WRITTEN_BY_COMANDES = 'Ho escriu Comandes: es perd a la propera actualització.';
 
 function dataTabFormats(sheetId: number, tab: SheetTab): GoogleRequest[] {
   const columns = tab.header.length;

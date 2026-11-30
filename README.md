@@ -1,6 +1,6 @@
-# comandes
+# Comandes
 
-comandes takes and tracks the orders and payments at the events of Barrakudes, a youth association in Begur. Customers order and pay from their phones, and members take, prepare, hand over and charge for orders from one app on phones, tablets and the web.
+Comandes takes and tracks the orders and payments at the events of Barrakudes, a youth association in Begur. Customers order and pay from their phones, and members take, prepare, hand over and charge for orders from one app on phones, tablets and the web.
 
 The first event is the Quina Musical, on 27 Dec 2026. The same app is then reused from one event to the next: an event is data, not code.
 
@@ -40,7 +40,7 @@ flowchart LR
 - **`EventRoom`, one Durable Object per event,** with SQLite, is the only writer for the event's orders, payments, stock and order numbers. Every change goes into its event log, numbered by `seq`, which feeds the members' WebSockets, the SSE streams and the webhooks (ADR 0003).
 - **D1** keeps what spans events: members, the catalog, events, API clients. **R2** keeps files.
 - **Payments** go through Stripe: Tap to Pay on members' phones, and the Payment Element and Apple Pay or Google Pay on customers' phones. Cash and the bank's card terminals are recorded by hand.
-- **Members** sign in through Cloudflare Access, and comandes issues its own sessions (ADR 0005).
+- **Members** sign in through Cloudflare Access, and Comandes issues its own sessions (ADR 0005).
 - **Other apps** use the same typed REST API (ADR 0002). [docs/api/](docs/api/README.md) is for them.
 
 The full picture, with the integrations and the stack, is in [docs/spec/README.md](docs/spec/README.md).
@@ -145,4 +145,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, follow [SECUR
 
 ## Licence
 
-comandes is free software under the [GNU General Public License, version 3 or later](LICENSE) (`GPL-3.0-or-later`).
+Comandes is free software under the [GNU General Public License, version 3 or later](LICENSE) (`GPL-3.0-or-later`).

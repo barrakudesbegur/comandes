@@ -1,6 +1,6 @@
 # Webhooks
 
-comandes tells your server when orders, menu entries and events change, with webhooks signed to the [Standard Webhooks](https://www.standardwebhooks.com/) spec. quina's cloud uses them to send its players' pushes. Your app's phones get the same news from the customer's stream ([streams.md](streams.md)); webhooks are for servers.
+Comandes tells your server when orders, menu entries and events change, with webhooks signed to the [Standard Webhooks](https://www.standardwebhooks.com/) spec. quina's cloud uses them to send its players' pushes. Your app's phones get the same news from the customer's stream ([streams.md](streams.md)); webhooks are for servers.
 
 ## Setting up an endpoint
 
@@ -83,7 +83,7 @@ export default {
 ```
 
 - It checks the signature, and that `webhook-timestamp` is within 5 minutes of your clock (against replays). A failure throws `WebhookVerificationError` with a `reason`: `missingHeaders`, `invalidTimestamp`, `timestampTooOld`, `timestampTooNew` or `invalidSignature`.
-- Once the signature checks out it doesn't throw for the body: a `type` it doesn't know comes back as `{ type: 'unknown', raw }`. Answer 2xx for those too, or comandes retries them for a day.
+- Once the signature checks out it doesn't throw for the body: a `type` it doesn't know comes back as `{ type: 'unknown', raw }`. Answer 2xx for those too, or Comandes retries them for a day.
 - It also takes `{ headers, body }` instead of a `Request`, for Node frameworks.
 
 **In other languages**, any Standard Webhooks library works (there are official ones for JavaScript, Python, Go, Rust, Java, Ruby, PHP and more). Or by hand:
@@ -104,7 +104,7 @@ async function verify(secret: string, id: string, timestamp: string, signatures:
 
 **Answer 2xx within 10 seconds.** Do slow work after answering, or in a queue. The body of your answer is ignored, and redirects aren't followed.
 
-**Retries.** Delivery is **at least once**. When an attempt fails, comandes tries again 5 s, 5 min, 30 min, 2 h, 5 h, 10 h and 6 h after the previous one: about 24 h in all. A message older than 24 h is given up and shows as failed in the delivery log.
+**Retries.** Delivery is **at least once**. When an attempt fails, Comandes tries again 5 s, 5 min, 30 min, 2 h, 5 h, 10 h and 6 h after the previous one: about 24 h in all. A message older than 24 h is given up and shows as failed in the delivery log.
 
 - If your endpoint looks **down** (a network error, a timeout, a 3xx, a 5xx, or 408, 425 or 429), the whole endpoint backs off: later messages wait, and go out in order once it answers again.
 - If it **refuses one message** (any other 4xx), only that message is retried on the schedule above, and the others carry on. So answer 4xx only for what will never succeed, and 2xx for anything you choose to ignore.
@@ -439,6 +439,6 @@ While customer ordering is paused, `customerOrdering` is `{ "paused": true, "mes
   "timestamp": "2026-12-27T18:00:00.000Z",
   "eventId": "evt_01mawhdag10000000000000001",
   "seq": 1,
-  "data": { "message": "Hola des de comandes" }
+  "data": { "message": "Hola des de Comandes" }
 }
 ```

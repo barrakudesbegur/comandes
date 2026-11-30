@@ -34,7 +34,7 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] **Cash floats:** count each float with two people, note it on paper, and enter it on the box the first time it's used (the bar's box, each floor member's box).
 - [ ] **Table QRs:** printed (quina's links, `quina.barrakudesbegur.org/26/t/<tableId>`), one per table. Scan three at random: the right table label shows.
 - [ ] **Stripe Terminal location:** the event's location exists, with the venue's address (Stripe Dashboard, live mode › Terminal › Locations).
-- [ ] **Stripe webhook:** Dashboard › Developers › Webhooks › the comandes endpoint shows recent deliveries succeeding.
+- [ ] **Stripe webhook:** Dashboard › Developers › Webhooks › the Comandes endpoint shows recent deliveries succeeding.
 
 **Network**
 - [ ] Mobile data on each carrier, at the bar, at the farthest tables and at the entrance: open `https://comandes.barrakudesbegur.org/v1/health` on a phone. It answers `{"status":"ok",…}` in under a second or two.

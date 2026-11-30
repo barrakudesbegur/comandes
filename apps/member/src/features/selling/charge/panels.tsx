@@ -2,12 +2,12 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
-import { formatEur, GIVE_AWAY_REASONS, type Cents, type GiveAwayReason } from '@comandes/domain';
+import { formatEur, type Cents } from '@comandes/domain';
 import { light } from '@comandes/theme';
 
 import { useAnnounceChange } from '@/platform/announce';
 import { useTheme } from '@/theme';
-import { Button, Card, Glyph, Keypad, SuccessCheck, Text, TextField, type GlyphName, type KeypadKey } from '@/ui';
+import { Button, Card, Glyph, Keypad, SuccessCheck, Text, type GlyphName, type KeypadKey } from '@/ui';
 
 import { s } from '../strings.ts';
 import {
@@ -465,57 +465,6 @@ export function TapPanel({ screen }: { readonly screen: Extract<ChargeView, { vi
   );
 }
 
-/** «Invitació»: the reason, and a note for «Una altra». */
-export function GiveAwayPanel({
-  screen,
-  onReason,
-  onNote,
-}: {
-  readonly screen: Extract<ChargeView, { view: 'giveAway' }>;
-  readonly onReason: (reason: GiveAwayReason) => void;
-  readonly onNote: (note: string) => void;
-}): ReactNode {
-  const { colors } = useTheme();
-  return (
-    <View style={{ gap: 12 }}>
-      <Text variant="section" size={22}>
-        {s.giveAway.title}
-      </Text>
-      {GIVE_AWAY_REASONS.map((reason) => {
-        const picked = screen.reason === reason;
-        return (
-          <Button
-            key={reason}
-            label={s.giveAway.reasons[reason]}
-            variant={picked ? 'primary' : 'plain'}
-            style={{ minHeight: 60 }}
-            trailing={
-              <Glyph
-                name={picked ? 'check' : 'chevronRight'}
-                size={20}
-                color={picked ? colors.onPrimary : colors.text3}
-              />
-            }
-            onPress={() => {
-              onReason(reason);
-            }}
-          />
-        );
-      })}
-      {screen.reason === 'other' ? (
-        <TextField
-          label={s.giveAway.note}
-          placeholder={s.giveAway.notePlaceholder}
-          value={screen.note}
-          onChangeText={onNote}
-          maxLength={200}
-          autoFocus
-        />
-      ) : null}
-    </View>
-  );
-}
-
 /** «Fet!» (Main mockup › DONE): the check, what was taken, and what's still owed. */
 export function SuccessPanel({
   screen,
@@ -572,6 +521,8 @@ function successDetail(screen: Extract<ChargeView, { view: 'success' }>, amount:
     case 'tapToPay':
       return s.done2.chargedWith(amount, s.charge.tapToPay);
     case 'giveAway':
-      return s.giveAway.detail(screen.reason === undefined ? s.charge.giveAway : s.giveAway.reasons[screen.reason]);
+      return s.giveAway.detail(
+        screen.givenTo ?? (screen.reason === undefined ? s.charge.giveAway : s.giveAway.reasons[screen.reason]),
+      );
   }
 }

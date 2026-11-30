@@ -5,6 +5,7 @@ import { ENTRY_AUDIENCES, type EventLogEntryType } from '@comandes/domain';
 
 import type { CommandContext } from '../../room/framework.ts';
 import type { NewLogEntry } from '../../room/types.ts';
+import { emitCollaboratorUse } from '../collaborators/view.ts';
 import { moneyOf, type OrderDoc, orderSummary, orderView, putOrder, readyBoard } from './store.ts';
 import { opt } from './util.ts';
 
@@ -154,5 +155,7 @@ export function commitOrder(ctx: CommandContext<unknown>, change: OrderChange): 
       throw new Error(`Order ${doc.id}: expected log seq ${String(first + index)}, got ${String(seq)}`);
     }
   }
+  // A give-away to a collaborator (or its order cancelled, or the line removed) moves what they were given.
+  emitCollaboratorUse(ctx, before, doc);
   return doc;
 }

@@ -2,6 +2,7 @@ import type { AnyCommand, AnyQuery } from '../room/framework.ts';
 // W2a: orders, payments, cash (./cash, ./orders, ./payments). W2b: menu, stations, venue, metrics, closing.
 import { CASH_COMMANDS, CASH_QUERIES } from './cash/index.ts';
 import { CLOSE_COMMANDS } from './close/close.ts';
+import { COLLABORATOR_COMMANDS, COLLABORATOR_QUERIES } from './collaborators/collaborators.ts';
 import { MENU_COMMANDS, MENU_QUERIES } from './menu/entries.ts';
 import { REPORT_QUERIES } from './metrics/reports.ts';
 import { ORDER_COMMANDS, ORDER_QUERIES } from './orders/index.ts';
@@ -31,6 +32,8 @@ export const FEATURE_COMMANDS = {
   ...STATION_COMMANDS,
   ...VENUE_COMMANDS,
   ...CLOSE_COMMANDS,
+  // Collaborators
+  ...COLLABORATOR_COMMANDS,
 } satisfies Record<string, AnyCommand>;
 
 export const FEATURE_QUERIES = {
@@ -44,4 +47,6 @@ export const FEATURE_QUERIES = {
   ...STATION_QUERIES,
   ...VENUE_QUERIES,
   ...REPORT_QUERIES,
+  // Collaborators
+  ...COLLABORATOR_QUERIES,
 } satisfies Record<string, AnyQuery>;

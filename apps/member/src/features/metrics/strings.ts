@@ -53,6 +53,11 @@ export const ms = {
   refunded: 'Retornat',
   total: 'Total',
   giveAways: 'Invitacions, que no sumen',
+  giveAwaysTitle: 'Invitacions',
+  giveAwaysToWhom: 'a qui',
+  noGiveAways: 'Encara cap invitació.',
+  byCollaborator: 'Per col·laborador',
+  giveAwayUnits: (n: number) => plural(n, 'unitat', 'unitats'),
 
   stock: 'Estoc dels productes limitats',
   stockHint: 'Avís als responsables a 5',
@@ -109,11 +114,14 @@ export const ms = {
     giveAways: 'Invitacions',
     giveAwayReasons: {
       member: 'Membres',
+      collaborator: 'Col·laboradors',
+      customer: 'Clients',
       prize: 'Premis',
       invitation: 'Cortesies',
       other: 'Altres',
     } satisfies Record<GiveAwayReason, string>,
     giveAwayLine: (quantity: number) => plural(quantity, 'unitat', 'unitats'),
+    byCollaborator: 'Invitacions per col·laborador',
     refunds: 'Retorns',
     refundReasons: {
       idCheckFailed: 'No ha passat el DNI',

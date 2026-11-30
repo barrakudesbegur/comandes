@@ -1,6 +1,6 @@
-# The comandes API
+# The Comandes API
 
-comandes takes orders and payments at Barrakudes' events. Its API is REST with JSON under `/v1`, described by OpenAPI 3.1. Any app can use it to let customers order and pay from their phones: the quina player app is the first. These pages are for people building such an app.
+Comandes takes orders and payments at Barrakudes' events. Its API is REST with JSON under `/v1`, described by OpenAPI 3.1. Any app can use it to let customers order and pay from their phones: the quina player app is the first. These pages are for people building such an app.
 
 - [quickstart.md](quickstart.md): a customer orders, pays and follows the order, step by step.
 - [streams.md](streams.md): live updates over SSE, and the member WebSocket.
@@ -45,7 +45,7 @@ To ask for one, open an issue on the repository.
 | Pay token `ptk_…` | In the path (`/events/{eventId}/pay/{payToken}`), or `Authorization: Bearer ptk_…` for the stream | The pay page a member's pay QR opens | Paying what one order still owes. Nothing else. |
 | Stream ticket `stk_…` | `?ticket=stk_…` | `EventSource`, which can't send headers | One stream, for 60 s. See [streams.md](streams.md). |
 | Proof key `cpr_…` | Never sent: your server keeps it | Your server, never an app | Checks a phone's `customerProof` (below). |
-| Member session `mat_…` / `rtk_…` | `Authorization: Bearer mat_…`, or an httpOnly cookie with `Comandes-CSRF: 1` | comandes' own member app only | **Not for third parties.** Members sign in through Cloudflare Access (ADR 0005). |
+| Member session `mat_…` / `rtk_…` | `Authorization: Bearer mat_…`, or an httpOnly cookie with `Comandes-CSRF: 1` | Comandes' own member app only | **Not for third parties.** Members sign in through Cloudflare Access (ADR 0005). |
 
 **Customer tokens.** You get one from `POST /events/{eventId}/customers`, or in the `customer` field of the response to a first order placed without one. It's the only way back to the customer's orders: keep it on the phone (localStorage, plus a cookie copy), and never send it to another server, yours included. It's valid for one event.
 

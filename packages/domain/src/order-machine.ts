@@ -1,3 +1,4 @@
+import { giveAwayIssue } from './collaborators.ts';
 import type {
   GiveAwayReason,
   LineRemovalReason,
@@ -7,7 +8,17 @@ import type {
   RefundReason,
 } from './enums.ts';
 import type { EventLogEntryType } from './event-log.ts';
-import type { ApiClientId, CustomerId, DeviceId, EventId, LineId, MemberId, OrderId, StationId } from './ids.ts';
+import type {
+  ApiClientId,
+  CollaboratorId,
+  CustomerId,
+  DeviceId,
+  EventId,
+  LineId,
+  MemberId,
+  OrderId,
+  StationId,
+} from './ids.ts';
 import { type Cents, cents, maxCents, ZERO_CENTS } from './money.ts';
 import {
   activeLines,
@@ -62,7 +73,17 @@ export type OrderCommand =
   | { readonly kind: 'reject'; readonly reason: string }
   | { readonly kind: 'autoClose' }
   | { readonly kind: 'removeLine'; readonly lineId: LineId; readonly reason: LineRemovalReason; readonly note?: string }
-  | { readonly kind: 'giveAwayLine'; readonly lineId: LineId; readonly reason: GiveAwayReason; readonly note?: string };
+  | {
+      readonly kind: 'giveAwayLine';
+      readonly lineId: LineId;
+      readonly reason: GiveAwayReason;
+      readonly note?: string;
+      /** With `collaborator`: who, and their name now (kept on the line). */
+      readonly collaboratorId?: CollaboratorId;
+      readonly collaboratorName?: string;
+      /** With `member`: whose own drink. */
+      readonly recipientMemberId?: MemberId;
+    };
 
 export type OrderCommandKind = OrderCommand['kind'];
 
@@ -555,16 +576,15 @@ export function applyOrderCommand(
         if (command.reason === 'idCheckFailed' && !line.alcohol) return err(invalid(order, command, command.lineId));
       } else {
         if (line.giveAway !== undefined) return ok({ order, effects: [] });
-        if (command.reason === 'other' && (note === undefined || note === '')) {
-          return err({ code: 'validation', issues: [{ path: ['note'], message: 'Needed when the reason is other' }] });
-        }
+        const issue = giveAwayIssue(command);
+        if (issue !== undefined) return err({ code: 'validation', issues: [GIVE_AWAY_ISSUES[issue]] });
       }
       const refundCents = refundNeededWithout(order, context, line.id);
       const lines = order.lines.map((candidate): OrderLine => {
         if (candidate.id !== line.id) return candidate;
         return command.kind === 'removeLine'
           ? { ...candidate, removed: { reason: command.reason, ...by } }
-          : { ...candidate, giveAway: { reason: command.reason, ...by } };
+          : { ...candidate, giveAway: { reason: command.reason, ...recipientOf(command), ...by } };
       });
       const updated: Order = { ...order, lines, version: bump(order) };
       const effects: OrderEffect[] = [];
@@ -588,6 +608,23 @@ export function applyOrderCommand(
       return ok(becomeReadyIfNothingToPrepare(updated, now, effects));
     }
   }
+}
+
+/** How a line give-away's issue reads as a validation issue, pointing into the request body. */
+const GIVE_AWAY_ISSUES = {
+  giveAwayNoteRequired: { path: ['note'], message: 'Needed when the reason is other' },
+  giveAwayCollaboratorRequired: { path: ['collaboratorId'], message: 'Needed when the reason is collaborator' },
+  giveAwayCollaboratorUnknown: { path: ['collaboratorId'], message: 'No such collaborator at this event' },
+  giveAwayRecipientMismatch: { path: ['reason'], message: 'The recipient doesn’t go with this reason' },
+} as const;
+
+/** The recipient fields a give-away mark keeps. */
+function recipientOf(command: Extract<OrderCommand, { kind: 'giveAwayLine' }>): Partial<GiveAway> {
+  return {
+    ...(command.collaboratorId === undefined ? {} : { collaboratorId: command.collaboratorId }),
+    ...(command.collaboratorName === undefined ? {} : { collaboratorName: command.collaboratorName }),
+    ...(command.recipientMemberId === undefined ? {} : { recipientMemberId: command.recipientMemberId }),
+  };
 }
 
 /**

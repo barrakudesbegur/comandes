@@ -65,7 +65,7 @@
           return undefined;
       }
     })();
-    return [page, eventName ?? 'comandes'].filter((part) => part !== undefined).join(' · ');
+    return [page, eventName ?? 'Comandes'].filter((part) => part !== undefined).join(' · ');
   });
 
   // The bar pausing or reopening customer orders shows as a banner; screen readers hear it as it happens.

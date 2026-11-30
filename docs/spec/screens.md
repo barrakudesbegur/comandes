@@ -67,6 +67,11 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
   - "Datàfon";
   - "QR per pagar";
   - "Invitació", which is a give-away.
+- **Invitació** asks «A qui?» with four big chips:
+  - «Col·laborador»: the event's collaborators, each with «Queden N» from its allowance, and «Nou» to add one there (name and kind). Going past the allowance warns, with the warning haptic, but never stops it.
+  - «Membre»: a member's own drink, picked from the roster, the member using the app first.
+  - «Client»: a compensation (a mistake, a wait), with an optional note.
+  - «Altres»: a short note says why.
 - **Efectiu:** keypad for the amount given, quick buttons (€5, €10, €20, €50), the change shown big, and which notes and coins to hand back.
 - **QR per pagar:** shows the pay QR full-screen until it's paid, then a success animation.
 - **Split payments:** after a partial payment, the remaining amount stays shown.
@@ -141,6 +146,7 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
   - "Afegir del catàleg" adds a product from the catalog.
   - Every change asks for confirmation, and the price history is shown.
 - **Stations.**
+- **Col·laboradors:** the DJ, the band, the crew, the town hall. Each shows its kind, what it was given and its allowance with quick ±; add, edit, and remove one that was given nothing.
 - **Venue map builder:**
   - A canvas with a grid.
   - Add tables (label, round or rectangle, size, rotation), landmarks (label and icon) and areas (label and rectangle).
@@ -167,10 +173,11 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
   - orders waiting, and the average time from placed to ready;
   - top entries;
   - stock left on limited entries;
-  - customer orders against member orders.
+  - customer orders against member orders;
+  - give-aways by who and by collaborator (their value only for managers and admins).
 - **After the event:** the full report:
   - sales by entry, method, member, station and cash box;
-  - give-aways and refunds with their reasons;
+  - give-aways by who they went to («A qui?») and by collaborator (units, value at menu price, allowance), and refunds with their reasons;
   - units sold;
   - cash differences.
 - Links to the Google Sheet and to the CSV.

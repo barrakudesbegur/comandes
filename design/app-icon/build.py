@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the comandes app icon, splash and web icons from one sticker: the "comanda" ticket nino.
+"""Builds the Comandes app icon, splash and web icons from one sticker: the "comanda" ticket nino.
 
 It reuses the illustration helpers (../illustrations/build.py: the ninos eyes, the white sticker rim, the ink lines),
 so the icon is drawn exactly like the catalog stickers. Colours come from ../theme/tokens.css and the sticker palette.
@@ -320,7 +320,7 @@ INDEX_HTML = """<!doctype html>
     </style>
   </head>
   <body>
-    <noscript>Cal JavaScript per obrir comandes.</noscript>
+    <noscript>Cal JavaScript per obrir Comandes.</noscript>
     <div id="root"></div>
   </body>
 </html>
@@ -330,8 +330,8 @@ INDEX_HTML = """<!doctype html>
 def web_files():
     """The PWA manifest and the page template for the member app's web build (production art)."""
     manifest = {
-        "name": "comandes",
-        "short_name": "comandes",
+        "name": "Comandes",
+        "short_name": "Comandes",
         "description": "Comandes i cobraments a l'esdeveniment, per a l'equip.",
         "lang": "ca",
         "start_url": "/",
@@ -351,7 +351,7 @@ def web_files():
     write(os.path.join(PUBLIC, "manifest.webmanifest"), json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
     write(
         os.path.join(PUBLIC, "index.html"),
-        INDEX_HTML.format(name="comandes", light_bg=LIGHT["bg"], dark_bg=DARK["bg"]),
+        INDEX_HTML.format(name="Comandes", light_bg=LIGHT["bg"], dark_bg=DARK["bg"]),
     )
 
 

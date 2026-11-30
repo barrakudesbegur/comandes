@@ -15,7 +15,7 @@ import { signingSecretsOf } from './secrets.ts';
  * also kept in the delivery log. Locally, to anywhere but this machine, it's skipped and answered as failed.
  */
 
-export const TEST_MESSAGE = 'Prova de comandes: si veus això, el webhook funciona.';
+export const TEST_MESSAGE = 'Prova de Comandes: si veus això, el webhook funciona.';
 
 export async function sendTestWebhook(
   env: Env,

@@ -1,6 +1,15 @@
 import type { z } from 'zod';
 
-import type { Event, EventState, Menu, MenuSuggestion, Order, PublicEvent, ReadyBoard } from '@comandes/contract';
+import type {
+  Collaborator,
+  Event,
+  EventState,
+  Menu,
+  MenuSuggestion,
+  Order,
+  PublicEvent,
+  ReadyBoard,
+} from '@comandes/contract';
 import { type CustomerId, defaultTableLinkTemplate, withStockAvailability } from '@comandes/domain';
 
 import type { Config } from '../env.ts';
@@ -41,6 +50,15 @@ export const orderViews: OrderViews = {
 };
 
 export type MenuSuggestionView = z.output<typeof MenuSuggestion>;
+export type CollaboratorView = z.output<typeof Collaborator>;
+
+/**
+ * What the member socket's snapshot adds from features: the collaborators, with what they were given, counted from
+ * the orders (features/collaborators/view.ts sets it).
+ */
+export const memberViews: { collaborators: (room: RoomState) => readonly CollaboratorView[] } = {
+  collaborators: () => [],
+};
 
 /**
  * What the menu adds to its stored entries when it's read. W2b's `features/menu/suggestions.ts` replaces it: the

@@ -1,10 +1,23 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { z } from 'zod';
 
-import type { TerminalInfo as TerminalInfoSchema, VenueMap as VenueMapSchema } from '@comandes/contract';
+import type {
+  RosterMember as RosterMemberSchema,
+  TerminalInfo as TerminalInfoSchema,
+  VenueMap as VenueMapSchema,
+} from '@comandes/contract';
 import type { DevicePlatform, EventId, OrderId } from '@comandes/domain';
 
-import { keys, toApiError, type Event, type Menu, type Order, type StockItem, type Tables } from '@/api';
+import {
+  keys,
+  toApiError,
+  type Collaborator,
+  type Event,
+  type Menu,
+  type Order,
+  type StockItem,
+  type Tables,
+} from '@/api';
 
 import { sellingApi } from './source.ts';
 
@@ -15,6 +28,7 @@ import { sellingApi } from './source.ts';
  */
 export type VenueMap = z.output<typeof VenueMapSchema>;
 export type TerminalInfo = z.output<typeof TerminalInfoSchema>;
+export type RosterMember = z.output<typeof RosterMemberSchema>;
 
 /** Selling's own keys, under the event so leaving it drops them too. */
 export const sellingKeys = {
@@ -51,6 +65,25 @@ export const sellingStockItemsQuery = (eventId: EventId) =>
     queryKey: keys.event.stockItems(eventId),
     queryFn: () => call(async () => (await sellingApi().stock.list({ params: { eventId } })).items),
     staleTime: 30_000,
+  });
+
+/**
+ * The event's collaborators (the DJ, the band), for «Invitació» › «A qui?», with what each was given. The live socket
+ * keeps them (`collaborator.updated`); any member may read them.
+ */
+export const sellingCollaboratorsQuery = (eventId: EventId) =>
+  queryOptions<Collaborator[]>({
+    queryKey: keys.event.collaborators(eventId),
+    queryFn: () => call(async () => (await sellingApi().collaborators.list({ params: { eventId } })).items),
+    staleTime: 30_000,
+  });
+
+/** Who can work at the event, for «Membre»: whose own drink it is. Shared with the other features' roster. */
+export const sellingRosterQuery = (eventId: EventId) =>
+  queryOptions<readonly RosterMember[]>({
+    queryKey: keys.event.roster(eventId),
+    queryFn: () => call(async () => (await sellingApi().events.getRoster({ params: { eventId } })).members),
+    staleTime: 5 * 60_000,
   });
 
 export const sellingTablesQuery = (eventId: EventId) =>

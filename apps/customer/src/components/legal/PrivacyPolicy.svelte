@@ -20,8 +20,8 @@
 
 <article class="card legal-text">
   <p>
-    Com tracta les dades comandes, tant si hi demanes com a client des del mòbil com si hi treballes com a membre amb
-    l'app comandes.
+    Com tracta les dades Comandes, tant si hi demanes com a client des del mòbil com si hi treballes com a membre amb
+    l'app Comandes.
   </p>
   <p class="sub">Actualitzada el 30 de novembre de 2026.</p>
 
@@ -68,7 +68,7 @@
     </li>
     <li><strong>Els avisos</strong>: l'identificador d'avisos del mòbil.</li>
     <li>
-      <strong>Cobrar amb targeta</strong>: Stripe llegeix la targeta i fa servir la ubicació del mòbil. comandes no les
+      <strong>Cobrar amb targeta</strong>: Stripe llegeix la targeta i fa servir la ubicació del mòbil. Comandes no les
       guarda.
     </li>
     <li>
@@ -97,11 +97,11 @@
       <strong>Stripe</strong>, que fa els pagaments com a responsable independent, amb la seva pròpia
       <a href="https://stripe.com/es/privacy" rel="external noopener">política de privadesa</a>.
     </li>
-    <li><strong>Cloudflare</strong>: hi corre comandes, en guarda les dades i fa entrar els membres.</li>
+    <li><strong>Cloudflare</strong>: hi corre Comandes, en guarda les dades i fa entrar els membres.</li>
     <li>
       <strong>Google</strong>: l'entrada dels membres amb compte de Google, les seves fotos i els fulls d'informes.
     </li>
-    <li><strong>Expo</strong>: fa arribar els avisos a l'app comandes.</li>
+    <li><strong>Expo</strong>: fa arribar els avisos a l'app Comandes.</li>
     <li><strong>El servei d'avisos del teu navegador</strong> (Google, Apple o Mozilla), si actives els avisos.</li>
   </ul>
   <p>

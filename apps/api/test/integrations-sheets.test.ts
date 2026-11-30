@@ -168,7 +168,7 @@ describe('the sheet’s tabs', () => {
       ['Devolució', 'Sense DNI', 1, 3],
     ]);
     expect(byTitle.get('Invitacions')?.rows).toEqual([
-      ['7', 'Cervesa · Canya', 1, 3, 'Membre', '', 'Marta Puig', '2026-12-27 21:00'],
+      ['7', 'Cervesa · Canya', 1, 3, 'Membre', '', 'Marta Puig', '2026-12-27 21:00', ''],
     ]);
     expect(byTitle.get('Devolucions')?.rows).toEqual([
       ['7', 'Efectiu', 3, 'Fet', 'Sense DNI', '', 'Marta Puig', '', '2026-12-27 21:30'],
@@ -186,7 +186,7 @@ describe('the per-line CSV', () => {
     expect(lines[3]).toBe('');
     expect(lines[1]).toBe(
       'ord_01jfaaaaaaaaaaaaaaaaaaaaaa;7;Membre;Lliurada;2026-12-27T20:00:00.000Z;2026-12-27T20:10:00.000Z;No;' +
-        'lin_01jfaaaaaaaaaaaaaaaaaaaaaa;Producte;Cervesa;Canya;;1;3,00;3,00;10;Barra;Membre;;;0,00;Efectiu',
+        'lin_01jfaaaaaaaaaaaaaaaaaaaaaa;Producte;Cervesa;Canya;;1;3,00;3,00;10;Barra;Membre;;;;0,00;Efectiu',
     );
     // A typed name that looks like a formula is text, quoted because of its separator, quote and line break; a
     // negative amount stays a number.
@@ -263,7 +263,7 @@ describe('syncing the Google Sheet', () => {
     ]);
     expect(calls.every((request) => request.headers.get('authorization') === 'Bearer ya29.test-token')).toBe(true);
     expect(new URL(calls[0]?.url ?? '').searchParams.get('supportsAllDrives')).toBe('true');
-    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({ name: 'comandes · Quina de prova', parents: ['drive-1'] });
+    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({ name: 'Comandes · Quina de prova', parents: ['drive-1'] });
     const added = z
       .object({ requests: z.array(z.object({ addSheet: z.object({ properties: z.object({ title: z.string() }) }) })) })
       .parse(JSON.parse(calls[2]?.body ?? '{}'));
@@ -307,7 +307,7 @@ describe('syncing the Google Sheet', () => {
     });
     const create = captured.find((request) => new URL(request.url).pathname === '/drive/v3/files');
     expect(JSON.parse(create?.body ?? '{}')).toEqual({
-      name: 'comandes · Quina de prova',
+      name: 'Comandes · Quina de prova',
       mimeType: 'application/vnd.google-apps.spreadsheet',
       parents: ['drive-1'],
     });

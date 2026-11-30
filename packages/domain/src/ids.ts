@@ -46,6 +46,7 @@ export const ID_PREFIXES = {
   pushSubscription: 'psb',
   request: 'req',
   stockItem: 'sti',
+  collaborator: 'clb',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
@@ -70,6 +71,7 @@ export type CategoryId = Id<'category'>;
 export type CombinationId = Id<'combination'>;
 export type MenuEntryId = Id<'menuEntry'>;
 export type StockItemId = Id<'stockItem'>;
+export type CollaboratorId = Id<'collaborator'>;
 export type StationId = Id<'station'>;
 export type CashBoxId = Id<'cashBox'>;
 export type DeviceId = Id<'device'>;

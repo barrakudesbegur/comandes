@@ -28,10 +28,10 @@
     <p class="note">Les dades de l'associació encara no hi són. Torna-hi aviat.</p>
   {/if}
 
-  <h2 class="h">Què és comandes</h2>
+  <h2 class="h">Què és Comandes</h2>
   <p>
     El servei amb què l'associació pren i cobra les comandes als seus esdeveniments. Els clients hi demanen i paguen des
-    del mòbil, i els membres les preparen, les serveixen i les cobren amb l'app comandes.
+    del mòbil, i els membres les preparen, les serveixen i les cobren amb l'app Comandes.
   </p>
   <p>
     Les condicions de cada venda (qui ven, els preus amb IVA, l'edat mínima per a l'alcohol i que no hi ha dret de

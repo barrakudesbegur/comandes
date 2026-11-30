@@ -22,7 +22,7 @@
   </p>
 
   <h2 class="h">Si ets membre</h2>
-  <p>L'app comandes, al mòbil o al navegador, guarda la teva sessió i el que tens pendent d'enviar.</p>
+  <p>L'app Comandes, al mòbil o al navegador, guarda la teva sessió i el que tens pendent d'enviar.</p>
 
   <p>
     Ho pots esborrar quan vulguis des dels ajustos del navegador. Si ho fas, perds la cistella i el mòbil ja no veurà

@@ -72,6 +72,7 @@ const ID_DESCRIPTIONS: Readonly<Record<IdKind, string>> = {
   pushSubscription: 'A Web Push subscription',
   request: 'A request, for support and the audit log',
   stockItem: 'A stock item: one physical thing counted for the event, such as the Nestea cans',
+  collaborator: 'A collaborator of the event, such as the DJ, the band, the stage crew or the town hall',
 };
 
 function pascal(kind: string): string {
@@ -106,6 +107,7 @@ export const CategoryId = idSchema('category');
 export const CombinationId = idSchema('combination');
 export const MenuEntryId = idSchema('menuEntry');
 export const StockItemId = idSchema('stockItem');
+export const CollaboratorId = idSchema('collaborator');
 export const StationId = idSchema('station');
 export const CashBoxId = idSchema('cashBox');
 export const DeviceId = idSchema('device');

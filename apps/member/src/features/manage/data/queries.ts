@@ -2,7 +2,16 @@ import { queryOptions } from '@tanstack/react-query';
 
 import type { EventId } from '@comandes/domain';
 
-import { keys, toApiError, type Category, type Event, type MenuEntry, type Order, type StockItem } from '@/api';
+import {
+  keys,
+  toApiError,
+  type Category,
+  type Collaborator,
+  type Event,
+  type MenuEntry,
+  type Order,
+  type StockItem,
+} from '@/api';
 
 import { backend } from './backend.ts';
 import type {
@@ -37,6 +46,7 @@ export const w9Keys = {
   entries: (eventId: EventId) => ['event', eventId, 'menu-entries'] as const,
   priceHistory: (eventId: EventId, entryId: string) => ['event', eventId, 'menu-entries', entryId, 'prices'] as const,
   stockItems: (eventId: EventId) => keys.event.stockItems(eventId),
+  collaborators: (eventId: EventId) => keys.event.collaborators(eventId),
   stations: (eventId: EventId) => keys.event.resource(eventId, 'stations'),
   venueMap: (eventId: EventId) => keys.event.resource(eventId, 'venueMap'),
   assignments: (eventId: EventId) => keys.event.resource(eventId, 'assignments'),
@@ -128,6 +138,17 @@ export const stockItemsQuery = (eventId: EventId) =>
   queryOptions<StockItem[]>({
     queryKey: w9Keys.stockItems(eventId),
     queryFn: () => call(async () => (await backend.stock.list({ params: { eventId } })).items),
+    staleTime: 30_000,
+  });
+
+/**
+ * The event's collaborators, by name, with what each was given. The live socket keeps them (`collaborator.updated`,
+ * also when a give-away moves `used`), so this is the fallback.
+ */
+export const collaboratorsQuery = (eventId: EventId) =>
+  queryOptions<Collaborator[]>({
+    queryKey: w9Keys.collaborators(eventId),
+    queryFn: () => call(async () => (await backend.collaborators.list({ params: { eventId } })).items),
     staleTime: 30_000,
   });
 

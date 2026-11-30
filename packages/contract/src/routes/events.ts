@@ -73,7 +73,7 @@ export const updateEvent = operation({
   .input(z.object({ params: eventParams, headers, body: EventPatch }))
   .output(Event);
 
-export const COPY_PARTS = ['menu', 'stations', 'venueMap'] as const;
+export const COPY_PARTS = ['menu', 'stations', 'venueMap', 'collaborators'] as const;
 
 export const copyEventFrom = operation({
   method: 'POST',
@@ -81,8 +81,9 @@ export const copyEventFrom = operation({
   operationId: 'copyEventFrom',
   summary: 'Copy from another event',
   description:
-    'Copies the menu, stations and venue map (or the parts named) from another event into this draft. Table ids are ' +
-    'kept, and the venue map brings the `tableLinkTemplate` with it, so printed QR codes keep working.',
+    'Copies the menu, stations, venue map and collaborators (or the parts named) from another event into this draft. ' +
+    'Table ids are kept, and the venue map brings the `tableLinkTemplate` with it, so printed QR codes keep working. ' +
+    'Collaborators come with their allowances and nothing given yet, since what they were given is counted from orders.',
   tag: 'Events',
   auth: ['member'],
   access: 'admin',
@@ -94,7 +95,7 @@ export const copyEventFrom = operation({
       headers,
       body: z.object({
         sourceEventId: EventId,
-        parts: z.array(z.enum(COPY_PARTS)).min(1).exactOptional().meta({ description: 'Default: all three.' }),
+        parts: z.array(z.enum(COPY_PARTS)).min(1).exactOptional().meta({ description: 'Default: all.' }),
       }),
     }),
   )

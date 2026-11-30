@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 import {
+  CollaboratorId as CollaboratorIdSchema,
   LineId as LineIdSchema,
+  MemberId as MemberIdSchema,
   OrderId as OrderIdSchema,
   RejectInput,
   RemoveLineInput,
@@ -13,6 +15,7 @@ import {
   actionForOrderCommand,
   checkOrderActor,
   GIVE_AWAY_REASONS,
+  giveAwayIssue,
   type OrderCommand,
   type OrderId,
 } from '@comandes/domain';
@@ -248,26 +251,42 @@ export const removeLine = defineCommand({
 });
 
 /** «Invitar línia»: free, with a reason. A line already paid for needs a manager, and is refunded. */
+const GiveAwayLineInput = LineTarget.extend({
+  reason: z.enum(GIVE_AWAY_REASONS),
+  note: text(200).exactOptional(),
+  collaboratorId: CollaboratorIdSchema.exactOptional(),
+  recipientMemberId: MemberIdSchema.exactOptional(),
+});
+
+/** The order machine's command for a line give-away, with the collaborator's name as it is now. */
+function giveAwayCommand(input: z.output<typeof GiveAwayLineInput>, room: RoomState): OrderCommand {
+  const name = input.collaboratorId === undefined ? undefined : room.collaborator(input.collaboratorId)?.name;
+  return {
+    kind: 'giveAwayLine',
+    lineId: input.lineId,
+    reason: input.reason,
+    ...opt('note', input.note),
+    ...opt('collaboratorId', input.collaboratorId),
+    ...opt('collaboratorName', name),
+    ...opt('recipientMemberId', input.recipientMemberId),
+  };
+}
+
 export const giveAwayLine = defineCommand({
-  input: LineTarget.extend({ reason: z.enum(GIVE_AWAY_REASONS), note: text(200).exactOptional() }),
+  input: GiveAwayLineInput,
   access: {
     callers: ['member'],
-    action: actionOf((input) => ({
-      kind: 'giveAwayLine',
-      lineId: input.lineId,
-      reason: input.reason,
-      ...opt('note', input.note),
-    })),
+    action: actionOf((input) => ({ kind: 'giveAwayLine', lineId: input.lineId, reason: input.reason })),
     target: (input) => input.orderId,
   },
   run(ctx, input) {
     const doc = targetOrder(ctx, input.orderId, input.ifMatch);
-    const outcome = runOrderCommand(ctx, doc, {
-      kind: 'giveAwayLine',
-      lineId: input.lineId,
-      reason: input.reason,
-      ...opt('note', input.note),
-    });
+    // One rule for both doors (creating an order, and this): the domain's, with the event's collaborators.
+    const issue = giveAwayIssue(input, (id) => ctx.room.collaborator(id) !== undefined);
+    if (issue === 'giveAwayCollaboratorUnknown') {
+      throw new ApiProblem('validation', { issues: [{ path: ['collaboratorId'], message: 'No such collaborator.' }] });
+    }
+    const outcome = runOrderCommand(ctx, doc, giveAwayCommand(input, ctx.room));
     return { order: memberView(outcome), refunds: outcome.refunds.map(refundView) };
   },
 });

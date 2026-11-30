@@ -2,8 +2,9 @@ import { z } from 'zod';
 
 import { EVENT_LOG_ENTRY_TYPES } from '@comandes/domain';
 
-import { EventId, MemberId, MenuEntryId, OrderId, Seq, Timestamp } from '../primitives.ts';
+import { CollaboratorId, EventId, MemberId, MenuEntryId, OrderId, Seq, Timestamp } from '../primitives.ts';
 import { component } from '../registry.ts';
+import { Collaborator } from '../resources/collaborator.ts';
 import { Event } from '../resources/event.ts';
 import { Identification } from '../resources/member.ts';
 import { Menu, MenuEntry } from '../resources/menu.ts';
@@ -59,6 +60,10 @@ export const MemberSocketMessage = component(
       menu: Menu,
       orders: z.array(Order).meta({ description: 'The open orders (placed and ready), oldest first.' }),
       stockItems: z.array(StockItem).exactOptional().meta({ description: 'The event’s stock items, by name.' }),
+      collaborators: z
+        .array(Collaborator)
+        .exactOptional()
+        .meta({ description: 'The event’s collaborators, by name, with what they were given.' }),
     }),
     z.object({
       type: z.literal('resumed'),
@@ -79,6 +84,14 @@ export const MemberSocketMessage = component(
       ...delta,
       stockItem: StockItem.meta({ description: 'The stock item as it is now: new, counted by hand, or sold from.' }),
     }),
+    z.object({
+      type: z.literal('collaborator.updated'),
+      ...delta,
+      collaborator: Collaborator.meta({
+        description: 'The collaborator as it is now: new, changed, or given something (`used` moved).',
+      }),
+    }),
+    z.object({ type: z.literal('collaborator.removed'), ...delta, collaboratorId: CollaboratorId }),
     z.object({
       type: z.literal('changed'),
       ...delta,

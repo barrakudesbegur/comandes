@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  CollaboratorId,
   LineId,
   MemberId,
   NonNegativeCents,
@@ -14,6 +15,7 @@ import {
 } from '@comandes/contract';
 import {
   type Cents,
+  type CollaboratorKind,
   GIVE_AWAY_REASONS,
   type GiveAwayReason,
   LINE_KINDS,
@@ -55,7 +57,15 @@ export const ReportLine = z.object({
   stationId: StationId.exactOptional(),
   stationName: z.string().exactOptional(),
   giveAway: z
-    .object({ reason: z.enum(GIVE_AWAY_REASONS), note: z.string().exactOptional(), memberId: MemberId })
+    .object({
+      reason: z.enum(GIVE_AWAY_REASONS),
+      note: z.string().exactOptional(),
+      /** With `collaborator`: who, and their name now (or as it was given, if they're gone). */
+      collaboratorId: CollaboratorId.exactOptional(),
+      collaboratorName: z.string().exactOptional(),
+      recipientMemberId: MemberId.exactOptional(),
+      memberId: MemberId,
+    })
     .exactOptional(),
   removed: z.object({ reason: z.enum(LINE_REMOVAL_REASONS) }).exactOptional(),
   /** What refunds of lines returned for this line. */
@@ -96,9 +106,19 @@ export const METHOD_LABELS: Readonly<Record<PaymentMethod, string>> = {
 };
 
 export const GIVE_AWAY_LABELS: Readonly<Record<GiveAwayReason, string>> = {
+  collaborator: 'Col·laborador',
   member: 'Membre',
+  customer: 'Client',
+  other: 'Altres',
   prize: 'Premi',
-  invitation: 'Invitació',
+  invitation: 'Cortesia',
+};
+
+export const COLLABORATOR_KIND_LABELS: Readonly<Record<CollaboratorKind, string>> = {
+  dj: 'DJ',
+  band: 'Grup',
+  crew: 'Muntatge',
+  townHall: 'Ajuntament',
   other: 'Altres',
 };
 
@@ -172,6 +192,7 @@ export const CSV_COLUMNS = [
   'IVA (%)',
   'Estació',
   'Invitació',
+  'Col·laborador',
   'Nota de la invitació',
   'Treta',
   'Retornat (€)',
@@ -208,6 +229,7 @@ export function reportCsv(rows: Pick<ReportRows, 'lines'>): string {
       line.vatRate,
       line.stationName ?? '',
       line.giveAway === undefined ? '' : GIVE_AWAY_LABELS[line.giveAway.reason],
+      line.giveAway?.collaboratorName ?? '',
       line.giveAway?.note ?? '',
       line.removed === undefined ? '' : REMOVAL_LABELS[line.removed.reason],
       { cents: line.refundedCents },

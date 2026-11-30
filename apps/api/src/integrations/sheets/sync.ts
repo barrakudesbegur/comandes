@@ -77,7 +77,11 @@ export async function namedReport(
   const ids = new Set<MemberId>();
   for (const row of report.byMember) ids.add(row.memberId);
   for (const box of report.byCashBox) if (isId('member', box.label)) ids.add(box.label);
-  for (const line of rows.lines) if (line.giveAway !== undefined) ids.add(line.giveAway.memberId);
+  for (const line of rows.lines) {
+    if (line.giveAway === undefined) continue;
+    ids.add(line.giveAway.memberId);
+    if (line.giveAway.recipientMemberId !== undefined) ids.add(line.giveAway.recipientMemberId);
+  }
   for (const refund of rows.refunds) {
     if (refund.memberId !== undefined) ids.add(refund.memberId);
     if (refund.approverId !== undefined) ids.add(refund.approverId);
@@ -143,7 +147,7 @@ export function syncSheetNow(host: SyncHost, nowMs: number): Promise<SheetSyncRe
     let spreadsheetId = stored.spreadsheetId;
     let url = stored.url;
     if (spreadsheetId === undefined || url === undefined) {
-      const name = `comandes · ${host.room.event.name}`;
+      const name = `Comandes · ${host.room.event.name}`;
       spreadsheetId =
         templateId === undefined
           ? await createSpreadsheet(client, name, driveId)

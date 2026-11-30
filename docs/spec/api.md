@@ -135,6 +135,7 @@ Products are archived, never deleted.
 | `GET` · `POST /events/{eventId}/menu/entries` · `PATCH` · `DELETE …/{entryId}` | Menu entries: prices, availability, `remaining`, sold-out options, stock links, station, visibility, sort order. |
 | `GET /events/{eventId}/menu/entries/{entryId}/price-history` | Every price change, with who made it and when. |
 | `GET` · `POST /events/{eventId}/stock-items` · `PATCH …/{stockItemId}` · `POST …/{stockItemId}/adjust` | Stock items: list, add, set the count or name (absolute, with `If-Match`), add or take (±, idempotent). Variants and options link to them with `stockLinks` on the entry's PATCH. |
+| `GET` · `POST /events/{eventId}/collaborators` · `PATCH` · `DELETE …/{collaboratorId}` | Collaborators: list (with `used`, what each was given), add (name and kind: everyday work; with an `allowance`: a manager), change (absolute, `If-Match` optional), remove (only one given nothing). |
 | `/events/{eventId}/stations` | Stations. |
 | `GET` · `PUT /events/{eventId}/venue-map` | The whole map document, saved with `If-Match`. |
 | `PUT /events/{eventId}/assignments` | `{ memberId, tableIds[] }`: replaces that member's assigned tables. |
@@ -151,7 +152,7 @@ Products are archived, never deleted.
 | `POST …/{orderId}/hand-over` | Collected, or delivered. |
 | `POST …/{orderId}/cancel` · `/reject` | Cancels, or rejects with a reason. Cancelling a paid or ready order needs a manager. |
 | `POST …/{orderId}/lines/{lineId}/remove` | `{ reason }`. With `idCheckFailed` no approval is needed, and any paid amount is refunded automatically. |
-| `POST …/{orderId}/lines/{lineId}/give-away` | `{ reason, note? }`. |
+| `POST …/{orderId}/lines/{lineId}/give-away` | `{ reason, note?, collaboratorId?, recipientMemberId? }`: `collaborator` names one of the event's collaborators, `member` may name whose drink, `customer` is a compensation, `other` needs a note. The same fields go in a line's `giveAway` when placing an order. |
 
 ### Payments and cash
 

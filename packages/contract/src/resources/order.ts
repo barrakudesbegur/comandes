@@ -21,6 +21,7 @@ import {
 import {
   ApiClientId,
   Cents,
+  CollaboratorId,
   CustomerId,
   CustomerToken,
   DeviceId,
@@ -118,20 +119,60 @@ export const HandoverInput = component(
 
 // Lines -----------------------------------------------------------------------------------------------------------
 
+export const GiveAwayReason = component('GiveAwayReason', z.enum(GIVE_AWAY_REASONS), {
+  description:
+    'Who it went to («A qui?»): `collaborator` (one of the event’s collaborators, such as the DJ), `member` (a ' +
+    'member’s own drink), `customer` (a compensation: a mistake, a wait) or `other` (with a note). `prize` and ' +
+    '`invitation` («Cortesia») are the earlier reasons, still accepted. New reasons may be added within /v1.',
+});
+
 export const GiveAwayInput = component(
   'GiveAwayInput',
   z
-    .object({ reason: z.enum(GIVE_AWAY_REASONS), note: text(200).exactOptional() })
+    .object({
+      reason: GiveAwayReason,
+      note: text(200).exactOptional(),
+      collaboratorId: CollaboratorId.exactOptional().meta({
+        description: 'With `collaborator`, and only then: one of the event’s collaborators.',
+      }),
+      recipientMemberId: MemberId.exactOptional().meta({ description: 'Only with `member`: whose own drink it is.' }),
+    })
     .refine((value) => value.reason !== 'other' || value.note !== undefined, {
       error: 'A note is needed when the reason is other',
       path: ['note'],
+    })
+    .refine((value) => (value.reason === 'collaborator') === (value.collaboratorId !== undefined), {
+      error: 'A collaborator goes with the reason collaborator, and only with it',
+      path: ['collaboratorId'],
+    })
+    .refine((value) => value.recipientMemberId === undefined || value.reason === 'member', {
+      error: 'A recipient member goes only with the reason member',
+      path: ['recipientMemberId'],
     }),
-  { strategy: 'input', description: 'Hand the line over for free, with a reason. Members only. `other` needs a note.' },
+  {
+    strategy: 'input',
+    description:
+      'Hand the line over for free, with who it went to. Members only. `other` needs a note; `collaborator` needs ' +
+      'one of the event’s collaborators: an unknown one is `invalidSelection` (`giveAwayCollaboratorUnknown`) when ' +
+      'placing an order, and `validation` when giving a line away.',
+    examples: [{ reason: 'collaborator', collaboratorId: exampleId('collaborator') }, { reason: 'customer' }],
+  },
 );
 
 export const GiveAway = component(
   'GiveAway',
-  z.object({ reason: z.enum(GIVE_AWAY_REASONS), note: z.string().exactOptional(), memberId: MemberId, at: Timestamp }),
+  z.object({
+    reason: GiveAwayReason,
+    note: z.string().exactOptional(),
+    collaboratorId: CollaboratorId.exactOptional(),
+    collaboratorName: z
+      .string()
+      .exactOptional()
+      .meta({ description: 'The collaborator’s name when it was given, kept if they’re renamed or removed.' }),
+    recipientMemberId: MemberId.exactOptional().meta({ description: 'With `member`: whose own drink it was.' }),
+    memberId: MemberId.meta({ description: 'Who gave it away.' }),
+    at: Timestamp,
+  }),
   { description: 'The line is handed over for free. It isn’t a payment, so cash and card totals stay right.' },
 );
 

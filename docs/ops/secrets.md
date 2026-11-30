@@ -1,6 +1,6 @@
 # Secrets
 
-Every secret comandes' Workers need, how to make each one, and the command that sets it. For the API Worker, the list is `secrets.required` in `apps/api/wrangler.jsonc`, and `apps/api/.dev.vars.example` has the same names (checked 30 Nov 2026): keep the three in step. The Zero Trust token lives in a Worker of its own, [`comandes-access-sync`](#the-zero-trust-list-worker-comandes-access-sync).
+Every secret Comandes' Workers need, how to make each one, and the command that sets it. For the API Worker, the list is `secrets.required` in `apps/api/wrangler.jsonc`, and `apps/api/.dev.vars.example` has the same names (checked 30 Nov 2026): keep the three in step. The Zero Trust token lives in a Worker of its own, [`comandes-access-sync`](#the-zero-trust-list-worker-comandes-access-sync).
 
 No value is ever written here or anywhere in git. Resource ids and URLs are in [infra.md](infra.md).
 
@@ -89,7 +89,7 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
   ! printf %s 01bd92a881670cf97f5d912c1c11f66542f664421427b53bbad4b30801ef7dc1 | npx wrangler secret put ACCESS_OIDC_CLIENT_ID --env staging --cwd apps/api
   ! printf %s 01bd92a881670cf97f5d912c1c11f66542f664421427b53bbad4b30801ef7dc1 | npx wrangler secret put ACCESS_OIDC_CLIENT_ID --env production --cwd apps/api
   ```
-- **No client secret is set.** comandes is a public client with PKCE ("Allow PKCE without Client Secret" is on). Access did make a secret; nobody copied it (infra.md › Needs the user).
+- **No client secret is set.** Comandes is a public client with PKCE ("Allow PKCE without Client Secret" is on). Access did make a secret; nobody copied it (infra.md › Needs the user).
 
 ### `STRIPE_SECRET_KEY`
 - **What:** a **restricted** key (`rk_live_…` on production, `rk_test_…` on staging), never the unrestricted `sk_` key.
@@ -167,7 +167,7 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
 - **Then** set it: `printf %s pmc_… | npx wrangler secret put STRIPE_PAYMENT_METHOD_CONFIGURATION --env production --cwd apps/api`.
 
 ### `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`
-- **What:** comandes' Web Push key pair for the customer app. The public key is base64url (87 characters); the private key is a JWK JSON string. A different pair per environment. **Keep production's stable:** a new pair makes every customer's existing push subscription stop working.
+- **What:** Comandes' Web Push key pair for the customer app. The public key is base64url (87 characters); the private key is a JWK JSON string. A different pair per environment. **Keep production's stable:** a new pair makes every customer's existing push subscription stop working.
 - **Lead sets them** (the keys go from a temporary file straight into wrangler; the file is deleted). The API signs and encrypts on its own (`src/integrations/push/web-push.ts`) and doesn't depend on `@pushforge/builder`; its CLI, pinned here, only makes the pair in the formats the API reads:
   ```sh
   ! F=$(mktemp) && npx --yes @pushforge/builder@2.0.5 vapid > "$F" && \
@@ -255,7 +255,7 @@ Deploy each Worker before the API environment that binds it (a binding to a miss
   ```sh
   ! pbpaste | tr -d '\n' | npx wrangler secret put ZERO_TRUST_API_TOKEN --name comandes-access-sync && pbcopy < /dev/null
   ```
-- **An option with no token at all:** an Access **External Evaluation** rule. At each login, Access asks a comandes endpoint whether this email may log in, and comandes answers from its own members table. No list and no token, but it needs code in W1 and a signing key pair.
+- **An option with no token at all:** an Access **External Evaluation** rule. At each login, Access asks a Comandes endpoint whether this email may log in, and Comandes answers from its own members table. No list and no token, but it needs code in W1 and a signing key pair.
 
 ### `ZERO_TRUST_ACCOUNT_ID`
 - **What:** the Cloudflare account id, which the list API needs in its path. Kept as a secret only so it stays out of the public repo.

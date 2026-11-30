@@ -6,7 +6,7 @@ Every change at an event goes into its **event log**, numbered by `seq`: 1, 2, 3
 |---|---|---|
 | The public stream (SSE) | `GET /events/{eventId}/stream` | Anyone: the event opening, closing or pausing, menu changes, and the ready board. |
 | A customer's stream (SSE) | `GET /events/{eventId}/customers/me/stream` | One customer's orders, or the one order a pay token reaches. |
-| The member WebSocket | `GET /events/{eventId}/live` | comandes' own member app only. |
+| The member WebSocket | `GET /events/{eventId}/live` | Comandes' own member app only. |
 
 Servers get the same news as [webhooks](webhooks.md). Changes always go through REST: the streams only carry them out.
 

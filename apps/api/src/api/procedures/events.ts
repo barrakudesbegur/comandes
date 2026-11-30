@@ -258,9 +258,9 @@ export const update = os.events.update.handler(async ({ context: ctx, input }) =
   });
 });
 
-export const COPY_PARTS_DEFAULT = ['menu', 'stations', 'venueMap'] as const;
+export const COPY_PARTS_DEFAULT = ['menu', 'stations', 'venueMap', 'collaborators'] as const;
 
-/** Copies another event's stations, menu and venue map: new ids for stations and entries, table ids kept. */
+/** Copies another event's stations, menu, venue map and collaborators: new ids for all but tables. */
 export const copyFrom = os.events.copyFrom.handler(async ({ context: ctx, input }) => {
   const { eventId } = input.params;
   const { sourceEventId } = input.body;
@@ -347,11 +347,23 @@ export function remapTemplate(source: Template, parts: ReadonlySet<string>, now:
       }))
     : undefined;
   const venueMap = parts.has('venueMap') ? source.venueMap : undefined;
+  // Collaborators come with their allowances, under new ids: what they were given is counted from this event's
+  // orders, so it starts at nothing.
+  const collaborators = parts.has('collaborators')
+    ? (source.collaborators ?? []).map((collaborator) => ({
+        ...collaborator,
+        id: newId('collaborator'),
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      }))
+    : undefined;
   return {
     ...(stations === undefined ? {} : { stations }),
     ...(entries === undefined ? {} : { entries, categories: source.categories ?? [] }),
     ...(stockItems === undefined ? {} : { stockItems }),
     ...(venueMap === undefined ? {} : { venueMap }),
+    ...(collaborators === undefined ? {} : { collaborators }),
   };
 }
 

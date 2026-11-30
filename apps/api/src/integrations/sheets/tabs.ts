@@ -2,7 +2,13 @@ import type { z } from 'zod';
 
 import type { Report } from '@comandes/contract';
 
-import { GIVE_AWAY_LABELS, METHOD_LABELS, REFUND_REASON_LABELS, type ReportRows } from '../reports/rows.ts';
+import {
+  COLLABORATOR_KIND_LABELS,
+  GIVE_AWAY_LABELS,
+  METHOD_LABELS,
+  REFUND_REASON_LABELS,
+  type ReportRows,
+} from '../reports/rows.ts';
 import type { SheetTab } from './google.ts';
 
 /**
@@ -35,6 +41,7 @@ export const SHEET_TABS = {
   byCashBox: 'Per caixa',
   reasons: 'Motius',
   giveAways: 'Invitacions',
+  collaborators: 'Col·laboradors',
   refunds: 'Devolucions',
   vat: 'IVA',
   unpaid: 'Sense cobrar',
@@ -177,7 +184,8 @@ export function buildSheetTabs(input: SheetInput): readonly SheetTab[] {
 
   const giveAways: SheetTab = {
     title: SHEET_TABS.giveAways,
-    header: ['Comanda', 'Producte', 'Unitats', 'Valor (€)', 'Motiu', 'Nota', 'Membre', 'Hora'],
+    // «A qui» goes last, so the template's charts on the earlier columns keep reading the same ones.
+    header: ['Comanda', 'Producte', 'Unitats', 'Valor (€)', 'Motiu', 'Nota', 'Membre', 'Hora', 'A qui'],
     rows: (input.rows?.lines ?? [])
       .filter((line) => line.giveAway !== undefined && line.removed === undefined)
       .map((line) => [
@@ -189,7 +197,21 @@ export function buildSheetTabs(input: SheetInput): readonly SheetTab[] {
         line.giveAway?.note ?? '',
         nameOf(line.giveAway?.memberId),
         localTime(line.placedAt),
+        line.giveAway?.collaboratorName ?? nameOf(line.giveAway?.recipientMemberId),
       ]),
+  };
+
+  const collaborators: SheetTab = {
+    title: SHEET_TABS.collaborators,
+    header: ['Col·laborador', 'Tipus', 'Unitats', 'Valor (€)', 'Previstes', 'Queden'],
+    rows: (report.giveAwaysByCollaborator ?? []).map((row) => [
+      row.name,
+      row.kind === undefined ? '' : COLLABORATOR_KIND_LABELS[row.kind],
+      row.quantity,
+      euros(row.valueCents ?? 0),
+      row.allowance ?? '',
+      row.allowance === undefined ? '' : row.allowance - row.quantity,
+    ]),
   };
 
   const refunds: SheetTab = {
@@ -230,6 +252,7 @@ export function buildSheetTabs(input: SheetInput): readonly SheetTab[] {
     byCashBox,
     reasons,
     giveAways,
+    collaborators,
     refunds,
     vat,
     unpaidTab,

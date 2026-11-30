@@ -12,8 +12,8 @@ import type { Report } from '@/features/manage/data/types';
 import { fade } from '@/motion';
 import { Banner, Button, Card, Divider, Pill, SkeletonCard, Text } from '@/ui';
 
-import { BarList, Figure, SummaryLine } from './charts.tsx';
-import { clockTime, largestFirst, methodLabel, percentLabel, shares } from './format.ts';
+import { BarList, CollaboratorRow, Figure, SummaryLine } from './charts.tsx';
+import { clockTime, collaboratorFigures, largestFirst, methodLabel, percentLabel, shares } from './format.ts';
 import { ms } from './strings.ts';
 
 /**
@@ -193,6 +193,16 @@ function ReportBody({ report }: { readonly report: Report }): ReactNode {
           ))
         )}
       </Section>
+
+      {report.giveAwaysByCollaborator === undefined || report.giveAwaysByCollaborator.length === 0 ? null : (
+        <Section title={ms.report.byCollaborator}>
+          <View style={{ gap: 4 }}>
+            {collaboratorFigures(report.giveAwaysByCollaborator, true).map((figure) => (
+              <CollaboratorRow key={figure.key} figure={figure} />
+            ))}
+          </View>
+        </Section>
+      )}
 
       <Section title={ms.report.refunds}>
         {report.refunds.length === 0 ? (

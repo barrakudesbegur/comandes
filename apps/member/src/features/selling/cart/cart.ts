@@ -245,9 +245,15 @@ export function cartToOrderLines(lines: readonly CartLine[], giveAway?: GiveAway
   });
 }
 
-function toGiveAwayBody(giveAway: GiveAwayInput): { reason: GiveAwayInput['reason']; note?: string } {
+/** The give-away as the order line sends it: the reason, a trimmed note, and who it went to («A qui?»). */
+function toGiveAwayBody(giveAway: GiveAwayInput): NonNullable<OrderLineBody['giveAway']> {
   const note = giveAway.note?.trim();
-  return note === undefined || note === '' ? { reason: giveAway.reason } : { reason: giveAway.reason, note };
+  return {
+    reason: giveAway.reason,
+    ...(note === undefined || note === '' ? {} : { note }),
+    ...(giveAway.collaboratorId === undefined ? {} : { collaboratorId: giveAway.collaboratorId }),
+    ...(giveAway.recipientMemberId === undefined ? {} : { recipientMemberId: giveAway.recipientMemberId }),
+  };
 }
 
 /** How much of each entry the cart holds, for the grid's «Queden N» minus what's already in the cart. */

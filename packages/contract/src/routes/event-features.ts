@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { operation } from '../base.ts';
 import { ETag, idempotencyHeaders, IfMatch, memberHeaders } from '../http.ts';
 import { EventId, OrderId } from '../primitives.ts';
+import { Collaborator, CollaboratorInput, CollaboratorPatch } from '../resources/collaborator.ts';
 import { MenuEntry, MenuEntryInput, PriceChange } from '../resources/menu.ts';
 import {
   CashBox,
@@ -25,6 +26,7 @@ import { StockAdjustInput, StockItem, StockItemInput, StockItemPatch } from '../
 import { AssignmentInput, Assignments, VenueMap, VenueMapInput } from '../resources/venue.ts';
 import {
   cashBoxParams,
+  collaboratorParams,
   entryParams,
   eventParams,
   lineParams,
@@ -178,6 +180,83 @@ export const adjustStockItem = operation({
 })
   .input(z.object({ params: stockItemParams, headers: optionallyGuardedCreating, body: StockAdjustInput }))
   .output(StockItem);
+
+// Collaborators --------------------------------------------------------------------------------------------------------
+
+export const listCollaborators = operation({
+  method: 'GET',
+  path: '/events/{eventId}/collaborators',
+  operationId: 'listCollaborators',
+  summary: 'List the collaborators',
+  description:
+    'Every collaborator of the event, by name, with their allowance and what they were given so far (`used`). ' +
+    'Members follow changes on the live socket (`collaborator.updated`, `collaborator.removed`).',
+  tag: 'Collaborators',
+  auth: ['member'],
+  access: 'everyday',
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(z.object({ items: z.array(Collaborator) }));
+
+export const createCollaborator = operation({
+  method: 'POST',
+  path: '/events/{eventId}/collaborators',
+  operationId: 'createCollaborator',
+  summary: 'Add a collaborator',
+  description:
+    'A name and a kind are everyday work, so the charge sheet can add one while giving a drink away («+ Nou»); an ' +
+    '`allowance` needs a manager. A name already on the list (case and accents aside) gets `conflict`.',
+  tag: 'Collaborators',
+  auth: ['member'],
+  access: 'everyday',
+  successStatus: 201,
+  problems: ['approvalRequired', 'conflict', ...IDEMPOTENCY],
+})
+  .input(z.object({ params: eventParams, headers: creating, body: CollaboratorInput }))
+  .output(Collaborator);
+
+export const updateCollaborator = operation({
+  method: 'PATCH',
+  path: '/events/{eventId}/collaborators/{collaboratorId}',
+  operationId: 'updateCollaborator',
+  summary: 'Change a collaborator',
+  description:
+    'Name, kind, note or allowance, as absolute values. Give-aways don’t change a collaborator’s version, so ' +
+    '`If-Match` is optional: send it to refuse the change if another manager changed them since.',
+  tag: 'Collaborators',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired', 'conflict', ...GUARD],
+})
+  .input(
+    z.object({
+      params: collaboratorParams,
+      headers: z.object({
+        'if-match': IfMatch.exactOptional().meta({
+          description: 'Send it to refuse the change if someone changed them since.',
+        }),
+        ...memberHeaders,
+      }),
+      body: CollaboratorPatch,
+    }),
+  )
+  .output(Collaborator);
+
+export const deleteCollaborator = operation({
+  method: 'DELETE',
+  path: '/events/{eventId}/collaborators/{collaboratorId}',
+  operationId: 'deleteCollaborator',
+  summary: 'Remove a collaborator',
+  description: 'Only one nothing was given to (`conflict` otherwise), so the report keeps everyone who got something.',
+  tag: 'Collaborators',
+  auth: ['member'],
+  access: 'manager',
+  successStatus: 204,
+  problems: ['approvalRequired', 'conflict'],
+})
+  .input(z.object({ params: collaboratorParams, headers }))
+  .output(z.void());
 
 // Stations -------------------------------------------------------------------------------------------------------------
 

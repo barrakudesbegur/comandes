@@ -3,6 +3,7 @@ import {
   allocateOrderNumber,
   calculateChange,
   cents,
+  collaboratorUsage,
   checkNewPayment,
   createIdFactory,
   createOrder,
@@ -15,7 +16,10 @@ import {
   withStockAvailability,
   ZERO_CENTS,
   type Cents,
+  type CollaboratorId,
+  type CollaboratorKind,
   type DomainProblem,
+  type GiveAwayInput,
   type EventId,
   type IdFactory,
   type LineInput,
@@ -25,12 +29,13 @@ import {
   type PaymentId,
   type StationId,
   type StockItemId,
+  sameCollaboratorName,
 } from '@comandes/domain';
 
-import type { Menu, Order, StockItem, Tables } from '@/api/types';
+import type { Collaborator, Menu, Order, StockItem, Tables } from '@/api/types';
 
 import { fakeCashBoxId, fakeDeviceId, fakeEventId, fakeMemberId } from './fake-ids.ts';
-import { fakeMenu, fakeStockItems, fakeTablesList } from './fake-menu.ts';
+import { fakeCollaborators, fakeMenu, fakeStockItems, fakeTablesList } from './fake-menu.ts';
 
 /**
  * The selling fake's event: an in-memory stand-in for the API's EventRoom, built from the contract and the domain's
@@ -76,6 +81,8 @@ export class FakeRoom {
   private storedMenu: Menu = fakeMenu();
   /** The shared counts (the Coca-Cola and Nestea cans), taken from as orders are made. */
   stockItems: StockItem[] = fakeStockItems();
+  /** The DJ, the band, the crew: what each was given is counted from the orders, as the API does. */
+  private readonly storedCollaborators: Omit<Collaborator, 'used'>[] = fakeCollaborators();
   readonly tables: Tables = fakeTablesList();
   private readonly orders = new Map<OrderId, StoredOrder>();
   private readonly replies = new Map<string, FakeReply>();
@@ -128,6 +135,36 @@ export class FakeRoom {
 
   private readonly entryOf = (id: MenuEntryId) => this.menu.entries.find((entry) => entry.id === id);
 
+  get collaborators(): Collaborator[] {
+    const usage = collaboratorUsage([...this.orders.values()].map((stored) => stored.order));
+    return this.storedCollaborators
+      .map((collaborator) => ({ ...collaborator, used: usage.get(collaborator.id)?.units ?? 0 }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ca'));
+  }
+
+  /** «+ Nou» from the charge sheet: a name and a kind; a name already there is `conflict`, as in the API. */
+  createCollaborator(body: { readonly name: string; readonly kind: CollaboratorKind }): FakeReply {
+    if (this.storedCollaborators.some((other) => sameCollaboratorName(other.name, body.name))) {
+      throw new FakeProblem({ code: 'conflict', status: 409, data: {} });
+    }
+    const now = this.timestamp();
+    const collaborator = {
+      id: this.newId('collaborator'),
+      name: body.name.trim(),
+      kind: body.kind,
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.storedCollaborators.push(collaborator);
+    return { status: 201, body: { ...collaborator, used: 0 } };
+  }
+
+  private collaboratorName(id: CollaboratorId | undefined): { collaboratorName?: string } {
+    const name = this.storedCollaborators.find((collaborator) => collaborator.id === id)?.name;
+    return name === undefined ? {} : { collaboratorName: name };
+  }
+
   view(id: OrderId): Order {
     const stored = this.orders.get(id);
     if (stored === undefined) throw new FakeProblem({ code: 'notFound', status: 404 });
@@ -147,6 +184,7 @@ export class FakeRoom {
       channel: 'member',
       defaultVatRate: DEFAULT_VAT_RATE,
       stockItemOf: this.stockItemOf,
+      collaboratorExists: (id) => this.storedCollaborators.some((collaborator) => collaborator.id === id),
       ...(body.expectedTotalCents === undefined ? {} : { expectedTotalCents: cents(body.expectedTotalCents) }),
     });
     if (!priced.ok) throw new FakeProblem(priced.error);
@@ -164,7 +202,16 @@ export class FakeRoom {
         return {
           ...line,
           id: this.newId('line'),
-          ...(giveAway === undefined ? {} : { giveAway: { ...giveAway, memberId: fakeMemberId, at: now } }),
+          ...(giveAway === undefined
+            ? {}
+            : {
+                giveAway: {
+                  ...giveAway,
+                  ...this.collaboratorName(giveAway.collaboratorId),
+                  memberId: fakeMemberId,
+                  at: now,
+                },
+              }),
         };
       }),
       now,
@@ -314,12 +361,7 @@ export class FakeRoom {
     return toContractOrder(stored);
   }
 
-  giveAwayLine(
-    orderId: OrderId,
-    lineId: string,
-    body: { readonly reason: 'member' | 'prize' | 'invitation' | 'other'; readonly note?: string },
-    version: number | undefined,
-  ): FakeReply {
+  giveAwayLine(orderId: OrderId, lineId: string, body: GiveAwayInput, version: number | undefined): FakeReply {
     const stored = this.stored(orderId);
     if (version !== undefined && version !== stored.order.version) {
       throw new FakeProblem({ code: 'versionConflict', status: 412, data: { currentVersion: stored.order.version } });
@@ -334,6 +376,9 @@ export class FakeRoom {
               giveAway: {
                 reason: body.reason,
                 ...(body.note === undefined ? {} : { note: body.note }),
+                ...(body.collaboratorId === undefined ? {} : { collaboratorId: body.collaboratorId }),
+                ...this.collaboratorName(body.collaboratorId),
+                ...(body.recipientMemberId === undefined ? {} : { recipientMemberId: body.recipientMemberId }),
                 memberId: fakeMemberId,
                 at: now,
               },

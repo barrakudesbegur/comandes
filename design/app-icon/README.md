@@ -16,9 +16,9 @@ Each build variant (`APP_VARIANT`, see `apps/member/app.config.ts`) has its own 
 
 | Variant | Name | Ground | Dark ground (iOS) |
 |---|---|---|---|
-| `production` | comandes | grape, `--primary` | `--primary-soft` (dark) |
-| `preview` | comandes prova | orange, from the sticker palette | `--cat-food` (dark) |
-| `development` | comandes dev | green, from the sticker palette | `--ok-bg` (dark) |
+| `production` | Comandes | grape, `--primary` | `--primary-soft` (dark) |
+| `preview` | Comandes prova | orange, from the sticker palette | `--cat-food` (dark) |
+| `development` | Comandes dev | green, from the sticker palette | `--ok-bg` (dark) |
 
 The sticker stays the same in all three. The splash, the notification icon and the web icons use production's art.
 
@@ -82,7 +82,7 @@ python3 design/app-icon/store.py             # needs rsvg-convert, sips (macOS) 
 
 | File | What |
 |---|---|
-| `feature-graphic-<production\|preview>.svg` | The source: 1024 × 500, the comanda among four catalog stickers on the variant's ground, the name in Bricolage Grotesque as paths (no font needed to render it). «comandes prova» adds a «prova» label |
+| `feature-graphic-<production\|preview>.svg` | The source: 1024 × 500, the comanda among four catalog stickers on the variant's ground, the name in Bricolage Grotesque as paths (no font needed to render it). «Comandes prova» adds a «prova» label |
 | `store/icon-<variant>-512.png` | The 512 px store icon: `icon-<variant>.svg` (Play rounds the corners) |
 | `store/feature-graphic-<variant>.jpg` | The upload: Play wants it without alpha |
 

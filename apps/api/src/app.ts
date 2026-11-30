@@ -152,7 +152,7 @@ app.get('/v1/docs', (c) =>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>comandes API</title>
+    <title>Comandes API</title>
   </head>
   <body>
     <script id="api-reference" data-url="/v1/openapi.json"></script>

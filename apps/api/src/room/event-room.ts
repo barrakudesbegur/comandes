@@ -25,7 +25,7 @@ import { EventLog } from './log.ts';
 import { RoomSql } from './sql.ts';
 import { RoomState } from './state.ts';
 import type { CommandEnvelope, LogActor, LogEntry, QueryEnvelope, RoomCaller, RoomReply } from './types.ts';
-import { eventStateView, eventView, menuView, orderViews } from './views.ts';
+import { eventStateView, eventView, memberViews, menuView, orderViews } from './views.ts';
 
 const COMMAND_TABLE: Readonly<Record<string, AnyCommand>> = COMMANDS;
 const QUERY_TABLE: Readonly<Record<string, AnyQuery>> = QUERIES;
@@ -418,6 +418,7 @@ export class EventRoom extends DurableObject<Env> {
           menu: menuView(this.#state, 'member'),
           orders: orderViews.openOrders(this.#state),
           stockItems: [...this.#state.stockItems().values()].sort((a, b) => a.name.localeCompare(b.name, 'ca')),
+          collaborators: memberViews.collaborators(this.#state),
         }),
       );
       lastSent = Math.max(lastSeq, 1);

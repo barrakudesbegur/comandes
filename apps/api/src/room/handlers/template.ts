@@ -4,7 +4,7 @@ import { Category, MenuEntry, StockItem, VenueMap } from '@comandes/contract';
 
 import { defineCommand, defineQuery } from '../framework.ts';
 import { docColumn } from '../sql.ts';
-import { StoredStation } from '../state.ts';
+import { StoredCollaborator, StoredStation } from '../state.ts';
 import { entryView, eventView, menuView } from '../views.ts';
 
 /**
@@ -20,6 +20,7 @@ export const Template = z.object({
   entries: z.array(MenuEntry).exactOptional(),
   stockItems: z.array(StockItem).exactOptional(),
   venueMap: VenueMap.exactOptional(),
+  collaborators: z.array(StoredCollaborator).exactOptional(),
 });
 export type Template = z.output<typeof Template>;
 
@@ -35,6 +36,7 @@ export const exportTemplate = defineQuery({
       categories: [...ctx.room.categories().values()],
       entries: [...ctx.room.entries().values()],
       stockItems: [...ctx.room.stockItems().values()],
+      collaborators: [...ctx.room.collaborators().values()],
       ...(venue === undefined ? {} : { venueMap: { ...venue.doc, version: venue.version } }),
     };
   },
@@ -71,6 +73,15 @@ export const importTemplate = defineCommand({
         ...(entry.customerVisible ? { public: { type: 'menu.entry_updated', entry: view } } : {}),
         webhook: { type: 'menu.entry_updated', data: { entry: view } },
         audit: { action: 'menu.edit', target: { kind: 'menuEntry', id: entry.id } },
+      });
+    }
+    for (const collaborator of input.collaborators ?? []) {
+      const existed = ctx.room.collaborator(collaborator.id) !== undefined;
+      ctx.room.putCollaborator(collaborator);
+      ctx.emit({
+        type: existed ? 'collaborator.updated' : 'collaborator.created',
+        members: { type: 'collaborator.updated', collaborator: { ...collaborator, used: 0 } },
+        audit: { action: 'collaborator.edit', target: { kind: 'collaborator', id: collaborator.id } },
       });
     }
     if (input.venueMap !== undefined) {

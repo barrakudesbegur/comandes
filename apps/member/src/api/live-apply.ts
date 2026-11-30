@@ -5,7 +5,7 @@ import { isId, OPEN_ORDER_STATUSES, type EventId } from '@comandes/domain';
 import { keys } from './keys.ts';
 import { forgetUnreadableOrder } from './outdated.ts';
 import type { StrictSocketMessage } from './strict.ts';
-import type { Event, Menu, MenuEntry, MemberSocketMessage, Order, StockItem } from './types.ts';
+import type { Collaborator, Event, Menu, MenuEntry, MemberSocketMessage, Order, StockItem } from './types.ts';
 
 /**
  * How the member WebSocket's messages land in the query cache. Pure (no socket, no React Native), so it's unit
@@ -108,6 +108,32 @@ export function mergeStockItem(
   return next;
 }
 
+/**
+ * Puts a collaborator into the event's list (by name). What they were given (`used`) always comes from the server; the
+ * rest only when it's at least as new as the cached copy, so a manager's ± on screen isn't undone by a give-away
+ * announced meanwhile.
+ */
+export function upsertCollaborator(client: QueryClient, eventId: EventId, collaborator: Collaborator): void {
+  client.setQueryData<Collaborator[]>(keys.event.collaborators(eventId), (items) =>
+    mergeCollaborator(items, collaborator),
+  );
+}
+
+export function mergeCollaborator(
+  items: readonly Collaborator[] | undefined,
+  collaborator: Collaborator,
+): Collaborator[] | undefined {
+  if (items === undefined) return undefined;
+  const current = items.find((candidate) => candidate.id === collaborator.id);
+  const next =
+    current !== undefined && current.version > collaborator.version
+      ? { ...current, used: collaborator.used }
+      : collaborator;
+  return [...items.filter((candidate) => candidate.id !== collaborator.id), next].sort((a, b) =>
+    a.name.localeCompare(b.name, 'ca'),
+  );
+}
+
 /** A snapshot's parts, each one only when this version could read it. */
 export function applySnapshotParts(
   client: QueryClient,
@@ -118,11 +144,15 @@ export function applySnapshotParts(
     readonly menu: Menu | undefined;
     readonly orders: readonly Order[];
     readonly stockItems?: readonly StockItem[] | undefined;
+    readonly collaborators?: readonly Collaborator[] | undefined;
   },
 ): void {
   if (parts.event !== undefined) client.setQueryData(keys.event.detail(eventId), parts.event);
   if (parts.menu !== undefined) client.setQueryData(keys.event.menu(eventId), parts.menu);
   if (parts.stockItems !== undefined) client.setQueryData(keys.event.stockItems(eventId), [...parts.stockItems]);
+  if (parts.collaborators !== undefined) {
+    client.setQueryData(keys.event.collaborators(eventId), [...parts.collaborators]);
+  }
   client.setQueryData<Order[]>(keys.orders.open(eventId), parts.orders.filter(isOpenOrder));
   for (const order of parts.orders) {
     client.setQueryData(keys.orders.detail(eventId, order.id), order);
@@ -183,6 +213,14 @@ export function applyLiveMessage(
     case 'stock_item.updated':
       upsertStockItem(client, eventId, message.stockItem);
       break;
+    case 'collaborator.updated':
+      upsertCollaborator(client, eventId, message.collaborator);
+      break;
+    case 'collaborator.removed':
+      client.setQueryData<Collaborator[]>(keys.event.collaborators(eventId), (items) =>
+        items?.filter((item) => item.id !== message.collaboratorId),
+      );
+      break;
     case 'changed':
       void client.invalidateQueries({ queryKey: keys.event.resource(eventId, message.resource) });
       break;
@@ -217,6 +255,9 @@ export function applySocketMessage(
       if (strict.refetch === 'menu') void client.invalidateQueries({ queryKey: keys.event.menu(eventId) });
       if (strict.refetch === 'event') void client.invalidateQueries({ queryKey: keys.event.detail(eventId) });
       if (strict.refetch === 'stockItems') void client.invalidateQueries({ queryKey: keys.event.stockItems(eventId) });
+      if (strict.refetch === 'collaborators') {
+        void client.invalidateQueries({ queryKey: keys.event.collaborators(eventId) });
+      }
       return undefined;
   }
 }

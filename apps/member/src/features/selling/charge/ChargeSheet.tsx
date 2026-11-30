@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
+import { getRandomBytes } from 'expo-crypto';
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import {
   cents,
+  createIdFactory,
   formatEur,
   parseId,
   ZERO_CENTS,
@@ -19,6 +21,7 @@ import {
   getActingMember,
   isApiError,
   meQuery,
+  newIdempotencyKey,
   queryClient,
   useOnline,
   useOptimisticMutation,
@@ -30,7 +33,7 @@ import { t } from '@/strings';
 import { BackChip, Button, confirm, Sheet } from '@/ui';
 
 import { usePricing } from '../data/hooks.ts';
-import { sellingOrderQuery } from '../data/queries.ts';
+import { sellingCollaboratorsQuery, sellingOrderQuery, sellingRosterQuery } from '../data/queries.ts';
 import {
   cancelCardPayment,
   giveAwayOrder,
@@ -54,10 +57,12 @@ import {
   type ChargeMethod,
   type ChargeState,
 } from './charge-machine.ts';
+import { giveAwayChoice, givenToLabel } from './give-away.ts';
+import { GiveAwayPanel } from './GiveAwayPanel.tsx';
+import { giveAwayLines } from './order-patch.ts';
 import {
   AmountCard,
   CashPanel,
-  GiveAwayPanel,
   MethodsPanel,
   PartPanel,
   QrPanel,
@@ -100,6 +105,9 @@ export type ChargeSheetProps = ChargeSheetBase &
 
 const NO_ORDER = parseId('order', `ord_${'0'.repeat(26)}`);
 
+/** Local ids for a collaborator added with a give-away, until the server answers with its own. */
+const newId = createIdFactory({ now: () => Date.now(), randomBytes: (length) => getRandomBytes(length) });
+
 /**
  * The charge sheet (screens.md › Charge sheet; Main mockup › CHARGE … DONE): the amount, then «Tap to Pay» (when
  * available), «Efectiu», «Datàfon», «QR per pagar» and «Invitació». Cash, Datàfon and Invitació are optimistic: the
@@ -120,6 +128,8 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
   const cashBox = useDeviceCashBox(eventId);
   const tap = useTapToPay();
   const me = useQuery(meQuery()).data;
+  const collaborators = useQuery(sellingCollaboratorsQuery(eventId)).data ?? [];
+  const roster = useQuery(sellingRosterQuery(eventId)).data ?? [];
 
   const [orderId, setOrderId] = useState<OrderId | undefined>(order?.id);
   const [sent, setSent] = useState(false);
@@ -219,27 +229,51 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     charged(method, amountCents);
   };
 
+  // The units an «Invitació» gives away, for the collaborator's allowance.
+  const giveAwayUnits =
+    sale !== undefined && orderId === undefined
+      ? sale.count
+      : giveAwayLines(live ?? order ?? { lines: [] }).reduce((total, line) => total + line.quantity, 0);
+
   const giveAway = (): void => {
     const screen = state.screen;
-    if (screen.view !== 'giveAway' || screen.reason === undefined) return;
-    const note = screen.note.trim();
-    if (screen.reason === 'other' && note === '') return;
-    const reason = screen.reason;
-    const withNote = note === '' ? {} : { note };
+    if (screen.view !== 'giveAway') return;
+    const { view: _view, ...draft } = screen;
+    const choice = giveAwayChoice(draft, collaborators);
+    if (choice === undefined) return;
+    const adding =
+      choice.newCollaborator === undefined
+        ? undefined
+        : { localId: newId('collaborator'), key: newIdempotencyKey(), ...choice.newCollaborator };
+    const picked = collaborators.find((candidate) => candidate.id === choice.giveAway.collaboratorId);
+    const collaboratorName = adding?.name ?? picked?.name;
+    const memberName = roster.find((member) => member.id === choice.giveAway.recipientMemberId)?.shortName;
+    const givenTo = givenToLabel(choice, {
+      ...(collaboratorName === undefined ? {} : { collaborator: collaboratorName }),
+      ...(memberName === undefined ? {} : { member: memberName }),
+    });
+    const { giveAway: input } = choice;
     if (orderId !== undefined) {
       if (me === undefined) return;
       gift.mutate({
         eventId,
         orderId,
-        reason,
-        ...withNote,
+        giveAway: input,
+        ...(adding === undefined ? {} : { newCollaborator: adding }),
+        ...(collaboratorName === undefined ? {} : { collaboratorName }),
         memberId: me.member.id,
         at: new Date().toISOString(),
         ...actingInput,
       });
     } else if (sale !== undefined) {
       place.mutate(
-        { sale: giveAwaySaleOrder(sale, { reason, ...withNote }), reserve, ...actingInput },
+        {
+          sale: giveAwaySaleOrder(sale, input),
+          reserve,
+          giveAway: input,
+          ...(adding === undefined ? {} : { newCollaborator: adding }),
+          ...actingInput,
+        },
         {
           onSuccess: (created) => {
             setOrderId(created.id);
@@ -247,7 +281,14 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         },
       );
     }
-    dispatch({ type: 'paid', method: 'giveAway', amountCents: balance, reason, queued: !online });
+    dispatch({
+      type: 'paid',
+      method: 'giveAway',
+      amountCents: balance,
+      reason: input.reason,
+      givenTo,
+      queued: !online,
+    });
     charged('giveAway', balance);
   };
 
@@ -402,12 +443,11 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         ) : screen.view === 'giveAway' ? (
           <GiveAwayPanel
             screen={screen}
-            onReason={(reason) => {
-              dispatch({ type: 'giveAwayReason', reason });
-            }}
-            onNote={(note) => {
-              dispatch({ type: 'giveAwayNote', note });
-            }}
+            collaborators={collaborators}
+            roster={roster}
+            me={acting ?? me?.member.id}
+            units={giveAwayUnits}
+            dispatch={dispatch}
           />
         ) : (
           <SuccessPanel
@@ -508,7 +548,8 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       case 'qr':
         return undefined;
       case 'giveAway': {
-        const ready = screen.reason !== undefined && (screen.reason !== 'other' || screen.note.trim() !== '');
+        const { view: _view, ...draft } = screen;
+        const ready = giveAwayChoice(draft, collaborators) !== undefined;
         return (
           <Button
             label={s.giveAway.confirm}

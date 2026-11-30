@@ -13,6 +13,7 @@ import {
   DEFAULT_TABLE_LINK_TEMPLATE,
   isId,
   isTableId,
+  sameCollaboratorName,
   newTableId,
   newToken,
   normalizeTableId,
@@ -34,7 +35,15 @@ import {
   type WebhookEndpointId,
 } from '@comandes/domain';
 
-import { ApiError, type Category, type Event, type MenuEntry, type Order, type StockItem } from '@/api';
+import {
+  ApiError,
+  type Category,
+  type Collaborator,
+  type Event,
+  type MenuEntry,
+  type Order,
+  type StockItem,
+} from '@/api';
 
 import type { Backend } from './backend.ts';
 import type {
@@ -117,6 +126,7 @@ interface Room {
   /** Stored: options' `soldOut` is the manual mark; `view` adds what the stock items show. */
   entries: MenuEntry[];
   stockItems: StockItem[];
+  collaborators: Collaborator[];
   priceHistory: PriceChange[];
   map: VenueMap;
   assignments: { memberId: MemberId; tableIds: TableId[] }[];
@@ -611,6 +621,7 @@ function seedRoom(event: Event): Room {
     }
   }
   const stockItems = draft ? [] : seedStockItems(entries);
+  const collaborators = draft ? [] : seedCollaborators();
   const priceHistory: PriceChange[] = entries.flatMap((entry) => {
     const variant = entry.variants[0];
     if (variant === undefined) return [];
@@ -664,6 +675,7 @@ function seedRoom(event: Event): Room {
     stations: [barra, cuina],
     entries,
     stockItems,
+    collaborators,
     priceHistory,
     map: seedMap(),
     assignments: [],
@@ -785,6 +797,41 @@ function seedStockItems(entries: MenuEntry[]): StockItem[] {
     }
   }
   return [cocaCola, nestea, redBull];
+}
+
+/** The Quina's collaborators, made up: the DJ past his drinks, the band with some left, the crew with no limit. */
+function seedCollaborators(): Collaborator[] {
+  const at = ago(60 * 3);
+  const one = (name: string, kind: Collaborator['kind'], used: number, allowance?: number): Collaborator => ({
+    id: newId('collaborator'),
+    name,
+    kind,
+    ...(allowance === undefined ? {} : { allowance }),
+    used,
+    version: 1,
+    createdAt: at,
+    updatedAt: at,
+  });
+  return [
+    one('Ajuntament', 'townHall', 2, 6),
+    one('DJ Pau', 'dj', 7, 6),
+    one('Els Catarres', 'band', 9, 12),
+    one('Muntatge', 'crew', 14),
+  ];
+}
+
+function collaborator(target: Room, id: string): Collaborator {
+  return find(target.collaborators, id);
+}
+
+function checkCollaboratorName(target: Room, name: string, except?: string): void {
+  if (target.collaborators.some((other) => other.id !== except && sameCollaboratorName(other.name, name))) {
+    fail('conflict', 409, 'Another collaborator has that name');
+  }
+}
+
+function collaboratorsByName(list: readonly Collaborator[]): Collaborator[] {
+  return [...list].sort((a, b) => a.name.localeCompare(b.name, 'ca'));
 }
 
 /** An entry as the API shows it: with what its stock items say (`withStockAvailability`). */
@@ -1034,7 +1081,22 @@ function menuEntry(target: Room, id: string): MenuEntry {
 
 // Figures --------------------------------------------------------------------------------------------------------
 
+/** What each collaborator was given, at 2,50 € a drink: the figures' and the report's rows, most given first. */
+function collaboratorGiveAways(target: Room) {
+  return [...target.collaborators]
+    .sort((a, b) => (b.used === a.used ? a.name.localeCompare(b.name, 'ca') : b.used - a.used))
+    .map((collaborator) => ({
+      collaboratorId: collaborator.id,
+      name: collaborator.name,
+      kind: collaborator.kind,
+      ...(collaborator.allowance === undefined ? {} : { allowance: collaborator.allowance }),
+      quantity: collaborator.used,
+      valueCents: cents(collaborator.used * 250),
+    }));
+}
+
 function metrics(target: Room): Metrics {
+  const byCollaborator = collaboratorGiveAways(target);
   const limited = target.entries.flatMap((entry) =>
     entry.availability.kind === 'limited'
       ? [{ menuEntryId: entry.id, name: entry.name, remaining: entry.availability.remaining }]
@@ -1062,6 +1124,14 @@ function metrics(target: Room): Metrics {
       return entry === undefined ? [] : [{ menuEntryId: entry.id, name, quantity }];
     }),
     limitedStock: limited,
+    giveAways: {
+      byReason: [
+        { reason: 'collaborator', quantity: byCollaborator.reduce((sum, row) => sum + row.quantity, 0) },
+        { reason: 'member', quantity: 4 },
+        { reason: 'customer', quantity: 2 },
+      ],
+      byCollaborator,
+    },
     income: {
       totalCents: cents(207_950),
       byMethod: [
@@ -1123,9 +1193,16 @@ function report(target: Room): Report {
         : { countedCents: item.count.countedCents, differenceCents: item.count.differenceCents }),
     })),
     giveAways: [
+      {
+        reason: 'collaborator',
+        quantity: target.collaborators.reduce((sum, collaborator) => sum + collaborator.used, 0),
+        valueCents: cents(target.collaborators.reduce((sum, collaborator) => sum + collaborator.used * 250, 0)),
+      },
       { reason: 'member', quantity: 4, valueCents: cents(1000) },
+      { reason: 'customer', quantity: 2, valueCents: cents(500) },
       { reason: 'prize', quantity: 2, valueCents: cents(800) },
     ],
+    giveAwaysByCollaborator: collaboratorGiveAways(target),
     refunds: [
       { reason: 'idCheckFailed', count: 2, amountCents: cents(750) },
       { reason: 'mistake', count: 1, amountCents: cents(500) },
@@ -1535,6 +1612,69 @@ export const fakeBackend: Backend = {
       const remaining = adjustedCount(item.remaining, body.delta);
       if (remaining === item.remaining) return item;
       return replace(target.stockItems, { ...item, remaining, version: item.version + 1, updatedAt: now() });
+    },
+  },
+
+  collaborators: {
+    list: async ({ params }) => {
+      await wait(120);
+      return { items: collaboratorsByName(room(params.eventId).collaborators) };
+    },
+    create: async ({ params, body }) => {
+      await wait();
+      const target = room(params.eventId);
+      checkCollaboratorName(target, body.name);
+      const at = now();
+      const created: Collaborator = {
+        id: newId('collaborator'),
+        name: body.name,
+        kind: body.kind,
+        ...(body.allowance === undefined ? {} : { allowance: body.allowance }),
+        ...(body.note === undefined ? {} : { note: body.note }),
+        used: 0,
+        version: 1,
+        createdAt: at,
+        updatedAt: at,
+      };
+      target.collaborators.push(created);
+      return created;
+    },
+    update: async ({ params, body }, call) => {
+      await wait();
+      const target = room(params.eventId);
+      const current = collaborator(target, params.collaboratorId);
+      const { allowance: _allowance, note: _note, ...rest } = current;
+      const allowance = body.allowance === undefined ? current.allowance : (body.allowance ?? undefined);
+      const note = body.note === undefined ? current.note : (body.note ?? undefined);
+      const next: Collaborator = {
+        ...rest,
+        name: body.name ?? current.name,
+        kind: body.kind ?? current.kind,
+        ...(allowance === undefined ? {} : { allowance }),
+        ...(note === undefined ? {} : { note }),
+      };
+      if (
+        next.name === current.name &&
+        next.kind === current.kind &&
+        next.allowance === current.allowance &&
+        next.note === current.note
+      ) {
+        return current;
+      }
+      const ifMatch = call?.ifMatch;
+      const version = ifMatch === undefined ? undefined : typeof ifMatch === 'number' ? ifMatch : ifMatch.version;
+      if (version !== undefined && version !== current.version) {
+        fail('versionConflict', 412, 'Somebody changed it first', { currentVersion: current.version });
+      }
+      if (next.name !== current.name) checkCollaboratorName(target, next.name, current.id);
+      return replace(target.collaborators, { ...next, version: current.version + 1, updatedAt: now() });
+    },
+    delete: async ({ params }) => {
+      await wait();
+      const target = room(params.eventId);
+      const current = collaborator(target, params.collaboratorId);
+      if (current.used > 0) fail('conflict', 409, 'This collaborator was given something');
+      target.collaborators = target.collaborators.filter((other) => other.id !== current.id);
     },
   },
 

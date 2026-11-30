@@ -76,6 +76,9 @@ export const SELECTION_ISSUES = [
   'descriptionRequired',
   'giveAwayNotAllowed',
   'giveAwayNoteRequired',
+  'giveAwayCollaboratorRequired',
+  'giveAwayCollaboratorUnknown',
+  'giveAwayRecipientMismatch',
 ] as const;
 export type SelectionIssue = (typeof SELECTION_ISSUES)[number];
 

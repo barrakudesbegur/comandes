@@ -21,7 +21,15 @@ export {
 export { apiBase, apiOrigin, devLoginEnabled, transport } from './config.ts';
 export { ApiError, errorMessage, isApiError, isRetryable } from './errors.ts';
 export { keys, type LiveResource, type OrderListFilters } from './keys.ts';
-export { isOpenOrder, mergeStockItem, removeOrder, upsertOrder, upsertStockItem } from './live-apply.ts';
+export {
+  isOpenOrder,
+  mergeCollaborator,
+  mergeStockItem,
+  removeOrder,
+  upsertCollaborator,
+  upsertOrder,
+  upsertStockItem,
+} from './live-apply.ts';
 export { isUnreadableOrder, useUnreadableOrders, type UnreadableOrder } from './outdated.ts';
 export { reconnectLive, useLiveConnection, useLiveMessages, useLiveStatus, type LiveStatus } from './live.ts';
 export {

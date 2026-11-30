@@ -39,7 +39,7 @@ export function ofName(name: string): string {
 
 export const t = {
   app: {
-    name: 'comandes',
+    name: 'Comandes',
     tagline: 'Comandes i cobraments dels esdeveniments.',
   },
 

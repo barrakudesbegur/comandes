@@ -18,6 +18,14 @@ _Avoid_: Volunteer, staff, waiter, bartender, organizer, user, employee
 A member without an @barrakudesbegur.org account, invited by a member allowed to invite people, for the events named in the invitation.
 _Avoid_: Guest, outsider, external user
 
+**Collaborator**:
+Someone who helps make one event happen without being a member, such as the DJ, a band, the stage crew or the town hall. Managers keep the event's list, each with a kind and an optional allowance. A collaborator can't log in: a give-away can only name one. Unlike an external member, a collaborator never uses comandes.
+_Avoid_: Guest, artist, supplier, partner, volunteer, staff, external member
+
+**Allowance**:
+How many free drinks (units) a collaborator may have at an event. What they were given is counted from the orders. Going past it warns, but never refuses.
+_Avoid_: Quota, budget, limit, tab
+
 **Everyday work**:
 What any member can do at an open event without a role: take orders, prepare them, hand them over, charge, take cash, give products away, and charge a custom amount.
 _Avoid_: Basic permissions, staff access
@@ -111,7 +119,7 @@ Money received for an order by one method, at any moment from placing to handove
 _Avoid_: Tender, charge, transaction
 
 **Give-away**:
-A product handed over for free, with a reason. It's not a payment, so cash and card totals stay right.
+A product handed over for free, with who it went to: a collaborator, a member (their own drink), a customer (a compensation for a mistake or a wait), or another reason with a note. It's not a payment, so cash and card totals stay right.
 _Avoid_: Comp, free payment, invitation
 
 **Custom amount**:
@@ -197,6 +205,8 @@ The terms above are English, for code and docs. The apps speak Catalan, and each
 | Event | esdeveniment | Never "festa". Its states: "En preparació", "Obert", "Tancat". |
 | Member | membre | |
 | External member | membre extern | Never "convidat". |
+| Collaborator | **col·laborador** | Its kinds: «DJ», «Grup», «Muntatge», «Ajuntament», «Altres». Never "convidat" or "artista". |
+| Allowance | invitacions previstes | Shown as what's left: «Queden 3», «Esgotades», «2 de més». |
 | Everyday work | — | Not named on screen. |
 | Role | — | Shown as the role itself ("responsable", "admin"). |
 | Manager | **responsable** | On the _Avoid_ list: needs the UI note. |
@@ -219,7 +229,7 @@ The terms above are English, for code and docs. The apps speak Catalan, and each
 | Delivery | A taula / Per portar (member) · "Portar-m'ho" (customer) | |
 | On the spot | Ara (the chip) · "Venda al moment" (the order) | |
 | Payment | pagament; members "cobren", customers "paguen" | |
-| Give-away | **invitació** / invitar (its reason: "Cortesia") | On the _Avoid_ list ("invitation"): needs the UI note. For people, "Convidar" and "Accés" would keep "invitació" to one meaning; today people invitations still say "Invitació". |
+| Give-away | **invitació** / invitar («A qui?»: Col·laborador, Membre, Client, Altres; the earlier reason "Cortesia") | On the _Avoid_ list ("invitation"): needs the UI note. For people, "Convidar" and "Accés" would keep "invitació" to one meaning; today people invitations still say "Invitació". |
 | Custom amount | import lliure | |
 | Refund | retorn (the order: "Retornada") | Never "devolució". |
 | Cash box | **caixa** | On the _Avoid_ list: needs the UI note. |

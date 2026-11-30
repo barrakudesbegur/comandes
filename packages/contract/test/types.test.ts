@@ -39,6 +39,15 @@ describe('the contract’s types are the domain’s', () => {
     expectTypeOf<Out<typeof contract.StockItemId>>().toEqualTypeOf<domain.StockItemId>();
   });
 
+  it('for collaborators and give-aways', () => {
+    expectTypeOf<Out<typeof contract.Collaborator>>().toExtend<domain.Collaborator>();
+    expectTypeOf<Out<typeof contract.CollaboratorId>>().toEqualTypeOf<domain.CollaboratorId>();
+    expectTypeOf<Out<typeof contract.CollaboratorKind>>().toEqualTypeOf<domain.CollaboratorKind>();
+    expectTypeOf<Out<typeof contract.GiveAway>>().toExtend<domain.GiveAway>();
+    expectTypeOf<Out<typeof contract.GiveAwayInput>>().toExtend<domain.GiveAwayInput>();
+    expectTypeOf<Out<typeof contract.GiveAwayReason>>().toEqualTypeOf<domain.GiveAwayReason>();
+  });
+
   it('for orders, lines and handovers', () => {
     expectTypeOf<Out<typeof contract.Order>>().toExtend<domain.Order>();
     expectTypeOf<Out<typeof contract.Handover>>().toExtend<domain.Handover>();

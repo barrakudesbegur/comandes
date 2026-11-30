@@ -46,7 +46,7 @@ export const a = {
   no: 'No',
 
   members: {
-    lead: 'Qui pot entrar a comandes. Els membres de Barrakudes entren amb Google; els de fora, amb una invitació.',
+    lead: 'Qui pot entrar a Comandes. Els membres de Barrakudes entren amb Google; els de fora, amb una invitació.',
     add: 'Afegir un membre',
     addTitle: 'Membre nou',
     addLead: 'Per a un compte @barrakudesbegur.org. Els de fora entren amb una invitació.',

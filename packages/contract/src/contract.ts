@@ -81,6 +81,12 @@ export const contract = {
     deleteEntry: features.deleteMenuEntry,
     listPriceHistory: features.listPriceHistory,
   },
+  collaborators: {
+    list: features.listCollaborators,
+    create: features.createCollaborator,
+    update: features.updateCollaborator,
+    delete: features.deleteCollaborator,
+  },
   stock: {
     list: features.listStockItems,
     create: features.createStockItem,
