@@ -1,0 +1,1085 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Demanar des de la taula</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+/* comandes · "Pastel" look. Light and dark theme tokens.
+   Every colour in the apps comes from these variables; never hard-code one.
+   Usage: <div class="th" data-theme="light|dark"> … </div> */
+.th {
+  /* grounds and surfaces */
+  --bg: #f4efff;            /* page ground (lilac) */
+  --surface: #ffffff;       /* chips, sheets, tab bar, inputs */
+  --surface-2: #efe9fb;     /* wells, pressed, secondary buttons */
+  --line: #e2daf5;          /* hairlines, dashed separators */
+  /* text */
+  --text: #2a2140;          /* 14.6:1 on --bg */
+  --text-2: #5c566d;        /* secondary, 6.6:1 on --bg */
+  --text-3: #6b6385;        /* tertiary labels, tab labels, 5.3:1 on --surface */
+  /* brand */
+  --primary: #5b3fd6;       /* grape: main actions, active chip, the "+" */
+  --on-primary: #ffffff;    /* 6.7:1 */
+  --primary-soft: #e9e0ff;  /* selected rows, soft buttons */
+  --focus: #5b3fd6;
+  --count: #c4306a;         /* tab and list badges */
+  --on-count: #ffffff;
+  /* status (pill background / text) */
+  --ok-bg: #d6f5e6;   --ok-text: #1d6b47;     --ok-strong: #1d7a4f;   --on-ok-strong: #ffffff;
+  --warn-bg: #fff1bf; --warn-text: #a14a00;
+  --bad-bg: #ffdcec;  --bad-text: #b3261e;
+  --info-bg: #e6dcff; --info-text: #5b3fd6;
+  --age-ok: #d6f5e6;  --age-warn: #ffc531;    --age-late: #b3261e;    --on-age-late: #ffffff;
+  /* product category cards */
+  --cat-drink: #d6f5e6;     /* mint: refrescs, aigua */
+  --cat-beer: #fff1bf;      /* butter: cervesa, clara, vi */
+  --cat-mix: #e6dcff;       /* lilac: combinats, xarrups */
+  --cat-food: #ffe0cf;      /* peach: menjar */
+  --cat-card: #ffdcec;      /* rose: cartrons, fitxes */
+  --cat-off: #ecebef;       /* sold out / unavailable */
+  /* badges ("stickers") on cards */
+  --tag-bg: #ffffff;
+  /* depth */
+  --shadow: 0 6px 18px rgb(91 63 214 / .12);
+  --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
+  --sticker-shadow: drop-shadow(0 3px 5px rgb(42 33 64 / .16));
+  --icon-filter: none;      /* category icons are dark strokes */
+  /* type */
+  --font-display: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
+  --font-body: Nunito, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+.th[data-theme="dark"] {
+  --bg: #18171c;            /* neutral near-black, not purple */
+  --surface: #24232a;
+  --surface-2: #2e2d35;
+  --line: #3a3842;
+  --text: #f2f0f6;
+  --text-2: #bdb9c6;
+  --text-3: #b8b5c2;
+  --primary: #9b86ff;
+  --on-primary: #18171c;    /* 6.6:1 */
+  --primary-soft: #2c2450;
+  --focus: #c9bbff;
+  --count: #ff6fa8;
+  --on-count: #18171c;
+  --ok-bg: #1d3a30;   --ok-text: #8ee6b8;     --ok-strong: #45c785;   --on-ok-strong: #18171c;
+  --warn-bg: #3a3218; --warn-text: #ffd36b;
+  --bad-bg: #3d1f30;  --bad-text: #ff9bbf;
+  --info-bg: #2c2450; --info-text: #c9bbff;
+  --age-ok: #1d3a30;  --age-warn: #ffc531;    --age-late: #ff8a80;    --on-age-late: #18171c;
+  --cat-drink: #1d3a30;
+  --cat-beer: #3a3218;
+  --cat-mix: #2c2450;
+  --cat-food: #40281f;
+  --cat-card: #3d1f30;
+  --cat-off: #26242e;
+  --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --shadow: 0 6px 18px rgb(0 0 0 / .45);
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
+  --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));
+  --icon-filter: brightness(0) invert(1);  /* category icons turn white */
+}
+
+/* ---------- comandes · customer app components (colours only from tokens) ---------- */
+body{margin:0}
+.th,.th *{box-sizing:border-box}
+:where(.th) :where(button,input){font-family:var(--font-body);color:var(--text);font-size:15px;margin:0}
+.th :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.th a{color:var(--primary);font-weight:800;text-underline-offset:3px}
+.th a:hover{color:var(--text)}
+.disp{font-family:var(--font-display)}
+.bubble{position:absolute;display:block;border-radius:50%;z-index:-1;pointer-events:none}
+.eyebrow{font-size:12.5px;font-weight:800;line-height:16px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-2)}
+.sub{font-size:13px;font-weight:700;line-height:1.38;color:var(--text-2)}
+.h{font-family:var(--font-display);font-size:19px;font-weight:700;line-height:1.2}
+.card{background:var(--surface);border-radius:26px;box-shadow:var(--shadow)}
+.art{display:block;filter:var(--sticker-shadow)}
+
+/* buttons */
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 22px;border:0;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-size:17px;font-weight:800;line-height:1.2;cursor:pointer;text-decoration:none;transition:transform .12s ease}
+.btn:active{transform:scale(.98)}
+.btn-primary{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.btn-wallet{background:var(--text);color:var(--on-primary);box-shadow:var(--shadow-sm)}
+.btn-danger{color:var(--bad-text)}
+.btn-row{justify-content:flex-start;text-align:left;gap:14px;min-height:70px;padding:10px 18px 10px 12px;border-radius:24px}
+.row-ico{flex:none;width:46px;height:46px;border-radius:50%;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center}
+.arrow-disc{flex:none;width:40px;height:40px;border-radius:50%;background:var(--on-primary);color:var(--primary);display:flex;align-items:center;justify-content:center}
+
+/* chips */
+.chip{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:44px;padding:0 16px;border:0;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-size:15px;font-weight:800;line-height:1.1;cursor:pointer;white-space:nowrap}
+.chip-soft{background:var(--surface-2);box-shadow:none}
+.chip-icon{width:44px;padding:0}
+.chiprow{scrollbar-width:none}
+.chiprow::-webkit-scrollbar{display:none}
+.cchip{flex:none;display:flex;align-items:center;gap:8px;height:46px;padding:0 18px 0 7px;border:0;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-display);font-size:15px;font-weight:600;white-space:nowrap;cursor:pointer}
+.cchip-ico{flex:none;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text)}
+.ico{width:21px;height:21px;display:block;filter:var(--icon-filter)}
+
+/* sticker badges and status pills */
+.stk{display:inline-block;padding:4px 9px;border-radius:999px;background:var(--tag-bg);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:11.5px;font-weight:800;line-height:14px;white-space:nowrap;transform:rotate(-4deg)}
+.stk-b{transform:rotate(3deg)}
+.stk-bad{color:var(--bad-text)}
+.stk-warn{color:var(--warn-text)}
+.stk-off{background:var(--text);color:var(--bg);box-shadow:none}
+.th[data-theme="dark"] .stk{color:var(--bg)}
+.pill{display:inline-flex;align-items:center;gap:6px;flex:none;padding:4px 10px;border-radius:999px;font-size:12.5px;font-weight:800;line-height:16px;white-space:nowrap}
+
+/* product cards */
+.pcard{position:relative;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;width:100%;min-height:188px;padding:116px 10px 12px 14px;border:0;border-radius:26px;box-shadow:var(--shadow);color:var(--text);text-align:left;cursor:pointer;transition:transform .12s ease}
+.pcard:active{transform:scale(.98)}
+.pcard-art{position:absolute;top:8px;right:8px;width:104px;height:104px;display:block;filter:var(--sticker-shadow)}
+.pcard-tags{position:absolute;top:12px;left:11px;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.pcard-name{font-family:var(--font-display);font-size:17px;font-weight:700;line-height:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard-desc{font-size:12.5px;font-weight:700;line-height:16px;color:var(--text-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pcard-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;margin-top:4px}
+.pcard-price{font-family:var(--font-display);font-size:20px;font-weight:800;line-height:24px;white-space:nowrap}
+.plus{flex:none;width:36px;height:36px;border-radius:50%;background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow-sm);display:flex;align-items:center;justify-content:center}
+
+/* banners, options, fields */
+.warn{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:22px;background:var(--warn-bg);color:var(--warn-text)}
+.warn-ico{flex:none;width:36px;height:36px;border-radius:50%;background:var(--surface);color:var(--warn-text);display:flex;align-items:center;justify-content:center}
+.opt{display:flex;align-items:center;gap:14px;width:100%;min-height:68px;padding:12px 16px;border:0;border-radius:22px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);text-align:left;cursor:pointer}
+.radio{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--text-3);background:var(--surface)}
+.lbl{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:800;color:var(--text)}
+.field{width:100%;min-height:52px;padding:0 16px;border:2px solid var(--line);border-radius:16px;background:var(--surface);color:var(--text);font-size:17px;font-weight:700}
+.field-in{background:var(--surface-2)}
+.field::placeholder{color:var(--text-3);opacity:1}
+.field:focus-visible{border-color:var(--focus);outline-offset:1px}
+
+/* order progress and review controls */
+.step-dot{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800}
+.review{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:2px dashed var(--text-3);border-radius:999px;background:var(--surface-2);color:var(--text);font-size:13px;font-weight:800;cursor:pointer}
+
+/* overlays */
+.scrim{position:absolute;inset:0;display:flex;align-items:flex-end;background:color-mix(in srgb, var(--text) 42%, transparent)}
+.th[data-theme="dark"] .scrim{background:color-mix(in srgb, var(--bg) 72%, transparent)}
+.sheet{width:100%;background:var(--surface);border-radius:28px 28px 0 0;box-shadow:var(--shadow);padding:10px 16px 24px 16px;display:flex;flex-direction:column;gap:16px}
+.grab{flex:none;align-self:center;display:block;width:44px;height:5px;border-radius:3px;background:var(--line)}
+.toast{position:absolute;left:16px;right:16px;bottom:20px;z-index:9;display:flex;gap:10px;align-items:center;padding:14px 18px;border-radius:22px;background:var(--text);color:var(--bg);box-shadow:var(--shadow);font-size:15px;font-weight:800}
+@media (prefers-reduced-motion: reduce){.btn:active,.pcard:active{transform:none}.btn,.pcard{transition:none}}
+</style>
+</helmet>
+<div class="th" data-theme="{{theme}}" style="width:390px;height:844px;box-sizing:border-box;display:flex;flex-direction:column;position:relative;overflow:hidden;isolation:isolate">
+
+  <!-- Soft bubbles (decoration) -->
+  <span class="bubble" aria-hidden="true" style="top:-50px;right:-86px;width:220px;height:220px;background:var(--primary-soft)"></span>
+  <span class="bubble" aria-hidden="true" style="top:150px;right:168px;width:14px;height:14px;background:var(--cat-card)"></span>
+  <span class="bubble" aria-hidden="true" style="top:56px;right:150px;width:9px;height:9px;background:var(--cat-drink)"></span>
+
+  <!-- Review control, not part of the product -->
+  <div style="flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:0 8px 0 16px;background:var(--surface-2);border-bottom:2px dashed var(--line)">
+    <span style="font-size:12px;font-weight:800;color:var(--text-2)">Maqueta · control de revisió</span>
+    <button role="switch" aria-checked="{{pausedAria}}" onClick="{{togglePaused}}" style="display:flex;align-items:center;gap:8px;min-height:44px;padding:0 8px;border:0;background:transparent;font-size:13px;font-weight:800;color:var(--text);cursor:pointer">
+      Barra plena
+      <span aria-hidden="true" style="width:40px;height:24px;border-radius:999px;position:relative;display:inline-block;{{switchTrack}}"><span style="position:absolute;top:4px;width:16px;height:16px;border-radius:50%;{{switchKnob}}"></span></span>
+    </button>
+  </div>
+
+  <!-- ============ EVENT HOME ============ -->
+  <sc-if value="{{isHome}}" hint-placeholder-val="{{ true }}">
+    <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:16px;padding:16px 16px 16px 16px">
+      <div style="position:relative;min-height:156px;padding-right:128px;display:flex;flex-direction:column;justify-content:center;gap:6px">
+        <span class="eyebrow">Barrakudes · Begur</span>
+        <h1 class="disp" style="margin:0;font-size:44px;font-weight:800;line-height:.98;letter-spacing:-.015em">Quina Musical 2026</h1>
+        <span aria-hidden="true" style="position:absolute;top:-4px;right:-6px;width:140px;height:162px">
+          <img class="art" src="/_blob/96b5f72f42ca8222ade8833a04b2ea6f" alt="" style="position:absolute;top:0;right:10px;width:96px;height:96px;transform:rotate(9deg)">
+          <img class="art" src="/_blob/91edaec99909ea425b6277a2541c6f8a" alt="" style="position:absolute;top:72px;left:0;width:76px;height:76px;transform:rotate(-12deg)">
+          <img class="art" src="/_blob/27854a16fa9362c0866cb61a78aa1615" alt="" style="position:absolute;top:88px;right:0;width:70px;height:70px;transform:rotate(7deg)">
+        </span>
+      </div>
+      <sc-if value="{{isOpen}}" hint-placeholder-val="{{ true }}">
+        <span class="pill" style="align-self:flex-start;gap:8px;padding:6px 14px 6px 10px;font-size:14px;line-height:18px;background:var(--ok-bg);color:var(--ok-text)">
+          <span style="width:10px;height:10px;border-radius:50%;background:var(--ok-strong);box-shadow:0 0 0 3px var(--surface);display:inline-block"></span>
+          Comandes obertes
+        </span>
+      </sc-if>
+      <sc-if value="{{paused}}" hint-placeholder-val="{{ false }}">
+        <div role="status" class="warn">
+          <span class="warn-ico">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M9 6v12M15 6v12"></path></svg>
+          </span>
+          <span style="display:flex;flex-direction:column;gap:3px">
+            <span style="font-size:16px;font-weight:800;line-height:1.25">La barra està plena, torna-ho a provar en uns minuts</span>
+            <span style="font-size:13px;font-weight:700;line-height:1.38">Pots mirar el menú, però ara mateix no s'accepten comandes.</span>
+          </span>
+        </div>
+      </sc-if>
+
+      <div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <span class="disp" style="display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px 0 14px;border-radius:999px;background:var(--primary-soft);color:var(--text);font-size:18px;font-weight:700">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18M6 9v10M18 9v10M9 9V6h6v3"></path></svg>
+            {{tableChip}}
+          </span>
+          <button class="chip chip-soft" onClick="{{openTables}}">Canviar taula</button>
+        </div>
+        <span class="sub">Recordada en aquest mòbil des del QR de la taula. Si demanes que t'ho portin, venim aquí.</span>
+      </div>
+
+      <div style="display:flex;gap:14px;align-items:center;padding:14px 16px;border-radius:26px;background:var(--cat-mix)">
+        <span class="disp" aria-hidden="true" style="flex:none;width:56px;height:56px;border-radius:50%;background:var(--surface);color:var(--bad-text);box-shadow:inset 0 0 0 3px var(--bad-text), var(--shadow-sm);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;transform:rotate(-6deg)">+18</span>
+        <span style="display:flex;flex-direction:column;gap:2px">
+          <span style="font-size:16px;font-weight:800;line-height:1.25">No venem alcohol a menors de 18 anys</span>
+          <span class="sub">Quan te'l donem, et podem demanar el DNI.</span>
+        </span>
+      </div>
+
+      <button class="btn btn-primary" style="min-height:60px;font-size:18px;padding:0 10px 0 24px;justify-content:space-between" onClick="{{toMenu}}">
+        {{ctaLabel}}
+        <span class="arrow-disc">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"></path></svg>
+        </span>
+      </button>
+
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <h2 class="disp" style="margin:0;font-size:22px;font-weight:700;line-height:1.2">Les meves comandes</h2>
+        <sc-if value="{{hasOrder}}" hint-placeholder-val="{{ false }}">
+          <button class="card" style="display:flex;align-items:center;gap:14px;padding:12px 16px;min-height:76px;width:100%;border:0;cursor:pointer;text-align:left" onClick="{{toOrder}}" aria-label="{{homeOrder.aria}}">
+            <span class="disp" style="font-size:40px;font-weight:800;min-width:54px;line-height:1">{{homeOrder.number}}</span>
+            <span style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0">
+              <span style="font-weight:800;font-size:16px">{{homeOrder.status}}</span>
+              <span class="sub">{{homeOrder.summary}}</span>
+            </span>
+            <span class="pill" style="{{homeOrder.tagStyle}}">{{homeOrder.tag}}</span>
+          </button>
+        </sc-if>
+        <div style="display:flex;align-items:center;gap:14px;padding:12px 16px;min-height:68px;border:2px dashed var(--line);border-radius:26px">
+          <span class="disp" style="font-size:34px;font-weight:800;min-width:54px;line-height:1;color:var(--text-2)">21</span>
+          <span style="flex:1;display:flex;flex-direction:column;gap:2px">
+            <span style="font-weight:800;font-size:16px">Lliurada · 20:47</span>
+            <span class="sub">2 × Cervesa · Patates xips</span>
+          </span>
+          <span class="pill" style="background:var(--ok-bg);color:var(--ok-text)">Pagada</span>
+        </div>
+        <span class="sub" style="font-size:12px">Només hi surten les que has fet des d'aquest mòbil.</span>
+      </div>
+
+      <nav aria-label="Informació legal" style="display:flex;gap:4px;justify-content:center;flex-wrap:wrap;font-size:13px">
+        <a href="#avis-legal" style="min-height:44px;display:flex;align-items:center;padding:0 8px">Qui ven</a>
+        <a href="#privadesa" style="min-height:44px;display:flex;align-items:center;padding:0 8px">Privadesa</a>
+        <a href="#galetes" style="min-height:44px;display:flex;align-items:center;padding:0 8px">Galetes</a>
+      </nav>
+    </div>
+  </sc-if>
+
+  <!-- ============ MENU ============ -->
+  <sc-if value="{{isMenu}}" hint-placeholder-val="{{ false }}">
+    <div style="flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px 4px 16px">
+      <button class="chip" style="padding:0 16px 0 12px" onClick="{{toHome}}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H6M11 6l-6 6 6 6"></path></svg>
+        Inici
+      </button>
+      <span class="disp" style="font-size:30px;font-weight:800;line-height:1">Menú</span>
+      <span class="pill" style="padding:6px 12px;font-size:14px;line-height:18px;background:var(--cat-beer);color:var(--text)">{{tableChip}}</span>
+    </div>
+    <sc-if value="{{paused}}" hint-placeholder-val="{{ false }}">
+      <div role="status" class="warn" style="flex:none;margin:6px 16px 2px 16px;align-items:center;padding:10px 14px">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true" style="flex:none"><path d="M9 6v12M15 6v12"></path></svg>
+        <span style="font-size:14px;font-weight:800;line-height:1.25">La barra està plena, torna-ho a provar en uns minuts</span>
+      </div>
+    </sc-if>
+    <div class="chiprow" style="flex:none;display:flex;gap:9px;padding:8px 16px 12px 16px;overflow-x:auto">
+      <sc-for list="{{cats}}" as="c" hint-placeholder-count="4">
+        <button class="cchip" style="{{c.style}}" onClick="{{c.pick}}" aria-pressed="{{c.pressed}}">
+          <span class="cchip-ico" style="{{c.icoBg}}">
+            <sc-if value="{{c.hasImg}}" hint-placeholder-val="{{ true }}"><img class="ico" src="{{c.img}}" alt=""></sc-if>
+            <sc-if value="{{c.isFood}}" hint-placeholder-val="{{ false }}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5C9.5 4 14.5 4 19.5 6.5L12 21z"></path><path d="M6.4 9.8c3.7-1.5 7.5-1.5 11.2 0"></path><circle cx="11" cy="13" r="1"></circle><circle cx="13.4" cy="16" r="1"></circle></svg></sc-if>
+            <sc-if value="{{c.isCard}}" hint-placeholder-val="{{ false }}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"></rect><path d="M9.4 4v16M14.6 4v16M4 9.4h16M4 14.6h16"></path></svg></sc-if>
+          </span>
+          {{c.label}}
+        </button>
+      </sc-for>
+    </div>
+    <sc-if value="{{catHasAlcohol}}" hint-placeholder-val="{{ true }}">
+      <span style="flex:none;padding:0 18px 10px 18px;font-size:13px;font-weight:700;line-height:1.5;color:var(--text-2)">Les marcades amb <span class="stk stk-bad">+18</span> porten alcohol: no en venem a menors.</span>
+    </sc-if>
+    <div style="flex:1;overflow-y:auto;padding:4px 16px 112px 16px">
+      <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px">
+        <sc-for list="{{entries}}" as="e" hint-placeholder-count="6">
+          <button class="pcard" style="{{e.style}}" onClick="{{e.tap}}" aria-label="{{e.aria}}" aria-disabled="{{e.disabled}}">
+            <img class="pcard-art" src="{{e.art}}" alt="" style="{{e.artStyle}}">
+            <sc-if value="{{e.hasTags}}" hint-placeholder-val="{{ false }}">
+              <span class="pcard-tags">
+                <sc-if value="{{e.alcohol}}" hint-placeholder-val="{{ false }}"><span class="stk stk-bad">+18</span></sc-if>
+                <sc-if value="{{e.hasBadge}}" hint-placeholder-val="{{ false }}"><span class="{{e.badgeCls}}">{{e.badge}}</span></sc-if>
+              </span>
+            </sc-if>
+            <span class="pcard-name" style="{{e.nameStyle}}">{{e.name}}</span>
+            <sc-if value="{{e.hasDesc}}" hint-placeholder-val="{{ false }}"><span class="pcard-desc">{{e.desc}}</span></sc-if>
+            <span class="pcard-row">
+              <span class="pcard-price" style="{{e.priceStyle}}">{{e.priceLabel}}</span>
+              <sc-if value="{{e.canAdd}}" hint-placeholder-val="{{ true }}">
+                <span class="plus" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"></path></svg>
+                </span>
+              </sc-if>
+            </span>
+          </button>
+        </sc-for>
+      </div>
+    </div>
+    <sc-if value="{{hasCartBar}}" hint-placeholder-val="{{ false }}">
+      <div style="position:absolute;left:14px;right:14px;bottom:16px;z-index:3">
+        <button class="btn btn-primary" style="width:100%;min-height:62px;padding:0 10px 0 22px;justify-content:space-between" onClick="{{toCart}}">
+          <span style="display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left">
+            <span style="font-size:16px;font-weight:800;line-height:1.2">Veure la cistella</span>
+            <span style="font-size:13px;font-weight:700;line-height:1.2">{{cartCount}}</span>
+          </span>
+          <span style="display:flex;align-items:center;gap:12px">
+            <span class="disp" style="font-size:22px;font-weight:800">{{totalLabel}}</span>
+            <span class="arrow-disc">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"></path></svg>
+            </span>
+          </span>
+        </button>
+      </div>
+    </sc-if>
+  </sc-if>
+
+  <!-- ============ PRODUCT SHEET ============ -->
+  <sc-if value="{{isSheet}}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" style="z-index:5">
+      <div class="sheet" role="dialog" aria-label="{{sheet.name}}" style="max-height:790px;overflow-y:auto">
+        <span class="grab" aria-hidden="true"></span>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+          <div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+            <span class="disp" style="font-size:30px;font-weight:800;line-height:1.05">{{sheet.name}}</span>
+            <span class="disp" style="font-size:22px;font-weight:700;line-height:1.2">{{sheet.unitLabel}}</span>
+          </div>
+          <button class="chip chip-soft chip-icon" onClick="{{closeSheet}}" aria-label="Tancar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </button>
+        </div>
+        <div style="position:relative;flex:none;height:196px;border-radius:26px;display:flex;align-items:center;justify-content:center;{{sheet.bg}}">
+          <span style="position:absolute;top:14px;left:14px;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:8px">
+            <sc-if value="{{sheet.alcohol}}" hint-placeholder-val="{{ false }}"><span class="stk stk-bad" style="font-size:13px;line-height:16px;padding:5px 11px">+18</span></sc-if>
+            <sc-if value="{{sheet.hasLeft}}" hint-placeholder-val="{{ false }}"><span class="stk stk-warn stk-b" style="font-size:13px;line-height:16px;padding:5px 11px">{{sheet.leftLabel}}</span></sc-if>
+          </span>
+          <img class="art" src="{{sheet.art}}" alt="" style="width:180px;height:180px">
+        </div>
+        <sc-if value="{{sheet.alcohol}}" hint-placeholder-val="{{ false }}">
+          <span style="display:block;padding:10px 14px;border-radius:16px;background:var(--info-bg);color:var(--info-text);font-size:13px;font-weight:700;line-height:1.38">Porta alcohol. Quan te la donem, et podem demanar el DNI.</span>
+        </sc-if>
+        <sc-if value="{{sheet.hasVariants}}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <span class="h">Quin?</span>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <sc-for list="{{sheet.variants}}" as="v" hint-placeholder-count="4">
+                <button class="chip chip-soft" style="{{v.style}}" onClick="{{v.pick}}" aria-pressed="{{v.pressed}}">{{v.label}}</button>
+              </sc-for>
+            </div>
+          </div>
+        </sc-if>
+        <sc-if value="{{sheet.hasGroup}}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <span class="h">{{sheet.groupName}} <span style="font-family:var(--font-body);font-size:15px;font-weight:700;color:var(--text-2)">· tria'n 1</span></span>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <sc-for list="{{sheet.options}}" as="o" hint-placeholder-count="4">
+                <button class="chip chip-soft" style="{{o.style}}" onClick="{{o.pick}}" aria-pressed="{{o.pressed}}">{{o.label}}</button>
+              </sc-for>
+            </div>
+          </div>
+        </sc-if>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+          <span class="h">Quantitat</span>
+          <div style="display:flex;align-items:center;gap:10px;padding:4px;border-radius:999px;background:var(--surface-2)">
+            <button class="chip chip-icon" style="width:48px;height:48px" onClick="{{qtyMinus}}" aria-label="Menys">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5.5 12h13"></path></svg>
+            </button>
+            <span class="disp" style="font-size:28px;font-weight:800;min-width:30px;text-align:center">{{qty}}</span>
+            <button class="chip chip-icon" style="width:48px;height:48px;background:var(--primary);color:var(--on-primary)" onClick="{{qtyPlus}}" aria-label="Més">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"></path></svg>
+            </button>
+          </div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;min-height:58px" onClick="{{addFromSheet}}">{{sheet.addLabel}}</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- ============ CART AND CHECKOUT ============ -->
+  <sc-if value="{{isCart}}" hint-placeholder-val="{{ false }}">
+    <div style="flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px 6px 16px">
+      <button class="chip" style="padding:0 16px 0 12px" onClick="{{toMenu}}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H6M11 6l-6 6 6 6"></path></svg>
+        Menú
+      </button>
+      <span class="disp" style="font-size:28px;font-weight:800;line-height:1">La cistella</span>
+      <span class="pill" style="padding:6px 12px;font-size:14px;line-height:18px;background:var(--cat-beer);color:var(--text)">{{tableChip}}</span>
+    </div>
+    <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:18px;padding:8px 16px 28px 16px">
+      <sc-if value="{{paused}}" hint-placeholder-val="{{ false }}">
+        <div role="status" class="warn">
+          <span class="warn-ico">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M9 6v12M15 6v12"></path></svg>
+          </span>
+          <span style="display:flex;flex-direction:column;gap:3px">
+            <span style="font-size:16px;font-weight:800;line-height:1.25">La barra està plena, torna-ho a provar en uns minuts</span>
+            <span style="font-size:13px;font-weight:700;line-height:1.38">Et guardem la cistella. Quan torni a obrir, podràs demanar.</span>
+          </span>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{cartEmpty}}" hint-placeholder-val="{{ false }}">
+        <div class="card" style="padding:22px 18px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+          <span class="disp" style="font-size:26px;font-weight:800">La cistella és buida</span>
+          <span class="sub">Tria alguna cosa del menú.</span>
+          <button class="btn btn-primary" style="width:100%" onClick="{{toMenu}}">Veure el menú</button>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{cartFull}}" hint-placeholder-val="{{ true }}">
+        <div class="card" style="padding:4px 16px">
+          <sc-for list="{{cartLines}}" as="l" hint-placeholder-count="2">
+            <div style="display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:2px dashed var(--line)">
+              <img class="art" src="{{l.art}}" alt="" style="flex:none;width:52px;height:52px">
+              <div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0">
+                <span class="disp" style="font-size:17px;font-weight:700;line-height:1.15">{{l.name}}</span>
+                <sc-if value="{{l.hasDetail}}" hint-placeholder-val="{{ false }}"><span class="sub">{{l.detail}}</span></sc-if>
+                <span class="disp" style="font-size:15px;font-weight:700">{{l.totalLabel}}</span>
+              </div>
+              <div style="flex:none;display:flex;align-items:center;gap:4px;padding:3px;border-radius:999px;background:var(--surface-2)">
+                <button class="chip chip-icon" onClick="{{l.minus}}" aria-label="{{l.minusAria}}">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5.5 12h13"></path></svg>
+                </button>
+                <span class="disp" style="font-size:20px;font-weight:800;min-width:26px;text-align:center">{{l.qty}}</span>
+                <button class="chip chip-icon" onClick="{{l.plus}}" aria-label="{{l.plusAria}}">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"></path></svg>
+                </button>
+              </div>
+            </div>
+          </sc-for>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0 12px 0">
+            <span style="display:flex;flex-direction:column"><span class="disp" style="font-size:19px;font-weight:700">Total</span><span class="sub">{{vatLabel}}</span></span>
+            <span class="disp" style="font-size:32px;font-weight:800">{{totalLabel}}</span>
+          </div>
+        </div>
+
+        <div role="radiogroup" aria-label="Com t'ho donem?" style="display:flex;flex-direction:column;gap:10px">
+          <span class="h">Com t'ho donem?</span>
+          <sc-for list="{{handovers}}" as="h" hint-placeholder-count="2">
+            <button class="opt" role="radio" aria-checked="{{h.checked}}" style="{{h.style}}" onClick="{{h.pick}}">
+              <span class="radio" style="{{h.dot}}"></span>
+              <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:800;font-size:16px">{{h.title}}</span><span class="sub">{{h.sub}}</span></span>
+            </button>
+          </sc-for>
+          <sc-if value="{{isTableHandover}}" hint-placeholder-val="{{ true }}">
+            <button class="chip" style="align-self:flex-start;font-size:14px" onClick="{{openTables}}">No és la teva taula? Canviar taula</button>
+          </sc-if>
+        </div>
+
+        <label class="lbl" for="cust-name">
+          <span>Com et cridem? <span style="font-weight:700;color:var(--text-2)">(opcional)</span></span>
+          <input id="cust-name" class="field" placeholder="El teu nom" autocomplete="given-name" maxlength="20" onInput="{{onName}}">
+        </label>
+
+        <div role="radiogroup" aria-label="Com pagues?" style="display:flex;flex-direction:column;gap:10px">
+          <span class="h">Com pagues?</span>
+          <sc-for list="{{pays}}" as="p" hint-placeholder-count="2">
+            <button class="opt" role="radio" aria-checked="{{p.checked}}" aria-disabled="{{p.disabled}}" style="{{p.style}}" onClick="{{p.pick}}">
+              <span class="radio" style="{{p.dot}}"></span>
+              <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:800;font-size:16px">{{p.title}}</span><span class="sub" style="{{p.subStyle}}">{{p.sub}}</span></span>
+            </button>
+          </sc-for>
+          <span class="sub" style="font-size:12px">Sense pagar, pots tenir 1 comanda oberta, de 30 € com a màxim.</span>
+        </div>
+
+        <sc-if value="{{payNow}}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <button class="btn btn-wallet" style="{{walletStyle}}" onClick="{{payApple}}" aria-disabled="{{pausedAria}}">Pagar amb Apple Pay</button>
+            <button class="btn btn-wallet" style="{{walletStyle}}" onClick="{{payGoogle}}" aria-disabled="{{pausedAria}}">Pagar amb Google Pay</button>
+            <div aria-hidden="true" style="display:flex;align-items:center;gap:10px;padding:2px 0;font-size:13px;font-weight:800;color:var(--text-2)"><span style="flex:1;height:2px;border-radius:1px;background:var(--line)"></span>o amb targeta<span style="flex:1;height:2px;border-radius:1px;background:var(--line)"></span></div>
+            <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+              <label class="lbl" for="cc-number">Número de la targeta
+                <input id="cc-number" class="field field-in" inputmode="numeric" autocomplete="cc-number" placeholder="1234 1234 1234 1234">
+              </label>
+              <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+                <label class="lbl" for="cc-exp">Caducitat
+                  <input id="cc-exp" class="field field-in" inputmode="numeric" autocomplete="cc-exp" placeholder="MM/AA">
+                </label>
+                <label class="lbl" for="cc-cvc">CVC
+                  <input id="cc-cvc" class="field field-in" inputmode="numeric" autocomplete="cc-csc" placeholder="123">
+                </label>
+              </div>
+              <span class="sub" style="font-size:12px">El pagament el fa Stripe. No guardem la targeta.</span>
+            </div>
+          </div>
+        </sc-if>
+
+        <div style="display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:2px dashed var(--line);border-radius:22px">
+          <span style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-weight:800;font-size:16px"><span>Total amb IVA</span><span class="disp" style="font-size:18px">{{totalLabel}}</span></span>
+          <span class="sub">Ven: Associació Juvenil Barrakudes · NIF [NIF] · Begur</span>
+          <span class="sub">Productes per consumir ara: sense dret de desistiment</span>
+          <a href="#privadesa" style="align-self:flex-start;min-height:44px;display:flex;align-items:center;font-size:14px">Política de privadesa</a>
+        </div>
+
+        <button class="btn btn-primary" style="min-height:60px;font-size:18px;{{orderBtnStyle}}" onClick="{{placeOrder}}" aria-disabled="{{pausedAria}}">{{orderBtnLabel}}</button>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <!-- ============ MY ORDER ============ -->
+  <sc-if value="{{isOrder}}" hint-placeholder-val="{{ false }}">
+    <div style="flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px 6px 16px">
+      <button class="chip" style="padding:0 16px 0 12px" onClick="{{toHome}}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H6M11 6l-6 6 6 6"></path></svg>
+        Inici
+      </button>
+      <span class="disp" style="font-size:26px;font-weight:800;line-height:1">La teva comanda</span>
+      <span style="width:44px"></span>
+    </div>
+    <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:16px;padding:8px 16px 28px 16px">
+      <div class="card" style="padding:18px 16px 20px 16px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;{{ord.cardStyle}}" aria-live="polite">
+        <span class="eyebrow">El teu número</span>
+        <span class="disp" style="font-size:150px;font-weight:800;line-height:.9;letter-spacing:-.03em;{{ord.numStyle}}">{{ord.number}}</span>
+        <sc-if value="{{ord.hasName}}" hint-placeholder-val="{{ false }}"><span style="font-size:15px;font-weight:800">A nom de {{ord.name}}</span></sc-if>
+        <span class="disp" style="font-size:30px;font-weight:800;line-height:1.05;margin-top:6px">{{ord.headline}}</span>
+        <span style="font-size:15px;font-weight:700;line-height:1.4;color:var(--text-2);text-wrap:balance">{{ord.detail}}</span>
+      </div>
+
+      <sc-if value="{{ord.showSteps}}" hint-placeholder-val="{{ true }}">
+        <div role="list" aria-label="Estat de la comanda" style="position:relative;display:grid;{{ord.gridStyle}}">
+          <span aria-hidden="true" style="position:absolute;top:17px;height:4px;border-radius:2px;background:var(--line);{{ord.trackStyle}}"><span style="display:block;height:100%;border-radius:2px;background:var(--primary);{{ord.fillStyle}}"></span></span>
+          <sc-for list="{{ord.steps}}" as="st" hint-placeholder-count="4">
+            <div role="listitem" aria-current="{{st.current}}" style="position:relative;display:flex;flex-direction:column;align-items:center;gap:6px">
+              <span class="step-dot" style="{{st.circleStyle}}">
+                <sc-if value="{{st.isDone}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if>
+                <sc-if value="{{st.isNum}}" hint-placeholder-val="{{ true }}"><span>{{st.num}}</span></sc-if>
+              </span>
+              <span style="font-size:13px;font-weight:800;{{st.labelStyle}}">{{st.label}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <button class="review" style="align-self:center" onClick="{{advance}}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l9 7-9 7z"></path><path d="M19 5v14"></path></svg>
+        {{simLabel}}
+      </button>
+
+      <sc-if value="{{ord.live}}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <button class="btn btn-row" style="{{soundStyle}}" onClick="{{toggleSound}}" aria-pressed="{{soundPressed}}">
+            <span class="row-ico">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"></path><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"></path></svg>
+            </span>
+            <span style="display:flex;flex-direction:column;gap:1px"><span>{{soundTitle}}</span><span class="sub">{{soundSub}}</span></span>
+          </button>
+          <button class="btn btn-row" style="{{notifyStyle}}" onClick="{{toggleNotify}}" aria-pressed="{{notifyPressed}}">
+            <span class="row-ico">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"></path><path d="M10 20.5a2 2 0 0 0 4 0"></path></svg>
+            </span>
+            <span style="display:flex;flex-direction:column;gap:1px"><span>{{notifyTitle}}</span><span class="sub">{{notifySub}}</span></span>
+          </button>
+          <span class="sub" style="font-size:12px;padding:0 4px">"Avisa'm" només surt on el navegador pot avisar: a Android, o a l'iPhone si has afegit la web a la pantalla d'inici.</span>
+        </div>
+      </sc-if>
+
+      <div class="card" style="padding:4px 16px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0 6px 0">
+          <span class="h">Has demanat</span>
+          <span class="pill" style="font-size:13px;{{ord.tagStyle}}">{{ord.tag}}</span>
+        </div>
+        <sc-for list="{{ord.lines}}" as="l" hint-placeholder-count="2">
+          <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:2px dashed var(--line)">
+            <img class="art" src="{{l.art}}" alt="" style="flex:none;width:44px;height:44px">
+            <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+              <span style="font-size:16px;font-weight:800">{{l.qty}} × <span class="disp" style="font-weight:700">{{l.name}}</span></span>
+              <sc-if value="{{l.hasDetail}}" hint-placeholder-val="{{ false }}"><span class="sub">{{l.detail}}</span></sc-if>
+            </div>
+            <span class="disp" style="font-size:16px;font-weight:700">{{l.totalLabel}}</span>
+          </div>
+        </sc-for>
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0 4px 0">
+          <span class="disp" style="font-size:18px;font-weight:700">Total</span>
+          <span class="disp" style="font-size:26px;font-weight:800">{{ord.totalLabel}}</span>
+        </div>
+        <span class="sub" style="display:block;padding:0 0 12px 0">{{ord.handoverLine}}</span>
+      </div>
+
+      <sc-if value="{{ord.showCancelBtn}}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <button class="btn btn-danger" onClick="{{askCancel}}">Cancel·lar la comanda</button>
+          <span class="sub" style="font-size:12px;text-align:center">Pots cancel·lar-la fins que estigui llesta.</span>
+        </div>
+      </sc-if>
+      <sc-if value="{{ord.askCancel}}" hint-placeholder-val="{{ false }}">
+        <div class="card" role="alertdialog" aria-label="Cancel·lar la comanda" style="padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--bad-bg)">
+          <span class="h">Segur que la vols cancel·lar?</span>
+          <span class="sub">{{ord.cancelNote}}</span>
+          <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+            <button class="btn" style="padding:0 12px" onClick="{{keepOrder}}">No, la vull</button>
+            <button class="btn btn-danger" style="padding:0 12px" onClick="{{confirmCancel}}">Sí, cancel·la-la</button>
+          </div>
+        </div>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <!-- ============ CHANGE TABLE ============ -->
+  <sc-if value="{{tablesOpen}}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" style="z-index:6">
+      <div class="sheet" role="dialog" aria-label="Canviar taula" style="gap:14px">
+        <span class="grab" aria-hidden="true"></span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+          <span class="disp" style="font-size:30px;font-weight:800;line-height:1.05">Canviar taula</span>
+          <button class="chip chip-soft chip-icon" onClick="{{closeTables}}" aria-label="Tancar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </button>
+        </div>
+        <span class="sub">Tria la taula on seus. L'etiqueta és al QR de la taula.</span>
+        <div style="display:grid;grid-template-columns:repeat(6, minmax(0, 1fr));gap:8px">
+          <sc-for list="{{tableChoices}}" as="tc" hint-placeholder-count="29">
+            <button class="chip chip-soft" style="min-width:0;min-height:48px;padding:0;font-size:17px;{{tc.style}}" onClick="{{tc.pick}}" aria-label="{{tc.aria}}" aria-pressed="{{tc.pressed}}">{{tc.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- ============ PAYING ============ -->
+  <sc-if value="{{isPlacing}}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="position:absolute;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 24px;text-align:center;background:color-mix(in srgb, var(--bg) 94%, transparent)">
+      <span style="width:104px;height:104px;border-radius:50%;background:var(--surface);box-shadow:var(--shadow);color:var(--primary);display:flex;align-items:center;justify-content:center">
+        <svg width="50" height="50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M3 10h18M7 15h4"></path></svg>
+      </span>
+      <span class="disp" style="font-size:30px;font-weight:800;line-height:1.1">Confirmant el pagament…</span>
+      <span class="sub" style="font-size:15px">{{placingDetail}}</span>
+    </div>
+  </sc-if>
+
+  <!-- ============ TOAST ============ -->
+  <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
+    <div role="status" class="toast">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"></path><path d="M10 20.5a2 2 0 0 0 4 0"></path></svg>
+      <span>{{toast}}</span>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844},"theme":{"editor":"enum","options":["light","dark"],"default":"light"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      screen: 'home', paused: false, table: '12', tablesOpen: false,
+      cat: 'begudes', cart: [], sheetId: null, variant: 0, option: 0, qty: 1,
+      handover: 'taula', pay: 'ara',
+      order: null, nextNumber: 37, askCancel: false, sound: false, notify: false,
+      toast: null, placing: null
+    };
+    this.nameDraft = '';
+  }
+  menu() {
+    return [
+      { id: 'aigua', cat: 'begudes', name: 'Aigua', price: 150 },
+      { id: 'refresc', cat: 'begudes', name: 'Refresc', price: 200, desc: 'Coca-Cola, Fanta taronja i més', variants: ['Coca-Cola', 'Coca-Cola Zero', 'Fanta taronja', 'Fanta llimona', 'Nestea', 'Aquarius'] },
+      { id: 'cervesa', cat: 'begudes', name: 'Cervesa', price: 250, alcohol: true },
+      { id: 'clara', cat: 'begudes', name: 'Clara', price: 200, alcohol: true },
+      { id: 'vi', cat: 'begudes', name: 'Vi blanc', price: 300, alcohol: true },
+      { id: 'combinat', cat: 'combinats', name: 'Combinat', price: 500, alcohol: true, desc: 'Gin, rom, vodka o whisky', variants: ['Gin', 'Rom', 'Vodka', 'Whisky'], group: { name: 'Amb què?', options: [['Coca-Cola', 0], ['Tònica', 0], ['Llimona', 0], ['Red Bull', 100]] } },
+      { id: 'xips', cat: 'menjar', name: 'Patates xips', price: 150 },
+      { id: 'fruits', cat: 'menjar', name: 'Fruits secs', price: 100 },
+      { id: 'crispetes', cat: 'menjar', name: 'Crispetes', price: 100, soldOut: true },
+      { id: 'pizza', cat: 'menjar', name: 'Tall de pizza', price: 300, left: 8, desc: 'Pernil i formatge o formatges', variants: ['Pernil i formatge', 'Formatges'] },
+      { id: 'normal', cat: 'cartrons', name: 'Cartró normal', price: 1200 },
+      { id: 'especial', cat: 'cartrons', name: 'Cartró especial', price: 500 }
+    ];
+  }
+  // Illustration assets (design/illustrations/manifest.json)
+  arts() {
+    return {
+      'combination-combinat-gin-tonica': '/_blob/d65921a46f8dfffa96c5b4bb7775a733',
+      'option-combinat-coca-cola': '/_blob/67255dc112d22348c199fd393c99d653',
+      'option-combinat-llimona': '/_blob/9aabfa1d15ee769442aa8f08b6f8d1a6',
+      'option-combinat-red-bull': '/_blob/e06edea7b64a0f5d1e3b15fa2c04124f',
+      'option-combinat-tonica': '/_blob/1537769b329cd7678a554c2e2f1e0b2c',
+      'placeholder': '/_blob/9565f28e0317af16b59af2365c58f7da',
+      'product-aigua': '/_blob/225d542cfb84472ce696253f33963c3b',
+      'product-cartro-especial': '/_blob/d33cd48d8f8801243658d9623c5c7d0b',
+      'product-cartro-normal': '/_blob/27854a16fa9362c0866cb61a78aa1615',
+      'product-cervesa': '/_blob/96b5f72f42ca8222ade8833a04b2ea6f',
+      'product-clara': '/_blob/b3815302a9c48254044d984d9cac2bdf',
+      'product-combinat': '/_blob/f79782cf602d83b3e2cb3692f4954834',
+      'product-crispetes': '/_blob/fae9b6e60615c60053d5ccfcd9103766',
+      'product-free-damm': '/_blob/e6eb4ec4af3b04e3fd71f65cd5e7534e',
+      'product-fruits-secs': '/_blob/dd1910f4be0a6e9ff0dbc70b37d3d8d8',
+      'product-patates-xips': '/_blob/064e61e5854f3612e2533fb48be12430',
+      'product-refresc': '/_blob/91edaec99909ea425b6277a2541c6f8a',
+      'product-tall-de-pizza': '/_blob/57f9e2dc11af5756ca20e96a8d4ea043',
+      'product-vi-blanc': '/_blob/98a5e5101a8abdfbddb7f01b2d43678f',
+      'product-xarrup': '/_blob/560cba3ded939f81b3c300b1fbee5c68',
+      'variant-pizza-formatges': '/_blob/53150a0d1eac94285ea3b88f6e9861a4',
+      'variant-pizza-pernil-i-formatge': '/_blob/fb89c8cb917d63a5f6a9d62bb365f6f5',
+      'variant-refresc-aquarius': '/_blob/bbe61c63431e44db8b41244b705cf8f4',
+      'variant-refresc-coca-cola': '/_blob/a62b65b0bfc17e5a06b2dee56dd2a0ff',
+      'variant-refresc-coca-cola-zero': '/_blob/187d0abe6f31f334b63e33527d8f0f35',
+      'variant-refresc-fanta-llimona': '/_blob/c2b580589e5ff6c62eb29420680be61f',
+      'variant-refresc-fanta-taronja': '/_blob/b1a3bd0a9dd9d29a758c27f6e38d7352',
+      'variant-refresc-nestea': '/_blob/1a8851820b0397aac91f7b5a5d68f3ae'
+    };
+  }
+  // Card colour of each product, by the look's category colours
+  tone(id) {
+    const t = { aigua: 'drink', refresc: 'drink', cervesa: 'beer', clara: 'beer', vi: 'beer', combinat: 'mix', xips: 'food', fruits: 'food', crispetes: 'food', pizza: 'food', normal: 'card', especial: 'card' };
+    return 'var(--cat-' + (t[id] || 'mix') + ')';
+  }
+  slug(t) {
+    return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  // The most specific illustration wins: combination, option, variant, product, placeholder
+  art(id, variant, option) {
+    const A = this.arts();
+    const files = { vi: 'vi-blanc', xips: 'patates-xips', fruits: 'fruits-secs', pizza: 'tall-de-pizza', normal: 'cartro-normal', especial: 'cartro-especial' };
+    const p = this.slug(id);
+    const v = this.slug(variant);
+    const o = this.slug(option);
+    const keys = [];
+    if (v && o) keys.push('combination-' + p + '-' + v + '-' + o);
+    if (o) keys.push('option-' + p + '-' + o);
+    if (v) keys.push('variant-' + p + '-' + v);
+    keys.push('product-' + (files[id] || p));
+    for (let i = 0; i < keys.length; i++) if (A[keys[i]]) return A[keys[i]];
+    return A.placeholder;
+  }
+  lineArt(l) {
+    const k = String(l.key || '').split('|');
+    return this.art(l.id, k[1] || '', k[2] || '');
+  }
+  eur(c) { return (c / 100).toFixed(2).replace('.', ',') + ' €'; }
+  total() { return this.state.cart.reduce((s, l) => s + l.unit * l.qty, 0); }
+  inCart(id) { return this.state.cart.filter((l) => l.id === id).reduce((n, l) => n + l.qty, 0); }
+  stepsFor(o) { return o.handover === 'taula' ? ['Rebuda', 'Llesta', 'De camí', 'Lliurada'] : ['Rebuda', 'Llesta', 'Lliurada']; }
+  flash(msg) {
+    clearTimeout(this.toastTimer);
+    this.setState({ toast: msg });
+    this.toastTimer = setTimeout(() => this.setState({ toast: null }), 2800);
+  }
+  addLine(line) {
+    const cart = this.state.cart.map((l) => Object.assign({}, l));
+    const same = cart.find((l) => l.key === line.key);
+    if (same) same.qty += line.qty; else cart.push(line);
+    this.setState({ cart, screen: 'menu', sheetId: null });
+  }
+  changeQty(key, d) {
+    const s = this.state;
+    const line = s.cart.find((l) => l.key === key);
+    if (!line) return;
+    const entry = this.menu().find((e) => e.id === line.id);
+    if (d > 0 && entry && entry.left && this.inCart(entry.id) >= entry.left) { this.flash('Només en queden ' + entry.left); return; }
+    const cart = s.cart.map((l) => (l.key === key ? Object.assign({}, l, { qty: l.qty + d }) : l)).filter((l) => l.qty > 0);
+    this.setState({ cart });
+  }
+  place(pay, method) {
+    const s = this.state;
+    if (s.paused || !s.cart.length || s.placing) return;
+    const total = this.total();
+    const order = {
+      number: s.nextNumber, lines: s.cart.map((l) => Object.assign({}, l)), total,
+      handover: s.handover, table: s.table, pay, method: method || '', step: 0, cancelled: false,
+      name: String(this.nameDraft || '').trim(), alcohol: s.cart.some((l) => l.alcohol)
+    };
+    const finish = () => {
+      this.nameDraft = '';
+      this.setState({ placing: null, order, cart: [], screen: 'order', nextNumber: s.nextNumber + 1, askCancel: false, sound: false, notify: false });
+    };
+    if (pay === 'ara') { this.setState({ placing: method + ' · ' + this.eur(total) }); setTimeout(finish, 1200); }
+    else finish();
+  }
+  advance() {
+    const s = this.state;
+    const o = s.order;
+    if (!o) return;
+    const steps = this.stepsFor(o);
+    if (o.cancelled || o.step >= steps.length - 1) {
+      this.setState({ order: Object.assign({}, o, { step: 0, cancelled: false }), askCancel: false });
+      return;
+    }
+    const step = o.step + 1;
+    this.setState({ order: Object.assign({}, o, { step }), askCancel: false });
+    if (steps[step] === 'Llesta') {
+      if (s.sound) this.flash("Sona l'avís: la comanda " + o.number + ' és llesta');
+      else if (s.notify) this.flash('Notificació: la comanda ' + o.number + ' és llesta');
+    }
+  }
+  renderVals() {
+    const s = this.state;
+    const menu = this.menu();
+    const total = this.total();
+    const count = s.cart.reduce((n, l) => n + l.qty, 0);
+    const pick = (on) => (on ? 'background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)' : '');
+    const go = (screen) => () => this.setState({ screen });
+
+    // Menu
+    const catDefs = [
+      ['begudes', 'Begudes', 'drink', '/_blob/3380784807afc9158ff29aa8b283773f'],
+      ['combinats', 'Combinats', 'mix', '/_blob/672ff6ba43b53c50010bd1528c355de1'],
+      ['menjar', 'Menjar', 'food', ''],
+      ['cartrons', 'Cartrons', 'card', '']
+    ];
+    const cats = catDefs.map(([id, label, tone, img]) => ({
+      label, pressed: String(id === s.cat), style: pick(id === s.cat), pick: () => this.setState({ cat: id }),
+      icoBg: 'background:var(--cat-' + tone + ')', img, hasImg: !!img, isFood: id === 'menjar', isCard: id === 'cartrons'
+    }));
+    const inCat = menu.filter((e) => e.cat === s.cat);
+    const entries = inCat.map((e) => ({
+      name: e.name,
+      desc: e.desc || '',
+      hasDesc: !!e.desc,
+      alcohol: !!e.alcohol,
+      hasBadge: !!(e.soldOut || e.left),
+      hasTags: !!(e.alcohol || e.soldOut || e.left),
+      badge: e.soldOut ? 'Esgotat' : 'Queden ' + e.left,
+      badgeCls: e.soldOut ? 'stk stk-off stk-b' : 'stk stk-warn stk-b',
+      canAdd: !e.soldOut,
+      art: this.art(e.id),
+      artStyle: e.soldOut ? 'opacity:.4;filter:grayscale(1)' : '',
+      nameStyle: e.soldOut ? 'color:var(--text-2)' : '',
+      priceLabel: this.eur(e.price),
+      priceStyle: e.soldOut ? 'text-decoration:line-through;text-decoration-thickness:2px;color:var(--text-2)' : '',
+      aria: e.name + ', ' + this.eur(e.price) + (e.alcohol ? ', amb alcohol, +18' : '') + (e.soldOut ? ', esgotat' : '') + (e.left ? ', queden ' + e.left : ''),
+      disabled: String(!!e.soldOut),
+      style: e.soldOut ? 'background:var(--cat-off);box-shadow:none;cursor:not-allowed' : 'background:' + this.tone(e.id),
+      tap: () => { if (!e.soldOut) this.setState({ screen: 'sheet', sheetId: e.id, variant: 0, option: 0, qty: 1 }); }
+    }));
+
+    // Product sheet
+    const se = menu.find((e) => e.id === s.sheetId);
+    let sheet = { name: '', unitLabel: '', alcohol: false, hasLeft: false, leftLabel: '', hasVariants: false, hasGroup: false, groupName: '', variants: [], options: [], addLabel: '', art: this.arts().placeholder, bg: '' };
+    const maxQty = se && se.left ? Math.max(0, se.left - this.inCart(se.id)) : 20;
+    if (se) {
+      const delta = se.group ? se.group.options[s.option][1] : 0;
+      sheet = {
+        name: se.name,
+        unitLabel: this.eur(se.price + delta),
+        alcohol: !!se.alcohol,
+        hasLeft: !!se.left,
+        leftLabel: 'Queden ' + se.left,
+        hasVariants: !!se.variants,
+        hasGroup: !!se.group,
+        groupName: se.group ? se.group.name : '',
+        variants: (se.variants || []).map((v, i) => ({ label: v, pressed: String(i === s.variant), style: pick(i === s.variant), pick: () => this.setState({ variant: i }) })),
+        options: se.group ? se.group.options.map(([n, d], i) => ({ label: d ? n + ' +' + this.eur(d) : n, pressed: String(i === s.option), style: pick(i === s.option), pick: () => this.setState({ option: i }) })) : [],
+        addLabel: 'Afegir a la cistella · ' + this.eur((se.price + delta) * s.qty),
+        art: this.art(se.id, se.variants ? se.variants[s.variant] : '', se.group ? se.group.options[s.option][0] : ''),
+        bg: 'background:' + this.tone(se.id)
+      };
+    }
+    const addFromSheet = () => {
+      const e = se;
+      if (!e) return;
+      if (e.left && s.qty > maxQty) { this.flash('Només en queden ' + e.left); return; }
+      const v = e.variants ? e.variants[s.variant] : '';
+      const o = e.group ? e.group.options[s.option] : null;
+      const detail = [v, o ? o[0] : ''].filter(Boolean).join(' · ');
+      this.addLine({ key: e.id + '|' + v + '|' + (o ? o[0] : ''), id: e.id, name: e.name, detail, unit: e.price + (o ? o[1] : 0), qty: s.qty, alcohol: !!e.alcohol });
+    };
+
+    // Cart and checkout
+    const cartLines = s.cart.map((l) => ({
+      qty: l.qty, name: l.name, detail: l.detail, hasDetail: !!l.detail,
+      art: this.lineArt(l),
+      totalLabel: this.eur(l.unit * l.qty),
+      minusAria: 'Treure una unitat de ' + l.name,
+      plusAria: 'Afegir una unitat de ' + l.name,
+      minus: () => this.changeQty(l.key, -1),
+      plus: () => this.changeQty(l.key, 1)
+    }));
+    const vat = total - Math.round(total / 1.1);
+    const optOn = 'background:var(--primary-soft);box-shadow:inset 0 0 0 2px var(--primary)';
+    const dotOn = 'border-color:var(--primary);background:var(--primary);box-shadow:inset 0 0 0 4px var(--surface)';
+    const handoverDefs = [
+      ['barra', 'Recollir a la barra', 'Et cridem pel número quan sigui llesta'],
+      ['taula', "Portar-m'ho a la taula " + s.table, 'Un membre de Barrakudes te la porta']
+    ];
+    const handovers = handoverDefs.map(([id, title, sub]) => ({
+      title, sub, checked: String(id === s.handover), style: id === s.handover ? optOn : '', dot: id === s.handover ? dotOn : '',
+      pick: () => this.setState({ handover: id })
+    }));
+
+    const o = s.order;
+    const oSteps = o ? this.stepsFor(o) : [];
+    const oLast = oSteps.length - 1;
+    const openUnpaid = !!(o && !o.cancelled && o.pay === 'despres' && o.step < oLast);
+    const overLimit = total > 3000;
+    const laterOk = !openUnpaid && !overLimit;
+    const pay = s.pay === 'despres' && laterOk ? 'despres' : 'ara';
+    const laterTitle = s.handover === 'taula' ? "Pagar quan m'ho portin" : 'Pagar en recollir-la';
+    const laterSub = laterOk ? 'En efectiu o amb targeta, quan te la donem' : openUnpaid ? 'Ja tens una comanda sense pagar' : 'Passa de 30 €: cal pagar-la ara';
+    const payDefs = [
+      ['ara', 'Pagar ara', 'Apple Pay, Google Pay o targeta, aquí mateix', true],
+      ['despres', laterTitle, laterSub, laterOk]
+    ];
+    const pays = payDefs.map(([id, title, sub, ok]) => ({
+      title, sub, checked: String(id === pay), disabled: String(!ok),
+      style: id === pay ? optOn : ok ? '' : 'background:var(--cat-off);box-shadow:none;cursor:not-allowed',
+      subStyle: ok ? '' : 'color:var(--bad-text)',
+      dot: id === pay ? dotOn : '',
+      pick: () => { if (ok) this.setState({ pay: id }); }
+    }));
+    const blocked = 'background:var(--cat-off);color:var(--text-2);box-shadow:none;cursor:not-allowed';
+
+    // My order
+    let ord = { number: '', hasName: false, name: '', headline: '', detail: '', cardStyle: '', numStyle: '', showSteps: false, steps: [], gridStyle: '', trackStyle: '', fillStyle: '', live: false, tag: '', tagStyle: '', lines: [], totalLabel: '', handoverLine: '', showCancelBtn: false, askCancel: false, cancelNote: '' };
+    let homeOrder = { number: '', status: '', summary: '', tag: '', tagStyle: '', aria: '' };
+    let simLabel = 'Simular següent estat';
+    if (o) {
+      const label = oSteps[o.step];
+      const isDelivery = o.handover === 'taula';
+      const delivered = o.step === oLast;
+      const methodName = o.method === 'targeta' ? 'la targeta' : o.method;
+      let headline;
+      let detail;
+      if (o.cancelled) {
+        headline = 'Cancel·lada';
+        detail = o.pay === 'ara' ? "L'has cancel·lada tu. Et tornem " + this.eur(o.total) + ' a ' + methodName + '.' : "L'has cancel·lada tu. No has de pagar res.";
+      } else if (label === 'Rebuda') {
+        headline = 'Rebuda';
+        detail = isDelivery ? 'La barra ja la prepara. Te la portem a la taula ' + o.table + '.' : 'La barra ja la prepara. Et cridarem pel ' + o.number + '.';
+      } else if (label === 'Llesta') {
+        headline = isDelivery ? 'Llesta' : 'Llesta, passa a recollir-la';
+        detail = isDelivery ? 'Ara un membre te la porta.' : 'A la barra, digues el número ' + o.number + '.' + (o.alcohol ? ' Porta el DNI.' : '');
+      } else if (label === 'De camí') {
+        headline = 'De camí';
+        detail = 'Arriba ara a la taula ' + o.table + '.' + (o.alcohol ? ' Tingues el DNI a punt.' : '');
+      } else {
+        headline = 'Lliurada';
+        detail = 'Bon profit!';
+      }
+      if (!o.cancelled && !delivered && o.pay === 'despres') detail += ' La pagues en rebre-la: ' + this.eur(o.total) + '.';
+      const okTag = 'background:var(--ok-bg);color:var(--ok-text)';
+      let tag;
+      let tagStyle;
+      if (o.pay === 'ara') {
+        if (o.cancelled) { tag = 'Retornada'; tagStyle = 'background:var(--info-bg);color:var(--info-text)'; } else { tag = 'Pagada · ' + o.method; tagStyle = okTag; }
+      } else if (o.cancelled) { tag = 'Sense cost'; tagStyle = 'background:var(--surface-2);color:var(--text-2)'; }
+      else if (delivered) { tag = 'Pagada en rebre-la'; tagStyle = okTag; }
+      else { tag = 'Per pagar'; tagStyle = 'background:var(--warn-bg);color:var(--warn-text)'; }
+      const cardBg = o.cancelled ? 'background:var(--bad-bg)' : label === 'Llesta' ? 'background:var(--ok-bg)' : label === 'De camí' ? 'background:var(--info-bg)' : 'background:var(--surface)';
+      const n = oSteps.length;
+      const steps = oSteps.map((lab, i) => {
+        const done = i < o.step || (i === o.step && i === oLast);
+        const cur = i === o.step && !done;
+        return {
+          label: lab, isDone: done, isNum: !done, num: String(i + 1), current: cur ? 'step' : 'false',
+          circleStyle: done ? 'background:var(--primary);color:var(--on-primary)' : cur ? 'background:var(--primary);color:var(--on-primary);box-shadow:0 0 0 5px var(--primary-soft)' : 'background:var(--surface);color:var(--text-3);box-shadow:inset 0 0 0 2px var(--line)',
+          labelStyle: done || cur ? 'color:var(--text)' : 'color:var(--text-3)'
+        };
+      });
+      const canCancel = !o.cancelled && o.step === 0;
+      ord = {
+        number: o.number, hasName: !!o.name, name: o.name, headline, detail,
+        cardStyle: cardBg, numStyle: o.cancelled ? 'text-decoration:line-through;text-decoration-thickness:6px;color:var(--text-2)' : '',
+        showSteps: !o.cancelled, steps,
+        gridStyle: 'grid-template-columns:repeat(' + n + ', minmax(0, 1fr))',
+        trackStyle: 'left:' + (50 / n) + '%;right:' + (50 / n) + '%',
+        fillStyle: 'width:' + Math.round((o.step / (n - 1)) * 100) + '%',
+        live: !o.cancelled && !delivered,
+        tag, tagStyle,
+        lines: o.lines.map((l) => ({ qty: l.qty, name: l.name, detail: l.detail, hasDetail: !!l.detail, art: this.lineArt(l), totalLabel: this.eur(l.unit * l.qty) })),
+        totalLabel: this.eur(o.total),
+        handoverLine: isDelivery ? 'Te la portem a la taula ' + o.table : 'La recolliràs a la barra',
+        showCancelBtn: canCancel && !s.askCancel,
+        askCancel: canCancel && s.askCancel,
+        cancelNote: o.pay === 'ara' ? 'Et tornem ' + this.eur(o.total) + ' a ' + methodName + '.' : 'No has de pagar res.'
+      };
+      const summary = o.lines.map((l) => l.qty + ' × ' + l.name).join(' · ');
+      homeOrder = { number: o.number, status: o.cancelled ? 'Cancel·lada' : headline, summary, tag, tagStyle, aria: 'Comanda ' + o.number + ', ' + (o.cancelled ? 'cancel·lada' : headline) + ', ' + tag };
+      simLabel = o.cancelled || delivered ? 'Reiniciar la simulació' : 'Simular següent estat';
+    }
+
+    // Tables
+    const tableLabels = [];
+    for (let i = 1; i <= 28; i++) tableLabels.push(String(i));
+    tableLabels.push('🌵');
+    const tableChoices = tableLabels.map((t) => ({
+      label: t, aria: 'Taula ' + t, pressed: String(t === s.table), style: pick(t === s.table),
+      pick: () => { this.setState({ tablesOpen: false, table: t }); this.flash('Taula ' + t + ' desada en aquest mòbil'); }
+    }));
+
+    return {
+      theme: this.props.theme ?? 'light',
+      isHome: s.screen === 'home',
+      isMenu: s.screen === 'menu' || s.screen === 'sheet',
+      isSheet: s.screen === 'sheet',
+      isCart: s.screen === 'cart',
+      isOrder: s.screen === 'order' && !!o,
+      paused: s.paused,
+      isOpen: !s.paused,
+      pausedAria: String(s.paused),
+      switchTrack: s.paused ? 'background:var(--primary)' : 'background:var(--surface);box-shadow:inset 0 0 0 2px var(--text-3)',
+      switchKnob: s.paused ? 'left:20px;background:var(--on-primary)' : 'left:4px;background:var(--text-3)',
+      togglePaused: () => this.setState({ paused: !s.paused }),
+      tableChip: 'Taula ' + s.table,
+      ctaLabel: s.paused ? 'Veure el menú' : 'Veure el menú i demanar',
+      hasOrder: !!o,
+      homeOrder,
+      toHome: go('home'),
+      toMenu: go('menu'),
+      toCart: go('cart'),
+      toOrder: () => this.setState({ screen: 'order', askCancel: false }),
+      cats, entries,
+      catHasAlcohol: inCat.some((e) => e.alcohol),
+      hasCartBar: count > 0 && s.screen === 'menu',
+      cartCount: count + (count === 1 ? ' producte' : ' productes'),
+      totalLabel: this.eur(total),
+      sheet,
+      qty: s.qty,
+      qtyMinus: () => this.setState({ qty: Math.max(1, s.qty - 1) }),
+      qtyPlus: () => { if (se && se.left && s.qty >= maxQty) { this.flash('Només en queden ' + se.left); return; } this.setState({ qty: Math.min(20, s.qty + 1) }); },
+      closeSheet: () => this.setState({ screen: 'menu', sheetId: null }),
+      addFromSheet,
+      cartEmpty: s.cart.length === 0,
+      cartFull: s.cart.length > 0,
+      cartLines,
+      vatLabel: 'IVA inclòs (10 %): ' + this.eur(vat),
+      handovers,
+      isTableHandover: s.handover === 'taula',
+      onName: (ev) => { this.nameDraft = ev && ev.target ? ev.target.value : this.nameDraft; },
+      pays,
+      payNow: pay === 'ara',
+      walletStyle: s.paused ? 'opacity:.45;cursor:not-allowed;box-shadow:none' : '',
+      payApple: () => this.place('ara', 'Apple Pay'),
+      payGoogle: () => this.place('ara', 'Google Pay'),
+      orderBtnLabel: s.paused ? 'Ara no es pot demanar' : pay === 'ara' ? 'Demanar i pagar ' + this.eur(total) : 'Demanar · pagaré en rebre-ho',
+      orderBtnStyle: s.paused ? blocked : '',
+      placeOrder: () => this.place(pay, pay === 'ara' ? 'targeta' : ''),
+      isPlacing: !!s.placing,
+      placingDetail: s.placing || '',
+      ord,
+      simLabel,
+      advance: () => this.advance(),
+      soundTitle: s.sound ? 'So activat' : 'Activa el so',
+      soundSub: s.sound ? 'La pantalla es queda encesa mentre esperes' : "Sona quan sigui llesta i la pantalla no s'apaga",
+      soundStyle: s.sound ? 'background:var(--ok-bg)' : '',
+      soundPressed: String(s.sound),
+      toggleSound: () => this.setState({ sound: !s.sound }),
+      notifyTitle: s.notify ? "T'avisarem" : "Avisa'm",
+      notifySub: s.notify ? 'Rebràs una notificació quan sigui llesta' : 'Una notificació, encara que tanquis la pàgina',
+      notifyStyle: s.notify ? 'background:var(--ok-bg)' : '',
+      notifyPressed: String(s.notify),
+      toggleNotify: () => this.setState({ notify: !s.notify }),
+      askCancel: () => this.setState({ askCancel: true }),
+      keepOrder: () => this.setState({ askCancel: false }),
+      confirmCancel: () => { if (o) this.setState({ order: Object.assign({}, o, { cancelled: true }), askCancel: false }); },
+      tablesOpen: s.tablesOpen,
+      tableChoices,
+      openTables: () => this.setState({ tablesOpen: true }),
+      closeTables: () => this.setState({ tablesOpen: false }),
+      hasToast: !!s.toast,
+      toast: s.toast || ''
+    };
+  }
+}
+</script>
+</body>
+</html>

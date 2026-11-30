@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Comandes obertes i detall</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+/* comandes · "Pastel" look. Light and dark theme tokens.
+   Every colour in the apps comes from these variables; never hard-code one.
+   Usage: <div class="th" data-theme="light|dark"> … </div> */
+.th {
+  /* grounds and surfaces */
+  --bg: #f4efff;            /* page ground (lilac) */
+  --surface: #ffffff;       /* chips, sheets, tab bar, inputs */
+  --surface-2: #efe9fb;     /* wells, pressed, secondary buttons */
+  --line: #e2daf5;          /* hairlines, dashed separators */
+  /* text */
+  --text: #2a2140;          /* 14.6:1 on --bg */
+  --text-2: #5c566d;        /* secondary, 6.6:1 on --bg */
+  --text-3: #6b6385;        /* tertiary labels, tab labels, 5.3:1 on --surface */
+  /* brand */
+  --primary: #5b3fd6;       /* grape: main actions, active chip, the "+" */
+  --on-primary: #ffffff;    /* 6.7:1 */
+  --primary-soft: #e9e0ff;  /* selected rows, soft buttons */
+  --focus: #5b3fd6;
+  --count: #c4306a;         /* tab and list badges */
+  --on-count: #ffffff;
+  /* status (pill background / text) */
+  --ok-bg: #d6f5e6;   --ok-text: #1d6b47;     --ok-strong: #1d7a4f;   --on-ok-strong: #ffffff;
+  --warn-bg: #fff1bf; --warn-text: #a14a00;
+  --bad-bg: #ffdcec;  --bad-text: #b3261e;
+  --info-bg: #e6dcff; --info-text: #5b3fd6;
+  --age-ok: #d6f5e6;  --age-warn: #ffc531;    --age-late: #b3261e;    --on-age-late: #ffffff;
+  /* product category cards */
+  --cat-drink: #d6f5e6;     /* mint: refrescs, aigua */
+  --cat-beer: #fff1bf;      /* butter: cervesa, clara, vi */
+  --cat-mix: #e6dcff;       /* lilac: combinats, xarrups */
+  --cat-food: #ffe0cf;      /* peach: menjar */
+  --cat-card: #ffdcec;      /* rose: cartrons, fitxes */
+  --cat-off: #ecebef;       /* sold out / unavailable */
+  /* badges ("stickers") on cards */
+  --tag-bg: #ffffff;
+  /* depth */
+  --shadow: 0 6px 18px rgb(91 63 214 / .12);
+  --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
+  --sticker-shadow: drop-shadow(0 3px 5px rgb(42 33 64 / .16));
+  --icon-filter: none;      /* category icons are dark strokes */
+  /* type */
+  --font-display: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
+  --font-body: Nunito, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+.th[data-theme="dark"] {
+  --bg: #18171c;            /* neutral near-black, not purple */
+  --surface: #24232a;
+  --surface-2: #2e2d35;
+  --line: #3a3842;
+  --text: #f2f0f6;
+  --text-2: #bdb9c6;
+  --text-3: #b8b5c2;
+  --primary: #9b86ff;
+  --on-primary: #18171c;    /* 6.6:1 */
+  --primary-soft: #2c2450;
+  --focus: #c9bbff;
+  --count: #ff6fa8;
+  --on-count: #18171c;
+  --ok-bg: #1d3a30;   --ok-text: #8ee6b8;     --ok-strong: #45c785;   --on-ok-strong: #18171c;
+  --warn-bg: #3a3218; --warn-text: #ffd36b;
+  --bad-bg: #3d1f30;  --bad-text: #ff9bbf;
+  --info-bg: #2c2450; --info-text: #c9bbff;
+  --age-ok: #1d3a30;  --age-warn: #ffc531;    --age-late: #ff8a80;    --on-age-late: #18171c;
+  --cat-drink: #1d3a30;
+  --cat-beer: #3a3218;
+  --cat-mix: #2c2450;
+  --cat-food: #40281f;
+  --cat-card: #3d1f30;
+  --cat-off: #26242e;
+  --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --shadow: 0 6px 18px rgb(0 0 0 / .45);
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
+  --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));
+  --icon-filter: brightness(0) invert(1);  /* category icons turn white */
+}
+/* ---- comandes components, "Pastel" look. Every colour below is a token from above. ---- */
+body{margin:0}
+.th[data-theme="dark"]{color-scheme:dark}
+.th :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.pa-btn{font:inherit;color:inherit;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-appearance:none;appearance:none;text-align:left;text-decoration:none}
+.pa-d{font-family:var(--font-display)}
+.pa-t{font-family:var(--font-body)}
+.pa-scrollx{scrollbar-width:none}
+.pa-scrollx::-webkit-scrollbar{display:none}
+
+/* soft bubbles behind the header */
+.pa-bub{position:absolute;z-index:-1;display:block;border-radius:50%;pointer-events:none}
+.pa-bub-a{top:-96px;right:-74px;width:210px;height:210px;background:var(--primary-soft)}
+.th[data-theme="dark"] .pa-bub-a{background:var(--surface)}
+.pa-bub-b{top:92px;right:150px;width:14px;height:14px;background:var(--cat-card)}
+.pa-bub-c{top:22px;right:168px;width:9px;height:9px;background:var(--cat-drink)}
+
+/* header */
+.pa-head{position:relative;flex-shrink:0;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:16px 18px 8px 18px}
+.pa-event{font-size:13px;font-weight:700;line-height:18px;color:var(--text-2)}
+.pa-title{font-family:var(--font-display);font-size:32px;font-weight:700;line-height:36px;letter-spacing:-.01em}
+.pa-live{flex-shrink:0;display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:6px 12px 6px 10px;border-radius:999px;background:var(--ok-bg);color:var(--ok-text);font-size:12.5px;font-weight:800;line-height:16px}
+.pa-live-dot{display:block;width:9px;height:9px;border-radius:50%;background:var(--ok-strong);box-shadow:0 0 0 3px var(--surface)}
+
+/* text roles */
+.pa-h{font-family:var(--font-display);font-size:17px;font-weight:700;line-height:22px}
+.pa-sub{font-size:13px;font-weight:700;line-height:18px;color:var(--text-2)}
+.pa-lbl{font-size:13px;font-weight:800;line-height:18px;color:var(--text-2)}
+.pa-amt{font-family:var(--font-display);font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.pa-where{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:800}
+
+/* buttons: pills, the grape one is the main action */
+.pa-b{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;padding:0 20px;box-sizing:border-box;border:0;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:17px;font-weight:800;line-height:1.15;text-align:center;text-decoration:none;cursor:pointer;-webkit-appearance:none;appearance:none}
+.pa-b:active{transform:scale(.98)}
+.pa-b-pri{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.pa-b-ok{background:var(--ok-strong);color:var(--on-ok-strong);box-shadow:var(--shadow)}
+.pa-b-soft{background:var(--surface-2);color:var(--text);box-shadow:none}
+.pa-b-bad{background:var(--bad-bg);color:var(--bad-text);box-shadow:none}
+.pa-key{min-height:52px;border-radius:18px;padding:0 8px;font-family:var(--font-display);font-size:22px;font-weight:600}
+
+/* chips */
+.pa-chip{flex-shrink:0;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;box-sizing:border-box;border:0;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-display);font-size:15px;font-weight:600;line-height:1.15;white-space:nowrap;cursor:pointer;-webkit-appearance:none;appearance:none}
+.pa-chip-s{background:var(--surface-2);box-shadow:none}
+.pa-chip-t{padding:8px 16px;font-family:var(--font-body);font-weight:800;white-space:normal;text-align:left}
+.pa-back{align-self:flex-start;gap:4px;padding:0 18px 0 10px}
+.pa-chip-ico{flex-shrink:0;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.pa-chip-ico img{display:block;width:21px;height:21px}
+.pa-ico-f{filter:var(--icon-filter)}
+
+/* cards and wells */
+.pa-card{background:var(--surface);color:var(--text);border-radius:26px;box-shadow:var(--shadow)}
+.pa-well{background:var(--surface-2);border-radius:20px}
+.pa-box{border:2px solid var(--line);border-radius:22px}
+
+/* status pills */
+.pa-pill{flex-shrink:0;display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:var(--surface-2);color:var(--text-2);font-family:var(--font-body);font-size:12px;font-weight:800;line-height:16px;white-space:nowrap}
+.pa-p-info{background:var(--info-bg);color:var(--info-text)}
+.pa-p-bad{background:var(--bad-bg);color:var(--bad-text)}
+.pa-p-count{background:var(--count);color:var(--on-count)}
+
+/* product illustrations: sticker SVGs, never a plate or disc behind them */
+.pa-art{display:block;flex-shrink:0;filter:var(--sticker-shadow)}
+.pa-thumb{width:40px;height:40px}
+.pa-mini{width:32px;height:32px}
+.pa-thumbs{display:flex;align-items:center;gap:2px}
+
+/* order lines */
+.pa-line{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:2px dashed var(--line)}
+.pa-qty{font-family:var(--font-body);font-weight:800}
+.pa-pname{font-family:var(--font-display);font-size:16px;font-weight:600}
+.pa-lprice{flex-shrink:0;font-family:var(--font-display);font-size:17px;font-weight:700;white-space:nowrap}
+
+/* inputs */
+.pa-field{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:800;color:var(--text)}
+.pa-in{width:100%;min-height:52px;box-sizing:border-box;padding:12px 16px;border:2px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);font-family:var(--font-body);font-size:17px;font-weight:700}
+.pa-in::placeholder{color:var(--text-3);opacity:1}
+.pa-in:focus{border-color:var(--focus)}
+
+/* bottom sheets */
+.pa-scrim{position:absolute;inset:0;display:flex;align-items:flex-end;background:color-mix(in srgb, var(--text) 42%, transparent)}
+.th[data-theme="dark"] .pa-scrim{background:color-mix(in srgb, var(--bg) 74%, transparent)}
+.pa-sheet{width:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;padding:10px 18px 26px 18px;border-radius:28px 28px 0 0;background:var(--surface);color:var(--text);box-shadow:var(--shadow);overflow-y:auto}
+.pa-grab{flex-shrink:0;align-self:center;display:block;width:44px;height:5px;border-radius:3px;background:var(--line)}
+.pa-close{flex-shrink:0;width:44px;height:44px;border-radius:50%;background:var(--surface-2);color:var(--text);display:flex;align-items:center;justify-content:center}
+
+/* banners */
+.pa-banner{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:22px}
+.pa-dni{background:var(--info-bg);color:var(--text)}
+.pa-dni-ico{flex-shrink:0;color:var(--info-text)}
+.pa-dni-t{font-family:var(--font-display);font-size:24px;font-weight:700;line-height:1.05;color:var(--info-text)}
+
+/* toast */
+.pa-toast{position:absolute;left:16px;right:16px;bottom:108px;z-index:4;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;border-radius:22px;background:var(--text);color:var(--bg);box-shadow:var(--shadow)}
+.pa-toast-ok{flex-shrink:0;width:30px;height:30px;border-radius:50%;background:var(--ok-bg);color:var(--ok-text);display:flex;align-items:center;justify-content:center}
+.pa-toast-x{flex-shrink:0;width:44px;height:44px;border-radius:50%;color:var(--bg);display:flex;align-items:center;justify-content:center}
+
+/* product cards (menu grid) */
+.pa-pc{position:relative;width:100%;height:168px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:0 14px 11px 14px;border-radius:26px;box-shadow:var(--shadow);color:var(--text)}
+.pa-pc-art{position:absolute;top:8px;right:8px;width:104px;height:104px}
+.pa-tags{position:absolute;top:12px;left:11px;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.pa-tag{display:block;padding:4px 9px;border-radius:999px;background:var(--tag-bg);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:11px;font-weight:800;line-height:14px;white-space:nowrap;transform:rotate(-4deg)}
+.pa-tag-r{transform:rotate(3deg)}
+.pa-tg-bad{color:var(--bad-text)}
+.pa-tg-info{color:var(--info-text)}
+.pa-tg-warn{color:var(--warn-text)}
+.pa-tg-card{color:var(--count)}
+.pa-tag-off{background:var(--text);color:var(--bg);box-shadow:none}
+.pa-name{max-width:100%;font-family:var(--font-display);font-size:17px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pa-price{font-family:var(--font-display);font-size:20px;font-weight:700;line-height:24px;white-space:nowrap}
+
+/* tab bar "B": floating, with the raised grape "+" */
+.pa-nav{position:absolute;left:12px;right:12px;bottom:12px;z-index:3;height:64px;border-radius:26px;background:var(--surface);box-shadow:var(--shadow);display:grid;grid-template-columns:repeat(5, minmax(0, 1fr))}
+.pa-tab{position:relative;height:64px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;padding-bottom:10px;border-radius:26px;font-family:var(--font-body);font-size:11px;font-weight:700;line-height:14px;color:var(--text-3);text-decoration:none}
+.pa-tab-on{color:var(--primary);font-weight:800}
+.pa-tab-on::after{content:"";position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--primary)}
+.pa-tab-ico{position:relative;display:block;width:24px;height:24px}
+.pa-tab-ico svg{display:block}
+.pa-count{position:absolute;top:-7px;left:14px;min-width:20px;height:20px;box-sizing:border-box;padding:0 5px;border-radius:10px;border:2px solid var(--surface);background:var(--count);color:var(--on-count);font-family:var(--font-body);font-size:11px;font-weight:800;line-height:16px;text-align:center}
+.pa-plus{position:absolute;top:-24px;left:50%;width:70px;height:70px;margin-left:-35px;box-sizing:border-box;border-radius:50%;border:6px solid var(--surface);background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center}
+/* ---- this artboard ---- */
+.pa-onum{min-width:52px;font-family:var(--font-display);font-size:38px;font-weight:700;line-height:1;letter-spacing:-.02em;text-align:center}
+.pa-dot{display:block;flex-shrink:0;width:18px;height:18px;box-sizing:border-box;border-radius:50%}
+</style>
+</helmet>
+<div class="th" data-theme="{{theme}}" style="width:390px;height:844px;box-sizing:border-box;display:flex;flex-direction:column;position:relative;overflow:hidden;isolation:isolate">
+
+  <span class="pa-bub pa-bub-a" aria-hidden="true"></span>
+  <span class="pa-bub pa-bub-b" aria-hidden="true"></span>
+  <span class="pa-bub pa-bub-c" aria-hidden="true"></span>
+
+  <!-- Top bar -->
+  <div class="pa-head">
+    <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+      <span class="pa-event">Quina Musical 2026 · Oberta</span>
+      <span class="pa-title">{{title}}</span>
+    </div>
+    <span class="pa-live"><span class="pa-live-dot"></span>Connectat</span>
+  </div>
+
+  <!-- ============ LIST ============ -->
+  <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+    <div role="group" aria-label="Filtres" class="pa-scrollx" style="flex-shrink:0;display:flex;gap:8px;padding:6px 18px 12px 18px;overflow-x:auto">
+      <sc-for list="{{filters}}" as="f" hint-placeholder-count="4">
+        <button class="pa-chip" style="{{f.style}}" aria-pressed="{{f.pressed}}" onClick="{{f.pick}}">{{f.label}}</button>
+      </sc-for>
+    </div>
+    <div style="flex:1;overflow-y:auto;padding:4px 16px 112px 16px;display:flex;flex-direction:column;gap:10px">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+        <sc-if value="{{r.isHeader}}" hint-placeholder-val="{{ false }}">
+          <span class="pa-h" style="padding:6px 4px 0 4px">{{r.label}}</span>
+        </sc-if>
+        <sc-if value="{{r.isOrder}}" hint-placeholder-val="{{ true }}">
+          <button class="pa-btn pa-card" style="flex-shrink:0;width:100%;padding:12px 14px 12px 10px;display:flex;align-items:center;gap:12px" onClick="{{r.open}}">
+            <span class="pa-onum">{{r.num}}</span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px">
+              <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <span class="pa-pill" style="{{r.statusStyle}}">{{r.statusLabel}}</span>
+                <span class="pa-where">
+                  <sc-if value="{{r.isPin}}" hint-placeholder-val="{{ true }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"></path><circle cx="12" cy="9.5" r="2.5"></circle></svg></sc-if>
+                  <sc-if value="{{r.isPickup}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M5 8h14l-1.2 12H6.2L5 8z"></path><path d="M9 8V6.5a3 3 0 0 1 6 0V8"></path></svg></sc-if>
+                  <sc-if value="{{r.isSpot}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z"></path></svg></sc-if>
+                  {{r.handover}}
+                </span>
+              </span>
+              <span class="pa-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.summary}}</span>
+            </span>
+            <span style="flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+              <span class="pa-lbl">{{r.time}}</span>
+              <span class="pa-pill" style="{{r.badgeStyle}}">{{r.badgeLabel}}</span>
+            </span>
+          </button>
+        </sc-if>
+      </sc-for>
+      <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+        <div class="pa-card" style="padding:18px;font-size:15px;font-weight:700;color:var(--text-2);box-shadow:none">No hi ha cap comanda oberta amb aquest filtre.</div>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <!-- ============ DETAIL ============ -->
+  <sc-if value="{{isDetail}}" hint-placeholder-val="{{ false }}">
+    <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding:4px 16px 112px 16px">
+      <button class="pa-chip pa-back" onClick="{{toList}}">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5.5L8.5 12l6.5 6.5"></path></svg>
+        Comandes
+      </button>
+
+      <div class="pa-card" style="flex-shrink:0;padding:16px;display:flex;align-items:center;gap:14px">
+        <span class="pa-onum" style="min-width:64px;font-size:58px;line-height:.95">{{d.num}}</span>
+        <div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+          <span style="display:flex;gap:6px;flex-wrap:wrap">
+            <span class="pa-pill" style="font-size:13px;{{d.statusStyle}}">{{d.statusLabel}}</span>
+            <span class="pa-pill" style="font-size:13px;{{d.badgeStyle}}">{{d.badgeLabel}}</span>
+          </span>
+          <span class="pa-where" style="gap:5px;font-size:18px">
+            <sc-if value="{{d.isPin}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"></path><circle cx="12" cy="9.5" r="2.5"></circle></svg></sc-if>
+            <sc-if value="{{d.isPickup}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M5 8h14l-1.2 12H6.2L5 8z"></path><path d="M9 8V6.5a3 3 0 0 1 6 0V8"></path></svg></sc-if>
+            <sc-if value="{{d.isSpot}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z"></path></svg></sc-if>
+            {{d.handover}}
+          </span>
+          <span class="pa-sub">{{d.channel}}</span>
+        </div>
+      </div>
+
+      <sc-if value="{{d.hasClosedNote}}" hint-placeholder-val="{{ false }}">
+        <div style="flex-shrink:0;border-radius:22px;padding:14px 16px;font-size:15px;font-weight:800;line-height:1.3;{{d.closedStyle}}">{{d.closedNote}}</div>
+      </sc-if>
+
+      <sc-if value="{{d.hasMainActions}}" hint-placeholder-val="{{ true }}">
+        <div style="flex-shrink:0;display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;gap:10px">
+            <sc-if value="{{d.canCharge}}" hint-placeholder-val="{{ false }}">
+              <button class="pa-b pa-b-pri" style="flex:1" onClick="{{openCharge}}">Cobrar <span class="pa-amt" style="font-size:19px">{{d.owedLabel}}</span></button>
+            </sc-if>
+            <sc-if value="{{d.showDeliver}}" hint-placeholder-val="{{ true }}">
+              <button class="pa-b pa-b-ok" style="flex:1;{{d.deliverStyle}}" aria-disabled="{{d.deliverDisabled}}" onClick="{{openDeliver}}">Lliurar</button>
+            </sc-if>
+          </div>
+          <sc-if value="{{d.hasDeliverHint}}" hint-placeholder-val="{{ false }}">
+            <span class="pa-sub" style="padding:0 6px">Encara no està llesta: la podràs lliurar quan la barra la marqui.</span>
+          </sc-if>
+        </div>
+      </sc-if>
+
+      <div style="flex-shrink:0;display:flex;flex-direction:column;gap:8px">
+        <span class="pa-h" style="padding:0 4px">Línies</span>
+        <div class="pa-card" style="padding:2px 16px 8px 16px">
+          <sc-for list="{{d.lines}}" as="l" hint-placeholder-count="2">
+            <div class="pa-line">
+              <img class="pa-art pa-thumb" src="{{l.img}}" alt="" style="{{l.artStyle}}">
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+                <span style="line-height:1.3;{{l.textStyle}}"><span class="pa-qty">{{l.qty}}</span> <span class="pa-pname">{{l.name}}</span><span style="font-weight:700;color:var(--text-2)">{{l.extra}}</span></span>
+                <sc-if value="{{l.hasTags}}" hint-placeholder-val="{{ false }}">
+                  <span style="display:flex;gap:6px;flex-wrap:wrap">
+                    <sc-if value="{{l.alcohol}}" hint-placeholder-val="{{ false }}"><span class="pa-pill pa-p-info">+18</span></sc-if>
+                    <sc-if value="{{l.hasTag}}" hint-placeholder-val="{{ false }}"><span class="pa-pill" style="{{l.tagStyle}}">{{l.tagLabel}}</span></sc-if>
+                  </span>
+                </sc-if>
+              </div>
+              <span class="pa-lprice" style="{{l.priceStyle}}">{{l.price}}</span>
+            </div>
+          </sc-for>
+          <sc-for list="{{d.totals}}" as="t" hint-placeholder-count="2">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0 2px 0">
+              <span style="font-size:16px;font-weight:800">{{t.label}}</span>
+              <span class="pa-amt" style="{{t.style}}">{{t.value}}</span>
+            </div>
+          </sc-for>
+        </div>
+        <sc-if value="{{d.canEditLines}}" hint-placeholder-val="{{ true }}">
+          <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+            <button class="pa-b" onClick="{{openRemove}}">Treure línia</button>
+            <button class="pa-b" onClick="{{openGift}}">Invitar línia</button>
+          </div>
+        </sc-if>
+      </div>
+
+      <div style="flex-shrink:0;display:flex;flex-direction:column;gap:8px">
+        <span class="pa-h" style="padding:0 4px">Pagaments</span>
+        <div class="pa-card" style="padding:4px 16px">
+          <sc-for list="{{d.pays}}" as="p" hint-placeholder-count="1">
+            <div style="display:flex;align-items:center;gap:10px;padding:10px 0">
+              <span class="pa-pill" style="{{p.kindStyle}}">{{p.kind}}</span>
+              <span style="font-size:15px;font-weight:700;line-height:1.3">{{p.text}}</span>
+            </div>
+          </sc-for>
+          <sc-if value="{{d.noPays}}" hint-placeholder-val="{{ false }}">
+            <span style="display:block;padding:12px 0;font-size:15px;font-weight:700;color:var(--text-2)">Encara no s'ha cobrat res.</span>
+          </sc-if>
+        </div>
+      </div>
+
+      <div style="flex-shrink:0;display:flex;flex-direction:column;gap:8px">
+        <span class="pa-h" style="padding:0 4px">Historial</span>
+        <div class="pa-card" style="padding:16px">
+          <sc-for list="{{d.history}}" as="h" hint-placeholder-count="3">
+            <div style="display:flex;gap:12px">
+              <div style="width:18px;flex-shrink:0;display:flex;flex-direction:column;align-items:center">
+                <span class="pa-dot" style="{{h.dot}}"></span>
+                <span style="flex:1;width:3px;border-radius:2px;{{h.line}}"></span>
+              </div>
+              <div style="flex:1;display:flex;justify-content:space-between;gap:8px;line-height:1.25;{{h.pad}}">
+                <span><span style="font-weight:800">{{h.label}}</span><span style="font-weight:700;color:var(--text-2)">{{h.who}}</span></span>
+                <span class="pa-lbl" style="font-size:14px;white-space:nowrap">{{h.time}}</span>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+
+      <sc-if value="{{d.canCancel}}" hint-placeholder-val="{{ true }}">
+        <button class="pa-b pa-b-bad" style="width:100%;flex-shrink:0" onClick="{{openCancel}}">Cancel·lar la comanda</button>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <!-- ============ FEEDBACK ============ -->
+  <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
+    <div role="status" class="pa-toast">
+      <span class="pa-toast-ok" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+      </span>
+      <span style="flex:1;font-size:15px;font-weight:800;line-height:1.25;padding:6px 0">{{toast}}</span>
+      <button class="pa-btn pa-toast-x" onClick="{{closeToast}}" aria-label="Tancar">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </button>
+    </div>
+  </sc-if>
+
+  <!-- ============ ACTION SHEET ============ -->
+  <sc-if value="{{hasSheet}}" hint-placeholder-val="{{ false }}">
+    <div class="pa-scrim" style="z-index:8">
+      <div class="pa-sheet" role="dialog" aria-modal="true" aria-label="{{sh.title}}" style="gap:14px;max-height:810px">
+        <span class="pa-grab" aria-hidden="true"></span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+          <span class="pa-d" style="font-size:26px;font-weight:700;line-height:1.1;letter-spacing:-.01em">{{sh.title}}</span>
+          <button class="pa-btn pa-close" onClick="{{closeSheet}}" aria-label="Tancar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </button>
+        </div>
+
+        <!-- Charge -->
+        <sc-if value="{{sh.isCharge}}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div class="pa-well" style="padding:14px;display:flex;flex-direction:column;align-items:center;gap:2px">
+              <span class="pa-lbl" style="font-size:14px">A cobrar</span>
+              <span class="pa-amt" style="font-size:56px;line-height:1.05">{{sh.amount}}</span>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+              <sc-for list="{{sh.methods}}" as="m" hint-placeholder-count="4">
+                <button class="pa-b" style="{{m.style}}" onClick="{{m.pick}}">{{m.label}}</button>
+              </sc-for>
+            </div>
+          </div>
+        </sc-if>
+
+        <!-- Deliver with ID check -->
+        <sc-if value="{{sh.isDeliver}}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div class="pa-banner pa-dni">
+              <svg class="pa-dni-ico" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"></rect><circle cx="8.5" cy="11" r="2.2"></circle><path d="M5.2 16.2c.8-1.4 1.9-2 3.3-2s2.5.6 3.3 2M14.5 10h4M14.5 13.5h3"></path></svg>
+              <div style="display:flex;flex-direction:column;gap:4px">
+                <span class="pa-dni-t">Demana el DNI</span>
+                <span style="font-size:14px;font-weight:700;line-height:1.3">{{sh.dniSub}}</span>
+              </div>
+            </div>
+            <button class="pa-b pa-b-ok" style="width:100%;min-height:60px" onClick="{{sh.deliverOk}}">Lliurat</button>
+            <button class="pa-b pa-b-bad" style="width:100%" onClick="{{sh.deliverNoId}}">No ha passat el DNI</button>
+          </div>
+        </sc-if>
+
+        <!-- Remove line, give a line away, cancel -->
+        <sc-if value="{{sh.isEdit}}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <sc-if value="{{sh.showLines}}" hint-placeholder-val="{{ true }}">
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <span class="pa-h">Quina línia?</span>
+                <div style="display:flex;flex-wrap:wrap;gap:8px">
+                  <sc-for list="{{sh.lineChips}}" as="c" hint-placeholder-count="2">
+                    <button class="pa-chip pa-chip-s pa-chip-t" style="{{c.style}}" aria-pressed="{{c.pressed}}" onClick="{{c.pick}}">{{c.label}}</button>
+                  </sc-for>
+                </div>
+              </div>
+            </sc-if>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <span class="pa-h">{{sh.reasonTitle}}</span>
+              <div style="display:flex;flex-wrap:wrap;gap:8px">
+                <sc-for list="{{sh.reasons}}" as="rs" hint-placeholder-count="4">
+                  <button class="pa-chip pa-chip-s" style="{{rs.style}}" aria-pressed="{{rs.pressed}}" onClick="{{rs.pick}}">{{rs.label}}</button>
+                </sc-for>
+              </div>
+            </div>
+            <sc-if value="{{sh.showNote}}" hint-placeholder-val="{{ false }}">
+              <label class="pa-field">Nota
+                <input class="pa-in" placeholder="Explica-ho en poques paraules">
+              </label>
+            </sc-if>
+            <sc-if value="{{sh.hasInfo}}" hint-placeholder-val="{{ false }}">
+              <div style="border-radius:22px;padding:14px 16px;font-size:14px;font-weight:800;line-height:1.3;{{sh.infoStyle}}">{{sh.info}}</div>
+            </sc-if>
+            <sc-if value="{{sh.needsPin}}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;flex-direction:column;gap:12px;padding:14px;border-radius:22px;background:var(--warn-bg);color:var(--text)">
+                <div style="display:flex;align-items:flex-start;gap:10px">
+                  <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;color:var(--warn-text)"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path><path d="M12 15v2"></path></svg>
+                  <div style="display:flex;flex-direction:column;gap:3px">
+                    <span class="pa-d" style="font-size:24px;font-weight:700;line-height:1.05;color:var(--warn-text)">Cal un responsable</span>
+                    <span style="font-size:14px;font-weight:700;line-height:1.3">{{sh.pinWhy}}</span>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <span style="font-size:14px;font-weight:800">Qui ho aprova?</span>
+                  <sc-for list="{{sh.managers}}" as="mg" hint-placeholder-count="2">
+                    <button class="pa-chip" style="{{mg.style}}" aria-pressed="{{mg.pressed}}" onClick="{{mg.pick}}">{{mg.label}}</button>
+                  </sc-for>
+                </div>
+                <div style="display:flex;justify-content:center;gap:14px;padding:4px 0" aria-hidden="true">
+                  <sc-for list="{{sh.dots}}" as="dt" hint-placeholder-count="4">
+                    <span class="pa-dot" style="{{dt}}"></span>
+                  </sc-for>
+                </div>
+                <span role="status" style="text-align:center;font-size:14px;font-weight:800">{{sh.pinHint}}</span>
+                <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:6px">
+                  <sc-for list="{{sh.keys}}" as="k" hint-placeholder-count="11">
+                    <button class="pa-b pa-key" style="min-height:48px;{{k.style}}" aria-label="{{k.aria}}" onClick="{{k.press}}">
+                      <sc-if value="{{k.isBack}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5.5h10.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9L3 12l6-6.5z"></path><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"></path></svg></sc-if>
+                      <sc-if value="{{k.isChar}}" hint-placeholder-val="{{ true }}">{{k.label}}</sc-if>
+                    </button>
+                  </sc-for>
+                </div>
+                <span class="pa-sub" style="text-align:center">Per provar, qualsevol PIN de 4 xifres.</span>
+              </div>
+            </sc-if>
+            <button class="pa-b" style="width:100%;min-height:60px;{{sh.confirmStyle}}" onClick="{{sh.confirm}}">{{sh.confirmLabel}}</button>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- Tab bar "B" -->
+  <nav class="pa-nav" aria-label="Seccions">
+    <a class="pa-tab pa-tab-on" href="MemberOrders.dc.html" aria-label="Comandes (4)" aria-current="page">
+      <span class="pa-tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"></path><path d="M9 8h6M9 12h6M9 16h3.5"></path></svg>
+        <span class="pa-count" aria-hidden="true">4</span>
+      </span>
+      Comandes
+    </a>
+    <a class="pa-tab" href="MemberDeliver.dc.html" aria-label="Per portar (3)">
+      <span class="pa-tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5a7.5 7.5 0 0 1 15 0"></path><path d="M2.5 16.5h19M5 19.5h14M12 9V7M10.5 6.5h3"></path></svg>
+        <span class="pa-count" aria-hidden="true">3</span>
+      </span>
+      Per portar
+    </a>
+    <a class="pa-tab" href="Main.dc.html" aria-label="Nova comanda">
+      <span class="pa-plus"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"></path></svg></span>
+      Nova
+    </a>
+    <a class="pa-tab" href="Main.dc.html">
+      <span class="pa-tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg>
+      </span>
+      Jo
+    </a>
+    <a class="pa-tab" href="Main.dc.html">
+      <span class="pa-tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"></circle><circle cx="12" cy="12" r="1.3"></circle><circle cx="19" cy="12" r="1.3"></circle></svg>
+      </span>
+      Més
+    </a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844},"theme":{"editor":"enum","options":["light","dark"],"default":"light"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { filter: 'totes', screen: 'list', openId: null, orders: this.seed(), sheet: null, line: -1, reason: null, pin: '', manager: 'Júlia', toast: '' };
+  }
+  seed() {
+    const L = (name, detail, qty, unit, alcohol) => ({ name, detail, qty, unit, alcohol: !!alcohol, removed: null, gift: null });
+    const H = (label, who, time) => ({ label, who, time });
+    return [
+      { id: 'o32', number: 32, status: 'placed', kind: 'table', dest: '7', by: 'Laia', takenBy: null, time: '21:11',
+        lines: [L('Combinat', 'Rom · Coca-Cola', 1, 500, true), L('Combinat', 'Vodka · Red Bull', 1, 600, true), L('Aigua', '', 1, 150)],
+        payments: [], refunds: [], history: [H('Rebuda', 'Laia', '21:11')] },
+      { id: 'oAra', number: null, status: 'handedOver', kind: 'spot', dest: '', by: 'Laia', takenBy: null, time: '21:11',
+        lines: [L('Clara', '', 2, 200, true)],
+        payments: [], refunds: [], history: [H('Lliurada ara', 'Laia', '21:11')] },
+      { id: 'o31', number: 31, status: 'placed', kind: 'table', dest: '🌵', by: null, takenBy: null, time: '21:10',
+        lines: [L('Vi blanc', '', 2, 300, true), L('Fruits secs', '', 1, 100)],
+        payments: [{ method: 'Al mòbil del client', amount: 700, time: '21:10', by: null }], refunds: [],
+        history: [H('Rebuda', 'des del mòbil del client', '21:10')] },
+      { id: 'o29', number: 29, status: 'placed', kind: 'place', dest: "Al costat de l'escenari", by: 'Laia', takenBy: null, time: '21:09',
+        lines: [L('Refresc', 'Fanta taronja', 2, 200), L('Tall de pizza', 'Pernil i formatge', 1, 300)],
+        payments: [], refunds: [], history: [H('Rebuda', 'Laia', '21:09')] },
+      { id: 'o27', number: 27, status: 'ready', kind: 'pickup', dest: '', by: null, takenBy: null, time: '21:07',
+        lines: [L('Tall de pizza', 'Formatges', 1, 300)],
+        payments: [], refunds: [], history: [H('Rebuda', 'des del mòbil del client', '21:07'), H('Llesta', 'Barra', '21:11')] },
+      { id: 'o18', number: 18, status: 'ready', kind: 'pickup', dest: '', by: 'Ona', takenBy: null, time: '21:05',
+        lines: [L('Patates xips', '', 1, 150), L('Aigua', '', 2, 150)],
+        payments: [{ method: 'Datàfon', amount: 450, time: '21:05', by: 'Ona' }], refunds: [],
+        history: [H('Rebuda', 'Ona', '21:05'), H('Llesta', 'Barra', '21:08')] },
+      { id: 'o24', number: 24, status: 'taken', kind: 'table', dest: '12', by: 'Laia', takenBy: 'Marc', time: '21:04',
+        lines: [L('Combinat', 'Gin · Tònica', 1, 500, true), L('Cervesa', '', 1, 250, true)],
+        payments: [{ method: 'Tap to Pay', amount: 750, time: '21:06', by: 'Laia' }], refunds: [],
+        history: [H('Rebuda', 'Laia', '21:04'), H('Llesta', 'Barra', '21:09'), H('De camí', 'Marc', '21:10')] },
+      { id: 'o22', number: 22, status: 'ready', kind: 'table', dest: '12', by: 'Arnau', takenBy: null, time: '21:02',
+        lines: [L('Cervesa', '', 2, 250, true)],
+        payments: [], refunds: [], history: [H('Rebuda', 'Arnau', '21:02'), H('Llesta', 'Barra', '21:08')] }
+    ];
+  }
+  // Illustration key → asset, as in design/illustrations/manifest.json.
+  arts() {
+    return {
+      'combination-combinat-gin-tonica': '/_blob/d65921a46f8dfffa96c5b4bb7775a733',
+      'option-combinat-coca-cola': '/_blob/67255dc112d22348c199fd393c99d653',
+      'option-combinat-llimona': '/_blob/9aabfa1d15ee769442aa8f08b6f8d1a6',
+      'option-combinat-red-bull': '/_blob/e06edea7b64a0f5d1e3b15fa2c04124f',
+      'option-combinat-tonica': '/_blob/1537769b329cd7678a554c2e2f1e0b2c',
+      'placeholder': '/_blob/9565f28e0317af16b59af2365c58f7da',
+      'product-aigua': '/_blob/225d542cfb84472ce696253f33963c3b',
+      'product-cartro-especial': '/_blob/d33cd48d8f8801243658d9623c5c7d0b',
+      'product-cartro-normal': '/_blob/27854a16fa9362c0866cb61a78aa1615',
+      'product-cervesa': '/_blob/96b5f72f42ca8222ade8833a04b2ea6f',
+      'product-clara': '/_blob/b3815302a9c48254044d984d9cac2bdf',
+      'product-combinat': '/_blob/f79782cf602d83b3e2cb3692f4954834',
+      'product-crispetes': '/_blob/fae9b6e60615c60053d5ccfcd9103766',
+      'product-free-damm': '/_blob/e6eb4ec4af3b04e3fd71f65cd5e7534e',
+      'product-fruits-secs': '/_blob/dd1910f4be0a6e9ff0dbc70b37d3d8d8',
+      'product-patates-xips': '/_blob/064e61e5854f3612e2533fb48be12430',
+      'product-refresc': '/_blob/91edaec99909ea425b6277a2541c6f8a',
+      'product-tall-de-pizza': '/_blob/57f9e2dc11af5756ca20e96a8d4ea043',
+      'product-vi-blanc': '/_blob/98a5e5101a8abdfbddb7f01b2d43678f',
+      'product-xarrup': '/_blob/560cba3ded939f81b3c300b1fbee5c68',
+      'variant-pizza-formatges': '/_blob/53150a0d1eac94285ea3b88f6e9861a4',
+      'variant-pizza-pernil-i-formatge': '/_blob/fb89c8cb917d63a5f6a9d62bb365f6f5',
+      'variant-refresc-aquarius': '/_blob/bbe61c63431e44db8b41244b705cf8f4',
+      'variant-refresc-coca-cola': '/_blob/a62b65b0bfc17e5a06b2dee56dd2a0ff',
+      'variant-refresc-coca-cola-zero': '/_blob/187d0abe6f31f334b63e33527d8f0f35',
+      'variant-refresc-fanta-llimona': '/_blob/c2b580589e5ff6c62eb29420680be61f',
+      'variant-refresc-fanta-taronja': '/_blob/b1a3bd0a9dd9d29a758c27f6e38d7352',
+      'variant-refresc-nestea': '/_blob/1a8851820b0397aac91f7b5a5d68f3ae'
+    };
+  }
+  // Which illustration each catalog level has: the product, and the variants, options and combinations drawn on their own.
+  looks() {
+    return {
+      'Aigua': { product: 'product-aigua' },
+      'Refresc': { product: 'product-refresc', variants: { 'Coca-Cola': 'variant-refresc-coca-cola', 'Coca-Cola Zero': 'variant-refresc-coca-cola-zero', 'Fanta taronja': 'variant-refresc-fanta-taronja', 'Fanta llimona': 'variant-refresc-fanta-llimona', 'Nestea': 'variant-refresc-nestea', 'Aquarius': 'variant-refresc-aquarius' } },
+      'Cervesa': { product: 'product-cervesa' },
+      'Clara': { product: 'product-clara' },
+      'Free Damm': { product: 'product-free-damm' },
+      'Vi blanc': { product: 'product-vi-blanc' },
+      'Combinat': { product: 'product-combinat', options: { 'Coca-Cola': 'option-combinat-coca-cola', 'Tònica': 'option-combinat-tonica', 'Llimona': 'option-combinat-llimona', 'Red Bull': 'option-combinat-red-bull' }, combos: { 'Gin · Tònica': 'combination-combinat-gin-tonica' } },
+      'Xarrup': { product: 'product-xarrup' },
+      'Patates xips': { product: 'product-patates-xips' },
+      'Fruits secs': { product: 'product-fruits-secs' },
+      'Crispetes': { product: 'product-crispetes' },
+      'Tall de pizza': { product: 'product-tall-de-pizza', variants: { 'Pernil i formatge': 'variant-pizza-pernil-i-formatge', 'Formatges': 'variant-pizza-formatges' } },
+      'Cartró normal': { product: 'product-cartro-normal' },
+      'Cartró especial': { product: 'product-cartro-especial' }
+    };
+  }
+  // The most specific illustration wins: a combination, then an option picked, then the variant, then the product, then the placeholder.
+  pic(name, detail) {
+    const A = this.arts();
+    const k = this.looks()[name];
+    if (!k) return A.placeholder;
+    const parts = detail ? detail.split(' · ') : [];
+    const key = (k.combos || {})[parts.join(' · ')]
+      || parts.map((p) => (k.options || {})[p]).find(Boolean)
+      || parts.map((p) => (k.variants || {})[p]).find(Boolean)
+      || k.product;
+    return A[key] || A.placeholder;
+  }
+  eur(c) { return (c / 100).toFixed(2).replace('.', ',') + ' €'; }
+  calc(o) {
+    const active = o.lines.filter((l) => !l.removed && !l.gift);
+    const sumActive = active.reduce((a, l) => a + l.unit * l.qty, 0);
+    const due = o.status === 'cancelled' ? 0 : sumActive;
+    const paidIn = o.payments.reduce((a, p) => a + p.amount, 0);
+    const back = o.refunds.reduce((a, r) => a + r.amount, 0);
+    const net = paidIn - back;
+    return { active, due, paidIn, back, net, owed: Math.max(0, due - net) };
+  }
+  handover(o) {
+    if (o.kind === 'table') return 'Taula ' + o.dest;
+    if (o.kind === 'place') return o.dest;
+    if (o.kind === 'pickup') return 'Recollida';
+    return 'Ara';
+  }
+  destKey(o) {
+    if (o.kind === 'table') { const n = parseInt(o.dest, 10); return isNaN(n) ? 100 : n; }
+    return o.kind === 'place' ? 200 : o.kind === 'pickup' ? 300 : 400;
+  }
+  flags(o) { return { isPin: o.kind === 'table' || o.kind === 'place', isPickup: o.kind === 'pickup', isSpot: o.kind === 'spot' }; }
+  // Status pills use the theme's status pairs.
+  status(o) {
+    const map = {
+      placed: ['Rebuda', 'background:var(--info-bg);color:var(--info-text)'],
+      ready: ['Llesta', 'background:var(--ok-bg);color:var(--ok-text)'],
+      taken: ['De camí', 'background:var(--warn-bg);color:var(--warn-text)'],
+      handedOver: ['Lliurada', 'background:var(--surface-2);color:var(--text-2)'],
+      cancelled: ['Cancel·lada', 'background:var(--bad-bg);color:var(--bad-text)']
+    };
+    const m = map[o.status];
+    return { label: m[0] + (o.status === 'taken' && o.takenBy ? ' · ' + o.takenBy : ''), style: m[1] };
+  }
+  badge(o, c) {
+    const none = 'background:var(--surface-2);color:var(--text-2)';
+    const owed = 'background:var(--warn-bg);color:var(--warn-text)';
+    if (o.status === 'cancelled') return c.back > 0 ? { label: 'Retornada', style: 'background:var(--bad-bg);color:var(--bad-text)' } : { label: 'Res a cobrar', style: none };
+    if (c.due === 0) return { label: 'Res a cobrar', style: none };
+    if (c.owed === 0) return { label: 'Pagada', style: 'background:var(--ok-strong);color:var(--on-ok-strong)' };
+    if (c.net <= 0) return { label: 'Per cobrar ' + this.eur(c.owed), style: owed };
+    return { label: 'Falta ' + this.eur(c.owed), style: owed };
+  }
+  refundVia(o) {
+    const m = o.payments.length ? o.payments[0].method : '';
+    if (m === 'Efectiu') return 'de la teva caixa';
+    if (m === 'Datàfon') return 'al datàfon';
+    return 'a la targeta del client';
+  }
+  refundPhrase(o, amount) {
+    const via = this.refundVia(o);
+    if (via === 'de la teva caixa') return 'torna ' + this.eur(amount) + ' de la teva caixa';
+    if (via === 'al datàfon') return 'fes la devolució de ' + this.eur(amount) + ' al datàfon';
+    return 'es retornen ' + this.eur(amount) + ' a la targeta del client';
+  }
+  cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+  lineShort(l) { return l.qty + ' × ' + l.name; }
+  joinCa(names) {
+    if (names.length < 2) return names.join('');
+    return names.slice(0, -1).join(', ') + ' i ' + names[names.length - 1];
+  }
+  renderVals() {
+    const s = this.state;
+    const me = 'Laia';
+    const now = '21:12';
+    // The selected chip: grape, as the main action.
+    const ON = 'background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow);';
+    const items = s.orders.map((o) => ({ o, c: this.calc(o) }));
+    const live = (o) => ['placed', 'ready', 'taken'].indexOf(o.status) >= 0;
+    const isOpen = (x) => live(x.o) || (x.o.status === 'handedOver' && x.c.owed > 0);
+    const isMine = (x) => x.o.by === me || x.o.takenBy === me;
+    const open = items.filter(isOpen);
+    let list = open;
+    if (s.filter === 'meves') list = open.filter(isMine);
+    if (s.filter === 'sense') list = open.filter((x) => x.c.owed > 0);
+    const summary = (c) => (c.active.length ? c.active.map((l) => (l.qty > 1 ? l.qty + ' × ' : '') + l.name).join(' · ') : 'Sense línies');
+
+    // List rows
+    const blankRow = { isHeader: false, isOrder: false, label: '' };
+    const orderRow = (x) => {
+      const o = x.o;
+      const st = this.status(o);
+      const b = this.badge(o, x.c);
+      return Object.assign({}, blankRow, this.flags(o), {
+        isOrder: true,
+        num: o.number ? String(o.number) : '—',
+        statusLabel: st.label,
+        statusStyle: st.style,
+        handover: this.handover(o),
+        summary: summary(x.c),
+        badgeLabel: b.label,
+        badgeStyle: b.style,
+        time: o.time,
+        open: () => this.setState({ screen: 'detail', openId: o.id, sheet: null, toast: '' })
+      });
+    };
+    const rows = [];
+    if (s.filter === 'taula') {
+      let last = null;
+      list.slice().sort((a, b) => this.destKey(a.o) - this.destKey(b.o)).forEach((x) => {
+        const h = this.handover(x.o);
+        if (h !== last) { rows.push(Object.assign({}, blankRow, { isHeader: true, label: h })); last = h; }
+        rows.push(orderRow(x));
+      });
+    } else {
+      list.forEach((x) => rows.push(orderRow(x)));
+    }
+    const filterDefs = [['totes', 'Totes'], ['meves', 'Meves'], ['sense', 'Sense pagar'], ['taula', 'Per taula']];
+    const filters = filterDefs.map(([id, label]) => ({ label, pressed: id === s.filter ? 'true' : 'false', style: id === s.filter ? ON : '', pick: () => this.setState({ filter: id, toast: '' }) }));
+
+    // Detail
+    const cur = s.openId ? items.find((x) => x.o.id === s.openId) : null;
+    let d = { title: '', num: '', statusLabel: '', statusStyle: '', badgeLabel: '', badgeStyle: '', handover: '', isPin: false, isPickup: false, isSpot: false, channel: '', hasMainActions: false, canCharge: false, owedLabel: '', showDeliver: false, deliverStyle: '', deliverDisabled: 'false', hasDeliverHint: false, hasClosedNote: false, closedNote: '', closedStyle: '', lines: [], totals: [], canEditLines: false, pays: [], noPays: true, history: [], canCancel: false };
+    if (cur) {
+      const o = cur.o;
+      const c = cur.c;
+      const st = this.status(o);
+      const b = this.badge(o, c);
+      const isLive = live(o);
+      const canHand = o.status === 'ready' || o.status === 'taken';
+      let closedNote = '';
+      let closedStyle = '';
+      if (o.status === 'cancelled') { closedNote = 'Cancel·lada. Ja no surt a la llista de comandes obertes.'; closedStyle = 'background:var(--bad-bg);color:var(--bad-text)'; }
+      else if (o.status === 'handedOver' && c.owed === 0) { closedNote = 'Lliurada i pagada. Ja no surt a la llista de comandes obertes.'; closedStyle = 'background:var(--ok-bg);color:var(--ok-text)'; }
+      else if (o.status === 'handedOver') { closedNote = "Ja està lliurada, però encara s'ha de cobrar."; closedStyle = 'background:var(--warn-bg);color:var(--warn-text)'; }
+      const totals = [{ label: 'Total', value: this.eur(c.due), style: 'font-size:26px' }];
+      if (c.paidIn > 0) totals.push({ label: 'Pagat', value: this.eur(c.paidIn), style: 'font-size:20px' });
+      if (c.back > 0) totals.push({ label: 'Retornat', value: '−' + this.eur(c.back), style: 'font-size:20px;color:var(--bad-text)' });
+      if (c.owed > 0) totals.push({ label: 'Falta cobrar', value: this.eur(c.owed), style: 'font-size:20px' });
+      const pays = o.payments.map((p) => ({ kind: 'Cobrat', kindStyle: 'background:var(--ok-bg);color:var(--ok-text)', text: p.method + ' ' + this.eur(p.amount) + ' · ' + p.time + (p.by ? ' · ' + p.by : '') }))
+        .concat(o.refunds.map((r) => ({ kind: 'Retornat', kindStyle: 'background:var(--bad-bg);color:var(--bad-text)', text: this.eur(r.amount) + ' ' + r.via + ' · ' + r.time + ' · ' + r.by + (r.approver ? ' (aprovat per ' + r.approver + ')' : '') })));
+      d = Object.assign({}, this.flags(o), {
+        title: o.number ? 'Comanda ' + o.number : 'Comanda ara',
+        num: o.number ? String(o.number) : '—',
+        statusLabel: st.label,
+        statusStyle: st.style,
+        badgeLabel: b.label,
+        badgeStyle: b.style,
+        handover: this.handover(o),
+        channel: (o.by ? 'Feta per ' + o.by : 'Des del mòbil del client') + ' a les ' + o.time,
+        hasMainActions: c.owed > 0 || isLive,
+        canCharge: c.owed > 0,
+        owedLabel: this.eur(c.owed),
+        showDeliver: isLive,
+        deliverStyle: canHand ? '' : 'opacity:.5;box-shadow:none;cursor:not-allowed',
+        deliverDisabled: canHand ? 'false' : 'true',
+        hasDeliverHint: isLive && !canHand,
+        hasClosedNote: !!closedNote,
+        closedNote,
+        closedStyle,
+        lines: o.lines.map((l) => {
+          const off = !!(l.removed || l.gift);
+          const alc = l.alcohol && !off;
+          return {
+            qty: l.qty + ' ×',
+            name: l.name,
+            extra: l.detail ? ' · ' + l.detail : '',
+            img: this.pic(l.name, l.detail),
+            artStyle: l.removed ? 'opacity:.45;filter:grayscale(1)' : '',
+            price: this.eur(l.unit * l.qty),
+            textStyle: l.removed ? 'text-decoration:line-through;color:var(--text-2)' : '',
+            priceStyle: off ? 'text-decoration:line-through;color:var(--text-2)' : '',
+            alcohol: alc,
+            hasTag: off,
+            hasTags: alc || off,
+            tagLabel: l.removed ? 'Treta · ' + l.removed.reason : l.gift ? 'Invitació · ' + l.gift.reason : '',
+            tagStyle: l.removed ? 'background:var(--bad-bg);color:var(--bad-text)' : 'background:var(--ok-bg);color:var(--ok-text)'
+          };
+        }),
+        totals,
+        canEditLines: o.status !== 'cancelled' && c.active.length > 0,
+        pays,
+        noPays: pays.length === 0,
+        history: o.history.map((h, i) => {
+          const last = i === o.history.length - 1;
+          return {
+            label: h.label,
+            who: h.who ? ' · ' + h.who : '',
+            time: h.time,
+            dot: last ? 'background:var(--primary);box-shadow:0 0 0 4px var(--primary-soft)' : 'background:var(--surface);border:3px solid var(--primary)',
+            line: last ? '' : 'background:var(--line)',
+            pad: last ? 'padding-bottom:0' : 'padding-bottom:16px'
+          };
+        }),
+        canCancel: isLive
+      });
+    }
+
+    // Sheet
+    let sh = { title: '', isCharge: false, amount: '', methods: [], isDeliver: false, dniSub: '', deliverOk: null, deliverNoId: null, isEdit: false, showLines: false, lineChips: [], reasonTitle: '', reasons: [], showNote: false, hasInfo: false, info: '', infoStyle: '', needsPin: false, pinWhy: '', managers: [], dots: [], pinHint: '', keys: [], confirmLabel: '', confirmStyle: '', confirm: null };
+    if (cur && s.sheet) {
+      const o = cur.o;
+      const c = cur.c;
+      const numText = o.number ? 'la comanda ' + o.number : 'la comanda';
+      const clone = () => JSON.parse(JSON.stringify(o));
+      const commit = (n, toast) => this.setState({ orders: s.orders.map((x) => (x.id === o.id ? n : x)), sheet: null, line: -1, reason: null, pin: '', toast });
+
+      if (s.sheet === 'charge') {
+        sh.title = 'Cobrar ' + numText;
+        sh.isCharge = true;
+        sh.amount = this.eur(c.owed);
+        sh.methods = [['Tap to Pay', 'Tap to Pay'], ['Efectiu', 'Efectiu'], ['Datàfon', 'Datàfon'], ['QR per pagar', 'Al mòbil del client']].map(([label, method], i) => ({
+          label,
+          style: i === 0 ? 'grid-column:1 / -1;min-height:60px;background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)' : 'background:var(--surface-2);color:var(--text);box-shadow:none',
+          pick: () => {
+            const n = clone();
+            n.payments.push({ method, amount: c.owed, time: now, by: i === 3 ? null : me });
+            n.history.push({ label: 'Cobrada', who: me, time: now });
+            commit(n, 'Cobrats ' + this.eur(c.owed) + ' · ' + label + '.');
+          }
+        }));
+      }
+
+      if (s.sheet === 'deliver') {
+        const alc = c.active.filter((l) => l.alcohol);
+        sh.title = 'Lliurar ' + numText;
+        sh.isDeliver = true;
+        sh.dniSub = 'Porta alcohol: ' + this.joinCa(alc.map((l) => this.lineShort(l))) + ". Si no en té 18, no li donis l'alcohol.";
+        sh.deliverOk = () => {
+          const n = clone();
+          n.status = 'handedOver';
+          n.history.push({ label: 'Lliurada', who: me, time: now });
+          commit(n, 'Comanda ' + o.number + ' lliurada.');
+        };
+        sh.deliverNoId = () => {
+          const n = clone();
+          let removedAmt = 0;
+          n.lines.forEach((l) => { if (l.alcohol && !l.removed && !l.gift) { l.removed = { reason: 'sense DNI' }; removedAmt += l.unit * l.qty; } });
+          const refund = Math.max(0, c.net - (c.due - removedAmt));
+          n.history.push({ label: "Tret l'alcohol: no ha passat el DNI", who: me, time: now });
+          let msg = "S'ha tret l'alcohol.";
+          if (refund > 0) {
+            n.refunds.push({ amount: refund, via: this.refundVia(o), time: now, by: me, approver: null });
+            msg += ' ' + this.cap(this.refundPhrase(o, refund)) + '.';
+          }
+          const left = n.lines.some((l) => !l.removed && !l.gift);
+          n.status = 'handedOver';
+          n.history.push({ label: left ? 'Lliurada la resta' : 'Tancada: no quedava res per lliurar', who: me, time: now });
+          commit(n, msg + (left ? ' Lliura-li la resta.' : ' No queda res per lliurar.'));
+        };
+      }
+
+      if (s.sheet === 'remove' || s.sheet === 'gift' || s.sheet === 'cancel') {
+        const kind = s.sheet;
+        const defs = {
+          remove: [['dni', 'No ha passat el DNI', 'sense DNI'], ['client', 'El client no la vol', 'no la vol'], ['error', 'Ens hem equivocat', 'error'], ['other', 'Una altra', 'un altre motiu']],
+          gift: [['member', 'Membre', 'Membre'], ['prize', 'Premi', 'Premi'], ['invitation', 'Invitació', 'Invitació'], ['other', 'Una altra', 'un altre motiu']],
+          cancel: [['client', 'El client ja no la vol', 'el client ja no la vol'], ['dup', 'Està repetida', 'repetida'], ['other', 'Una altra', 'un altre motiu']]
+        }[kind];
+        const line = kind !== 'cancel' && s.line >= 0 ? o.lines[s.line] : null;
+        const usable = defs.filter((r) => r[0] !== 'dni' || (line && line.alcohol));
+        const reason = usable.find((r) => r[0] === s.reason) || null;
+        const lineTotal = line ? line.unit * line.qty : 0;
+        const refund = kind === 'cancel' ? Math.max(0, c.net) : line ? Math.max(0, c.net - (c.due - lineTotal)) : 0;
+        let needsPin = false;
+        if (kind === 'cancel') needsPin = c.net > 0 || o.status === 'ready' || o.status === 'taken';
+        else needsPin = !!line && !!reason && refund > 0 && reason[0] !== 'dni';
+        let info = '';
+        let infoStyle = 'background:var(--ok-bg);color:var(--ok-text)';
+        if (kind === 'remove' && reason && reason[0] === 'dni' && refund > 0) info = 'No cal cap responsable: ' + this.refundPhrase(o, refund) + '.';
+        if (kind === 'gift' && line && refund === 0) { info = 'No compta com a cobrament: la comanda baixa ' + this.eur(lineTotal) + '.'; infoStyle = 'background:var(--surface-2);color:var(--text)'; }
+        if (kind === 'cancel' && !needsPin) { info = 'No està pagada ni llesta: la pots cancel·lar sense cap responsable.'; infoStyle = 'background:var(--surface-2);color:var(--text)'; }
+        const ok = (kind === 'cancel' || !!line) && !!reason && (!needsPin || s.pin.length === 4);
+        const art = s.manager === 'Arnau' ? "l'Arnau" : 'la Júlia';
+        let confirmLabel = '';
+        if (kind === 'cancel') confirmLabel = needsPin ? 'Aprovar i cancel·lar' : 'Cancel·lar ' + numText;
+        else if (!line) confirmLabel = 'Tria quina línia';
+        else if (needsPin) confirmLabel = kind === 'remove' ? 'Aprovar i treure-la' : 'Aprovar i invitar';
+        else confirmLabel = (kind === 'remove' ? 'Treure ' : 'Invitar ') + this.lineShort(line);
+
+        sh.title = kind === 'remove' ? 'Treure una línia' : kind === 'gift' ? 'Invitar una línia' : 'Cancel·lar ' + numText;
+        sh.isEdit = true;
+        sh.showLines = kind !== 'cancel';
+        sh.lineChips = c.active.map((l) => {
+          const idx = o.lines.indexOf(l);
+          const on = idx === s.line;
+          return { label: this.lineShort(l) + (l.detail ? ' · ' + l.detail : ''), pressed: on ? 'true' : 'false', style: on ? ON : '', pick: () => this.setState({ line: idx, reason: null, pin: '' }) };
+        });
+        sh.reasonTitle = kind === 'gift' ? 'Per què la invites?' : 'Per què?';
+        sh.reasons = usable.map((r) => {
+          const on = reason && reason[0] === r[0];
+          return { label: r[1], pressed: on ? 'true' : 'false', style: on ? ON : '', pick: () => this.setState({ reason: r[0] }) };
+        });
+        sh.showNote = !!reason && reason[0] === 'other';
+        sh.hasInfo = !!info;
+        sh.info = info;
+        sh.infoStyle = infoStyle;
+        sh.needsPin = needsPin;
+        sh.pinWhy = kind === 'cancel'
+          ? (c.net > 0 ? 'Està pagada: en cancel·lar-la, ' + this.refundPhrase(o, refund) + '.' : 'Ja està llesta per lliurar.')
+          : 'Ja està pagada: ' + this.refundPhrase(o, refund) + '.';
+        sh.managers = ['Júlia', 'Arnau'].map((m) => ({ label: m, pressed: m === s.manager ? 'true' : 'false', style: m === s.manager ? ON : '', pick: () => this.setState({ manager: m, pin: '' }) }));
+        sh.dots = [0, 1, 2, 3].map((i) => (i < s.pin.length ? 'background:var(--text);border:2px solid var(--text)' : 'border:2px solid var(--text)'));
+        sh.pinHint = s.pin.length === 4 ? 'PIN posat. Ja pots confirmar.' : 'Que ' + art + ' hi posi el seu PIN (' + s.pin.length + ' de 4)';
+        sh.keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '⌫'].map((k) => ({
+          label: k,
+          isBack: k === '⌫',
+          isChar: k !== '⌫',
+          aria: k === '⌫' ? 'Esborrar' : k,
+          style: k === '0' ? 'grid-column:span 2' : '',
+          press: () => this.setState({ pin: k === '⌫' ? s.pin.slice(0, -1) : (s.pin + k).slice(0, 4) })
+        }));
+        sh.confirmLabel = confirmLabel;
+        sh.confirmStyle = (kind === 'cancel' ? 'background:var(--bad-bg);color:var(--bad-text);box-shadow:none;' : 'background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow);') + (ok ? '' : 'opacity:.45;pointer-events:none');
+        sh.confirm = () => {
+          if (!ok) return;
+          const n = clone();
+          const approver = needsPin ? s.manager : null;
+          const who = me + (approver ? ' · aprovat per ' + approver : '');
+          let msg = '';
+          if (kind === 'remove') {
+            n.lines[s.line].removed = { reason: reason[2] };
+            n.history.push({ label: 'Treta: ' + this.lineShort(line), who, time: now });
+            msg = 'Línia treta.';
+          }
+          if (kind === 'gift') {
+            n.lines[s.line].gift = { reason: reason[2] };
+            n.history.push({ label: 'Invitació: ' + this.lineShort(line) + ' (' + reason[2] + ')', who, time: now });
+            msg = 'Línia invitada (' + reason[2] + ').';
+          }
+          if (kind === 'cancel') {
+            n.status = 'cancelled';
+            n.history.push({ label: 'Cancel·lada: ' + reason[2], who, time: now });
+            msg = 'Comanda cancel·lada.';
+          }
+          if (refund > 0) {
+            n.refunds.push({ amount: refund, via: this.refundVia(o), time: now, by: me, approver });
+            msg += ' ' + this.cap(this.refundPhrase(o, refund)) + '.';
+          }
+          commit(n, msg);
+        };
+      }
+    }
+
+    const isDetail = s.screen === 'detail' && !!cur;
+
+    return {
+      theme: this.props.theme ?? 'light',
+      title: isDetail ? d.title : 'Comandes',
+      isList: !isDetail,
+      isDetail,
+      filters,
+      rows,
+      isEmpty: rows.length === 0,
+      d,
+      toList: () => this.setState({ screen: 'list', openId: null, sheet: null, toast: '' }),
+      openCharge: () => this.setState({ sheet: 'charge', toast: '' }),
+      openDeliver: () => {
+        if (!cur) return;
+        const o = cur.o;
+        if (!(o.status === 'ready' || o.status === 'taken')) return;
+        if (cur.c.active.some((l) => l.alcohol)) { this.setState({ sheet: 'deliver', toast: '' }); return; }
+        const n = JSON.parse(JSON.stringify(o));
+        n.status = 'handedOver';
+        n.history.push({ label: 'Lliurada', who: me, time: now });
+        this.setState({ orders: s.orders.map((x) => (x.id === o.id ? n : x)), toast: 'Comanda ' + o.number + ' lliurada.' });
+      },
+      openRemove: () => {
+        if (!cur) return;
+        const act = cur.c.active;
+        this.setState({ sheet: 'remove', line: act.length === 1 ? cur.o.lines.indexOf(act[0]) : -1, reason: null, pin: '', toast: '' });
+      },
+      openGift: () => {
+        if (!cur) return;
+        const act = cur.c.active;
+        this.setState({ sheet: 'gift', line: act.length === 1 ? cur.o.lines.indexOf(act[0]) : -1, reason: null, pin: '', toast: '' });
+      },
+      openCancel: () => this.setState({ sheet: 'cancel', line: -1, reason: null, pin: '', toast: '' }),
+      hasSheet: !!(cur && s.sheet),
+      sh,
+      closeSheet: () => this.setState({ sheet: null, line: -1, reason: null, pin: '' }),
+      hasToast: !!s.toast && !s.sheet,
+      toast: s.toast,
+      closeToast: () => this.setState({ toast: '' })
+    };
+  }
+}
+</script>
+</body>
+</html>

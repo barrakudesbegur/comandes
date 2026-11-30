@@ -1,0 +1,870 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Menú de l'esdeveniment · fosc</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+/* comandes · "Pastel" look. Light and dark theme tokens.
+   Every colour in the apps comes from these variables; never hard-code one.
+   Usage: <div class="th" data-theme="light|dark"> … </div> */
+.th {
+  /* grounds and surfaces */
+  --bg: #f4efff;            /* page ground (lilac) */
+  --surface: #ffffff;       /* chips, sheets, tab bar, inputs */
+  --surface-2: #efe9fb;     /* wells, pressed, secondary buttons */
+  --line: #e2daf5;          /* hairlines, dashed separators */
+  /* text */
+  --text: #2a2140;          /* 14.6:1 on --bg */
+  --text-2: #5c566d;        /* secondary, 6.6:1 on --bg */
+  --text-3: #6b6385;        /* tertiary labels, tab labels, 5.3:1 on --surface */
+  /* brand */
+  --primary: #5b3fd6;       /* grape: main actions, active chip, the "+" */
+  --on-primary: #ffffff;    /* 6.7:1 */
+  --primary-soft: #e9e0ff;  /* selected rows, soft buttons */
+  --focus: #5b3fd6;
+  --count: #c4306a;         /* tab and list badges */
+  --on-count: #ffffff;
+  /* status (pill background / text) */
+  --ok-bg: #d6f5e6;   --ok-text: #1d6b47;     --ok-strong: #1d7a4f;   --on-ok-strong: #ffffff;
+  --warn-bg: #fff1bf; --warn-text: #a14a00;
+  --bad-bg: #ffdcec;  --bad-text: #b3261e;
+  --info-bg: #e6dcff; --info-text: #5b3fd6;
+  --age-ok: #d6f5e6;  --age-warn: #ffc531;    --age-late: #b3261e;    --on-age-late: #ffffff;
+  /* product category cards */
+  --cat-drink: #d6f5e6;     /* mint: refrescs, aigua */
+  --cat-beer: #fff1bf;      /* butter: cervesa, clara, vi */
+  --cat-mix: #e6dcff;       /* lilac: combinats, xarrups */
+  --cat-food: #ffe0cf;      /* peach: menjar */
+  --cat-card: #ffdcec;      /* rose: cartrons, fitxes */
+  --cat-off: #ecebef;       /* sold out / unavailable */
+  /* badges ("stickers") on cards */
+  --tag-bg: #ffffff;
+  /* depth */
+  --shadow: 0 6px 18px rgb(91 63 214 / .12);
+  --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
+  --sticker-shadow: drop-shadow(0 3px 5px rgb(42 33 64 / .16));
+  --icon-filter: none;      /* category icons are dark strokes */
+  /* type */
+  --font-display: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
+  --font-body: Nunito, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+.th[data-theme="dark"] {
+  --bg: #18171c;            /* neutral near-black, not purple */
+  --surface: #24232a;
+  --surface-2: #2e2d35;
+  --line: #3a3842;
+  --text: #f2f0f6;
+  --text-2: #bdb9c6;
+  --text-3: #b8b5c2;
+  --primary: #9b86ff;
+  --on-primary: #18171c;    /* 6.6:1 */
+  --primary-soft: #2c2450;
+  --focus: #c9bbff;
+  --count: #ff6fa8;
+  --on-count: #18171c;
+  --ok-bg: #1d3a30;   --ok-text: #8ee6b8;     --ok-strong: #45c785;   --on-ok-strong: #18171c;
+  --warn-bg: #3a3218; --warn-text: #ffd36b;
+  --bad-bg: #3d1f30;  --bad-text: #ff9bbf;
+  --info-bg: #2c2450; --info-text: #c9bbff;
+  --age-ok: #1d3a30;  --age-warn: #ffc531;    --age-late: #ff8a80;    --on-age-late: #18171c;
+  --cat-drink: #1d3a30;
+  --cat-beer: #3a3218;
+  --cat-mix: #2c2450;
+  --cat-food: #40281f;
+  --cat-card: #3d1f30;
+  --cat-off: #26242e;
+  --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --shadow: 0 6px 18px rgb(0 0 0 / .45);
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
+  --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));
+  --icon-filter: brightness(0) invert(1);  /* category icons turn white */
+}
+/* ---- components (colours only from the tokens above) ---- */
+body{margin:0}
+.th *,.th *::before,.th *::after{box-sizing:border-box}
+.th a{color:inherit}
+.th :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.th[data-theme="dark"]{--stk-bg:var(--tag-bg);--stk-shadow:var(--shadow-sm)}
+.bub{position:absolute;display:block;border-radius:50%;z-index:-1;pointer-events:none}
+.top{position:relative;flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:16px 18px 4px 18px}
+.top-l{display:flex;flex-direction:column;gap:2px;min-width:0}
+.eyebrow{font-size:13px;font-weight:700;line-height:18px;color:var(--text-2)}
+.title{margin:0;font-family:var(--font-display);font-size:32px;font-weight:700;line-height:36px;letter-spacing:-.01em}
+.conn{flex:none;display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:6px 12px 6px 10px;border-radius:999px;background:var(--ok-bg);color:var(--ok-text);font-size:12.5px;font-weight:800;line-height:16px}
+.conn-dot{display:block;width:9px;height:9px;border-radius:50%;background:var(--ok-strong);box-shadow:0 0 0 3px var(--surface)}
+.mnav{position:relative;flex:none;display:flex;gap:9px;padding:8px 18px 12px 18px}
+.mchip{display:flex;align-items:center;height:46px;padding:0 20px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-display);font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap}
+.mchip[aria-current="page"]{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.scroll{position:relative;flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
+.btn{-webkit-appearance:none;appearance:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:0 22px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:16px;font-weight:800;line-height:1.2;text-align:center;text-decoration:none;cursor:pointer}
+.btn-primary{min-height:56px;background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.btn-primary[aria-disabled="true"]{background:var(--surface-2);color:var(--text-2);box-shadow:none;cursor:not-allowed}
+.btn-soft{background:var(--surface-2);box-shadow:none}
+.pill{-webkit-appearance:none;appearance:none;margin:0;border:0;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:999px;background:var(--surface-2);color:var(--text);font-family:var(--font-body);font-size:14px;font-weight:800;cursor:pointer;white-space:nowrap}
+.pill-s{background:var(--surface);box-shadow:var(--shadow-sm)}
+.rnd{-webkit-appearance:none;appearance:none;margin:0;border:0;flex:none;display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:var(--surface-2);color:var(--text);font-family:var(--font-body);font-size:24px;font-weight:800;line-height:1;cursor:pointer}
+.back{align-self:flex-start;-webkit-appearance:none;appearance:none;margin:0;border:0;display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 18px 0 10px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:15px;font-weight:800;cursor:pointer}
+.card{background:var(--surface);border-radius:26px;box-shadow:var(--shadow)}
+.rows{padding:4px 16px}
+.flash{display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:18px;background:var(--ok-bg);color:var(--ok-text);font-size:15px;font-weight:800;line-height:20px}
+.stk{display:inline-flex;align-items:center;gap:4px;font-family:var(--font-body);font-size:11.5px;font-weight:800;line-height:14px;padding:4px 9px;border-radius:999px;white-space:nowrap}
+.th.stk{background:var(--stk-bg, var(--tag-bg));box-shadow:var(--stk-shadow, var(--shadow-sm))}
+.stk-ink{background:var(--text);color:var(--bg)}
+.tags{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;padding-left:1px}
+.sec-h{margin:12px 2px 2px 2px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-family:var(--font-display);font-size:19px;font-weight:700;line-height:24px}
+.sec-n{font-family:var(--font-body);font-size:13px;font-weight:700;color:var(--text-2)}
+.entry{-webkit-appearance:none;appearance:none;margin:0;border:0;width:100%;min-height:80px;padding:8px 12px 8px 8px;display:flex;align-items:center;gap:10px;border-radius:24px;box-shadow:var(--shadow);color:var(--text);font-family:var(--font-body);text-align:left;cursor:pointer}
+.entry-art{display:block;flex:none;width:62px;height:62px;filter:var(--sticker-shadow)}
+.entry-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.entry-name{font-family:var(--font-display);font-size:18px;font-weight:600;line-height:22px}
+.entry-price{font-family:var(--font-display);font-size:19px;font-weight:700;line-height:24px;white-space:nowrap}
+.chev{flex:none;color:var(--text-2)}
+.dock{position:absolute;left:16px;right:16px;bottom:112px;z-index:2}
+.hero{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:136px;padding:14px 10px 14px 18px;border-radius:26px;box-shadow:var(--shadow)}
+.hero-l{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.hero-cat{font-size:13px;font-weight:800;line-height:18px;color:var(--text-2)}
+.hero-name{margin:0;font-family:var(--font-display);font-size:34px;font-weight:700;line-height:38px;letter-spacing:-.01em}
+.hero-art{display:block;flex:none;width:116px;height:116px;filter:var(--sticker-shadow)}
+.sec{display:flex;flex-direction:column;gap:8px}
+.h3{margin:0 2px;font-family:var(--font-display);font-size:18px;font-weight:700;line-height:23px}
+.h3 .sub,.subh .sub{font-family:var(--font-body);font-size:13px;font-weight:700;color:var(--text-2)}
+.subh{margin:6px 2px 0 2px;font-family:var(--font-display);font-size:16px;font-weight:700;line-height:21px}
+.prow{display:flex;align-items:center;gap:10px;min-height:60px;padding:8px 0}
+.prow-l{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;font-size:15px;font-weight:800;line-height:19px}
+.prow-sub{font-size:12.5px;font-weight:700;line-height:16px;color:var(--text-2)}
+.price{font-family:var(--font-display);font-size:21px;font-weight:700;line-height:26px;white-space:nowrap}
+.mini{display:block;flex:none;width:42px;height:42px;filter:var(--sticker-shadow)}
+.quina{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:24px;background:var(--info-bg);color:var(--text)}
+.quina-ico{flex:none;color:var(--info-text)}
+.hist{list-style:none;margin:0;padding:2px 16px}
+.hist li{padding:11px 0;font-size:14px;font-weight:700;line-height:19px}
+.seg{display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:4px;padding:5px;border-radius:999px;background:var(--surface);box-shadow:var(--shadow-sm)}
+.seg-o{-webkit-appearance:none;appearance:none;margin:0;border:0;min-height:46px;border-radius:999px;background:transparent;color:var(--text);font-family:var(--font-body);font-size:15px;font-weight:800;cursor:pointer}
+.seg-o[aria-checked="true"]{background:var(--primary);color:var(--on-primary)}
+.left{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 12px 12px 16px}
+.left-n{min-width:40px;text-align:center;font-family:var(--font-display);font-size:34px;font-weight:700;line-height:1}
+.lbl{font-size:16px;font-weight:800;line-height:20px}
+.hint{font-size:13px;font-weight:700;line-height:17px;color:var(--text-2)}
+.swrow{-webkit-appearance:none;appearance:none;margin:0;border:0;width:100%;min-height:60px;padding:6px 0;display:flex;align-items:center;gap:10px;background:transparent;color:var(--text);font-family:var(--font-body);text-align:left;cursor:pointer}
+.swrow-l{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;font-size:15px;font-weight:800;line-height:19px}
+.sw-word{font-size:13px;font-weight:800;color:var(--text-2)}
+.sw{position:relative;flex:none;display:inline-block;width:52px;height:32px;border-radius:999px;background:var(--surface-2);box-shadow:inset 0 0 0 2px var(--text-3)}
+.sw-k{position:absolute;top:5px;left:5px;width:22px;height:22px;border-radius:50%;background:var(--text-3)}
+[aria-checked="true"] .sw{background:var(--primary);box-shadow:none}
+[aria-checked="true"] .sw-k{left:25px;background:var(--on-primary)}
+.val{padding:6px 14px;border-radius:999px;background:var(--info-bg);color:var(--info-text);font-size:14px;font-weight:800}
+.lead{margin:0;font-size:15px;font-weight:700;line-height:21px;color:var(--text-2)}
+.h2{margin:0;font-family:var(--font-display);font-size:26px;font-weight:700;line-height:30px}
+.crow{display:flex;align-items:center;gap:10px;min-height:76px;padding:8px 10px 8px 8px;border-radius:24px;box-shadow:var(--shadow)}
+.crow-art{display:block;flex:none;width:56px;height:56px;filter:var(--sticker-shadow)}
+.crow-name{font-family:var(--font-display);font-size:18px;font-weight:600;line-height:22px}
+.scrim{position:absolute;inset:0;display:flex;align-items:flex-end;background:color-mix(in srgb, var(--bg) 72%, transparent);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.sheet{width:100%;display:flex;flex-direction:column;gap:14px;background:var(--surface);color:var(--text);border-radius:28px 28px 0 0;box-shadow:var(--shadow)}
+.grab{align-self:center;width:44px;height:5px;border-radius:3px;background:var(--line)}
+.well{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px;border-radius:22px;background:var(--surface-2)}
+.big{font-family:var(--font-display);font-size:56px;font-weight:700;line-height:1}
+.tabbar{position:absolute;left:12px;right:12px;bottom:12px;height:64px;z-index:3;display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));border-radius:26px;background:var(--surface);box-shadow:var(--shadow)}
+.tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;height:64px;padding-bottom:9px;border-radius:22px;color:var(--text-3);font-family:var(--font-body);font-size:11px;font-weight:700;line-height:14px;text-decoration:none}
+.tab-ico{position:relative;display:flex;align-items:center;justify-content:center;width:44px;height:28px;border-radius:999px}
+.tab[aria-current="page"]{color:var(--primary);font-weight:800}
+.tab[aria-current="page"] .tab-ico{background:var(--primary-soft)}
+.count{position:absolute;top:-6px;left:25px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;border:2px solid var(--surface);background:var(--count);color:var(--on-count);font-family:var(--font-body);font-size:11px;font-weight:800;line-height:16px;text-align:center}
+.plus{position:absolute;top:-28px;left:50%;margin-left:-33px;width:66px;height:66px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:6px solid var(--surface);background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.btn:active,.pill:active,.rnd:active,.entry:active{transform:translateY(1px)}
+@media (prefers-reduced-motion: reduce){.btn:active,.pill:active,.rnd:active,.entry:active{transform:none}}
+</style>
+</helmet>
+<div class="th" data-theme="{{theme}}" style="width:390px;height:844px;display:flex;flex-direction:column;position:relative;overflow:hidden;isolation:isolate">
+
+  <!-- Soft bubbles -->
+  <span class="bub" aria-hidden="true" style="top:-96px;right:-74px;width:210px;height:210px;background:var(--primary-soft)"></span>
+  <span class="bub" aria-hidden="true" style="top:60px;right:128px;width:14px;height:14px;background:var(--cat-card)"></span>
+  <span class="bub" aria-hidden="true" style="top:84px;right:40px;width:9px;height:9px;background:var(--cat-drink)"></span>
+
+  <!-- Top bar -->
+  <header class="top">
+    <div class="top-l">
+      <span class="eyebrow">Quina Musical 2026 · Oberta</span>
+      <h1 class="title">{{title}}</h1>
+    </div>
+    <span class="conn"><span class="conn-dot" aria-hidden="true"></span>Connectat</span>
+  </header>
+
+  <!-- ============ LIST ============ -->
+  <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+    <nav class="mnav" aria-label="Eines de responsable">
+      <a href="ManagerMenuDark.dc.html" class="mchip" aria-current="page">Menú</a>
+      <a href="MetricsDark.dc.html" class="mchip">Mètriques</a>
+      <a href="CloseEventDark.dc.html" class="mchip">Tancar</a>
+    </nav>
+    <div class="scroll" style="gap:10px;padding:2px 16px 190px 16px">
+      <sc-if value="{{hasFlash}}" hint-placeholder-val="{{ false }}">
+        <div role="status" class="flash">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+          {{flash}}
+        </div>
+      </sc-if>
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+        <sc-if value="{{r.isHeader}}" hint-placeholder-val="{{ false }}">
+          <h2 class="sec-h">{{r.label}} <span class="sec-n">{{r.count}}</span></h2>
+        </sc-if>
+        <sc-if value="{{r.isEntry}}" hint-placeholder-val="{{ true }}">
+          <button class="entry" onClick="{{r.open}}" aria-label="{{r.aria}}" style="{{r.cardStyle}}">
+            <img class="entry-art" src="{{r.img}}" alt="" style="{{r.artStyle}}">
+            <span class="entry-main">
+              <span class="entry-name" style="{{r.mutedStyle}}">{{r.name}}</span>
+              <span class="tags">
+                <sc-for list="{{r.tags}}" as="g" hint-placeholder-count="2">
+                  <sc-if value="{{g.light}}" hint-placeholder-val="{{ true }}"><span class="th stk" data-theme="light" style="{{g.style}}">{{g.label}}</span></sc-if>
+                  <sc-if value="{{g.ink}}" hint-placeholder-val="{{ false }}"><span class="stk stk-ink" style="{{g.style}}">{{g.label}}</span></sc-if>
+                </sc-for>
+              </span>
+            </span>
+            <span class="entry-price" style="{{r.mutedStyle}}">{{r.priceLabel}}</span>
+            <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+          </button>
+        </sc-if>
+      </sc-for>
+    </div>
+    <div class="dock">
+      <button class="btn btn-primary" style="width:100%" onClick="{{toCatalog}}">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+        Afegir del catàleg
+      </button>
+    </div>
+  </sc-if>
+
+  <!-- ============ ENTRY ============ -->
+  <sc-if value="{{isEntry}}" hint-placeholder-val="{{ false }}">
+    <div class="scroll" style="gap:16px;padding:8px 16px 120px 16px">
+      <button class="back" onClick="{{toList}}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+        Menú
+      </button>
+      <sc-if value="{{hasFlash}}" hint-placeholder-val="{{ false }}">
+        <div role="status" class="flash">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+          {{flash}}
+        </div>
+      </sc-if>
+      <div class="hero" style="{{ed.heroStyle}}">
+        <div class="hero-l">
+          <span class="hero-cat">{{ed.catLabel}}</span>
+          <h2 class="hero-name">{{ed.name}}</h2>
+          <sc-if value="{{ed.alcohol}}" hint-placeholder-val="{{ false }}"><span class="th stk" data-theme="light" style="color:var(--bad-text);transform:rotate(-4deg);font-size:13px;padding:5px 11px">+18</span></sc-if>
+        </div>
+        <img class="hero-art" src="{{ed.img}}" alt="">
+      </div>
+
+      <!-- Prices -->
+      <section class="sec" aria-labelledby="h-preus">
+        <h3 id="h-preus" class="h3">Preus</h3>
+        <sc-if value="{{ed.isQuina}}" hint-placeholder-val="{{ false }}">
+          <div class="quina">
+            <div style="display:flex;align-items:center;gap:10px">
+              <svg class="quina-ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5"></path></svg>
+              <span style="font-size:16px;font-weight:800;line-height:21px">Preu posat per la Quina ({{ed.quinaText}})</span>
+            </div>
+            <button class="btn" style="min-height:48px;font-size:16px" onClick="{{ed.override}}">Canviar a mà</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ed.showPrices}}" hint-placeholder-val="{{ true }}">
+          <div class="card rows">
+            <sc-for list="{{ed.priceRows}}" as="p" hint-placeholder-count="2">
+              <div class="prow" style="{{p.border}}">
+                <sc-if value="{{p.hasImg}}" hint-placeholder-val="{{ false }}"><img class="mini" src="{{p.img}}" alt=""></sc-if>
+                <span class="prow-l">{{p.label}}</span>
+                <span class="price">{{p.priceText}}</span>
+                <button class="pill" onClick="{{p.change}}" aria-label="{{p.aria}}">Canviar</button>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ed.hasGroup}}" hint-placeholder-val="{{ false }}">
+          <span class="subh">{{ed.groupName}} <span class="sub">· canvi de preu per opció</span></span>
+          <div class="card rows">
+            <sc-for list="{{ed.optionRows}}" as="p" hint-placeholder-count="4">
+              <div class="prow" style="{{p.border}}">
+                <sc-if value="{{p.hasImg}}" hint-placeholder-val="{{ false }}"><img class="mini" src="{{p.img}}" alt=""></sc-if>
+                <span class="prow-l">{{p.label}}</span>
+                <span class="price">{{p.priceText}}</span>
+                <button class="pill" onClick="{{p.change}}" aria-label="{{p.aria}}">Canviar</button>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ed.hasCombos}}" hint-placeholder-val="{{ false }}">
+          <span class="subh">Combinacions <span class="sub">· amb dibuix propi</span></span>
+          <div class="card rows">
+            <sc-for list="{{ed.combos}}" as="cb" hint-placeholder-count="1">
+              <div class="prow" style="{{cb.border}}">
+                <img class="mini" src="{{cb.img}}" alt="">
+                <span class="prow-l">{{cb.label}}<span class="prow-sub">{{cb.note}}</span></span>
+                <span class="price">{{cb.priceText}}</span>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+      </section>
+
+      <!-- Price history -->
+      <section class="sec" aria-labelledby="h-hist">
+        <h3 id="h-hist" class="h3">Historial de preus <span class="sub">· el més nou a dalt</span></h3>
+        <ul class="card hist">
+          <sc-for list="{{ed.history}}" as="h" hint-placeholder-count="2">
+            <li style="{{h.border}}">{{h.text}}</li>
+          </sc-for>
+        </ul>
+      </section>
+
+      <!-- Availability -->
+      <section class="sec" aria-labelledby="h-disp">
+        <h3 id="h-disp" class="h3">Disponibilitat</h3>
+        <div role="radiogroup" aria-labelledby="h-disp" class="seg">
+          <sc-for list="{{ed.avail}}" as="a" hint-placeholder-count="3">
+            <button role="radio" class="seg-o" aria-checked="{{a.checked}}" onClick="{{a.pick}}">{{a.label}}</button>
+          </sc-for>
+        </div>
+        <sc-if value="{{ed.isLimited}}" hint-placeholder-val="{{ false }}">
+          <div class="card left">
+            <span style="display:flex;flex-direction:column;gap:2px">
+              <span class="lbl">Queden</span>
+              <span class="hint">Avís als responsables a 5</span>
+            </span>
+            <span style="display:flex;align-items:center;gap:12px">
+              <button class="rnd" onClick="{{ed.leftMinus}}" aria-label="Una menys">−</button>
+              <span class="left-n" aria-live="polite">{{ed.leftDraft}}</span>
+              <button class="rnd" onClick="{{ed.leftPlus}}" aria-label="Una més">+</button>
+            </span>
+          </div>
+          <sc-if value="{{ed.leftDirty}}" hint-placeholder-val="{{ false }}">
+            <button class="btn btn-primary" onClick="{{ed.saveLeft}}">{{ed.saveLeftLabel}}</button>
+          </sc-if>
+        </sc-if>
+      </section>
+
+      <!-- Sold-out options -->
+      <sc-if value="{{ed.hasGroup}}" hint-placeholder-val="{{ false }}">
+        <section class="sec" aria-labelledby="h-out">
+          <h3 id="h-out" class="h3">Opcions esgotades</h3>
+          <div class="card rows">
+            <sc-for list="{{ed.outToggles}}" as="t" hint-placeholder-count="4">
+              <button role="switch" class="swrow" aria-checked="{{t.checked}}" onClick="{{t.toggle}}" style="{{t.border}}">
+                <sc-if value="{{t.hasImg}}" hint-placeholder-val="{{ false }}"><img class="mini" src="{{t.img}}" alt="" style="{{t.imgStyle}}"></sc-if>
+                <span class="swrow-l">{{t.label}}</span>
+                <span class="sw-word">{{t.word}}</span>
+                <span class="sw" aria-hidden="true"><span class="sw-k"></span></span>
+              </button>
+            </sc-for>
+          </div>
+        </section>
+      </sc-if>
+
+      <!-- Station and visibility -->
+      <section class="sec" aria-label="Estació i visibilitat">
+        <div class="card rows">
+          <div style="min-height:60px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:2px dashed var(--line)">
+            <span style="display:flex;flex-direction:column;gap:1px">
+              <span style="font-size:15px;font-weight:800">Estació</span>
+              <span class="hint">On es prepara</span>
+            </span>
+            <span class="val">{{ed.station}}</span>
+          </div>
+          <button role="switch" class="swrow" aria-checked="{{ed.visible.checked}}" onClick="{{ed.visible.toggle}}" style="min-height:66px">
+            <span class="swrow-l">Visible per als clients<span class="hint">{{ed.visible.hint}}</span></span>
+            <span class="sw-word">{{ed.visible.word}}</span>
+            <span class="sw" aria-hidden="true"><span class="sw-k"></span></span>
+          </button>
+        </div>
+      </section>
+    </div>
+  </sc-if>
+
+  <!-- ============ CATALOG ============ -->
+  <sc-if value="{{isCatalog}}" hint-placeholder-val="{{ false }}">
+    <div class="scroll" style="gap:12px;padding:8px 16px 120px 16px">
+      <button class="back" onClick="{{toList}}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+        Menú
+      </button>
+      <h2 class="h2">Afegir del catàleg</h2>
+      <p class="lead">Productes del catàleg que encara no són al menú d'aquest esdeveniment. Entren amb el preu del catàleg.</p>
+      <sc-for list="{{catalog}}" as="c" hint-placeholder-count="5">
+        <div class="crow" style="{{c.cardStyle}}">
+          <img class="crow-art" src="{{c.img}}" alt="">
+          <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px">
+            <span class="crow-name">{{c.name}}</span>
+            <span style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
+              <span class="hint">{{c.meta}}</span>
+              <sc-if value="{{c.alcohol}}" hint-placeholder-val="{{ false }}"><span class="th stk" data-theme="light" style="color:var(--bad-text);transform:rotate(-4deg)">+18</span></sc-if>
+            </span>
+          </span>
+          <button class="pill pill-s" style="min-height:46px" onClick="{{c.add}}" aria-label="{{c.aria}}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+            Afegir
+          </button>
+        </div>
+      </sc-for>
+      <sc-if value="{{catalogEmpty}}" hint-placeholder-val="{{ false }}">
+        <div class="card" style="padding:18px;font-weight:800;font-size:15px">Tot el catàleg ja és al menú.</div>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <!-- Bottom tabs ("B") -->
+  <nav class="tabbar" aria-label="Seccions">
+    <a class="tab" href="MemberOrdersDark.dc.html">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"></path><path d="M9 8h6M9 12h6M9 16h3.5"></path></svg>
+        <span class="count">4</span>
+      </span>
+      Comandes
+    </a>
+    <a class="tab" href="MemberDeliverDark.dc.html">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5a7.5 7.5 0 0 1 15 0"></path><path d="M2.5 16.5h19M5 19.5h14M12 9V7M10.5 6.5h3"></path></svg>
+        <span class="count">3</span>
+      </span>
+      Per portar
+    </a>
+    <a class="tab" href="MainDark.dc.html">
+      <span class="plus">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"></path></svg>
+      </span>
+      Nova
+    </a>
+    <a class="tab" href="MainDark.dc.html">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg>
+      </span>
+      Jo
+    </a>
+    <a class="tab" href="ManagerMenuDark.dc.html" aria-current="page">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"></circle><circle cx="12" cy="12" r="1.3"></circle><circle cx="19" cy="12" r="1.3"></circle></svg>
+      </span>
+      Més
+    </a>
+  </nav>
+
+  <!-- ============ PRICE EDITOR ============ -->
+  <sc-if value="{{isEdit}}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" style="z-index:5">
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="edit-title" style="padding:10px 16px 26px 16px">
+        <span class="grab" aria-hidden="true"></span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <span id="edit-title" style="font-family:var(--font-display);font-size:26px;font-weight:700;line-height:30px">{{edit.title}}</span>
+          <button class="rnd" style="width:44px;height:44px" onClick="{{closeEdit}}" aria-label="Tancar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </button>
+        </div>
+        <span style="font-size:15px;font-weight:800;color:var(--text-2)">Ara: {{edit.fromText}}</span>
+        <div class="well">
+          <span style="font-size:13px;font-weight:800;color:var(--text-2)">{{edit.newLabel}}</span>
+          <span class="big" aria-live="polite">{{edit.toText}}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:8px">
+          <sc-for list="{{edit.steps}}" as="k" hint-placeholder-count="4">
+            <button class="pill" style="min-height:52px;font-size:17px;padding:0 4px" onClick="{{k.press}}" aria-label="{{k.aria}}">{{k.label}}</button>
+          </sc-for>
+        </div>
+        <button class="btn btn-primary" style="min-height:58px" aria-disabled="{{edit.disabled}}" onClick="{{edit.go}}">Continuar</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- ============ CONFIRM ============ -->
+  <sc-if value="{{isConfirm}}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" style="z-index:6">
+      <div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="cf-title" aria-describedby="cf-detail" style="padding:10px 16px 28px 16px;gap:12px">
+        <span class="grab" aria-hidden="true"></span>
+        <span id="cf-title" style="font-family:var(--font-display);font-size:23px;font-weight:700;line-height:29px">{{confirm.title}}</span>
+        <span id="cf-detail" style="font-size:16px;font-weight:700;line-height:22px;color:var(--text-2)">{{confirm.detail}}</span>
+        <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px;margin-top:6px">
+          <button class="btn btn-soft" style="min-height:56px" onClick="{{cancelConfirm}}">Cancel·lar</button>
+          <button class="btn btn-primary" onClick="{{doConfirm}}">{{confirm.yes}}</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844},"theme":{"editor":"enum","options":["light","dark"],"default":"light"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { screen: 'list', entryId: null, edit: null, confirm: null, flash: '', leftDraft: null, entries: this.startEntries(), catalog: this.startCatalog() };
+  }
+  art() {
+    return {
+      'placeholder': '/_blob/9565f28e0317af16b59af2365c58f7da',
+      'product-aigua': '/_blob/225d542cfb84472ce696253f33963c3b',
+      'product-refresc': '/_blob/91edaec99909ea425b6277a2541c6f8a',
+      'product-cervesa': '/_blob/96b5f72f42ca8222ade8833a04b2ea6f',
+      'product-clara': '/_blob/b3815302a9c48254044d984d9cac2bdf',
+      'product-free-damm': '/_blob/e6eb4ec4af3b04e3fd71f65cd5e7534e',
+      'product-vi-blanc': '/_blob/98a5e5101a8abdfbddb7f01b2d43678f',
+      'product-combinat': '/_blob/f79782cf602d83b3e2cb3692f4954834',
+      'product-xarrup': '/_blob/560cba3ded939f81b3c300b1fbee5c68',
+      'product-patates-xips': '/_blob/064e61e5854f3612e2533fb48be12430',
+      'product-fruits-secs': '/_blob/dd1910f4be0a6e9ff0dbc70b37d3d8d8',
+      'product-crispetes': '/_blob/fae9b6e60615c60053d5ccfcd9103766',
+      'product-tall-de-pizza': '/_blob/57f9e2dc11af5756ca20e96a8d4ea043',
+      'product-cartro-normal': '/_blob/27854a16fa9362c0866cb61a78aa1615',
+      'product-cartro-especial': '/_blob/d33cd48d8f8801243658d9623c5c7d0b',
+      'variant-refresc-coca-cola': '/_blob/a62b65b0bfc17e5a06b2dee56dd2a0ff',
+      'variant-refresc-coca-cola-zero': '/_blob/187d0abe6f31f334b63e33527d8f0f35',
+      'variant-refresc-fanta-taronja': '/_blob/b1a3bd0a9dd9d29a758c27f6e38d7352',
+      'variant-refresc-fanta-llimona': '/_blob/c2b580589e5ff6c62eb29420680be61f',
+      'variant-refresc-nestea': '/_blob/1a8851820b0397aac91f7b5a5d68f3ae',
+      'variant-refresc-aquarius': '/_blob/bbe61c63431e44db8b41244b705cf8f4',
+      'variant-pizza-pernil-i-formatge': '/_blob/fb89c8cb917d63a5f6a9d62bb365f6f5',
+      'variant-pizza-formatges': '/_blob/53150a0d1eac94285ea3b88f6e9861a4',
+      'option-combinat-coca-cola': '/_blob/67255dc112d22348c199fd393c99d653',
+      'option-combinat-tonica': '/_blob/1537769b329cd7678a554c2e2f1e0b2c',
+      'option-combinat-llimona': '/_blob/9aabfa1d15ee769442aa8f08b6f8d1a6',
+      'option-combinat-red-bull': '/_blob/e06edea7b64a0f5d1e3b15fa2c04124f',
+      'combination-combinat-gin-tonica': '/_blob/d65921a46f8dfffa96c5b4bb7775a733'
+    };
+  }
+  pic(key) {
+    const a = this.art();
+    return (key && a[key]) || a.placeholder;
+  }
+  startEntries() {
+    const A = ' · des de 27/11 · Arnau';
+    const one = (p) => [{ label: '', price: p, art: '' }];
+    const many = (labels, p, arts) => labels.map((label, i) => ({ label: label, price: p, art: arts ? arts[i] : '' }));
+    const list = [
+      { id: 'aigua', cat: 'begudes', tone: 'drink', art: 'product-aigua', name: 'Aigua', prices: one(150), history: ['1,50 €' + A] },
+      { id: 'refresc', cat: 'begudes', tone: 'drink', art: 'product-refresc', name: 'Refresc', prices: many(['Coca-Cola', 'Coca-Cola Zero', 'Fanta taronja', 'Fanta llimona', 'Nestea', 'Aquarius'], 200, ['variant-refresc-coca-cola', 'variant-refresc-coca-cola-zero', 'variant-refresc-fanta-taronja', 'variant-refresc-fanta-llimona', 'variant-refresc-nestea', 'variant-refresc-aquarius']), history: ['Tots 2,00 €' + A] },
+      { id: 'cervesa', cat: 'begudes', tone: 'beer', art: 'product-cervesa', name: 'Cervesa', alcohol: true, prices: one(250), history: ['2,50 € · des de 17:02 · Júlia', '2,00 €' + A] },
+      { id: 'clara', cat: 'begudes', tone: 'beer', art: 'product-clara', name: 'Clara', alcohol: true, prices: one(200), history: ['2,00 €' + A] },
+      { id: 'free', cat: 'begudes', tone: 'beer', art: 'product-free-damm', name: 'Free Damm', prices: one(250), history: ['2,50 €' + A] },
+      { id: 'vi', cat: 'begudes', tone: 'beer', art: 'product-vi-blanc', name: 'Vi blanc', alcohol: true, prices: one(300), history: ['3,00 €' + A] },
+      { id: 'combinat', cat: 'combinats', tone: 'mix', art: 'product-combinat', name: 'Combinat', alcohol: true, prices: many(['Gin', 'Rom', 'Vodka', 'Whisky'], 500), group: { name: 'Amb què?', options: [{ label: 'Coca-Cola', delta: 0, out: false, art: 'option-combinat-coca-cola' }, { label: 'Tònica', delta: 0, out: false, art: 'option-combinat-tonica' }, { label: 'Llimona', delta: 0, out: false, art: 'option-combinat-llimona' }, { label: 'Red Bull', delta: 100, out: false, masc: true, art: 'option-combinat-red-bull' }] }, combos: [{ label: 'Gin + Tònica', variant: 'Gin', option: 'Tònica', art: 'combination-combinat-gin-tonica' }], history: ['Red Bull +1,00 €' + A, 'Tots 5,00 €' + A] },
+      { id: 'xarrup', cat: 'combinats', tone: 'mix', art: 'product-xarrup', name: 'Xarrup', alcohol: true, prices: one(200), history: ['2,00 €' + A] },
+      { id: 'xips', cat: 'menjar', tone: 'food', art: 'product-patates-xips', name: 'Patates xips', prices: one(150), history: ['1,50 €' + A] },
+      { id: 'fruits', cat: 'menjar', tone: 'food', art: 'product-fruits-secs', name: 'Fruits secs', prices: one(100), history: ['1,00 €' + A] },
+      { id: 'crispetes', cat: 'menjar', tone: 'food', art: 'product-crispetes', name: 'Crispetes', avail: 'soldOut', prices: one(100), history: ['1,00 €' + A] },
+      { id: 'pizza', cat: 'menjar', tone: 'food', art: 'product-tall-de-pizza', name: 'Tall de pizza', avail: 'limited', left: 8, prices: many(['Pernil i formatge', 'Formatges'], 300, ['variant-pizza-pernil-i-formatge', 'variant-pizza-formatges']), history: ['Tots 3,00 €' + A] },
+      { id: 'normal', cat: 'cartrons', tone: 'card', art: 'product-cartro-normal', name: 'Cartró normal', quina: 'Quina 3', prices: one(1200), history: ['12,00 € · des de 21:30 · la Quina (Quina 3)', '10,00 € · des de 20:55 · la Quina (Quina 2)'] },
+      { id: 'especial', cat: 'cartrons', tone: 'card', art: 'product-cartro-especial', name: 'Cartró especial', prices: one(500), history: ['5,00 €' + A] }
+    ];
+    return list.map((e) => this.fill(e));
+  }
+  startCatalog() {
+    return [
+      { id: 'cafe', cat: 'begudes', tone: 'drink', name: 'Cafè', price: 120 },
+      { id: 'aiguagas', cat: 'begudes', tone: 'drink', name: 'Aigua amb gas', price: 180 },
+      { id: 'cava', cat: 'begudes', tone: 'beer', name: 'Cava', price: 300, alcohol: true },
+      { id: 'entrepa', cat: 'menjar', tone: 'food', name: 'Entrepà de fuet', price: 350 },
+      { id: 'gelat', cat: 'menjar', tone: 'food', name: 'Gelat', price: 200 }
+    ];
+  }
+  fill(e) {
+    return Object.assign({ avail: 'available', left: 0, visible: true, station: 'Barra', alcohol: false, group: null, combos: [], quina: '', manual: false, tone: 'drink', art: '' }, e);
+  }
+  eur(c) {
+    const v = Math.round(Math.abs(c));
+    const whole = String(Math.floor(v / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const cents = String(v % 100);
+    return (c < 0 ? '−' : '') + whole + ',' + (cents.length < 2 ? '0' + cents : cents) + ' €';
+  }
+  priceLabel(e) {
+    const ps = e.prices.map((p) => p.price);
+    const min = Math.min.apply(null, ps);
+    const same = ps.every((p) => p === min);
+    return same ? this.eur(min) : 'des de ' + this.eur(min);
+  }
+  availInfo(e) {
+    if (e.avail === 'soldOut') return { label: 'Esgotat', ink: true, color: '' };
+    if (e.avail === 'limited') return { label: 'Limitat', ink: false, color: 'var(--warn-text)' };
+    return { label: 'Disponible', ink: false, color: 'var(--ok-text)' };
+  }
+  outWord(o) { return o.masc ? 'esgotat' : 'esgotada'; }
+  notes(e) {
+    const n = [];
+    if (e.group) e.group.options.forEach((o) => { if (o.out) n.push(o.label + ' ' + this.outWord(o)); });
+    if (e.quina && !e.manual) n.push('Preu de la Quina');
+    if (e.quina && e.manual) n.push('Preu posat a mà');
+    if (!e.visible) n.push('Amagat als clients');
+    return n;
+  }
+  stickers(e, a, notes) {
+    const list = [{ label: a.label, ink: a.ink, color: a.color }];
+    if (e.avail === 'limited') list.push({ label: 'Queden ' + e.left, ink: false, color: 'var(--warn-text)' });
+    if (e.alcohol) list.push({ label: '+18', ink: false, color: 'var(--bad-text)' });
+    notes.forEach((n) => list.push({ label: n, ink: false, color: 'var(--info-text)' }));
+    return list.map((t, i) => ({
+      label: t.label, ink: t.ink, light: !t.ink,
+      style: (t.ink ? '' : 'color:' + t.color + ';') + 'transform:rotate(' + (i % 2 ? '3' : '-4') + 'deg)'
+    }));
+  }
+  sw(on) {
+    return { word: on ? 'Sí' : 'No', checked: on ? 'true' : 'false' };
+  }
+  changed(id, fn) {
+    return this.state.entries.map((x) => {
+      if (x.id !== id) return x;
+      const c = JSON.parse(JSON.stringify(x));
+      fn(c);
+      return c;
+    });
+  }
+  ask(title, detail, yes, apply) {
+    this.setState({ confirm: { title: title, detail: detail, yes: yes, apply: apply } });
+  }
+  askAvail(e, id) {
+    if (e.avail === id) return;
+    const n = e.left > 0 ? e.left : 20;
+    const texts = {
+      available: ['Posar ' + e.name + ' a «Disponible»?', 'Es podrà tornar a demanar sense límit.'],
+      soldOut: ['Posar ' + e.name + ' a «Esgotat»?', 'Ningú no el podrà demanar fins que el tornis a obrir.'],
+      limited: ['Posar ' + e.name + ' a «Limitat» amb ' + n + ' unitats?', 'Cada comanda en descompta. Quan arribi a 0 es posarà esgotat sol.']
+    };
+    this.ask(texts[id][0], texts[id][1], 'Sí, canviar', () => {
+      const entries = this.changed(e.id, (c) => { c.avail = id; if (id === 'limited') c.left = n; });
+      this.setState({ entries: entries, confirm: null, leftDraft: null, flash: 'Disponibilitat desada' });
+    });
+  }
+  askLeft(e, d) {
+    this.ask('Deixar ' + e.name + ' amb ' + d + ' unitats?', 'Ara en queden ' + e.left + '. Quan arribi a 0 es posarà esgotat sol.', 'Sí, desar', () => {
+      const entries = this.changed(e.id, (c) => { c.left = d; if (d === 0) c.avail = 'soldOut'; });
+      this.setState({ entries: entries, confirm: null, leftDraft: null, flash: 'Estoc desat: queden ' + d });
+    });
+  }
+  askOptionOut(e, i) {
+    const o = e.group.options[i];
+    const title = o.out ? 'Tornar a oferir ' + o.label + '?' : 'Marcar ' + o.label + ' com a ' + this.outWord(o) + '?';
+    const detail = o.out ? 'Es podrà tornar a triar amb el ' + e.name + '.' : "No es podrà triar amb el " + e.name + ". La resta d'opcions no canvien.";
+    this.ask(title, detail, 'Sí, canviar', () => {
+      const entries = this.changed(e.id, (c) => { c.group.options[i].out = !o.out; });
+      this.setState({ entries: entries, confirm: null, flash: o.out ? o.label + ' torna a estar disponible' : o.label + ' ' + this.outWord(o) });
+    });
+  }
+  askVisible(e) {
+    const title = e.visible ? 'Amagar ' + e.name + ' als clients?' : 'Mostrar ' + e.name + ' als clients?';
+    const detail = e.visible ? 'Els membres el podran continuar venent.' : 'El podran demanar des del mòbil.';
+    this.ask(title, detail, 'Sí, canviar', () => {
+      const entries = this.changed(e.id, (c) => { c.visible = !e.visible; });
+      this.setState({ entries: entries, confirm: null, flash: e.visible ? 'Amagat als clients' : 'Visible per als clients' });
+    });
+  }
+  openEdit(e, kind, i, override) {
+    const from = kind === 'option' ? e.group.options[i].delta : e.prices[i].price;
+    this.setState({ edit: { entryId: e.id, kind: kind, index: i, from: from, to: from, override: !!override }, flash: '' });
+  }
+  askPrice() {
+    const ed = this.state.edit;
+    const e = this.state.entries.find((x) => x.id === ed.entryId);
+    const isOpt = ed.kind === 'option';
+    const label = isOpt ? e.group.options[ed.index].label : e.prices[ed.index].label;
+    const fmt = (c) => (isOpt ? '+' : '') + this.eur(c);
+    let title;
+    if (isOpt) title = 'Canviar el suplement de ' + label + ' de ' + fmt(ed.from) + ' a ' + fmt(ed.to) + '?';
+    else if (ed.override) title = 'Canviar a mà el preu de ' + e.name + ' de ' + fmt(ed.from) + ' a ' + fmt(ed.to) + '?';
+    else title = 'Canviar el preu de ' + e.name + (label ? ' · ' + label : '') + ' de ' + fmt(ed.from) + ' a ' + fmt(ed.to) + '?';
+    const line = (label ? label + ' ' : '') + fmt(ed.to) + ' · des de 21:48 · Júlia' + (ed.override ? ' (a mà)' : '');
+    this.setState({ edit: null });
+    this.ask(title, 'Les comandes ja fetes mantenen el preu.', 'Sí, canviar', () => {
+      const entries = this.changed(e.id, (c) => {
+        if (isOpt) c.group.options[ed.index].delta = ed.to; else c.prices[ed.index].price = ed.to;
+        if (ed.override) c.manual = true;
+        c.history.unshift(line);
+      });
+      this.setState({ entries: entries, confirm: null, flash: 'Preu canviat: ' + (label ? label + ' ' : '') + fmt(ed.to) });
+    });
+  }
+  askAdd(p) {
+    this.ask('Afegir ' + p.name + ' al menú a ' + this.eur(p.price) + '?', 'Anirà a la Barra i el veuran els clients. El preu el pots canviar quan vulguis.', 'Sí, afegir', () => {
+      const entry = this.fill({ id: p.id, cat: p.cat, tone: p.tone, art: p.art || '', name: p.name, alcohol: !!p.alcohol, prices: [{ label: '', price: p.price, art: '' }], history: [this.eur(p.price) + ' · des de 21:48 · Júlia'] });
+      const entries = this.state.entries.concat([entry]);
+      const catalog = this.state.catalog.filter((x) => x.id !== p.id);
+      this.setState({ entries: entries, catalog: catalog, confirm: null, screen: 'entry', entryId: p.id, leftDraft: null, flash: p.name + ' afegit al menú' });
+    });
+  }
+  renderVals() {
+    const s = this.state;
+    const SEP = 'border-bottom:2px dashed var(--line)';
+    const catDefs = [['begudes', 'Begudes'], ['combinats', 'Combinats'], ['menjar', 'Menjar'], ['cartrons', 'Cartrons']];
+    const catName = {};
+    catDefs.forEach((c) => { catName[c[0]] = c[1]; });
+    const toneBg = (e) => 'background:var(--cat-' + (e.avail === 'soldOut' ? 'off' : e.tone) + ')';
+
+    const rows = [];
+    catDefs.forEach((c) => {
+      const list = s.entries.filter((e) => e.cat === c[0]);
+      if (!list.length) return;
+      rows.push({ isHeader: true, isEntry: false, label: c[1], count: list.length + (list.length === 1 ? ' entrada' : ' entrades') });
+      list.forEach((e) => {
+        const a = this.availInfo(e);
+        const notes = this.notes(e);
+        const price = this.priceLabel(e);
+        const out = e.avail === 'soldOut';
+        rows.push({
+          isHeader: false, isEntry: true,
+          name: e.name, alcohol: e.alcohol,
+          availLabel: a.label,
+          isLimited: e.avail === 'limited', leftLabel: 'Queden ' + e.left,
+          hasNote: notes.length > 0, note: notes.join(' · '),
+          tags: this.stickers(e, a, notes),
+          img: this.pic(e.art),
+          cardStyle: toneBg(e) + (out ? ';box-shadow:none' : ''),
+          artStyle: out ? 'opacity:.5;filter:grayscale(1)' : '',
+          mutedStyle: out ? 'color:var(--text-2)' : '',
+          priceLabel: price,
+          aria: e.name + ', ' + price + ', ' + a.label + (e.avail === 'limited' ? ', queden ' + e.left : '') + (notes.length ? ', ' + notes.join(', ') : ''),
+          open: () => this.setState({ screen: 'entry', entryId: e.id, flash: '', leftDraft: null })
+        });
+      });
+    });
+
+    const e = s.entries.find((x) => x.id === s.entryId);
+    const blankSw = this.sw(false);
+    let ed = { name: '', catLabel: '', alcohol: false, img: this.pic(''), heroStyle: '', isQuina: false, showPrices: true, quinaText: '', override: () => {}, priceRows: [], hasGroup: false, groupName: '', optionRows: [], hasCombos: false, combos: [], history: [], avail: [], isLimited: false, leftDraft: 0, leftMinus: () => {}, leftPlus: () => {}, leftDirty: false, saveLeft: () => {}, saveLeftLabel: '', outToggles: [], station: '', visible: { checked: blankSw.checked, toggle: () => {}, hint: '', word: blankSw.word } };
+    if (e) {
+      const multi = e.prices.length > 1;
+      const isQuina = !!(e.quina && !e.manual);
+      const draft = s.leftDraft === null ? e.left : s.leftDraft;
+      const vis = this.sw(e.visible);
+      const availDefs = [['available', 'Disponible'], ['soldOut', 'Esgotat'], ['limited', 'Limitat']];
+      const combos = (e.combos || []).map((cb, i, all) => {
+        const v = e.prices.find((p) => p.label === cb.variant);
+        const o = e.group ? e.group.options.find((x) => x.label === cb.option) : null;
+        return {
+          label: cb.label,
+          note: 'Es veu quan es trien junts',
+          img: this.pic(cb.art),
+          priceText: this.eur((v ? v.price : 0) + (o ? o.delta : 0)),
+          border: i < all.length - 1 ? SEP : ''
+        };
+      });
+      ed = {
+        name: e.name,
+        catLabel: catName[e.cat],
+        alcohol: e.alcohol,
+        img: this.pic(e.art),
+        heroStyle: toneBg(e),
+        isQuina: isQuina,
+        showPrices: !isQuina,
+        quinaText: this.eur(e.prices[0].price) + ' · ' + e.quina,
+        override: () => this.openEdit(e, 'price', 0, true),
+        priceRows: e.prices.map((p, i) => ({
+          label: multi ? p.label : 'Preu',
+          priceText: this.eur(p.price),
+          hasImg: !!p.art,
+          img: this.pic(p.art),
+          aria: 'Canviar el preu' + (multi ? ' de ' + p.label : ' de ' + e.name),
+          change: () => this.openEdit(e, 'price', i, false),
+          border: i < e.prices.length - 1 ? SEP : ''
+        })),
+        hasGroup: !!e.group,
+        groupName: e.group ? e.group.name : '',
+        optionRows: e.group ? e.group.options.map((o, i) => ({
+          label: o.label,
+          priceText: '+' + this.eur(o.delta),
+          hasImg: !!o.art,
+          img: this.pic(o.art),
+          aria: 'Canviar el suplement de ' + o.label,
+          change: () => this.openEdit(e, 'option', i, false),
+          border: i < e.group.options.length - 1 ? SEP : ''
+        })) : [],
+        hasCombos: combos.length > 0,
+        combos: combos,
+        history: e.history.map((t, i) => ({ text: t, border: i < e.history.length - 1 ? SEP : '' })),
+        avail: availDefs.map((d) => ({
+          label: d[1],
+          checked: e.avail === d[0] ? 'true' : 'false',
+          pick: () => this.askAvail(e, d[0])
+        })),
+        isLimited: e.avail === 'limited',
+        leftDraft: draft,
+        leftMinus: () => this.setState({ leftDraft: Math.max(0, draft - 1) }),
+        leftPlus: () => this.setState({ leftDraft: draft + 1 }),
+        leftDirty: draft !== e.left,
+        saveLeft: () => this.askLeft(e, draft),
+        saveLeftLabel: 'Desar: queden ' + draft,
+        outToggles: e.group ? e.group.options.map((o, i) => {
+          const t = this.sw(o.out);
+          return {
+            label: o.label + ' ' + this.outWord(o), checked: t.checked, word: t.word,
+            hasImg: !!o.art, img: this.pic(o.art), imgStyle: o.out ? 'opacity:.5;filter:grayscale(1)' : '',
+            toggle: () => this.askOptionOut(e, i), border: i < e.group.options.length - 1 ? SEP : ''
+          };
+        }) : [],
+        station: e.station,
+        visible: { checked: vis.checked, word: vis.word, hint: e.visible ? 'El veuen a la seva app' : 'Ara només el veuen els membres', toggle: () => this.askVisible(e) }
+      };
+    }
+
+    let edit = { title: '', fromText: '', toText: '', newLabel: '', steps: [], disabled: 'true', go: () => {} };
+    if (s.edit) {
+      const en = s.entries.find((x) => x.id === s.edit.entryId);
+      const isOpt = s.edit.kind === 'option';
+      const label = isOpt ? en.group.options[s.edit.index].label : en.prices[s.edit.index].label;
+      const fmt = (c) => (isOpt ? '+' : '') + this.eur(c);
+      const same = s.edit.to === s.edit.from;
+      const stepDefs = [[-50, '−0,50'], [-10, '−0,10'], [10, '+0,10'], [50, '+0,50']];
+      edit = {
+        title: isOpt ? 'Suplement de ' + label : (label ? en.name + ' · ' + label : 'Preu de ' + en.name),
+        fromText: fmt(s.edit.from) + (s.edit.override ? ' · posat per la Quina' : ''),
+        toText: fmt(s.edit.to),
+        newLabel: isOpt ? 'Suplement nou' : 'Preu nou',
+        steps: stepDefs.map((d) => ({
+          label: d[1],
+          aria: (d[0] < 0 ? 'Treure ' : 'Afegir ') + this.eur(Math.abs(d[0])),
+          press: () => this.setState({ edit: Object.assign({}, s.edit, { to: Math.max(0, s.edit.to + d[0]) }) })
+        })),
+        disabled: same ? 'true' : 'false',
+        go: () => { if (!same) this.askPrice(); }
+      };
+    }
+
+    const catalog = s.catalog.map((p) => ({
+      name: p.name,
+      alcohol: !!p.alcohol,
+      meta: catName[p.cat] + ' · ' + this.eur(p.price),
+      img: this.pic(p.art),
+      cardStyle: 'background:var(--cat-' + p.tone + ')',
+      aria: 'Afegir ' + p.name + ' al menú',
+      add: () => this.askAdd(p)
+    }));
+
+    const c = s.confirm;
+    return {
+      theme: 'dark',
+      title: 'Menú',
+      isList: s.screen === 'list',
+      isEntry: s.screen === 'entry' && !!e,
+      isCatalog: s.screen === 'catalog',
+      isEdit: !!s.edit,
+      isConfirm: !!c,
+      hasFlash: !!s.flash,
+      flash: s.flash,
+      rows: rows,
+      ed: ed,
+      edit: edit,
+      catalog: catalog,
+      catalogEmpty: catalog.length === 0,
+      confirm: { title: c ? c.title : '', detail: c ? c.detail : '', yes: c ? c.yes : '' },
+      doConfirm: () => { if (this.state.confirm) this.state.confirm.apply(); },
+      cancelConfirm: () => this.setState({ confirm: null }),
+      closeEdit: () => this.setState({ edit: null }),
+      toList: () => this.setState({ screen: 'list', entryId: null, flash: '', leftDraft: null }),
+      toCatalog: () => this.setState({ screen: 'catalog', flash: '' })
+    };
+  }
+}
+</script>
+</body>
+</html>

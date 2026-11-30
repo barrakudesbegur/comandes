@@ -1,0 +1,1132 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Barra · fosc</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+/* comandes · "Pastel" look. Light and dark theme tokens.
+   Every colour in the apps comes from these variables; never hard-code one.
+   Usage: <div class="th" data-theme="light|dark"> … </div> */
+.th {
+  /* grounds and surfaces */
+  --bg: #f4efff;            /* page ground (lilac) */
+  --surface: #ffffff;       /* chips, sheets, tab bar, inputs */
+  --surface-2: #efe9fb;     /* wells, pressed, secondary buttons */
+  --line: #e2daf5;          /* hairlines, dashed separators */
+  /* text */
+  --text: #2a2140;          /* 14.6:1 on --bg */
+  --text-2: #5c566d;        /* secondary, 6.6:1 on --bg */
+  --text-3: #6b6385;        /* tertiary labels, tab labels, 5.3:1 on --surface */
+  /* brand */
+  --primary: #5b3fd6;       /* grape: main actions, active chip, the "+" */
+  --on-primary: #ffffff;    /* 6.7:1 */
+  --primary-soft: #e9e0ff;  /* selected rows, soft buttons */
+  --focus: #5b3fd6;
+  --count: #c4306a;         /* tab and list badges */
+  --on-count: #ffffff;
+  /* status (pill background / text) */
+  --ok-bg: #d6f5e6;   --ok-text: #1d6b47;     --ok-strong: #1d7a4f;   --on-ok-strong: #ffffff;
+  --warn-bg: #fff1bf; --warn-text: #a14a00;
+  --bad-bg: #ffdcec;  --bad-text: #b3261e;
+  --info-bg: #e6dcff; --info-text: #5b3fd6;
+  --age-ok: #d6f5e6;  --age-warn: #ffc531;    --age-late: #b3261e;    --on-age-late: #ffffff;
+  /* product category cards */
+  --cat-drink: #d6f5e6;     /* mint: refrescs, aigua */
+  --cat-beer: #fff1bf;      /* butter: cervesa, clara, vi */
+  --cat-mix: #e6dcff;       /* lilac: combinats, xarrups */
+  --cat-food: #ffe0cf;      /* peach: menjar */
+  --cat-card: #ffdcec;      /* rose: cartrons, fitxes */
+  --cat-off: #ecebef;       /* sold out / unavailable */
+  /* badges ("stickers") on cards */
+  --tag-bg: #ffffff;
+  /* depth */
+  --shadow: 0 6px 18px rgb(91 63 214 / .12);
+  --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
+  --sticker-shadow: drop-shadow(0 3px 5px rgb(42 33 64 / .16));
+  --icon-filter: none;      /* category icons are dark strokes */
+  /* type */
+  --font-display: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
+  --font-body: Nunito, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+.th[data-theme="dark"] {
+  --bg: #18171c;            /* neutral near-black, not purple */
+  --surface: #24232a;
+  --surface-2: #2e2d35;
+  --line: #3a3842;
+  --text: #f2f0f6;
+  --text-2: #bdb9c6;
+  --text-3: #b8b5c2;
+  --primary: #9b86ff;
+  --on-primary: #18171c;    /* 6.6:1 */
+  --primary-soft: #2c2450;
+  --focus: #c9bbff;
+  --count: #ff6fa8;
+  --on-count: #18171c;
+  --ok-bg: #1d3a30;   --ok-text: #8ee6b8;     --ok-strong: #45c785;   --on-ok-strong: #18171c;
+  --warn-bg: #3a3218; --warn-text: #ffd36b;
+  --bad-bg: #3d1f30;  --bad-text: #ff9bbf;
+  --info-bg: #2c2450; --info-text: #c9bbff;
+  --age-ok: #1d3a30;  --age-warn: #ffc531;    --age-late: #ff8a80;    --on-age-late: #18171c;
+  --cat-drink: #1d3a30;
+  --cat-beer: #3a3218;
+  --cat-mix: #2c2450;
+  --cat-food: #40281f;
+  --cat-card: #3d1f30;
+  --cat-off: #26242e;
+  --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --shadow: 0 6px 18px rgb(0 0 0 / .45);
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
+  --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));
+  --icon-filter: brightness(0) invert(1);  /* category icons turn white */
+}
+
+/* ---------- component layer (colours only from the tokens above) ---------- */
+body{margin:0}
+/* Inks for text that sits on a light sticker (--tag-bg) or on --age-warn, which stay light in both themes. */
+.th{--bubble:var(--primary-soft);--ink-tag:var(--text);--ink-bad:var(--bad-text);--ink-info:var(--info-text);--ink-warn:var(--warn-text);--on-age-warn:var(--text);--scrim:color-mix(in srgb, var(--bg) 72%, transparent);font-size:16px;font-weight:600;line-height:1.3}
+.th[data-theme="dark"]{--bubble:var(--surface);--ink-tag:var(--bg);--ink-bad:var(--bad-bg);--ink-info:var(--info-bg);--ink-warn:var(--warn-bg);--on-age-warn:var(--bg)}
+:where(.th) *,:where(.th) *::before,:where(.th) *::after{box-sizing:border-box}
+:where(.th) button{font:inherit;color:inherit;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-appearance:none;appearance:none;text-align:left}
+:where(.th) :where(h1,h2,h3,p){margin:0;font-size:inherit;font-weight:inherit;line-height:inherit}
+.th button:focus-visible,.th a:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.disp{font-family:var(--font-display)}
+.x{font-family:var(--font-body)}
+.muted{color:var(--text-2)}
+.bub{position:absolute;display:block;border-radius:50%;pointer-events:none}
+.sticker{display:block;filter:var(--sticker-shadow)}
+
+/* buttons */
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:56px;padding:0 24px;border-radius:999px;font-family:var(--font-body);font-weight:800;font-size:17px;line-height:1.1;text-decoration:none;white-space:nowrap;text-align:center}
+.pill-primary{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.pill-soft{background:var(--surface-2);color:var(--text)}
+.pill-tint{background:var(--primary-soft);color:var(--primary)}
+.pill-ok{background:var(--ok-strong);color:var(--on-ok-strong);box-shadow:var(--shadow-sm)}
+.pill:active,.chip:active,.tile:active,.pcard:active,.pm:active{transform:translateY(1px) scale(.985)}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 18px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-weight:800;font-size:16px;line-height:1.1;white-space:nowrap}
+.chip-soft{background:var(--surface-2);box-shadow:none}
+.chip[aria-pressed="true"]{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.iconbtn{width:48px;height:48px;flex:none;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--surface-2);color:var(--text)}
+
+/* badges */
+.tag{display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;font-weight:800;font-size:13px;line-height:17px;white-space:nowrap}
+.t-ok{background:var(--ok-bg);color:var(--ok-text)}
+.t-bad{background:var(--bad-bg);color:var(--bad-text)}
+.t-warn{background:var(--warn-bg);color:var(--warn-text)}
+.t-info{background:var(--info-bg);color:var(--info-text)}
+.stk{background:var(--tag-bg);color:var(--ink-tag);box-shadow:var(--shadow-sm);font-size:12px;line-height:15px;padding:4px 10px}
+.ink-bad{color:var(--ink-bad)}
+.ink-info{color:var(--ink-info)}
+.ink-warn{color:var(--ink-warn)}
+.kind{color:var(--text)}
+[data-kind="pickup"]{background:var(--cat-drink)}
+[data-kind="table"]{background:var(--cat-beer)}
+[data-kind="place"]{background:var(--cat-mix)}
+[data-kind="now"]{background:var(--cat-food)}
+
+/* header */
+.hdr{position:relative;z-index:1;height:84px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 22px}
+.hdr-l,.hdr-r{display:flex;align-items:center;gap:10px}
+.hdr-l{gap:20px}
+.eyebrow{font-size:13px;font-weight:700;line-height:18px;color:var(--text-2)}
+.station{font-family:var(--font-display);font-size:34px;font-weight:800;line-height:38px;letter-spacing:-.01em}
+.chip-actor{min-height:52px;padding:0 16px 0 6px;font-size:17px}
+.switch{min-height:52px;padding:0 8px 0 16px;gap:10px;font-size:15px}
+.switch-track{width:50px;height:32px;border-radius:999px;background:var(--ok-strong);display:flex;align-items:center;justify-content:flex-end;padding:0 4px}
+.switch-knob{width:24px;height:24px;border-radius:50%;background:var(--surface);box-shadow:var(--shadow-sm)}
+.conn{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px 0 12px;border-radius:999px;background:var(--ok-bg);color:var(--ok-text);font-weight:800;font-size:14px}
+.conn-dot{width:10px;height:10px;border-radius:50%;background:var(--ok-strong);box-shadow:0 0 0 3px var(--surface)}
+
+/* queue */
+.body{flex:1;min-height:0;display:flex;position:relative;z-index:1}
+.queue{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.q-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 18px 12px 22px}
+.h2{font-family:var(--font-display);font-size:28px;font-weight:700;line-height:32px}
+.q-sub{font-size:15px;font-weight:700;color:var(--text-2)}
+.sim{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px;border-radius:999px;border:2px dashed var(--text-3);color:var(--text-2);font-weight:800;font-size:14px}
+.q-scroll{flex:1;overflow-y:auto;padding:4px 18px 100px 22px}
+.cols{display:flex;gap:14px;align-items:flex-start}
+.col{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px}
+.empty{padding:28px;border-radius:26px;background:var(--surface);box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;margin-bottom:14px}
+.empty-art{display:flex;gap:4px;align-items:flex-end}
+
+/* ticket */
+.card{background:var(--surface);border-radius:26px;box-shadow:var(--shadow)}
+.tk{display:flex;flex-direction:column;gap:10px;padding:14px 16px 16px 16px}
+.tk[data-new="true"]{outline:3px solid var(--primary);outline-offset:3px}
+.tk[data-done="true"]{box-shadow:0 0 0 3px var(--ok-strong),var(--shadow)}
+.tk-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.tk-id{display:flex;align-items:center;gap:8px}
+.tk-num{font-family:var(--font-display);font-weight:800;font-size:52px;line-height:.9;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.new-tag{background:var(--primary);color:var(--on-primary);transform:rotate(-4deg);box-shadow:var(--shadow-sm)}
+.age{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 12px 6px 10px;font-weight:800;font-size:16px;line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.age[data-age="ok"]{background:var(--age-ok);color:var(--ok-text)}
+.age[data-age="warn"]{background:var(--age-warn);color:var(--on-age-warn)}
+.age[data-age="late"]{background:var(--age-late);color:var(--on-age-late)}
+.tk-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tk-meta .kind{font-size:14px;padding:5px 12px 5px 10px}
+.cust{font-size:16px;font-weight:800}
+.lines{display:flex;flex-direction:column;border-top:2px dashed var(--line)}
+.ln{display:flex;align-items:flex-start;gap:10px;width:100%;min-height:52px;padding:8px 4px;border-bottom:2px dashed var(--line);color:var(--text)}
+.ln:active{background:var(--surface-2)}
+.ln-art{position:relative;width:36px;height:36px;flex:none}
+.ln-art img{width:36px;height:36px}
+.ln[aria-pressed="true"] .ln-art img{opacity:.4;filter:grayscale(1)}
+.ln-check{position:absolute;right:-5px;bottom:-5px;width:22px;height:22px;border-radius:50%;background:var(--ok-strong);color:var(--on-ok-strong);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--surface)}
+.ln-body{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding-top:4px}
+.ln-main{font-weight:800;font-size:17px;line-height:1.25}
+.ln-qty{font-family:var(--font-display);font-weight:700;font-size:20px}
+.ln-x{font-family:var(--font-body);font-weight:800;font-size:16px;margin-left:1px}
+.ln-detail{font-size:14px;font-weight:700;color:var(--text-2)}
+.ln[aria-pressed="true"] .ln-txt{text-decoration:line-through;text-decoration-thickness:2px;color:var(--text-3)}
+.tk-foot{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pay{font-size:14px;padding:5px 12px 5px 9px}
+.pay[data-paid="true"]{background:var(--ok-bg);color:var(--ok-text)}
+.pay[data-paid="false"]{background:var(--bad-bg);color:var(--bad-text)}
+.also{background:var(--surface-2);color:var(--text-2)}
+.llest{width:100%;min-height:60px;font-size:21px}
+
+/* toast */
+.toast{position:absolute;left:22px;bottom:20px;z-index:10;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 10px;border-radius:999px;background:var(--text);color:var(--bg);box-shadow:var(--shadow);font-weight:800;font-size:18px;white-space:nowrap}
+.toast-ic{width:40px;height:40px;border-radius:50%;background:var(--ok-bg);color:var(--ok-text);display:flex;align-items:center;justify-content:center;flex:none}
+.toast .pill{min-height:48px;padding:0 18px;font-size:16px}
+
+/* sidebar */
+.side{width:322px;flex:none;margin:0 18px 18px 0;background:var(--surface);border-radius:26px;box-shadow:var(--shadow);overflow-y:auto;padding:18px 18px 20px 18px;display:flex;flex-direction:column;gap:22px}
+.sec{display:flex;flex-direction:column;gap:6px}
+.sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.h3{font-family:var(--font-display);font-size:24px;font-weight:700;line-height:28px}
+.sm{font-size:13px;font-weight:700}
+.list{display:flex;flex-direction:column}
+.cnt{display:flex;align-items:center;gap:10px;min-height:42px;padding:3px 0;border-bottom:2px dashed var(--line)}
+.cnt img{width:28px;height:28px;flex:none}
+.cnt-label{flex:1;min-width:0;font-size:16px;font-weight:800}
+.cnt-n{display:flex;align-items:baseline;gap:2px}
+.cnt-n .x{font-weight:800;font-size:17px;color:var(--text-2)}
+.cnt-n .disp{font-weight:700;font-size:24px;font-variant-numeric:tabular-nums}
+.empty-note{font-size:15px;font-weight:700;color:var(--text-2);padding:6px 0}
+.shelf{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:2px dashed var(--line)}
+.shelf-num{width:54px;height:54px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-weight:800;font-size:26px;color:var(--text);font-variant-numeric:tabular-nums}
+.shelf-info{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.shelf-title{font-size:15px;font-weight:800;line-height:1.2}
+.collect{min-height:44px;padding:0 14px;font-size:15px}
+.shelf .tag{font-size:12px;padding:4px 10px}
+[data-st="taken"]{background:var(--info-bg);color:var(--info-text)}
+[data-st="wait"]{background:var(--warn-bg);color:var(--warn-text)}
+
+/* dialogs */
+.scrim{position:absolute;inset:0;z-index:30;background:var(--scrim);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);cursor:default}
+.dlg{position:absolute;z-index:31;padding:22px;display:flex;flex-direction:column;gap:16px;border-radius:28px}
+.dlg-h{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.tiles4{display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:12px}
+.tile{min-height:116px;padding:12px 6px;border-radius:22px;background:var(--surface-2);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.tile[aria-pressed="true"]{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.tile-name{font-family:var(--font-display);font-size:19px;font-weight:700;line-height:1}
+.dlg-note{font-size:14px;font-weight:700;color:var(--text-2)}
+.lock-ic{width:48px;height:48px;flex:none;border-radius:50%;background:var(--warn-bg);color:var(--warn-text);display:flex;align-items:center;justify-content:center}
+
+/* counter sale */
+.sale-wrap{position:absolute;inset:0;z-index:40;background:var(--scrim);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center}
+.sale{width:1130px;height:770px;border-radius:30px;background:var(--bg);box-shadow:var(--shadow),0 0 0 2px var(--line);display:flex;overflow:hidden}
+.menu{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;padding:18px 20px 18px 22px}
+.menu-h{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.title-xl{font-family:var(--font-display);font-size:34px;font-weight:800;line-height:38px;letter-spacing:-.01em}
+.pgrid{display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:12px}
+.pcard{position:relative;height:124px;border-radius:26px;box-shadow:var(--shadow);padding:0 14px 11px 14px;display:flex;flex-direction:column;justify-content:flex-end;color:var(--text);text-align:left}
+.pcard[data-cat="drink"]{background:var(--cat-drink)}
+.pcard[data-cat="beer"]{background:var(--cat-beer)}
+.pcard[data-cat="mix"]{background:var(--cat-mix)}
+.pcard[data-cat="food"]{background:var(--cat-food)}
+.pcard[data-cat="card"]{background:var(--cat-card)}
+.pcard[data-sel="true"]{outline:3px solid var(--primary);outline-offset:3px}
+.pcard-tags{position:absolute;top:11px;left:11px;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.r1{transform:rotate(-4deg)}
+.r2{transform:rotate(3deg)}
+.r3{transform:rotate(-2deg)}
+.pcard-art{position:absolute;top:7px;right:8px;width:80px;height:80px}
+.pcard-name{position:relative;font-family:var(--font-display);font-size:18px;font-weight:600;line-height:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard-price{position:relative;font-family:var(--font-display);font-size:20px;font-weight:700;line-height:24px;white-space:nowrap}
+.pick{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.pick-h{display:flex;align-items:center;gap:12px}
+.pick-h img{width:52px;height:52px;flex:none;margin:-6px 0}
+.pick-h .h3{flex:1;min-width:0}
+.pick-h .pill{min-height:52px;padding:0 20px}
+.pick-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pick-lbl{font-weight:800;font-size:15px;min-width:84px}
+.pick-row .chip{min-height:44px;padding:0 16px;font-size:15px}
+.chip-art{width:28px;height:28px;margin-left:-8px}
+.hint{font-size:15px;font-weight:700;color:var(--text-2)}
+.cart{width:392px;flex:none;margin:12px;border-radius:24px;background:var(--surface);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:14px;padding:18px}
+.cart-list{flex:1;min-height:0;overflow-y:auto;background:var(--bg);border-radius:20px;padding:2px 12px}
+.cart-ln{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:2px dashed var(--line)}
+.cart-ln img{width:34px;height:34px;flex:none}
+.cart-ln-t{flex:1;min-width:0;display:flex;flex-direction:column}
+.b{font-weight:800;font-size:16px}
+.tnum{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cart-ln .iconbtn{width:44px;height:44px;background:var(--surface);box-shadow:var(--shadow-sm);font-size:22px;font-weight:800}
+.grp{display:flex;flex-direction:column;gap:8px}
+.grp-lbl{font-weight:800;font-size:15px}
+.grid2{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px}
+.grid2 .chip{justify-content:center;min-height:48px;padding:0 10px;font-size:15px;white-space:normal;text-align:center}
+.pm{min-height:50px;padding:6px 14px;border-radius:18px;background:var(--surface-2);color:var(--text);display:flex;align-items:center;gap:10px;font-weight:800;font-size:15px;line-height:1.15}
+.pm[data-wide="true"]{grid-column:1 / -1;min-height:58px}
+.pm[aria-pressed="true"]{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.pm svg{flex:none}
+.pm-t{display:flex;flex-direction:column;gap:1px}
+.pm-note{font-size:12px;font-weight:700;color:var(--text-2)}
+.pm[aria-pressed="true"] .pm-note{color:var(--on-primary)}
+.charge{min-height:64px;font-size:20px}
+.charge .disp{font-size:28px;font-weight:700}
+.charge[data-off="true"]{background:var(--cat-off);color:var(--text-3);box-shadow:none;pointer-events:none}
+.done{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:0 40px}
+.done-badge{width:124px;height:124px;border-radius:50%;background:var(--ok-strong);color:var(--on-ok-strong);display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow)}
+.done-art{display:flex;gap:2px;align-items:flex-end;min-height:72px}
+.done-art img{width:72px;height:72px}
+.done-title{font-family:var(--font-display);font-size:52px;font-weight:800;line-height:1;letter-spacing:-.01em}
+.done-detail{font-size:20px;font-weight:800}
+.done-next{font-size:17px;font-weight:700;color:var(--text-2)}
+.done .pill{min-width:200px}
+</style>
+</helmet>
+<div class="th" data-theme="{{theme}}" style="width:1194px;height:834px;box-sizing:border-box;display:flex;flex-direction:column;position:relative;overflow:hidden">
+
+  <!-- soft bubbles -->
+  <span class="bub" aria-hidden="true" style="top:-150px;right:-70px;width:300px;height:300px;background:var(--bubble)"></span>
+  <span class="bub" aria-hidden="true" style="top:16px;left:472px;width:14px;height:14px;background:var(--cat-card)"></span>
+  <span class="bub" aria-hidden="true" style="top:58px;left:446px;width:9px;height:9px;background:var(--cat-drink)"></span>
+
+  <!-- ============ HEADER ============ -->
+  <header class="hdr">
+    <div class="hdr-l">
+      <div style="display:flex;flex-direction:column">
+        <span class="eyebrow">Quina Musical 2026 · Oberta</span>
+        <h1 class="station">Barra</h1>
+      </div>
+      <button class="chip chip-actor" onClick="{{openPicker}}" aria-haspopup="dialog" aria-label="{{actorAria}}">
+        <span style="{{actorAvatar}}">{{actorInitial}}</span>
+        <span>Ara: {{actor}}</span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+    </div>
+    <div class="hdr-r">
+      <button class="chip switch" role="switch" aria-checked="true" aria-label="Comandes de clients: obertes. Només responsables, amb PIN." onClick="{{openLock}}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+        <span>Comandes de clients: <span style="font-weight:800">obertes</span></span>
+        <span class="switch-track"><span class="switch-knob"></span></span>
+      </button>
+      <div class="conn"><span class="conn-dot"></span>Connectat</div>
+      <button class="pill pill-primary" style="min-height:52px;padding:0 22px 0 18px;font-size:18px" onClick="{{openSale}}">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+        Venda
+      </button>
+    </div>
+  </header>
+
+  <div class="body">
+
+    <!-- ============ QUEUE ============ -->
+    <main class="queue">
+      <div class="q-head">
+        <div style="display:flex;align-items:baseline;gap:12px">
+          <h2 class="h2">Per fer</h2>
+          <span class="q-sub">{{queueCount}} · les més antigues primer</span>
+        </div>
+        <button class="sim" onClick="{{simulate}}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          Simular nova comanda
+        </button>
+      </div>
+      <div class="q-scroll">
+        <sc-if value="{{queueEmpty}}" hint-placeholder-val="{{ false }}">
+          <div class="empty">
+            <div class="empty-art" aria-hidden="true">
+              <img class="sticker" src="/_blob/96b5f72f42ca8222ade8833a04b2ea6f" alt="" style="width:76px;height:76px;transform:rotate(-8deg)">
+              <img class="sticker" src="/_blob/d65921a46f8dfffa96c5b4bb7775a733" alt="" style="width:92px;height:92px">
+              <img class="sticker" src="/_blob/91edaec99909ea425b6277a2541c6f8a" alt="" style="width:76px;height:76px;transform:rotate(8deg)">
+            </div>
+            <span class="disp" style="font-size:34px;font-weight:800;line-height:1">Tot fet</span>
+            <span style="font-size:16px;font-weight:700;color:var(--text-2)">Les comandes noves sortiran aquí, amb un so.</span>
+          </div>
+        </sc-if>
+        <div class="cols">
+          <sc-for list="{{columns}}" as="col" hint-placeholder-count="3">
+          <div class="col">
+          <sc-for list="{{col.tickets}}" as="t" hint-placeholder-count="2">
+            <article class="card tk" data-new="{{t.newAttr}}" data-done="{{t.doneAttr}}" aria-label="{{t.aria}}">
+              <div class="tk-top">
+                <div class="tk-id">
+                  <span class="tk-num">{{t.big}}</span>
+                  <sc-if value="{{t.isNew}}" hint-placeholder-val="{{ false }}"><span class="tag new-tag">Nova</span></sc-if>
+                </div>
+                <span class="age" data-age="{{t.level}}">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.ageIcon}}"></path></svg>
+                  {{t.ageLabel}}
+                </span>
+              </div>
+              <div class="tk-meta">
+                <span class="tag kind" data-kind="{{t.kindId}}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.kindIcon}}"></path></svg>
+                  {{t.kind}}
+                </span>
+                <sc-if value="{{t.hasCustomer}}" hint-placeholder-val="{{ true }}"><span class="cust">{{t.customer}}</span></sc-if>
+              </div>
+              <div class="lines">
+                <sc-for list="{{t.lines}}" as="l" hint-placeholder-count="3">
+                  <button class="ln" onClick="{{l.toggle}}" aria-pressed="{{l.pressed}}" aria-label="{{l.aria}}">
+                    <span class="ln-art">
+                      <img class="sticker" src="{{l.img}}" alt="">
+                      <sc-if value="{{l.done}}" hint-placeholder-val="{{ false }}"><span class="ln-check"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span></sc-if>
+                    </span>
+                    <span class="ln-body">
+                      <span class="ln-main ln-txt"><span class="ln-qty">{{l.qty}}</span><span class="ln-x">×</span> {{l.name}}</span>
+                      <sc-if value="{{l.hasDetail}}" hint-placeholder-val="{{ true }}"><span class="ln-detail ln-txt">{{l.detail}}</span></sc-if>
+                      <sc-if value="{{l.hasNote}}" hint-placeholder-val="{{ false }}"><span class="tag t-warn">Nota: {{l.note}}</span></sc-if>
+                    </span>
+                  </button>
+                </sc-for>
+              </div>
+              <div class="tk-foot">
+                <span class="tag pay" data-paid="{{t.paidAttr}}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.payIcon}}"></path></svg>
+                  {{t.payLabel}}
+                </span>
+                <sc-if value="{{t.hasAlso}}" hint-placeholder-val="{{ false }}"><span class="tag also">També a {{t.also}}</span></sc-if>
+              </div>
+              <button class="pill pill-ok llest" onClick="{{t.ready}}">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+                Llest
+              </button>
+            </article>
+          </sc-for>
+          </div>
+          </sc-for>
+        </div>
+      </div>
+
+      <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
+        <div class="toast" role="status">
+          <span class="toast-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+          <span>{{toastText}}</span>
+          <button class="pill pill-tint" onClick="{{undo}}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"></path><path d="M4 9h10a6 6 0 0 1 0 12h-3"></path></svg>
+            Desfer
+          </button>
+        </div>
+      </sc-if>
+    </main>
+
+    <!-- ============ SIDEBAR ============ -->
+    <aside class="side">
+      <section class="sec" aria-label="Per preparar">
+        <div class="sec-h">
+          <h2 class="h3">Per preparar</h2>
+          <span class="sm muted">{{unitsLabel}}</span>
+        </div>
+        <div class="list">
+          <sc-for list="{{counts}}" as="c" hint-placeholder-count="8">
+            <div class="cnt">
+              <img class="sticker" src="{{c.img}}" alt="">
+              <span class="cnt-label">{{c.label}}</span>
+              <span class="cnt-n"><span class="x">×</span><span class="disp">{{c.n}}</span></span>
+            </div>
+          </sc-for>
+          <sc-if value="{{countsEmpty}}" hint-placeholder-val="{{ false }}">
+            <span class="empty-note">No queda res per preparar.</span>
+          </sc-if>
+        </div>
+      </section>
+
+      <section class="sec" aria-label="Prestatge">
+        <div class="sec-h">
+          <h2 class="h3">Prestatge</h2>
+          <span class="sm muted">{{shelfCount}}</span>
+        </div>
+        <div class="list">
+          <sc-for list="{{shelf}}" as="x" hint-placeholder-count="4">
+            <div class="shelf">
+              <span class="shelf-num" data-kind="{{x.kindId}}">{{x.num}}</span>
+              <div class="shelf-info">
+                <span class="shelf-title">{{x.title}}</span>
+                <span class="sm muted">{{x.sub}}</span>
+                <sc-if value="{{x.hasUnpaid}}" hint-placeholder-val="{{ false }}"><span class="tag t-bad">{{x.unpaidLabel}}</span></sc-if>
+              </div>
+              <sc-if value="{{x.isPickup}}" hint-placeholder-val="{{ true }}">
+                <button class="pill pill-tint collect" onClick="{{x.collect}}" aria-label="{{x.collectAria}}">Recollida</button>
+              </sc-if>
+              <sc-if value="{{x.isDelivery}}" hint-placeholder-val="{{ false }}">
+                <span class="tag" data-st="{{x.stAttr}}">{{x.status}}</span>
+              </sc-if>
+            </div>
+          </sc-for>
+          <sc-if value="{{shelfEmpty}}" hint-placeholder-val="{{ false }}">
+            <span class="empty-note">El prestatge és buit.</span>
+          </sc-if>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- ============ NAME PICKER ============ -->
+  <sc-if value="{{picker}}" hint-placeholder-val="{{ false }}">
+    <button class="scrim" aria-label="Tancar" onClick="{{closePicker}}"></button>
+    <div class="card dlg" role="dialog" aria-label="Qui fa servir la tauleta?" style="top:88px;left:150px;width:600px">
+      <div class="dlg-h">
+        <h2 class="h2">Qui fa servir la tauleta?</h2>
+        <button class="iconbtn" onClick="{{closePicker}}" aria-label="Tancar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        </button>
+      </div>
+      <div class="tiles4">
+        <sc-for list="{{members}}" as="m" hint-placeholder-count="8">
+          <button class="tile" onClick="{{m.pick}}" aria-pressed="{{m.pressed}}">
+            <span style="{{m.avatar}}">{{m.initial}}</span>
+            <span class="tile-name">{{m.name}}</span>
+          </button>
+        </sc-for>
+      </div>
+      <span class="dlg-note">Les accions quedaran al teu nom. No es verifica: queda marcat a l'historial.</span>
+    </div>
+  </sc-if>
+
+  <!-- ============ LOCKED SWITCH ============ -->
+  <sc-if value="{{lockInfo}}" hint-placeholder-val="{{ false }}">
+    <button class="scrim" aria-label="Tancar" onClick="{{closeLock}}"></button>
+    <div class="card dlg" role="dialog" aria-label="Només responsables" style="top:88px;right:262px;width:400px;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px">
+        <span class="lock-ic">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+        </span>
+        <h2 class="h3">Només responsables</h2>
+      </div>
+      <span style="font-size:16px;font-weight:700;line-height:1.4">Per pausar les comandes de clients cal el PIN de la Júlia o de l'Arnau. Les comandes dels membres continuen entrant.</span>
+      <button class="pill pill-primary" style="align-self:flex-end;min-width:140px" onClick="{{closeLock}}">Entesos</button>
+    </div>
+  </sc-if>
+
+  <!-- ============ COUNTER SALE ============ -->
+  <sc-if value="{{saleOpen}}" hint-placeholder-val="{{ false }}">
+    <div class="sale-wrap">
+      <div class="sale" role="dialog" aria-label="Venda al taulell">
+
+        <sc-if value="{{saleIsOpenForm}}" hint-placeholder-val="{{ true }}">
+          <!-- Menu -->
+          <div class="menu">
+            <div class="menu-h">
+              <div style="display:flex;flex-direction:column">
+                <span class="eyebrow">Barra · al taulell</span>
+                <h2 class="title-xl">Venda</h2>
+              </div>
+              <button class="chip" onClick="{{closeSale}}">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+                Tancar
+              </button>
+            </div>
+            <div class="pgrid">
+              <sc-for list="{{saleEntries}}" as="e" hint-placeholder-count="9">
+                <button class="pcard" data-cat="{{e.cat}}" data-sel="{{e.sel}}" onClick="{{e.tap}}" aria-label="{{e.aria}}">
+                  <span class="pcard-tags">
+                    <sc-if value="{{e.alcohol}}" hint-placeholder-val="{{ false }}"><span class="tag stk ink-bad r1">+18</span></sc-if>
+                    <sc-if value="{{e.hasOptions}}" hint-placeholder-val="{{ false }}"><span class="tag stk ink-info r2">tria</span></sc-if>
+                    <sc-if value="{{e.hasBadge}}" hint-placeholder-val="{{ false }}"><span class="tag stk ink-warn r3">{{e.badge}}</span></sc-if>
+                  </span>
+                  <img class="sticker pcard-art" src="{{e.img}}" alt="">
+                  <span class="pcard-name">{{e.name}}</span>
+                  <span class="pcard-price">{{e.priceLabel}}</span>
+                </button>
+              </sc-for>
+            </div>
+            <sc-if value="{{hasSalePick}}" hint-placeholder-val="{{ false }}">
+              <div class="card pick">
+                <div class="pick-h">
+                  <img class="sticker" src="{{pick.img}}" alt="">
+                  <h3 class="h3">{{pick.name}}</h3>
+                  <button class="pill pill-primary" onClick="{{addPick}}">Afegir · <span class="disp" style="font-size:22px;font-weight:700">{{pick.lineTotal}}</span></button>
+                  <button class="iconbtn" onClick="{{closePick}}" aria-label="Tancar">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+                  </button>
+                </div>
+                <div class="pick-row">
+                  <span class="pick-lbl">Quin?</span>
+                  <sc-for list="{{pick.variants}}" as="v" hint-placeholder-count="4">
+                    <button class="chip chip-soft" onClick="{{v.pick}}" aria-pressed="{{v.pressed}}">
+                      <sc-if value="{{v.hasImg}}" hint-placeholder-val="{{ false }}"><img class="sticker chip-art" src="{{v.img}}" alt=""></sc-if>
+                      {{v.label}}
+                    </button>
+                  </sc-for>
+                </div>
+                <sc-if value="{{pick.hasGroup}}" hint-placeholder-val="{{ false }}">
+                  <div class="pick-row">
+                    <span class="pick-lbl">{{pick.groupName}}</span>
+                    <sc-for list="{{pick.options}}" as="o" hint-placeholder-count="4">
+                      <button class="chip chip-soft" onClick="{{o.pick}}" aria-pressed="{{o.pressed}}">
+                        <sc-if value="{{o.hasImg}}" hint-placeholder-val="{{ false }}"><img class="sticker chip-art" src="{{o.img}}" alt=""></sc-if>
+                        {{o.label}}
+                      </button>
+                    </sc-for>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-if>
+            <sc-if value="{{noSalePick}}" hint-placeholder-val="{{ true }}">
+              <span class="hint">Toca un producte per afegir-lo. Els que diuen «tria» et pregunten quin vols.</span>
+            </sc-if>
+          </div>
+
+          <!-- Cart -->
+          <div class="cart">
+            <div style="display:flex;flex-direction:column;gap:2px">
+              <h2 class="h2">La venda</h2>
+              <span style="font-size:14px;font-weight:700;color:var(--text-2)">Ho cobra {{actorArticle}} · l'efectiu va a la caixa de la Barra</span>
+            </div>
+            <div class="cart-list">
+              <sc-for list="{{saleLines}}" as="l" hint-placeholder-count="3">
+                <div class="cart-ln">
+                  <img class="sticker" src="{{l.img}}" alt="">
+                  <div class="cart-ln-t">
+                    <span class="b">{{l.qty}} × {{l.name}}</span>
+                    <sc-if value="{{l.hasDetail}}" hint-placeholder-val="{{ false }}"><span class="sm muted">{{l.detail}}</span></sc-if>
+                  </div>
+                  <span class="b tnum">{{l.totalLabel}}</span>
+                  <button class="iconbtn" onClick="{{l.minus}}" aria-label="{{l.minusAria}}">−</button>
+                </div>
+              </sc-for>
+              <sc-if value="{{saleEmpty}}" hint-placeholder-val="{{ false }}">
+                <div style="padding:18px 2px;font-size:15px;font-weight:700;color:var(--text-2)">Encara no hi ha res.</div>
+              </sc-if>
+            </div>
+            <div class="grp">
+              <span class="grp-lbl">Lliurament</span>
+              <div class="grid2">
+                <sc-for list="{{saleHandovers}}" as="h" hint-placeholder-count="2">
+                  <button class="chip chip-soft" onClick="{{h.pick}}" aria-pressed="{{h.pressed}}">{{h.label}}</button>
+                </sc-for>
+              </div>
+            </div>
+            <div class="grp">
+              <span class="grp-lbl">Com paga</span>
+              <div class="grid2">
+                <sc-for list="{{saleMethods}}" as="m" hint-placeholder-count="5">
+                  <button class="pm" data-wide="{{m.wide}}" onClick="{{m.pick}}" aria-pressed="{{m.pressed}}">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg>
+                    <span class="pm-t">
+                      <span>{{m.label}}</span>
+                      <sc-if value="{{m.hasNote}}" hint-placeholder-val="{{ false }}"><span class="pm-note">{{m.note}}</span></sc-if>
+                    </span>
+                  </button>
+                </sc-for>
+              </div>
+            </div>
+            <button class="pill pill-primary charge" data-off="{{chargeOff}}" aria-disabled="{{chargeOff}}" onClick="{{charge}}">{{chargeLabel}} <span class="disp">{{saleTotal}}</span></button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{saleIsDone}}" hint-placeholder-val="{{ false }}">
+          <div class="done">
+            <div class="done-badge">
+              <svg width="66" height="66" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+            </div>
+            <div class="done-art" aria-hidden="true">
+              <sc-for list="{{doneImgs}}" as="i" hint-placeholder-count="3">
+                <img class="sticker" src="{{i.src}}" alt="" style="{{i.style}}">
+              </sc-for>
+            </div>
+            <h2 class="done-title">{{doneTitle}}</h2>
+            <span class="done-detail">{{doneDetail}}</span>
+            <span class="done-next">{{doneNext}}</span>
+            <div style="display:flex;gap:12px;margin-top:10px">
+              <button class="pill pill-soft" onClick="{{closeSale}}">Tornar a la cua</button>
+              <button class="pill pill-primary" onClick="{{newSale}}">Nova venda</button>
+            </div>
+          </div>
+        </sc-if>
+
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1194,"height":834},"theme":{"editor":"enum","options":["light","dark"],"default":"light"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const now = Date.now();
+    const ago = (m) => now - m * 60000 - 20000;
+    this.state = {
+      actor: 'Laia',
+      picker: false,
+      lockInfo: false,
+      queue: [
+        { id: 't14', num: 14, kind: 'table', where: '12', customer: 'Montse', paid: true, due: 0, also: 'Cuina', placedAt: ago(12), lines: [
+          { qty: 3, name: 'Cervesa' },
+          { qty: 1, name: 'Combinat', variant: 'Gin', option: 'Tònica' },
+          { qty: 1, name: 'Refresc', variant: 'Fanta taronja', note: 'Sense gel' }
+        ] },
+        { id: 't17', num: 17, kind: 'pickup', customer: 'Jordi', paid: false, due: 750, placedAt: ago(9), lines: [
+          { qty: 3, name: 'Cervesa' }
+        ] },
+        { id: 't19', num: 19, kind: 'place', where: "Al costat de l'escenari", customer: '', paid: true, due: 0, placedAt: ago(7), lines: [
+          { qty: 2, name: 'Combinat', variant: 'Rom', option: 'Coca-Cola' },
+          { qty: 1, name: 'Combinat', variant: 'Gin', option: 'Red Bull', note: 'Amb poc gel' }
+        ] },
+        { id: 'tpau', num: null, kind: 'now', seller: 'Pau', customer: '', paid: true, due: 0, placedAt: ago(4), lines: [
+          { qty: 2, name: 'Cervesa' },
+          { qty: 1, name: 'Patates xips' }
+        ] },
+        { id: 't23', num: 23, kind: 'pickup', customer: 'Rosa', paid: false, due: 1400, placedAt: ago(3), lines: [
+          { qty: 4, name: 'Cervesa' },
+          { qty: 2, name: 'Aigua' },
+          { qty: 1, name: 'Fruits secs' }
+        ] },
+        { id: 't24', num: 24, kind: 'table', where: '🌵', customer: '', paid: true, due: 0, also: 'Cuina', placedAt: ago(1), lines: [
+          { qty: 2, name: 'Cervesa' },
+          { qty: 1, name: 'Combinat', variant: 'Gin', option: 'Llimona' },
+          { qty: 1, name: 'Vi blanc' }
+        ] }
+      ],
+      shelf: [
+        { id: 't10', num: 10, kind: 'table', where: '7', taker: 'Marc', readyAt: ago(5) },
+        { id: 't11', num: 11, kind: 'pickup', customer: 'Pere', paid: true, readyAt: ago(3) },
+        { id: 't13', num: 13, kind: 'pickup', customer: '', paid: false, due: 400, readyAt: ago(2) },
+        { id: 't16', num: 16, kind: 'table', where: '30', taker: '', readyAt: ago(1) }
+      ],
+      lastNum: 24,
+      simIndex: 0,
+      toast: null,
+      seq: 0,
+      tick: 0,
+      saleOpen: false,
+      saleCart: [],
+      salePick: null,
+      saleVariant: 0,
+      saleOption: 0,
+      saleHandover: 'now',
+      saleMethod: 'cash',
+      saleDone: null,
+      tapToPay: true
+    };
+    this._clock = setInterval(() => { this.setState({ tick: this.state.tick + 1 }); }, 20000);
+  }
+  members() {
+    return [
+      { name: 'Laia', bg: 'var(--cat-food)', fg: 'var(--text)' }, { name: 'Marc', bg: 'var(--cat-drink)', fg: 'var(--text)' }, { name: 'Pau', bg: 'var(--cat-beer)', fg: 'var(--text)' }, { name: 'Júlia', bg: 'var(--cat-card)', fg: 'var(--text)' },
+      { name: 'Arnau', bg: 'var(--cat-mix)', fg: 'var(--text)' }, { name: 'Martina', bg: 'var(--count)', fg: 'var(--on-count)' }, { name: 'Nil', bg: 'var(--ok-strong)', fg: 'var(--on-ok-strong)' }, { name: 'Ona', bg: 'var(--primary)', fg: 'var(--on-primary)' }
+    ];
+  }
+  art() {
+    return { 'combination-combinat-gin-tonica': '/_blob/d65921a46f8dfffa96c5b4bb7775a733', 'option-combinat-coca-cola': '/_blob/67255dc112d22348c199fd393c99d653', 'option-combinat-llimona': '/_blob/9aabfa1d15ee769442aa8f08b6f8d1a6', 'option-combinat-red-bull': '/_blob/e06edea7b64a0f5d1e3b15fa2c04124f', 'option-combinat-tonica': '/_blob/1537769b329cd7678a554c2e2f1e0b2c', 'placeholder': '/_blob/9565f28e0317af16b59af2365c58f7da', 'product-aigua': '/_blob/225d542cfb84472ce696253f33963c3b', 'product-cartro-especial': '/_blob/d33cd48d8f8801243658d9623c5c7d0b', 'product-cartro-normal': '/_blob/27854a16fa9362c0866cb61a78aa1615', 'product-cervesa': '/_blob/96b5f72f42ca8222ade8833a04b2ea6f', 'product-clara': '/_blob/b3815302a9c48254044d984d9cac2bdf', 'product-combinat': '/_blob/f79782cf602d83b3e2cb3692f4954834', 'product-crispetes': '/_blob/fae9b6e60615c60053d5ccfcd9103766', 'product-free-damm': '/_blob/e6eb4ec4af3b04e3fd71f65cd5e7534e', 'product-fruits-secs': '/_blob/dd1910f4be0a6e9ff0dbc70b37d3d8d8', 'product-patates-xips': '/_blob/064e61e5854f3612e2533fb48be12430', 'product-refresc': '/_blob/91edaec99909ea425b6277a2541c6f8a', 'product-tall-de-pizza': '/_blob/57f9e2dc11af5756ca20e96a8d4ea043', 'product-vi-blanc': '/_blob/98a5e5101a8abdfbddb7f01b2d43678f', 'product-xarrup': '/_blob/560cba3ded939f81b3c300b1fbee5c68', 'variant-pizza-formatges': '/_blob/53150a0d1eac94285ea3b88f6e9861a4', 'variant-pizza-pernil-i-formatge': '/_blob/fb89c8cb917d63a5f6a9d62bb365f6f5', 'variant-refresc-aquarius': '/_blob/bbe61c63431e44db8b41244b705cf8f4', 'variant-refresc-coca-cola': '/_blob/a62b65b0bfc17e5a06b2dee56dd2a0ff', 'variant-refresc-coca-cola-zero': '/_blob/187d0abe6f31f334b63e33527d8f0f35', 'variant-refresc-fanta-llimona': '/_blob/c2b580589e5ff6c62eb29420680be61f', 'variant-refresc-fanta-taronja': '/_blob/b1a3bd0a9dd9d29a758c27f6e38d7352', 'variant-refresc-nestea': '/_blob/1a8851820b0397aac91f7b5a5d68f3ae' };
+  }
+  slug(s) {
+    return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  // The most specific illustration for what was picked: combination, then option, then variant, then product, then the placeholder.
+  illoKeys(name, variant, option) {
+    const p = this.slug(name);
+    const short = ({ 'tall-de-pizza': 'pizza' })[p] || p;
+    const v = this.slug(variant);
+    const o = this.slug(option);
+    const keys = [];
+    if (v && o) keys.push('combination-' + short + '-' + v + '-' + o, 'combination-' + p + '-' + v + '-' + o);
+    if (o) keys.push('option-' + short + '-' + o, 'option-' + p + '-' + o);
+    if (v) keys.push('variant-' + short + '-' + v, 'variant-' + p + '-' + v);
+    keys.push('product-' + p);
+    return keys;
+  }
+  illo(name, variant, option) {
+    const a = this.art();
+    const k = this.illoKeys(name, variant, option).find((x) => a[x]);
+    return a[k || 'placeholder'];
+  }
+  ownIllo(keys) {
+    const a = this.art();
+    const k = keys.find((x) => a[x]);
+    return k ? a[k] : '';
+  }
+  article(name) {
+    const fem = { Laia: 1, 'Júlia': 1, Martina: 1, Ona: 1 };
+    if (/^[AEIOUÀÈÉÍÒÓÚaeiou]/.test(name)) return "l'" + name;
+    return (fem[name] ? 'la ' : 'en ') + name;
+  }
+  avatar(name, size) {
+    const m = this.members().find((x) => x.name === name) || { bg: 'var(--surface-2)', fg: 'var(--text)' };
+    return 'width:' + size + 'px;height:' + size + 'px;box-sizing:border-box;border-radius:50%;background:' + m.bg + ';color:' + m.fg + ';box-shadow:0 0 0 3px var(--surface);display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-weight:700;font-size:' + Math.round(size * 0.48) + 'px;line-height:1;flex:none';
+  }
+  saleMenu() {
+    return [
+      { id: 'aigua', name: 'Aigua', price: 150, cat: 'drink' },
+      { id: 'refresc', name: 'Refresc', price: 200, cat: 'drink', variants: ['Coca-Cola', 'Coca-Cola Zero', 'Fanta taronja', 'Fanta llimona', 'Nestea', 'Aquarius'] },
+      { id: 'cervesa', name: 'Cervesa', price: 250, cat: 'beer', alcohol: true },
+      { id: 'clara', name: 'Clara', price: 200, cat: 'beer', alcohol: true },
+      { id: 'vi', name: 'Vi blanc', price: 300, cat: 'beer', alcohol: true },
+      { id: 'combinat', name: 'Combinat', price: 500, cat: 'mix', alcohol: true, variants: ['Gin', 'Rom', 'Vodka', 'Whisky'], group: { name: 'Amb què?', options: [['Coca-Cola', 0], ['Tònica', 0], ['Llimona', 0], ['Red Bull', 100]] } },
+      { id: 'xips', name: 'Patates xips', price: 150, cat: 'food' },
+      { id: 'fruits', name: 'Fruits secs', price: 100, cat: 'food' },
+      { id: 'pizza', name: 'Tall de pizza', price: 300, cat: 'food', left: 8, station: 'Cuina', variants: ['Pernil i formatge', 'Formatges'] }
+    ];
+  }
+  sims() {
+    return [
+      { kind: 'pickup', customer: 'Núria', paid: true, due: 0, lines: [{ qty: 2, name: 'Cervesa' }, { qty: 1, name: 'Refresc', variant: 'Coca-Cola' }] },
+      { kind: 'table', where: '31', customer: '', paid: false, due: 700, lines: [{ qty: 1, name: 'Combinat', variant: 'Vodka', option: 'Llimona' }, { qty: 1, name: 'Clara' }] },
+      { kind: 'place', where: 'Banc de la plaça, samarreta groga', customer: 'Carles', paid: true, due: 0, lines: [{ qty: 2, name: 'Vi blanc' }, { qty: 1, name: 'Fruits secs' }] },
+      { kind: 'pickup', customer: '', paid: false, due: 600, also: 'Cuina', lines: [{ qty: 3, name: 'Aigua' }, { qty: 1, name: 'Patates xips' }] }
+    ];
+  }
+  eur(c) { return (c / 100).toFixed(2).replace('.', ',') + ' €'; }
+  mins(t) { return Math.max(0, Math.floor((Date.now() - t) / 60000)); }
+  nextNumber() {
+    const held = {};
+    this.state.queue.concat(this.state.shelf).forEach((t) => { if (t.num) held[t.num] = true; });
+    let n = this.state.lastNum;
+    for (let i = 0; i < 31; i++) { n = n >= 40 ? 10 : n + 1; if (!held[n]) return n; }
+    return n;
+  }
+  chime() {
+    try {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      this._ac = this._ac || new C();
+      const ac = this._ac;
+      const t0 = ac.currentTime;
+      [784, 1175].forEach((f, i) => {
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        const t = t0 + i * 0.16;
+        o.type = 'sine';
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+        o.connect(g); g.connect(ac.destination);
+        o.start(t); o.stop(t + 0.5);
+      });
+    } catch (e) { /* no sound available */ }
+  }
+  showToast(text, undoFn) {
+    const seq = this.state.seq + 1;
+    this.setState({ toast: { text, seq }, seq });
+    this._undo = undoFn;
+    setTimeout(() => { if (this.state.toast && this.state.toast.seq === seq) this.setState({ toast: null }); }, 8000);
+  }
+  markReady(t) {
+    const s = this.state;
+    const queue = s.queue.filter((x) => x.id !== t.id);
+    const shelf = t.kind === 'now' ? s.shelf : s.shelf.concat([Object.assign({}, t, { readyAt: Date.now(), taker: '' })]);
+    this.setState({ queue, shelf });
+    const text = t.num ? 'Comanda ' + t.num + ' llesta' : 'Llesta per a ' + this.article(t.seller);
+    this.showToast(text, () => {
+      const st = this.state;
+      const back = st.queue.filter((x) => x.id !== t.id).concat([t]).sort((a, b) => a.placedAt - b.placedAt);
+      this.setState({ queue: back, shelf: st.shelf.filter((x) => x.id !== t.id), toast: null });
+    });
+  }
+  collect(x) {
+    const s = this.state;
+    this.setState({ shelf: s.shelf.filter((y) => y.id !== x.id) });
+    this.showToast('Comanda ' + x.num + ' recollida', () => {
+      const st = this.state;
+      const back = st.shelf.filter((y) => y.id !== x.id).concat([x]).sort((a, b) => a.readyAt - b.readyAt);
+      this.setState({ shelf: back, toast: null });
+    });
+  }
+  toggleLine(tid, i) {
+    const queue = this.state.queue.map((t) => t.id !== tid ? t : Object.assign({}, t, { lines: t.lines.map((l, j) => j === i ? Object.assign({}, l, { done: !l.done }) : l) }));
+    this.setState({ queue });
+  }
+  simulate() {
+    const s = this.state;
+    const tpl = this.sims()[s.simIndex % 4];
+    const num = this.nextNumber();
+    const t = Object.assign({}, tpl, { id: 't' + num + '-' + Date.now(), num, placedAt: Date.now(), lines: tpl.lines.map((l) => Object.assign({}, l)) });
+    this.setState({ queue: s.queue.concat([t]), lastNum: num, simIndex: s.simIndex + 1 });
+    this.chime();
+  }
+  saleTotal() { return this.state.saleCart.reduce((n, l) => n + l.unit * l.qty, 0); }
+  saleAdd(line) {
+    const cart = this.state.saleCart.map((l) => Object.assign({}, l));
+    const same = cart.find((l) => l.key === line.key);
+    if (same) same.qty += line.qty; else cart.push(line);
+    this.setState({ saleCart: cart, salePick: null });
+  }
+  saleTap(e) {
+    if (e.variants || e.group) { this.setState({ salePick: e.id, saleVariant: 0, saleOption: 0 }); return; }
+    this.saleAdd({ key: e.id, name: e.name, variant: '', option: '', station: e.station || 'Barra', unit: e.price, qty: 1 });
+  }
+  saleMinus(key) {
+    const cart = this.state.saleCart.map((l) => l.key === key ? Object.assign({}, l, { qty: l.qty - 1 }) : l).filter((l) => l.qty > 0);
+    this.setState({ saleCart: cart });
+  }
+  charge() {
+    const s = this.state;
+    const total = this.saleTotal();
+    if (!total) return;
+    let queue = s.queue;
+    let lastNum = s.lastNum;
+    let num = null;
+    if (s.saleHandover === 'pickup') {
+      num = this.nextNumber();
+      lastNum = num;
+      const barLines = s.saleCart.filter((l) => l.station === 'Barra');
+      const kitchen = s.saleCart.some((l) => l.station !== 'Barra');
+      if (barLines.length) {
+        queue = queue.concat([{ id: 't' + num + '-' + Date.now(), num, kind: 'pickup', customer: '', paid: true, due: 0, also: kitchen ? 'Cuina' : '', placedAt: Date.now(),
+          lines: barLines.map((l) => ({ qty: l.qty, name: l.name, variant: l.variant, option: l.option })) }]);
+      }
+    }
+    const imgs = [];
+    s.saleCart.forEach((l) => { const src = this.illo(l.name, l.variant, l.option); if (imgs.indexOf(src) < 0) imgs.push(src); });
+    this.setState({ queue, lastNum, saleDone: { total, method: s.saleMethod, num, imgs: imgs.slice(0, 5) } });
+  }
+  renderVals() {
+    const s = this.state;
+    const members = this.members();
+
+    const tickets = s.queue.map((t) => {
+      const m = this.mins(t.placedAt);
+      const level = m < 5 ? 'ok' : m <= 10 ? 'warn' : 'late';
+      const kinds = {
+        pickup: { label: 'Recollida', icon: 'M6 8h12l-1 12H7L6 8z M9 8V6a3 3 0 0 1 6 0v2' },
+        table: { label: 'Taula ' + t.where, icon: 'M3 9h18 M6 9v10 M18 9v10 M9 14h6' },
+        place: { label: t.where, icon: 'M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z M12 6.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z' },
+        now: { label: 'Ho espera ' + this.article(t.seller || ''), icon: 'M13 2L4 14h7l-1 8 9-12h-7l1-8z' }
+      };
+      const k = kinds[t.kind];
+      const lines = t.lines.map((l, i) => ({
+        qty: l.qty,
+        name: l.name + (l.variant ? ' ' + l.variant : ''),
+        img: this.illo(l.name, l.variant, l.option),
+        hasDetail: !!l.option,
+        detail: l.option ? 'amb ' + l.option : '',
+        hasNote: !!l.note,
+        note: l.note || '',
+        done: !!l.done,
+        pressed: l.done ? 'true' : 'false',
+        aria: l.qty + ' ' + l.name + (l.variant ? ' ' + l.variant : '') + (l.option ? ' amb ' + l.option : '') + (l.done ? ', fet' : ', per fer'),
+        toggle: () => this.toggleLine(t.id, i)
+      }));
+      const allDone = t.lines.every((l) => l.done);
+      const isNew = (Date.now() - t.placedAt) < 60000;
+      return {
+        big: t.num ? String(t.num) : 'Ara',
+        isNew,
+        newAttr: isNew ? 'true' : 'false',
+        doneAttr: allDone ? 'true' : 'false',
+        aria: (t.num ? 'Comanda ' + t.num : 'Venda al moment') + ', ' + k.label + ', fa ' + m + ' minuts',
+        level,
+        ageIcon: level === 'late' ? 'M12 3l10 18H2L12 3z M12 10v4 M12 17.5v.5' : 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v5l3 2',
+        ageLabel: m + ' min',
+        kind: k.label,
+        kindId: t.kind,
+        kindIcon: k.icon,
+        hasCustomer: !!t.customer,
+        customer: t.customer || '',
+        lines,
+        payLabel: t.paid ? 'Pagada' : 'Per cobrar ' + this.eur(t.due),
+        paidAttr: t.paid ? 'true' : 'false',
+        payIcon: t.paid ? 'M5 12.5l4.5 4.5L19 7.5' : 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M15 9a4 4 0 1 0 0 6 M8 11h5 M8 13.5h5',
+        hasAlso: !!t.also,
+        also: t.also || '',
+        ready: () => this.markReady(t)
+      };
+    });
+    // Masonry: keep oldest-first order, and drop each ticket into the column that is shortest so far.
+    const columns = [{ tickets: [], h: 0 }, { tickets: [], h: 0 }, { tickets: [], h: 0 }];
+    tickets.forEach((tk) => {
+      const est = 230 + tk.lines.reduce((sum, l) => sum + 52 + (l.hasDetail ? 20 : 0) + (l.hasNote ? 30 : 0), 0) + (tk.hasAlso ? 10 : 0);
+      const col = columns.reduce((a, b) => (b.h < a.h ? b : a));
+      col.tickets.push(tk);
+      col.h += est + 14;
+    });
+
+    const tally = {};
+    s.queue.forEach((t) => t.lines.forEach((l) => {
+      if (l.done) return;
+      const key = l.name + (l.variant ? ' ' + l.variant : '');
+      if (!tally[key]) tally[key] = { n: 0, img: this.illo(l.name, l.variant, '') };
+      tally[key].n += l.qty;
+    }));
+    const counts = Object.keys(tally).map((label) => ({ label, n: tally[label].n, img: tally[label].img })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+    const units = counts.reduce((n, c) => n + c.n, 0);
+
+    const shelf = s.shelf.slice().sort((a, b) => a.readyAt - b.readyAt).map((x) => {
+      const pickup = x.kind === 'pickup';
+      const m = this.mins(x.readyAt);
+      return {
+        num: x.num,
+        kindId: x.kind,
+        isPickup: pickup,
+        isDelivery: !pickup,
+        title: pickup ? (x.customer || 'Per recollir') : (x.kind === 'table' ? 'Taula ' + x.where : x.where),
+        sub: (pickup ? 'Recollida' : 'Per portar') + ' · llesta fa ' + m + ' min',
+        hasUnpaid: pickup && !x.paid,
+        unpaidLabel: 'Per cobrar ' + this.eur(x.due || 0),
+        status: x.taker ? 'De camí · ' + x.taker : 'Esperant algú',
+        stAttr: x.taker ? 'taken' : 'wait',
+        collectAria: 'Comanda ' + x.num + ' recollida',
+        collect: () => this.collect(x)
+      };
+    });
+    const pickups = s.shelf.filter((x) => x.kind === 'pickup').length;
+
+    const memberTiles = members.map((m) => ({
+      name: m.name,
+      initial: m.name.charAt(0),
+      avatar: this.avatar(m.name, 50),
+      pressed: m.name === s.actor ? 'true' : 'false',
+      pick: () => this.setState({ actor: m.name, picker: false })
+    }));
+
+    const menu = this.saleMenu();
+    const pickEntry = menu.find((e) => e.id === s.salePick);
+    const saleEntries = menu.map((e) => ({
+      name: e.name,
+      cat: e.cat,
+      img: this.illo(e.name, '', ''),
+      alcohol: !!e.alcohol,
+      hasOptions: !!(e.variants || e.group),
+      hasBadge: !!(e.left || e.station),
+      badge: e.left ? 'Cuina · queden ' + e.left : (e.station || ''),
+      priceLabel: this.eur(e.price),
+      aria: e.name + ', ' + this.eur(e.price),
+      sel: e.id === s.salePick ? 'true' : 'false',
+      tap: () => this.saleTap(e)
+    }));
+    let pick = { name: '', img: '', variants: [], hasGroup: false, groupName: '', options: [], lineTotal: '' };
+    if (pickEntry) {
+      const delta = pickEntry.group ? pickEntry.group.options[s.saleOption][1] : 0;
+      const pv = pickEntry.variants ? pickEntry.variants[s.saleVariant] : '';
+      const po = pickEntry.group ? pickEntry.group.options[s.saleOption][0] : '';
+      const ps = this.slug(pickEntry.name);
+      const pshort = ({ 'tall-de-pizza': 'pizza' })[ps] || ps;
+      pick = {
+        name: pickEntry.name,
+        img: this.illo(pickEntry.name, pv, po),
+        variants: pickEntry.variants.map((v, i) => {
+          const img = this.ownIllo(['variant-' + pshort + '-' + this.slug(v), 'variant-' + ps + '-' + this.slug(v)]);
+          return { label: v, hasImg: !!img, img, pressed: i === s.saleVariant ? 'true' : 'false', pick: () => this.setState({ saleVariant: i }) };
+        }),
+        hasGroup: !!pickEntry.group,
+        groupName: pickEntry.group ? pickEntry.group.name : '',
+        options: pickEntry.group ? pickEntry.group.options.map(([n, d], i) => {
+          const img = this.ownIllo(['option-' + pshort + '-' + this.slug(n), 'option-' + ps + '-' + this.slug(n)]);
+          return { label: d ? n + ' +' + this.eur(d) : n, hasImg: !!img, img, pressed: i === s.saleOption ? 'true' : 'false', pick: () => this.setState({ saleOption: i }) };
+        }) : [],
+        lineTotal: this.eur(pickEntry.price + delta)
+      };
+    }
+    const addPick = () => {
+      const e = pickEntry; if (!e) return;
+      const v = e.variants ? e.variants[s.saleVariant] : '';
+      const o = e.group ? e.group.options[s.saleOption] : null;
+      this.saleAdd({ key: e.id + '|' + v + '|' + (o ? o[0] : ''), name: e.name, variant: v, option: o ? o[0] : '', station: e.station || 'Barra', unit: e.price + (o ? o[1] : 0), qty: 1 });
+    };
+    const saleTotal = this.saleTotal();
+    const saleLines = s.saleCart.map((l) => ({
+      qty: l.qty,
+      name: l.name + (l.variant ? ' ' + l.variant : ''),
+      img: this.illo(l.name, l.variant, l.option),
+      hasDetail: !!l.option,
+      detail: l.option ? 'amb ' + l.option : '',
+      totalLabel: this.eur(l.unit * l.qty),
+      minusAria: 'Treure un ' + l.name,
+      minus: () => this.saleMinus(l.key)
+    }));
+    const handoverDefs = [['now', 'Ara'], ['pickup', 'Recollida, amb número']];
+    const saleHandovers = handoverDefs.map(([id, label]) => ({ label, pressed: id === s.saleHandover ? 'true' : 'false', pick: () => this.setState({ saleHandover: id }) }));
+    // Payment methods in the spec's order. Tap to Pay is listed only when this device supports it (it does, in this mock).
+    const methodIcons = {
+      tap: 'M7.5 9.5a3.5 3.5 0 0 1 0 5 M11 7a7 7 0 0 1 0 10 M14.5 4.5a10.5 10.5 0 0 1 0 15',
+      cash: 'M3 7h18v10H3z M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M6.5 10v4 M17.5 10v4',
+      terminal: 'M7 2.5h10a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2z M8.5 5.5h7v5h-7z M9 14.5h.01 M12 14.5h.01 M15 14.5h.01 M9 18h.01 M12 18h.01 M15 18h.01',
+      qr: 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h2.5v2.5H14z M19 14h1 M14 19.5h1 M17.5 17.5H20V20h-2.5z',
+      gift: 'M4 11h16v9H4z M3 7.5h18V11H3z M12 7.5V20 M12 7.5C10.5 4.5 7 4 7 6s3.5 1.5 5 1.5z M12 7.5c1.5-3 5-3.5 5-1.5s-3.5 1.5-5 1.5z'
+    };
+    const methodDefs = [['tap', 'Tap to Pay'], ['cash', 'Efectiu'], ['terminal', 'Datàfon'], ['qr', 'QR per pagar'], ['gift', 'Invitació']].filter(([id]) => id !== 'tap' || s.tapToPay);
+    const saleMethods = methodDefs.map(([id, label]) => ({
+      label,
+      icon: methodIcons[id],
+      wide: id === 'tap' ? 'true' : 'false',
+      hasNote: id === 'tap',
+      note: 'si la tauleta ho permet',
+      pressed: id === s.saleMethod ? 'true' : 'false',
+      pick: () => this.setState({ saleMethod: id })
+    }));
+    const d = s.saleDone;
+    const doneEur = d ? this.eur(d.total) : '';
+    const doneDetail = !d ? '' : d.method === 'cash' ? doneEur + ' en efectiu · a la caixa de la Barra'
+      : d.method === 'terminal' ? doneEur + ' anotats com a datàfon extern'
+      : d.method === 'tap' ? doneEur + ' amb Tap to Pay, en aquesta tauleta'
+      : d.method === 'gift' ? doneEur + ' com a invitació · no és cap cobrament'
+      : doneEur + ' des del mòbil del client';
+    const doneNext = !d ? '' : d.num ? 'Comanda ' + d.num + ': ja és a la cua i sortirà a la pantalla quan estigui llesta.' : 'Lliurada al moment, sense número.';
+    const tilts = [-8, 5, -3, 7, -5];
+    const doneImgs = !d ? [] : (d.imgs || []).map((src, i) => ({ src, style: 'transform:rotate(' + tilts[i % 5] + 'deg)' }));
+    const resetSale = { saleCart: [], salePick: null, saleVariant: 0, saleOption: 0, saleHandover: 'now', saleMethod: 'cash', saleDone: null };
+
+    return {
+      theme: 'dark',
+      actor: s.actor,
+      actorInitial: s.actor.charAt(0),
+      actorAvatar: this.avatar(s.actor, 40),
+      actorAria: 'Ara: ' + s.actor + '. Canviar qui fa servir la tauleta',
+      actorArticle: this.article(s.actor),
+      openPicker: () => this.setState({ picker: true }),
+      closePicker: () => this.setState({ picker: false }),
+      picker: s.picker,
+      members: memberTiles,
+      lockInfo: s.lockInfo,
+      openLock: () => this.setState({ lockInfo: true }),
+      closeLock: () => this.setState({ lockInfo: false }),
+
+      tickets,
+      columns,
+      queueEmpty: s.queue.length === 0,
+      queueCount: s.queue.length === 1 ? '1 tiquet' : s.queue.length + ' tiquets',
+      simulate: () => this.simulate(),
+      counts,
+      countsEmpty: counts.length === 0,
+      unitsLabel: units === 1 ? '1 unitat' : units + ' unitats',
+      shelf,
+      shelfEmpty: s.shelf.length === 0,
+      shelfCount: pickups + ' per recollir · ' + (s.shelf.length - pickups) + ' per portar',
+      hasToast: !!s.toast,
+      toastText: s.toast ? s.toast.text : '',
+      undo: () => { if (this._undo) this._undo(); this._undo = null; },
+
+      saleOpen: s.saleOpen,
+      saleIsOpenForm: !s.saleDone,
+      saleIsDone: !!s.saleDone,
+      openSale: () => this.setState(Object.assign({ saleOpen: true }, resetSale)),
+      closeSale: () => this.setState(Object.assign({ saleOpen: false }, resetSale)),
+      newSale: () => this.setState(resetSale),
+      saleEntries,
+      hasSalePick: !!pickEntry,
+      noSalePick: !pickEntry,
+      pick,
+      closePick: () => this.setState({ salePick: null }),
+      addPick,
+      saleLines,
+      saleEmpty: s.saleCart.length === 0,
+      saleHandovers,
+      saleMethods,
+      saleTotal: this.eur(saleTotal),
+      chargeOff: saleTotal > 0 ? 'false' : 'true',
+      chargeLabel: s.saleMethod === 'gift' ? 'Invitar' : 'Cobrar',
+      charge: () => this.charge(),
+      doneTitle: d && d.method === 'qr' ? 'Pagat' : d && d.method === 'gift' ? 'Invitació feta' : 'Cobrat',
+      doneDetail,
+      doneImgs,
+      doneNext
+    };
+  }
+}
+</script>
+</body>
+</html>

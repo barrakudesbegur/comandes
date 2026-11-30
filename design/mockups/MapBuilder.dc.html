@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Mapa del recinte</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+/* comandes · "Pastel" look. Light and dark theme tokens.
+   Every colour in the apps comes from these variables; never hard-code one.
+   Usage: <div class="th" data-theme="light|dark"> … </div> */
+.th {
+  /* grounds and surfaces */
+  --bg: #f4efff;            /* page ground (lilac) */
+  --surface: #ffffff;       /* chips, sheets, tab bar, inputs */
+  --surface-2: #efe9fb;     /* wells, pressed, secondary buttons */
+  --line: #e2daf5;          /* hairlines, dashed separators */
+  /* text */
+  --text: #2a2140;          /* 14.6:1 on --bg */
+  --text-2: #5c566d;        /* secondary, 6.6:1 on --bg */
+  --text-3: #6b6385;        /* tertiary labels, tab labels, 5.3:1 on --surface */
+  /* brand */
+  --primary: #5b3fd6;       /* grape: main actions, active chip, the "+" */
+  --on-primary: #ffffff;    /* 6.7:1 */
+  --primary-soft: #e9e0ff;  /* selected rows, soft buttons */
+  --focus: #5b3fd6;
+  --count: #c4306a;         /* tab and list badges */
+  --on-count: #ffffff;
+  /* status (pill background / text) */
+  --ok-bg: #d6f5e6;   --ok-text: #1d6b47;     --ok-strong: #1d7a4f;   --on-ok-strong: #ffffff;
+  --warn-bg: #fff1bf; --warn-text: #a14a00;
+  --bad-bg: #ffdcec;  --bad-text: #b3261e;
+  --info-bg: #e6dcff; --info-text: #5b3fd6;
+  --age-ok: #d6f5e6;  --age-warn: #ffc531;    --age-late: #b3261e;    --on-age-late: #ffffff;
+  /* product category cards */
+  --cat-drink: #d6f5e6;     /* mint: refrescs, aigua */
+  --cat-beer: #fff1bf;      /* butter: cervesa, clara, vi */
+  --cat-mix: #e6dcff;       /* lilac: combinats, xarrups */
+  --cat-food: #ffe0cf;      /* peach: menjar */
+  --cat-card: #ffdcec;      /* rose: cartrons, fitxes */
+  --cat-off: #ecebef;       /* sold out / unavailable */
+  /* badges ("stickers") on cards */
+  --tag-bg: #ffffff;
+  /* depth */
+  --shadow: 0 6px 18px rgb(91 63 214 / .12);
+  --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
+  --sticker-shadow: drop-shadow(0 3px 5px rgb(42 33 64 / .16));
+  --icon-filter: none;      /* category icons are dark strokes */
+  /* type */
+  --font-display: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
+  --font-body: Nunito, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+.th[data-theme="dark"] {
+  --bg: #18171c;            /* neutral near-black, not purple */
+  --surface: #24232a;
+  --surface-2: #2e2d35;
+  --line: #3a3842;
+  --text: #f2f0f6;
+  --text-2: #bdb9c6;
+  --text-3: #b8b5c2;
+  --primary: #9b86ff;
+  --on-primary: #18171c;    /* 6.6:1 */
+  --primary-soft: #2c2450;
+  --focus: #c9bbff;
+  --count: #ff6fa8;
+  --on-count: #18171c;
+  --ok-bg: #1d3a30;   --ok-text: #8ee6b8;     --ok-strong: #45c785;   --on-ok-strong: #18171c;
+  --warn-bg: #3a3218; --warn-text: #ffd36b;
+  --bad-bg: #3d1f30;  --bad-text: #ff9bbf;
+  --info-bg: #2c2450; --info-text: #c9bbff;
+  --age-ok: #1d3a30;  --age-warn: #ffc531;    --age-late: #ff8a80;    --on-age-late: #18171c;
+  --cat-drink: #1d3a30;
+  --cat-beer: #3a3218;
+  --cat-mix: #2c2450;
+  --cat-food: #40281f;
+  --cat-card: #3d1f30;
+  --cat-off: #26242e;
+  --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --shadow: 0 6px 18px rgb(0 0 0 / .45);
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
+  --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));
+  --icon-filter: brightness(0) invert(1);  /* category icons turn white */
+}
+/* ---- components (colours only from the tokens above) ---- */
+body{margin:0}
+.th *,.th *::before,.th *::after{box-sizing:border-box}
+.th a{color:inherit}
+.th :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.disp{font-family:var(--font-display);font-weight:700;letter-spacing:-.01em}
+.btn{-webkit-appearance:none;appearance:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:16px;font-weight:800;line-height:1.2;text-align:center;cursor:pointer;white-space:nowrap}
+.btn-primary{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.btn-soft{background:var(--surface-2);box-shadow:none}
+.btn-danger{background:var(--bad-bg);color:var(--bad-text);box-shadow:none}
+.card{background:var(--surface);border-radius:26px;box-shadow:var(--shadow)}
+.chip{-webkit-appearance:none;appearance:none;margin:0;border:0;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:999px;background:var(--surface-2);color:var(--text);font-family:var(--font-body);font-size:15px;font-weight:800;cursor:pointer;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--primary);color:var(--on-primary)}
+.chip-s{background:var(--surface);box-shadow:var(--shadow-sm)}
+.sq{width:44px;padding:0}
+.field{width:100%;min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:16px;background:var(--surface-2);color:var(--text);font-family:var(--font-body);font-size:17px;font-weight:800}
+.lbl{font-size:14px;font-weight:800;color:var(--text)}
+.sub{font-size:13px;font-weight:700;line-height:18px;color:var(--text-2)}
+.h{font-family:var(--font-display);font-size:16px;font-weight:700}
+.eyebrow{font-size:12px;font-weight:800;color:var(--text-2);text-transform:uppercase;letter-spacing:.08em}
+.err{font-size:13px;font-weight:800;color:var(--bad-text)}
+.grp{display:flex;flex-direction:column;gap:8px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--surface);box-shadow:var(--shadow-sm)}
+.seg-o{-webkit-appearance:none;appearance:none;margin:0;border:0;min-height:44px;padding:0 20px;border-radius:999px;background:transparent;color:var(--text);font-family:var(--font-body);font-size:16px;font-weight:800;cursor:pointer}
+.seg-o[aria-pressed="true"]{background:var(--primary);color:var(--on-primary)}
+.tool{-webkit-appearance:none;appearance:none;margin:0;border:0;width:100%;min-height:92px;padding:10px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:20px;background:var(--surface-2);color:var(--text);font-family:var(--font-body);font-size:13px;font-weight:800;line-height:1.15;text-align:center;cursor:pointer}
+.tool-ico{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;background:var(--surface);color:var(--primary);box-shadow:var(--shadow-sm)}
+.opt{-webkit-appearance:none;appearance:none;margin:0;border:0;width:100%;min-height:64px;padding:8px 12px;display:flex;align-items:center;gap:12px;border-radius:20px;background:var(--surface-2);color:var(--text);font-family:var(--font-body);text-align:left;cursor:pointer}
+.canvas{position:relative;flex:1;min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:26px;background-color:var(--surface);background-image:linear-gradient(var(--line) 1px, transparent 1px),linear-gradient(90deg, var(--line) 1px, transparent 1px);background-size:20px 20px;box-shadow:var(--shadow)}
+.area{position:absolute;padding:0;margin:0;border-radius:24px;cursor:pointer;font-family:inherit;text-align:left}
+.area-l{position:absolute;left:16px;top:10px;font-family:var(--font-display);font-size:22px;font-weight:700;color:var(--text)}
+.lm{position:absolute;transform:translate(-50%, -50%);display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 14px 4px 4px;margin:0;border:0;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:15px;font-weight:800;white-space:nowrap;cursor:pointer}
+.lm[aria-pressed="true"]{background:var(--primary);color:var(--on-primary)}
+.lm-ico{flex:none;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:var(--info-bg);color:var(--info-text)}
+.tbl{position:absolute;display:flex;align-items:center;justify-content:center;padding:0;margin:0;border:2px solid var(--line);background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-display);font-size:19px;font-weight:700;line-height:1;cursor:pointer}
+.ini{position:absolute;top:-10px;right:-10px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:12px;font-weight:800}
+.pk{position:absolute;bottom:-10px;left:-10px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid var(--surface);background:var(--primary);color:var(--on-primary)}
+.tip{position:absolute;top:12px;right:14px;padding:6px 14px;border-radius:999px;background:var(--primary-soft);color:var(--text);font-size:13px;font-weight:800;box-shadow:var(--shadow-sm)}
+.toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:4;min-height:48px;display:flex;align-items:center;gap:12px;border-radius:999px;background:var(--text);color:var(--bg);box-shadow:var(--shadow);font-size:15px;font-weight:800;white-space:nowrap}
+.undo{-webkit-appearance:none;appearance:none;margin:0;min-height:44px;padding:0 16px;border:2px solid var(--bg);border-radius:999px;background:transparent;color:var(--bg);font-family:var(--font-body);font-size:14px;font-weight:800;cursor:pointer}
+.box{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:20px}
+.scrim{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, var(--bg) 72%, transparent);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.btn:active,.tool:active,.chip:active,.opt:active{transform:translateY(1px)}
+@media (prefers-reduced-motion: reduce){.btn:active,.tool:active,.chip:active,.opt:active{transform:none}}
+</style>
+</helmet>
+<div class="th" data-theme="{{theme}}" style="width:1194px;height:834px;display:flex;flex-direction:column;position:relative;overflow:hidden">
+
+  <!-- Top bar -->
+  <div style="flex:none;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 18px 12px 18px">
+    <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+      <span style="font-size:13px;font-weight:800;color:var(--text-2)">Quina Musical 2026 · Gestió</span>
+      <h1 class="disp" style="margin:0;font-size:30px;line-height:34px">Mapa del recinte</h1>
+    </div>
+    <div role="group" aria-label="Mode" class="seg">
+      <sc-for list="{{modes}}" as="m" hint-placeholder-count="2">
+        <button class="seg-o" onClick="{{m.pick}}" aria-pressed="{{m.pressed}}">{{m.label}}</button>
+      </sc-for>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px">
+      <button class="btn" style="font-size:15px;padding:0 16px" onClick="{{openCopy}}">Copiar d'un altre esdeveniment</button>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:1px;min-width:128px">
+        <span style="font-size:14px;font-weight:800">{{versionLabel}}</span>
+        <span style="font-size:12px;font-weight:800;{{versionNoteStyle}}">{{versionNote}}</span>
+      </div>
+      <button class="btn btn-primary" style="min-width:108px" onClick="{{save}}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+        Desar
+      </button>
+    </div>
+  </div>
+
+  <div style="flex:1;min-height:0;display:flex;gap:12px;padding:0 16px 16px 16px">
+
+    <!-- Left toolbar (edit mode) -->
+    <sc-if value="{{isEdit}}" hint-placeholder-val="{{ true }}">
+      <div class="card" style="width:116px;flex:none;padding:12px 8px;display:flex;flex-direction:column;gap:10px">
+        <span class="eyebrow" style="text-align:center">Afegir</span>
+        <button class="tool" onClick="{{addRound}}">
+          <span class="tool-ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="5.5"></circle><circle cx="12" cy="3.4" r="1.3"></circle><circle cx="12" cy="20.6" r="1.3"></circle><circle cx="3.4" cy="12" r="1.3"></circle><circle cx="20.6" cy="12" r="1.3"></circle></svg></span>
+          <span>Taula rodona</span>
+        </button>
+        <button class="tool" onClick="{{addRect}}">
+          <span class="tool-ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="8" width="17" height="8" rx="2.5"></rect><path d="M7 4.8h2.5M14.5 4.8H17M7 19.2h2.5M14.5 19.2H17"></path></svg></span>
+          <span>Taula rectangular</span>
+        </button>
+        <button class="tool" onClick="{{addLandmark}}">
+          <span class="tool-ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21z"></path><circle cx="12" cy="10.5" r="2.2"></circle></svg></span>
+          <span>Punt de referència</span>
+        </button>
+        <button class="tool" onClick="{{addArea}}">
+          <span class="tool-ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="4" stroke-dasharray="3 2.6"></rect></svg></span>
+          <span>Zona</span>
+        </button>
+        <div style="margin-top:auto;display:flex;flex-direction:column;gap:2px;align-items:center;text-align:center;padding-top:10px;border-top:2px dashed var(--line)">
+          <span class="disp" style="font-size:32px;line-height:1">{{tableCount}}</span>
+          <span class="sub" style="font-size:12px">taules</span>
+          <span class="sub" style="font-size:12px">{{otherCounts}}</span>
+        </div>
+      </div>
+    </sc-if>
+
+    <!-- Canvas -->
+    <div class="canvas">
+      <div style="position:relative;width:700px;height:690px;flex:none">
+        <sc-for list="{{areas}}" as="a" hint-placeholder-count="2">
+          <button class="area" style="left:{{a.x}}px;top:{{a.y}}px;width:{{a.w}}px;height:{{a.h}}px;{{a.style}}" onClick="{{a.tap}}" aria-label="{{a.aria}}" aria-pressed="{{a.pressed}}">
+            <span class="area-l">{{a.label}}</span>
+          </button>
+        </sc-for>
+        <sc-for list="{{landmarks}}" as="l" hint-placeholder-count="4">
+          <button class="lm" style="left:{{l.x}}px;top:{{l.y}}px;{{l.style}}" onClick="{{l.tap}}" aria-label="{{l.aria}}" aria-pressed="{{l.pressed}}">
+            <span class="lm-ico">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{l.icon}}"></path></svg>
+            </span>
+            <span>{{l.label}}</span>
+          </button>
+        </sc-for>
+        <sc-for list="{{tables}}" as="t" hint-placeholder-count="29">
+          <button class="tbl" style="left:{{t.x}}px;top:{{t.y}}px;width:{{t.w}}px;height:{{t.h}}px;transform:translate(-50%, -50%) rotate({{t.rot}}deg);{{t.style}}" onClick="{{t.tap}}" aria-label="{{t.aria}}" aria-pressed="{{t.pressed}}">
+            <span>{{t.label}}</span>
+            <sc-if value="{{t.hasInitial}}" hint-placeholder-val="{{ false }}"><span class="ini" aria-hidden="true">{{t.initial}}</span></sc-if>
+            <sc-if value="{{t.picked}}" hint-placeholder-val="{{ false }}">
+              <span class="pk" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+            </sc-if>
+          </button>
+        </sc-for>
+      </div>
+      <span class="tip">{{hint}}</span>
+      <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
+        <div role="status" class="toast" style="{{toastPad}}">
+          <span>{{toast}}</span>
+          <sc-if value="{{hasUndo}}" hint-placeholder-val="{{ false }}">
+            <button class="undo" onClick="{{undo}}">Desfer</button>
+          </sc-if>
+        </div>
+      </sc-if>
+    </div>
+
+    <!-- Right panel -->
+    <div class="card" style="width:300px;flex:none;padding:18px 16px;display:flex;flex-direction:column;gap:14px;overflow-y:auto">
+
+      <!-- Edit: nothing selected -->
+      <sc-if value="{{editNone}}" hint-placeholder-val="{{ false }}">
+        <span class="disp" style="font-size:28px;line-height:1.05">Propietats</span>
+        <span class="sub" style="font-size:14px;line-height:20px">Toca una taula, un punt de referència o una zona del mapa per canviar-ne les propietats.</span>
+        <div style="display:flex;flex-direction:column;padding:2px 14px;border-radius:20px;background:var(--surface-2)">
+          <sc-for list="{{areaSummary}}" as="z" hint-placeholder-count="3">
+            <div style="display:flex;justify-content:space-between;gap:10px;padding:11px 0;font-weight:800;font-size:15px;{{z.style}}"><span>{{z.label}}</span><span>{{z.count}}</span></div>
+          </sc-for>
+        </div>
+        <span class="sub">Les taules noves surten a la dreta del mapa amb la primera etiqueta lliure: {{nextLabel}}.</span>
+      </sc-if>
+
+      <!-- Edit: table -->
+      <sc-if value="{{editTable}}" hint-placeholder-val="{{ true }}">
+        <div class="row" style="align-items:flex-start">
+          <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+            <span class="eyebrow">Taula</span>
+            <span class="disp" style="font-size:40px;line-height:1">{{st.label}}</span>
+          </div>
+          <button class="chip sq" onClick="{{deselect}}" aria-label="Deixar de seleccionar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </button>
+        </div>
+        <div class="grp" style="gap:6px">
+          <label class="lbl" for="table-label">Etiqueta</label>
+          <input id="table-label" class="field" value="{{st.labelValue}}" onInput="{{onLabel}}" maxlength="8" autocomplete="off">
+          <sc-if value="{{st.hasError}}" hint-placeholder-val="{{ false }}"><span role="alert" class="err">{{st.error}}</span></sc-if>
+          <sc-if value="{{st.noError}}" hint-placeholder-val="{{ true }}"><span class="sub" style="font-size:12px">Un número, una paraula o un emoji. No es pot repetir.</span></sc-if>
+        </div>
+        <div class="grp">
+          <span class="h">Forma</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <sc-for list="{{st.shapes}}" as="sh" hint-placeholder-count="2">
+              <button class="chip" onClick="{{sh.pick}}" aria-pressed="{{sh.pressed}}">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="{{sh.icon}}"></path></svg>
+                {{sh.label}}
+              </button>
+            </sc-for>
+          </div>
+        </div>
+        <div class="grp">
+          <span class="h">Mida</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <sc-for list="{{st.sizes}}" as="sz" hint-placeholder-count="3">
+              <button class="chip" onClick="{{sz.pick}}" aria-pressed="{{sz.pressed}}">{{sz.label}}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div class="row">
+          <span class="h">Rotació</span>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button class="chip sq" onClick="{{rotMinus}}" aria-label="Girar 15 graus a l'esquerra">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"></path></svg>
+            </button>
+            <span class="disp" style="font-size:22px;min-width:52px;text-align:center">{{st.rotLabel}}</span>
+            <button class="chip sq" onClick="{{rotPlus}}" aria-label="Girar 15 graus a la dreta">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"></path></svg>
+            </button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="h">Moure</span>
+          <div style="display:flex;gap:6px">
+            <sc-for list="{{arrows}}" as="mv" hint-placeholder-count="4">
+              <button class="chip sq" onClick="{{mv.press}}" aria-label="{{mv.aria}}">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{mv.icon}}"></path></svg>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+        <div class="grp">
+          <span class="h">Zona</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <sc-for list="{{st.areas}}" as="za" hint-placeholder-count="3">
+              <button class="chip" onClick="{{za.pick}}" aria-pressed="{{za.pressed}}">{{za.label}}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px;margin-top:2px">
+          <button class="btn btn-soft" style="padding:0 12px" onClick="{{duplicate}}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="3"></rect><path d="M16 4H7a3 3 0 0 0-3 3v9"></path></svg>
+            Duplicar
+          </button>
+          <button class="btn btn-danger" style="padding:0 12px" onClick="{{remove}}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>
+            Esborrar
+          </button>
+        </div>
+      </sc-if>
+
+      <!-- Edit: landmark -->
+      <sc-if value="{{editLandmark}}" hint-placeholder-val="{{ false }}">
+        <div class="row" style="align-items:flex-start">
+          <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+            <span class="eyebrow">Punt de referència</span>
+            <span class="disp" style="font-size:34px;line-height:1.05">{{lm.label}}</span>
+          </div>
+          <button class="chip sq" onClick="{{deselect}}" aria-label="Deixar de seleccionar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </button>
+        </div>
+        <span class="sub">Ajuda la gent a orientar-se. Aquí no s'hi porten comandes.</span>
+        <div class="grp" style="gap:6px">
+          <label class="lbl" for="landmark-label">Nom</label>
+          <input id="landmark-label" class="field" value="{{lm.labelValue}}" onInput="{{onLabel}}" maxlength="24" autocomplete="off">
+          <sc-if value="{{lm.hasError}}" hint-placeholder-val="{{ false }}"><span role="alert" class="err">{{lm.error}}</span></sc-if>
+        </div>
+        <div class="grp">
+          <span class="h">Icona</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <sc-for list="{{lm.icons}}" as="ic" hint-placeholder-count="5">
+              <button class="chip sq" onClick="{{ic.pick}}" aria-label="{{ic.aria}}" aria-pressed="{{ic.pressed}}">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ic.icon}}"></path></svg>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+        <div class="row">
+          <span class="h">Moure</span>
+          <div style="display:flex;gap:6px">
+            <sc-for list="{{arrows}}" as="mv" hint-placeholder-count="4">
+              <button class="chip sq" onClick="{{mv.press}}" aria-label="{{mv.aria}}">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{mv.icon}}"></path></svg>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+        <button class="btn btn-danger" onClick="{{remove}}">Esborrar el punt</button>
+      </sc-if>
+
+      <!-- Edit: area -->
+      <sc-if value="{{editArea}}" hint-placeholder-val="{{ false }}">
+        <div class="row" style="align-items:flex-start">
+          <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+            <span class="eyebrow">Zona</span>
+            <span class="disp" style="font-size:34px;line-height:1.05">{{ar.label}}</span>
+          </div>
+          <button class="chip sq" onClick="{{deselect}}" aria-label="Deixar de seleccionar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </button>
+        </div>
+        <span class="sub">{{ar.count}}</span>
+        <div class="grp" style="gap:6px">
+          <label class="lbl" for="area-label">Nom</label>
+          <input id="area-label" class="field" value="{{ar.labelValue}}" onInput="{{onLabel}}" maxlength="24" autocomplete="off">
+          <sc-if value="{{ar.hasError}}" hint-placeholder-val="{{ false }}"><span role="alert" class="err">{{ar.error}}</span></sc-if>
+        </div>
+        <div class="row">
+          <span class="h">Moure</span>
+          <div style="display:flex;gap:6px">
+            <sc-for list="{{arrows}}" as="mv" hint-placeholder-count="4">
+              <button class="chip sq" onClick="{{mv.press}}" aria-label="{{mv.aria}}">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{mv.icon}}"></path></svg>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+        <button class="btn btn-danger" onClick="{{remove}}">Esborrar la zona</button>
+        <span class="sub" style="font-size:12px">Si l'esborres, les taules de dins es queden sense zona.</span>
+      </sc-if>
+
+      <!-- Assign tables -->
+      <sc-if value="{{isAssign}}" hint-placeholder-val="{{ false }}">
+        <span class="disp" style="font-size:28px;line-height:1.05">Taules assignades</span>
+        <span class="sub">Quan una comanda per portar és llesta, avisem el membre de la seva taula.</span>
+        <div class="box" style="{{pickBoxStyle}}">
+          <span style="font-family:var(--font-display);font-weight:700;font-size:17px">{{pickedTitle}}</span>
+          <span class="sub">{{pickedList}}</span>
+          <sc-if value="{{hasPicked}}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="chip chip-s" style="font-size:14px" onClick="{{clearPicked}}">Treure la selecció</button>
+              <button class="chip chip-s" style="font-size:14px" onClick="{{unassign}}">Deixar sense assignar</button>
+            </div>
+          </sc-if>
+        </div>
+        <span class="h">{{membersHeading}}</span>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <sc-for list="{{members}}" as="mb" hint-placeholder-count="4">
+            <button class="opt" style="{{mb.style}}" onClick="{{mb.tap}}" aria-label="{{mb.aria}}" aria-disabled="{{mb.disabled}}">
+              <span class="disp" aria-hidden="true" style="width:44px;height:44px;flex:none;border-radius:50%;border:2px solid transparent;display:flex;align-items:center;justify-content:center;font-size:20px;{{mb.swatch}}">{{mb.initial}}</span>
+              <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px">
+                <span style="font-weight:800;font-size:16px">{{mb.name}}</span>
+                <span class="sub" style="font-size:12px;line-height:16px">{{mb.summary}}</span>
+              </span>
+              <sc-if value="{{mb.showGo}}" hint-placeholder-val="{{ false }}">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+              </sc-if>
+            </button>
+          </sc-for>
+        </div>
+        <div class="box" style="gap:4px;{{unassignedStyle}}">
+          <span style="font-weight:800;font-size:15px">{{unassignedTitle}}</span>
+          <span class="sub">{{unassignedNote}}</span>
+        </div>
+        <span class="sub" style="font-size:12px">Les assignacions s'apliquen a l'instant, sense desar el mapa.</span>
+      </sc-if>
+    </div>
+  </div>
+
+  <!-- Copy from another event -->
+  <sc-if value="{{showCopy}}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" style="z-index:10">
+      <div class="card" role="dialog" aria-label="Copiar d'un altre esdeveniment" style="width:480px;padding:22px;border-radius:28px;display:flex;flex-direction:column;gap:14px">
+        <div class="row">
+          <span class="disp" style="font-size:26px;line-height:1.1">Copiar d'un altre esdeveniment</span>
+          <button class="chip sq" onClick="{{closeCopy}}" aria-label="Tancar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </button>
+        </div>
+        <span class="sub" style="font-size:14px;line-height:20px">El mapa d'ara es substitueix per una còpia: taules, punts de referència i zones. Les taules assignades no es copien.</span>
+        <sc-for list="{{copySources}}" as="cs" hint-placeholder-count="2">
+          <button class="opt" onClick="{{cs.pick}}">
+            <span style="flex:1;display:flex;flex-direction:column;gap:2px">
+              <span style="font-family:var(--font-display);font-weight:700;font-size:18px">{{cs.title}}</span>
+              <span class="sub">{{cs.sub}}</span>
+            </span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+          </button>
+        </sc-for>
+        <button class="btn btn-soft" onClick="{{closeCopy}}">Cancel·lar</button>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1194,"height":834},"theme":{"editor":"enum","options":["light","dark"],"default":"light"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const tables = [];
+    const cols = [76, 156, 236, 316, 396, 476];
+    const rows = [128, 204, 290, 360];
+    const who = ['laia', 'marc', 'pau', 'ona'];
+    const assign = {};
+    for (let i = 0; i < 24; i++) {
+      const r = Math.floor(i / 6);
+      const c = i % 6;
+      const id = 't' + (i + 1);
+      tables.push({ id, label: String(i + 1), shape: r < 2 ? 'round' : 'rect', size: 1, x: cols[c], y: rows[r], rot: 0, area: 'carpa' });
+      assign[id] = who[(r < 2 ? 0 : 2) + (c < 3 ? 0 : 1)];
+    }
+    [['🌵', 96, 'round', 2], ['25', 191, 'round', 1], ['26', 286, 'round', 1], ['27', 381, 'rect', 1], ['28', 476, 'rect', 1]].forEach((d, i) => {
+      tables.push({ id: 'd' + i, label: d[0], shape: d[2], size: d[3], x: d[1], y: 598, rot: 0, area: 'descoberta' });
+    });
+    this.state = {
+      mode: 'edit',
+      tables,
+      areas: [
+        { id: 'carpa', label: 'Carpa', kind: 'tent', x: 16, y: 16, w: 520, h: 460 },
+        { id: 'descoberta', label: 'Zona descoberta', kind: 'open', x: 16, y: 496, w: 520, h: 178 }
+      ],
+      landmarks: [
+        { id: 'escenari', label: 'Escenari', icon: 'stage', x: 276, y: 56 },
+        { id: 'barra', label: 'Barra', icon: 'bar', x: 276, y: 440 },
+        { id: 'lavabos', label: 'Lavabos', icon: 'wc', x: 623, y: 60 },
+        { id: 'entrada', label: 'Entrada', icon: 'door', x: 623, y: 486 }
+      ],
+      sel: { kind: 'table', id: 't12' },
+      labelDraft: null,
+      assign,
+      picked: [],
+      version: 7,
+      dirty: false,
+      savedNote: 'Desada a les 18:42',
+      showCopy: false,
+      toast: null,
+      undo: null,
+      seq: 0,
+      spot: 0
+    };
+  }
+  members() {
+    // Each member's colour is a token pair, and the four differ in lightness in both themes:
+    // light theme from palest to darkest Laia, Marc, Pau, Ona; dark theme the other way round.
+    return [
+      { id: 'laia', name: 'Laia', initial: 'L', fill: 'background:var(--warn-bg);border-color:var(--warn-text)', text: 'var(--warn-text)' },
+      { id: 'marc', name: 'Marc', initial: 'M', fill: 'background:color-mix(in srgb, var(--count) 45%, var(--surface));border-color:transparent', text: 'var(--text)' },
+      { id: 'pau', name: 'Pau', initial: 'P', fill: 'background:var(--ok-strong);border-color:transparent', text: 'var(--on-ok-strong)' },
+      { id: 'ona', name: 'Ona', initial: 'O', fill: 'background:var(--text);border-color:transparent', text: 'var(--bg)' }
+    ];
+  }
+  icons() {
+    return {
+      bar: 'M5 8h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2 2 0 0 1 0 4h-2M8 4v2M11.5 4v2',
+      stage: 'M9 18V6l10-2v12M9 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0M19 16a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
+      door: 'M14 4h5v16h-5M3 12h11M10 8l4 4-4 4',
+      wc: 'M12 3a2 2 0 1 1 0 4a2 2 0 1 1 0-4M9 21v-6H7l2-6h6l2 6h-2v6',
+      pin: 'M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21zM12 8.5a2 2 0 1 1 0 4a2 2 0 1 1 0-4',
+      round: 'M12 5a7 7 0 1 1 0 14a7 7 0 1 1 0-14z',
+      rect: 'M6 8h12a2.5 2.5 0 0 1 2.5 2.5v3A2.5 2.5 0 0 1 18 16H6a2.5 2.5 0 0 1-2.5-2.5v-3A2.5 2.5 0 0 1 6 8z'
+    };
+  }
+  dims(t) {
+    const R = [44, 50, 60];
+    const W = [64, 76, 96];
+    return t.shape === 'round' ? [R[t.size], R[t.size]] : [W[t.size], 44];
+  }
+  nextLabel(tables) {
+    const used = {};
+    tables.forEach((t) => { used[t.label] = true; });
+    let n = 1;
+    while (used[String(n)]) n++;
+    return String(n);
+  }
+  flash(msg, undo) {
+    clearTimeout(this.tt);
+    this.setState({ toast: msg, undo: undo || null });
+    this.tt = setTimeout(() => this.setState({ toast: null, undo: null }), 4000);
+  }
+  listKey(kind) { return kind === 'table' ? 'tables' : kind === 'landmark' ? 'landmarks' : 'areas'; }
+  updSel(fn) {
+    const s = this.state;
+    if (!s.sel) return;
+    const key = this.listKey(s.sel.kind);
+    const patch = { dirty: true };
+    patch[key] = s[key].map((it) => (it.id === s.sel.id ? Object.assign({}, it, fn(it)) : it));
+    this.setState(patch);
+  }
+  nudge(dx, dy) {
+    const s = this.state;
+    if (!s.sel) return;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    if (s.sel.kind === 'area') this.updSel((a) => ({ x: clamp(a.x + dx, 0, 700 - a.w), y: clamp(a.y + dy, 0, 690 - a.h) }));
+    else if (s.sel.kind === 'landmark') this.updSel((l) => ({ x: clamp(l.x + dx, 60, 640), y: clamp(l.y + dy, 24, 666) }));
+    else this.updSel((t) => ({ x: clamp(t.x + dx, 34, 666), y: clamp(t.y + dy, 26, 664) }));
+  }
+  onLabel(ev) {
+    const s = this.state;
+    if (!s.sel || !ev || !ev.target) return;
+    const raw = String(ev.target.value);
+    const v = raw.trim();
+    const clash = s.sel.kind === 'table' && s.tables.some((t) => t.id !== s.sel.id && t.label === v);
+    this.setState({ labelDraft: raw });
+    if (v && !clash) this.updSel(() => ({ label: v }));
+  }
+  addTable(shape) {
+    const s = this.state;
+    const spots = [[584, 150], [662, 150], [584, 222], [662, 222], [584, 294], [662, 294], [584, 366], [662, 366]];
+    const p = spots[s.spot % spots.length];
+    const shift = Math.floor(s.spot / spots.length) * 8;
+    const id = 'n' + (s.seq + 1);
+    const label = this.nextLabel(s.tables);
+    const t = { id, label, shape, size: 1, x: p[0] - shift, y: p[1] + shift, rot: 0, area: null };
+    this.setState({ tables: s.tables.concat([t]), sel: { kind: 'table', id }, labelDraft: null, seq: s.seq + 1, spot: s.spot + 1, dirty: true });
+    this.flash('Taula ' + label + ' afegida');
+  }
+  addLandmark() {
+    const s = this.state;
+    const id = 'n' + (s.seq + 1);
+    const k = s.landmarks.filter((l) => l.icon === 'pin').length;
+    const l = { id, label: 'Punt nou', icon: 'pin', x: 623, y: 420 - (k % 4) * 54 };
+    this.setState({ landmarks: s.landmarks.concat([l]), sel: { kind: 'landmark', id }, labelDraft: null, seq: s.seq + 1, dirty: true });
+    this.flash('Punt de referència afegit');
+  }
+  addArea() {
+    const s = this.state;
+    const id = 'n' + (s.seq + 1);
+    const k = s.areas.filter((a) => a.kind === 'added').length;
+    const a = { id, label: 'Zona nova', kind: 'added', x: 552 - (k % 3) * 8, y: 110 + (k % 3) * 8, w: 142, h: 290 };
+    this.setState({ areas: s.areas.concat([a]), sel: { kind: 'area', id }, labelDraft: null, seq: s.seq + 1, dirty: true });
+    this.flash('Zona afegida');
+  }
+  duplicate() {
+    const s = this.state;
+    const t = s.sel && s.sel.kind === 'table' ? s.tables.find((x) => x.id === s.sel.id) : null;
+    if (!t) return;
+    const id = 'n' + (s.seq + 1);
+    const label = this.nextLabel(s.tables);
+    const c = Object.assign({}, t, { id, label, x: Math.min(666, t.x + 30), y: Math.min(664, t.y + 30) });
+    this.setState({ tables: s.tables.concat([c]), sel: { kind: 'table', id }, labelDraft: null, seq: s.seq + 1, dirty: true });
+    this.flash('Taula ' + label + ', còpia de la ' + t.label);
+  }
+  remove() {
+    const s = this.state;
+    if (!s.sel) return;
+    const key = this.listKey(s.sel.kind);
+    const index = s[key].findIndex((it) => it.id === s.sel.id);
+    const item = s[key][index];
+    if (!item) return;
+    if (s.sel.kind === 'table') {
+      const assign = Object.assign({}, s.assign);
+      const who = assign[item.id];
+      delete assign[item.id];
+      this.setState({ tables: s.tables.filter((t) => t.id !== item.id), assign, picked: s.picked.filter((id) => id !== item.id), sel: null, labelDraft: null, dirty: true });
+      this.flash('Taula ' + item.label + ' esborrada', { kind: 'table', item, who });
+    } else if (s.sel.kind === 'landmark') {
+      this.setState({ landmarks: s.landmarks.filter((l) => l.id !== item.id), sel: null, labelDraft: null, dirty: true });
+      this.flash('Punt «' + item.label + '» esborrat', { kind: 'landmark', item, index });
+    } else {
+      const inside = s.tables.filter((t) => t.area === item.id).map((t) => t.id);
+      this.setState({ areas: s.areas.filter((a) => a.id !== item.id), tables: s.tables.map((t) => (t.area === item.id ? Object.assign({}, t, { area: null }) : t)), sel: null, labelDraft: null, dirty: true });
+      this.flash('Zona «' + item.label + '» esborrada', { kind: 'area', item, index, inside });
+    }
+  }
+  undo() {
+    const s = this.state;
+    const u = s.undo;
+    if (!u) return;
+    clearTimeout(this.tt);
+    if (u.kind === 'table') {
+      const item = Object.assign({}, u.item);
+      if (s.tables.some((t) => t.label === item.label)) item.label = this.nextLabel(s.tables);
+      const assign = Object.assign({}, s.assign);
+      if (u.who) assign[item.id] = u.who;
+      this.setState({ tables: s.tables.concat([item]), assign, sel: { kind: 'table', id: item.id }, labelDraft: null, toast: null, undo: null });
+    } else if (u.kind === 'landmark') {
+      const landmarks = s.landmarks.slice(0, u.index).concat([u.item], s.landmarks.slice(u.index));
+      this.setState({ landmarks, sel: { kind: 'landmark', id: u.item.id }, labelDraft: null, toast: null, undo: null });
+    } else {
+      const areas = s.areas.slice(0, u.index).concat([u.item], s.areas.slice(u.index));
+      const tables = s.tables.map((t) => (u.inside.indexOf(t.id) >= 0 ? Object.assign({}, t, { area: u.item.id }) : t));
+      this.setState({ areas, tables, sel: { kind: 'area', id: u.item.id }, labelDraft: null, toast: null, undo: null });
+    }
+  }
+  togglePick(id) {
+    const p = this.state.picked;
+    this.setState({ picked: p.indexOf(id) >= 0 ? p.filter((x) => x !== id) : p.concat([id]) });
+  }
+  pickArea(areaId) {
+    const s = this.state;
+    const ids = s.tables.filter((t) => t.area === areaId).map((t) => t.id);
+    if (!ids.length) return;
+    const all = ids.every((id) => s.picked.indexOf(id) >= 0);
+    const picked = all ? s.picked.filter((id) => ids.indexOf(id) < 0) : s.picked.concat(ids.filter((id) => s.picked.indexOf(id) < 0));
+    this.setState({ picked });
+  }
+  assignTo(mid) {
+    const s = this.state;
+    if (!s.picked.length) { this.flash('Primer toca al mapa les taules que vols assignar'); return; }
+    const assign = Object.assign({}, s.assign);
+    s.picked.forEach((id) => { assign[id] = mid; });
+    const m = this.members().find((x) => x.id === mid);
+    const n = s.picked.length;
+    this.setState({ assign, picked: [] });
+    this.flash((n === 1 ? '1 taula assignada a ' : n + ' taules assignades a ') + m.name);
+  }
+  unassign() {
+    const s = this.state;
+    if (!s.picked.length) return;
+    const assign = Object.assign({}, s.assign);
+    s.picked.forEach((id) => { delete assign[id]; });
+    const n = s.picked.length;
+    this.setState({ assign, picked: [] });
+    this.flash(n === 1 ? '1 taula sense assignar' : n + ' taules sense assignar');
+  }
+  renderVals() {
+    const s = this.state;
+    const isEdit = s.mode === 'edit';
+    const icons = this.icons();
+    const members = this.members();
+    const mById = {};
+    members.forEach((m) => { mById[m.id] = m; });
+    const areaName = (id) => { const a = s.areas.find((x) => x.id === id); return a ? a.label : ''; };
+    const sel = s.sel;
+    const selTable = sel && sel.kind === 'table' ? s.tables.find((t) => t.id === sel.id) : null;
+    const selLm = sel && sel.kind === 'landmark' ? s.landmarks.find((l) => l.id === sel.id) : null;
+    const selArea = sel && sel.kind === 'area' ? s.areas.find((a) => a.id === sel.id) : null;
+    const ring = 'outline:3px solid var(--focus);outline-offset:3px;';
+
+    const modes = [['edit', 'Editar mapa'], ['assign', 'Assignar taules']].map(([id, label]) => ({
+      label, pressed: String(s.mode === id),
+      pick: () => this.setState({ mode: id })
+    }));
+
+    const tables = s.tables.map((t) => {
+      const wh = this.dims(t);
+      let style = 'border-radius:' + (t.shape === 'round' ? '50%' : '14px') + ';';
+      let hasInitial = false;
+      let initial = '';
+      let picked = false;
+      let aria;
+      let pressed;
+      if (isEdit) {
+        const chosen = !!(selTable && selTable.id === t.id);
+        style += chosen ? 'background:var(--primary);color:var(--on-primary);border-color:transparent;box-shadow:var(--shadow);' + ring : '';
+        aria = 'Taula ' + t.label + (t.area ? ', ' + areaName(t.area) : ', sense zona');
+        pressed = String(chosen);
+      } else {
+        const m = mById[s.assign[t.id]];
+        picked = s.picked.indexOf(t.id) >= 0;
+        if (m) { style += m.fill + ';color:' + m.text + ';'; hasInitial = true; initial = m.initial; }
+        else style += 'border-style:dashed;border-color:var(--text-3);';
+        if (picked) style += ring;
+        aria = 'Taula ' + t.label + ', ' + (m ? 'de ' + m.name : 'sense assignar') + (picked ? ', triada' : '');
+        pressed = String(picked);
+      }
+      return {
+        label: t.label, x: t.x, y: t.y, w: wh[0], h: wh[1], rot: t.rot, style, hasInitial, initial, picked, aria, pressed,
+        tap: () => (isEdit ? this.setState({ sel: { kind: 'table', id: t.id }, labelDraft: null }) : this.togglePick(t.id))
+      };
+    });
+
+    // Areas: category-like tints at low emphasis, with an edge mixed from the same tint.
+    const tint = (cat, dash) => 'background:color-mix(in srgb, var(--cat-' + cat + ') 80%, transparent);border:2px ' + (dash ? 'dashed' : 'solid') + ' color-mix(in srgb, var(--cat-' + cat + ') 68%, var(--text));';
+    const kindStyle = {
+      tent: tint('mix', false),
+      open: tint('drink', true),
+      added: tint('food', true)
+    };
+    const areas = s.areas.map((a) => {
+      const chosen = isEdit && !!(selArea && selArea.id === a.id);
+      const n = s.tables.filter((t) => t.area === a.id).length;
+      return {
+        label: a.label, x: a.x, y: a.y, w: a.w, h: a.h, pressed: String(chosen),
+        style: kindStyle[a.kind] + (chosen ? 'outline:3px solid var(--focus);outline-offset:2px;' : ''),
+        aria: 'Zona ' + a.label + ', ' + n + ' taules' + (isEdit ? '' : '. Toca per triar-les totes'),
+        tap: () => (isEdit ? this.setState({ sel: { kind: 'area', id: a.id }, labelDraft: null }) : this.pickArea(a.id))
+      };
+    });
+
+    const landmarks = s.landmarks.map((l) => {
+      const chosen = isEdit && !!(selLm && selLm.id === l.id);
+      return {
+        label: l.label, x: l.x, y: l.y, icon: icons[l.icon] || icons.pin, pressed: String(chosen),
+        style: chosen ? ring : '',
+        aria: 'Punt de referència: ' + l.label,
+        tap: () => (isEdit ? this.setState({ sel: { kind: 'landmark', id: l.id }, labelDraft: null }) : this.flash("Als punts de referència no s'hi porten comandes"))
+      };
+    });
+
+    const draftError = (kind, item) => {
+      if (s.labelDraft === null) return '';
+      const v = String(s.labelDraft).trim();
+      if (!v) return kind === 'table' ? 'Posa-hi una etiqueta.' : 'Posa-hi un nom.';
+      if (kind === 'table' && s.tables.some((t) => t.id !== item.id && t.label === v)) return 'Ja hi ha una taula ' + v + '. Tria una altra etiqueta.';
+      return '';
+    };
+    const value = (item) => (s.labelDraft !== null ? s.labelDraft : item.label);
+
+    let st = { label: '', labelValue: '', hasError: false, noError: true, error: '', shapes: [], sizes: [], rotLabel: '', areas: [] };
+    if (selTable) {
+      const err = draftError('table', selTable);
+      st = {
+        label: selTable.label,
+        labelValue: value(selTable),
+        hasError: !!err, noError: !err, error: err,
+        shapes: [['round', 'Rodona'], ['rect', 'Rectangular']].map(([id, label]) => ({
+          label, icon: icons[id], pressed: String(selTable.shape === id),
+          pick: () => this.updSel(() => ({ shape: id }))
+        })),
+        sizes: ['Petita', 'Normal', 'Gran'].map((label, i) => ({
+          label, pressed: String(selTable.size === i),
+          pick: () => this.updSel(() => ({ size: i }))
+        })),
+        rotLabel: (selTable.rot > 0 ? '+' : selTable.rot < 0 ? '−' : '') + Math.abs(selTable.rot) + '°',
+        areas: s.areas.map((a) => ({
+          label: a.label, pressed: String(selTable.area === a.id),
+          pick: () => this.updSel(() => ({ area: a.id }))
+        })).concat([{ label: 'Cap', pressed: String(!selTable.area), pick: () => this.updSel(() => ({ area: null })) }])
+      };
+    }
+    const iconNames = { bar: 'Barra', stage: 'Escenari', door: 'Entrada', wc: 'Lavabos', pin: 'Punt' };
+    let lm = { label: '', labelValue: '', hasError: false, error: '', icons: [] };
+    if (selLm) {
+      const err = draftError('landmark', selLm);
+      lm = {
+        label: selLm.label, labelValue: value(selLm), hasError: !!err, error: err,
+        icons: ['bar', 'stage', 'door', 'wc', 'pin'].map((k) => ({
+          icon: icons[k], aria: 'Icona: ' + iconNames[k], pressed: String(selLm.icon === k),
+          pick: () => this.updSel(() => ({ icon: k }))
+        }))
+      };
+    }
+    let ar = { label: '', labelValue: '', hasError: false, error: '', count: '' };
+    if (selArea) {
+      const err = draftError('area', selArea);
+      const n = s.tables.filter((t) => t.area === selArea.id).length;
+      ar = { label: selArea.label, labelValue: value(selArea), hasError: !!err, error: err, count: n === 1 ? '1 taula a dins' : n + ' taules a dins' };
+    }
+    const arrows = [
+      ["Moure a l'esquerra", 'M15 6l-6 6 6 6', -10, 0],
+      ['Moure amunt', 'M6 15l6-6 6 6', 0, -10],
+      ['Moure avall', 'M6 9l6 6 6-6', 0, 10],
+      ['Moure a la dreta', 'M9 6l6 6-6 6', 10, 0]
+    ].map(([aria, icon, dx, dy]) => ({ aria, icon, press: () => this.nudge(dx, dy) }));
+
+    const noArea = s.tables.filter((t) => !t.area).length;
+    const summaryRows = s.areas.map((a) => [a.label, s.tables.filter((t) => t.area === a.id).length]).concat([['Sense zona', noArea]]);
+    const areaSummary = summaryRows.map(([label, n], i) => ({
+      label, count: n === 1 ? '1 taula' : n + ' taules',
+      style: i < summaryRows.length - 1 ? 'border-bottom:2px dashed var(--line)' : ''
+    }));
+
+    // Assign
+    const picked = s.picked.filter((id) => s.tables.some((t) => t.id === id));
+    const labelsOf = (ids) => s.tables.filter((t) => ids.indexOf(t.id) >= 0).map((t) => t.label).join(', ');
+    const hasPicked = picked.length > 0;
+    const memberRows = members.map((m) => {
+      const mine = s.tables.filter((t) => s.assign[t.id] === m.id);
+      return {
+        name: m.name, initial: m.initial, swatch: m.fill + ';color:' + m.text,
+        summary: mine.length ? (mine.length === 1 ? '1 taula: ' : mine.length + ' taules: ') + mine.map((t) => t.label).join(', ') : 'Cap taula',
+        aria: hasPicked ? 'Assignar a ' + m.name : m.name + ', ' + mine.length + ' taules',
+        disabled: String(!hasPicked),
+        showGo: hasPicked,
+        style: hasPicked ? 'background:var(--surface);box-shadow:var(--shadow)' : 'cursor:default',
+        tap: () => this.assignTo(m.id)
+      };
+    });
+    const unassigned = s.tables.filter((t) => !s.assign[t.id]);
+
+    const count = s.tables.length;
+    return {
+      theme: this.props.theme ?? 'light',
+      modes,
+      isEdit,
+      isAssign: !isEdit,
+      editNone: isEdit && !selTable && !selLm && !selArea,
+      editTable: isEdit && !!selTable,
+      editLandmark: isEdit && !!selLm,
+      editArea: isEdit && !!selArea,
+      tables, areas, landmarks,
+      st, lm, ar, arrows, areaSummary,
+      nextLabel: this.nextLabel(s.tables),
+      tableCount: count,
+      otherCounts: s.landmarks.length + ' punts · ' + s.areas.length + (s.areas.length === 1 ? ' zona' : ' zones'),
+      hint: isEdit ? 'Toca una peça del mapa per editar-la' : 'Toca taules, o una zona per triar-les totes',
+      addRound: () => this.addTable('round'),
+      addRect: () => this.addTable('rect'),
+      addLandmark: () => this.addLandmark(),
+      addArea: () => this.addArea(),
+      onLabel: (ev) => this.onLabel(ev),
+      deselect: () => this.setState({ sel: null, labelDraft: null }),
+      rotMinus: () => this.updSel((t) => ({ rot: ((t.rot - 15 + 540) % 360) - 180 })),
+      rotPlus: () => this.updSel((t) => ({ rot: ((t.rot + 15 + 540) % 360) - 180 })),
+      duplicate: () => this.duplicate(),
+      remove: () => this.remove(),
+      versionLabel: 'Versió ' + s.version,
+      versionNote: s.dirty ? 'Canvis sense desar' : s.savedNote,
+      versionNoteStyle: s.dirty ? 'color:var(--bad-text)' : 'color:var(--text-2)',
+      save: () => {
+        if (!s.dirty) { this.flash('No hi ha canvis per desar'); return; }
+        this.setState({ version: s.version + 1, dirty: false, savedNote: 'Desada ara mateix' });
+        this.flash('Mapa desat: versió ' + (s.version + 1));
+      },
+      openCopy: () => this.setState({ showCopy: true }),
+      closeCopy: () => this.setState({ showCopy: false }),
+      showCopy: s.showCopy,
+      copySources: [
+        ['Quina Musical 2025', '28 taules · 2 zones · 4 punts de referència'],
+        ['Quina Musical 2024', '24 taules · 1 zona · 3 punts de referència']
+      ].map(([title, sub]) => ({
+        title, sub,
+        pick: () => { this.setState({ showCopy: false, dirty: true, sel: null }); this.flash('Mapa copiat de ' + title + ". Revisa'l i desa'l."); }
+      })),
+      hasPicked,
+      pickedTitle: hasPicked ? (picked.length === 1 ? '1 taula triada' : picked.length + ' taules triades') : 'Cap taula triada',
+      pickedList: hasPicked ? 'Taules ' + labelsOf(picked) : 'Toca les taules del mapa per triar-les. Si toques una zona, les tries totes.',
+      pickBoxStyle: hasPicked ? 'background:var(--info-bg)' : 'background:var(--surface-2)',
+      clearPicked: () => this.setState({ picked: [] }),
+      unassign: () => this.unassign(),
+      membersHeading: hasPicked ? 'Assignar a…' : 'Membres',
+      members: memberRows,
+      unassignedTitle: unassigned.length ? 'Sense assignar: ' + unassigned.map((t) => t.label).join(', ') : 'Totes les taules tenen algú',
+      unassignedNote: unassigned.length ? 'Les notificacions de les comandes llestes per a aquestes taules van a tothom.' : 'Cada comanda per portar avisa només el seu membre.',
+      unassignedStyle: unassigned.length ? 'background:var(--warn-bg)' : 'background:var(--ok-bg)',
+      hasToast: !!s.toast,
+      toast: s.toast || '',
+      hasUndo: !!s.undo,
+      toastPad: s.undo ? 'padding:4px 4px 4px 18px' : 'padding:4px 18px',
+      undo: () => this.undo()
+    };
+  }
+}
+</script>
+</body>
+</html>

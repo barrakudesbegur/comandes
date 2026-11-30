@@ -1,0 +1,323 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-11-30T12:00:00Z"
+  },
+  "title": "comandes mockups",
+  "launch": {
+    "view": "canvas",
+    "page": "p-member"
+  },
+  "pages": [
+    {
+      "id": "p-looks",
+      "name": "Looks (chosen: Pastel · Bricolage + Nunito)"
+    },
+    {
+      "id": "p-member",
+      "name": "Member app"
+    },
+    {
+      "id": "p-bar",
+      "name": "Bar and shared devices"
+    },
+    {
+      "id": "p-customer",
+      "name": "Customer app"
+    },
+    {
+      "id": "p-manager",
+      "name": "Manager tools"
+    }
+  ],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "New order and charge",
+      "page": "p-member",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "MemberDeliver.dc.html": {
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Per portar and handover",
+      "page": "p-member",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "MemberOrders.dc.html": {
+      "x": 940,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Orders and order detail",
+      "page": "p-member",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "BarView.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1194,
+      "h": 834,
+      "title": "Bar view (tablet)",
+      "page": "p-bar",
+      "is_interactive": true,
+      "radius": 20
+    },
+    "SharedDevice.dc.html": {
+      "x": 1274,
+      "y": 0,
+      "w": 1194,
+      "h": 834,
+      "title": "Acting member and manager PIN",
+      "page": "p-bar",
+      "is_interactive": true,
+      "radius": 20
+    },
+    "ReadyBoard.dc.html": {
+      "x": 0,
+      "y": 1908,
+      "w": 1920,
+      "h": 1080,
+      "title": "Ready board (TV)",
+      "page": "p-bar",
+      "is_interactive": true
+    },
+    "CustomerApp.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Customer app: order and follow",
+      "page": "p-customer",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "ManagerMenu.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Menu editor",
+      "page": "p-manager",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "Metrics.dc.html": {
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Live metrics",
+      "page": "p-manager",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "CloseEvent.dc.html": {
+      "x": 940,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Close the event and count cash",
+      "page": "p-manager",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "MapBuilder.dc.html": {
+      "x": 0,
+      "y": 1928,
+      "w": 1194,
+      "h": 834,
+      "title": "Venue map and assigned tables",
+      "page": "p-manager",
+      "is_interactive": true,
+      "radius": 20
+    },
+    "LookPastelFontBricolage.dc.html": {
+      "x": 940,
+      "y": 3172,
+      "w": 390,
+      "h": 844,
+      "title": "Pastel · Bricolage Grotesque + Nunito",
+      "page": "p-looks",
+      "radius": 28
+    },
+    "MainDark.dc.html": {
+      "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "New order and charge · fosc",
+      "page": "p-member",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "MemberDeliverDark.dc.html": {
+      "x": 470,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Per portar and handover · fosc",
+      "page": "p-member",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "MemberOrdersDark.dc.html": {
+      "x": 940,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Orders and order detail · fosc",
+      "page": "p-member",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "BarViewDark.dc.html": {
+      "x": 0,
+      "y": 954,
+      "w": 1194,
+      "h": 834,
+      "title": "Bar view (tablet) · fosc",
+      "page": "p-bar",
+      "is_interactive": true,
+      "radius": 20
+    },
+    "SharedDeviceDark.dc.html": {
+      "x": 1274,
+      "y": 954,
+      "w": 1194,
+      "h": 834,
+      "title": "Acting member and manager PIN · fosc",
+      "page": "p-bar",
+      "is_interactive": true,
+      "radius": 20
+    },
+    "ReadyBoardDark.dc.html": {
+      "x": 2040,
+      "y": 1908,
+      "w": 1920,
+      "h": 1080,
+      "title": "Ready board (TV) · fosc",
+      "page": "p-bar",
+      "is_interactive": true
+    },
+    "CustomerAppDark.dc.html": {
+      "x": 470,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Customer app: order and follow · fosc",
+      "page": "p-customer",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "ManagerMenuDark.dc.html": {
+      "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Menu editor · fosc",
+      "page": "p-manager",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "MetricsDark.dc.html": {
+      "x": 470,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Live metrics · fosc",
+      "page": "p-manager",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "CloseEventDark.dc.html": {
+      "x": 940,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Close the event and count cash · fosc",
+      "page": "p-manager",
+      "is_interactive": true,
+      "radius": 28
+    },
+    "MapBuilderDark.dc.html": {
+      "x": 1274,
+      "y": 1928,
+      "w": 1194,
+      "h": 834,
+      "title": "Venue map and assigned tables · fosc",
+      "page": "p-manager",
+      "is_interactive": true,
+      "radius": 20
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "MainDark.dc.html",
+    "MemberDeliver.dc.html",
+    "MemberDeliverDark.dc.html",
+    "MemberOrders.dc.html",
+    "MemberOrdersDark.dc.html",
+    "BarView.dc.html",
+    "BarViewDark.dc.html",
+    "SharedDevice.dc.html",
+    "SharedDeviceDark.dc.html",
+    "ReadyBoard.dc.html",
+    "ReadyBoardDark.dc.html",
+    "CustomerApp.dc.html",
+    "CustomerAppDark.dc.html",
+    "ManagerMenu.dc.html",
+    "ManagerMenuDark.dc.html",
+    "Metrics.dc.html",
+    "MetricsDark.dc.html",
+    "CloseEvent.dc.html",
+    "CloseEventDark.dc.html",
+    "MapBuilder.dc.html",
+    "MapBuilderDark.dc.html",
+    "LookPastelFontBricolage.dc.html"
+  ],
+  "notes": {
+    "t-member": {
+      "x": 0,
+      "y": -300,
+      "text": "Member app, on a phone",
+      "kind": "title1",
+      "maxW": 1330,
+      "page": "p-member"
+    },
+    "t-bar": {
+      "x": 0,
+      "y": -300,
+      "text": "The bar, shared devices and the ready board",
+      "kind": "title1",
+      "maxW": 2468,
+      "page": "p-bar"
+    },
+    "t-manager": {
+      "x": 0,
+      "y": -300,
+      "text": "Manager tools",
+      "kind": "title1",
+      "maxW": 1330,
+      "page": "p-manager"
+    },
+    "t-looks": {
+      "x": 0,
+      "y": -300,
+      "text": "The chosen look",
+      "kind": "title1",
+      "maxW": 1800,
+      "page": "p-looks"
+    }
+  },
+  "designSystems": []
+}

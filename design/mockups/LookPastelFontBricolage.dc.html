@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Pastel · Bricolage Grotesque + Nunito</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4efff}
+.pa-btn{font-family:Nunito,system-ui,sans-serif;color:#2a2140;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-appearance:none;appearance:none;text-align:left}
+.pa-btn:focus-visible{outline:3px solid #5b3fd6;outline-offset:3px}
+.pa-round{font-family:'Bricolage Grotesque',Nunito,system-ui,sans-serif}
+.pa-chip{flex-shrink:0;display:flex;align-items:center;gap:8px;height:46px;box-sizing:border-box;padding:0 17px 0 7px;border-radius:999px;background:#ffffff;box-shadow:0 4px 12px rgb(91 63 214 / .10);font-family:'Bricolage Grotesque',Nunito,sans-serif;font-size:15px;font-weight:600;white-space:nowrap}
+.pa-chip-ico{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.pa-chip-ico img{width:21px;height:21px;display:block}
+.pa-chip-on{background:#5b3fd6;color:#ffffff;padding:0 21px;box-shadow:0 6px 16px rgb(91 63 214 / .28)}
+.pa-card{position:relative;display:flex;flex-direction:column;justify-content:flex-end;height:168px;box-sizing:border-box;padding:0 14px 11px 14px;border-radius:26px;box-shadow:0 6px 18px rgb(91 63 214 / .12)}
+.pa-art{position:absolute;top:9px;right:9px;width:106px;height:106px;display:flex;align-items:center;justify-content:center}
+.pa-disc{position:absolute;inset:8px;border-radius:50%;background:rgb(255 255 255 / .62)}
+.pa-art img{position:relative;width:104px;height:104px;display:block}
+.pa-tags{position:absolute;top:12px;left:11px;display:flex;flex-direction:column;align-items:flex-start;gap:5px;z-index:1}
+.pa-tag{font-family:Nunito,sans-serif;font-size:11px;font-weight:800;line-height:14px;padding:4px 9px;border-radius:999px;background:#ffffff;box-shadow:0 2px 6px rgb(42 33 64 / .10);white-space:nowrap;transform:rotate(-4deg)}
+.pa-tag + .pa-tag{transform:rotate(3deg)}
+.pa-name{font-family:'Bricolage Grotesque',Nunito,sans-serif;font-size:17px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pa-price{font-family:'Bricolage Grotesque',Nunito,sans-serif;font-size:20px;font-weight:700;line-height:24px;white-space:nowrap}
+.pa-tab{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;padding-bottom:10px;height:64px;width:100%;font-size:11px;font-weight:700;color:#6b6385}
+.pa-ico{position:relative;width:24px;height:24px}
+.pa-count{position:absolute;top:-7px;left:14px;min-width:20px;height:20px;box-sizing:border-box;padding:0 5px;border-radius:10px;background:#c4306a;color:#ffffff;border:2px solid #ffffff;font-family:'Bricolage Grotesque',Nunito,sans-serif;font-size:11px;font-weight:600;line-height:16px;text-align:center}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#f4efff;font-family:Nunito,system-ui,sans-serif;color:#2a2140;position:relative;overflow:hidden">
+
+  <!-- Soft bubbles -->
+  <span aria-hidden="true" style="position:absolute;top:-96px;right:-74px;width:210px;height:210px;border-radius:50%;background:#e9e0ff;display:block"></span>
+  <span aria-hidden="true" style="position:absolute;top:92px;right:150px;width:14px;height:14px;border-radius:50%;background:#ffdcec;display:block"></span>
+  <span aria-hidden="true" style="position:absolute;top:22px;right:168px;width:9px;height:9px;border-radius:50%;background:#d6f5e6;display:block"></span>
+
+  <!-- Header -->
+  <div style="position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:16px 18px 0 18px">
+    <div style="display:flex;flex-direction:column;gap:2px">
+      <span style="font-size:13px;font-weight:700;line-height:18px;color:#6b5f8f">Quina Musical 2026 · Oberta</span>
+      <span class="pa-round" style="font-size:34px;font-weight:700;line-height:38px;letter-spacing:-.01em">Nova comanda</span>
+    </div>
+    <span style="display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:6px 12px 6px 10px;border-radius:999px;background:#d6f5e6;font-size:12.5px;font-weight:800;line-height:16px;color:#1d6b47">
+      <span style="width:9px;height:9px;border-radius:50%;background:#2fae6f;box-shadow:0 0 0 3px #ffffff;display:block"></span>
+      Connectat
+    </span>
+  </div>
+
+  <!-- Category chips -->
+  <div style="position:relative;display:flex;gap:9px;padding:6px 18px 10px 18px;margin-top:6px;overflow:hidden">
+    <button class="pa-btn pa-chip pa-chip-on" aria-pressed="true">Tot</button>
+    <button class="pa-btn pa-chip" aria-pressed="false"><span class="pa-chip-ico" style="background:#d6f5e6"><img src="/_blob/3380784807afc9158ff29aa8b283773f" alt=""></span>Refrescs</button>
+    <button class="pa-btn pa-chip" aria-pressed="false"><span class="pa-chip-ico" style="background:#fff1bf"><img src="/_blob/d937b5bce08f09f3b855fc0fd20e7766" alt=""></span>Cerveses</button>
+    <button class="pa-btn pa-chip" aria-pressed="false"><span class="pa-chip-ico" style="background:#e6dcff"><img src="/_blob/672ff6ba43b53c50010bd1528c355de1" alt=""></span>Combinats</button>
+    <button class="pa-btn pa-chip" aria-pressed="false"><span class="pa-chip-ico" style="background:#ffdcec"><img src="/_blob/05ce9aaceffa65ebc222bc52722c9830" alt=""></span>Xarrups</button>
+  </div>
+
+  <!-- Products -->
+  <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px 12px;padding:0 16px;margin-top:2px">
+    <button class="pa-btn pa-card" style="background:#fff1bf">
+      <span class="pa-tags"><span class="pa-tag" style="color:#b3261e">+18</span></span>
+      <span class="pa-art"><span class="pa-disc"></span><img src="/_blob/96b5f72f42ca8222ade8833a04b2ea6f" alt=""></span>
+      <span class="pa-name">Cervesa</span>
+      <span class="pa-price">2,50 €</span>
+    </button>
+    <button class="pa-btn pa-card" style="background:#d6f5e6">
+      <span class="pa-tags"><span class="pa-tag" style="color:#5b3fd6">tria</span></span>
+      <span class="pa-art"><span class="pa-disc"></span><img src="/_blob/91edaec99909ea425b6277a2541c6f8a" alt=""></span>
+      <span class="pa-name">Refresc</span>
+      <span class="pa-price">2,00 €</span>
+    </button>
+    <button class="pa-btn pa-card" style="background:#e6dcff">
+      <span class="pa-tags"><span class="pa-tag" style="color:#b3261e">+18</span><span class="pa-tag" style="color:#5b3fd6">tria</span></span>
+      <span class="pa-art"><span class="pa-disc"></span><img src="/_blob/e06edea7b64a0f5d1e3b15fa2c04124f" alt=""></span>
+      <span class="pa-name">Combinat</span>
+      <span class="pa-price">5,00 €</span>
+    </button>
+    <button class="pa-btn pa-card" style="background:#ffe0cf">
+      <span class="pa-tags"><span class="pa-tag" style="color:#a14a00">Queden 8</span></span>
+      <span class="pa-art"><span class="pa-disc"></span><img src="/_blob/57f9e2dc11af5756ca20e96a8d4ea043" alt=""></span>
+      <span class="pa-name">Tall de pizza</span>
+      <span class="pa-price">3,00 €</span>
+    </button>
+    <button class="pa-btn pa-card" aria-disabled="true" style="background:#ecebef;box-shadow:none;cursor:not-allowed">
+      <span class="pa-tags"><span class="pa-tag" style="background:#2a2140;color:#ffffff;box-shadow:none">Esgotat</span></span>
+      <span class="pa-art"><span class="pa-disc" style="background:rgb(255 255 255 / .45)"></span><img src="/_blob/fae9b6e60615c60053d5ccfcd9103766" alt="" style="opacity:.4;filter:grayscale(1)"></span>
+      <span class="pa-name" style="color:#5c566d">Crispetes</span>
+      <span class="pa-price" style="color:#5c566d;text-decoration:line-through;text-decoration-thickness:2px">1,00 €</span>
+    </button>
+    <button class="pa-btn pa-card" style="background:#ffdcec">
+      <span class="pa-tags"><span class="pa-tag" style="color:#a3236a">Quina 3</span></span>
+      <span class="pa-art"><span class="pa-disc"></span><img src="/_blob/27854a16fa9362c0866cb61a78aa1615" alt=""></span>
+      <span class="pa-name">Cartró normal</span>
+      <span class="pa-price">12,00 €</span>
+    </button>
+  </div>
+
+  <!-- Cart bar -->
+  <button class="pa-btn" style="position:absolute;left:16px;right:16px;bottom:108px;height:58px;box-sizing:border-box;padding:0 10px 0 22px;border-radius:999px;background:#5b3fd6;color:#ffffff;display:flex;align-items:center;justify-content:space-between;box-shadow:0 10px 24px rgb(91 63 214 / .32)">
+    <span class="pa-round" style="font-size:16px;font-weight:600">3 productes</span>
+    <span style="display:flex;align-items:center;gap:10px">
+      <span class="pa-round" style="font-size:16px;font-weight:600">Continuar</span>
+      <span class="pa-round" style="font-size:20px;font-weight:700">9,50 €</span>
+      <span style="width:38px;height:38px;border-radius:50%;background:#ffffff;color:#5b3fd6;display:flex;align-items:center;justify-content:center">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"></path></svg>
+      </span>
+    </span>
+  </button>
+
+  <!-- Tab bar -->
+  <nav style="position:absolute;left:12px;right:12px;bottom:12px;height:64px;border-radius:26px;background:#ffffff;box-shadow:0 6px 18px rgb(91 63 214 / .14);display:grid;grid-template-columns:repeat(5, minmax(0, 1fr))">
+    <button class="pa-btn pa-tab">
+      <span class="pa-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"></path><path d="M9 8h6M9 12h6M9 16h3.5"></path></svg>
+        <span class="pa-count">4</span>
+      </span>
+      Comandes
+    </button>
+    <button class="pa-btn pa-tab">
+      <span class="pa-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5a7.5 7.5 0 0 1 15 0"></path><path d="M2.5 16.5h19M5 19.5h14M12 9V7M10.5 6.5h3"></path></svg>
+        <span class="pa-count">3</span>
+      </span>
+      Per portar
+    </button>
+    <button class="pa-btn pa-tab" aria-label="Nova" aria-current="page" style="position:relative;color:#5b3fd6;font-weight:800">
+      <span style="position:absolute;top:-24px;left:50%;margin-left:-35px;width:70px;height:70px;box-sizing:border-box;border-radius:50%;background:#5b3fd6;border:6px solid #ffffff;box-shadow:0 8px 16px rgb(91 63 214 / .30);display:flex;align-items:center;justify-content:center;color:#ffffff">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"></path></svg>
+      </span>
+      Nova
+    </button>
+    <button class="pa-btn pa-tab">
+      <span class="pa-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg>
+      </span>
+      Jo
+    </button>
+    <button class="pa-btn pa-tab">
+      <span class="pa-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"></circle><circle cx="12" cy="12" r="1.3"></circle><circle cx="19" cy="12" r="1.3"></circle></svg>
+      </span>
+      Més
+    </button>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>class Component extends DCLogic { renderVals() { return {}; } }</script>
+</body>
+</html>

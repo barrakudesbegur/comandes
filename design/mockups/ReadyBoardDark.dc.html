@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Llestes per recollir · fosc</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+/* comandes · "Pastel" look. Light and dark theme tokens.
+   Every colour in the apps comes from these variables; never hard-code one.
+   Usage: <div class="th" data-theme="light|dark"> … </div> */
+.th {
+  /* grounds and surfaces */
+  --bg: #f4efff;            /* page ground (lilac) */
+  --surface: #ffffff;       /* chips, sheets, tab bar, inputs */
+  --surface-2: #efe9fb;     /* wells, pressed, secondary buttons */
+  --line: #e2daf5;          /* hairlines, dashed separators */
+  /* text */
+  --text: #2a2140;          /* 14.6:1 on --bg */
+  --text-2: #5c566d;        /* secondary, 6.6:1 on --bg */
+  --text-3: #6b6385;        /* tertiary labels, tab labels, 5.3:1 on --surface */
+  /* brand */
+  --primary: #5b3fd6;       /* grape: main actions, active chip, the "+" */
+  --on-primary: #ffffff;    /* 6.7:1 */
+  --primary-soft: #e9e0ff;  /* selected rows, soft buttons */
+  --focus: #5b3fd6;
+  --count: #c4306a;         /* tab and list badges */
+  --on-count: #ffffff;
+  /* status (pill background / text) */
+  --ok-bg: #d6f5e6;   --ok-text: #1d6b47;     --ok-strong: #1d7a4f;   --on-ok-strong: #ffffff;
+  --warn-bg: #fff1bf; --warn-text: #a14a00;
+  --bad-bg: #ffdcec;  --bad-text: #b3261e;
+  --info-bg: #e6dcff; --info-text: #5b3fd6;
+  --age-ok: #d6f5e6;  --age-warn: #ffc531;    --age-late: #b3261e;    --on-age-late: #ffffff;
+  /* product category cards */
+  --cat-drink: #d6f5e6;     /* mint: refrescs, aigua */
+  --cat-beer: #fff1bf;      /* butter: cervesa, clara, vi */
+  --cat-mix: #e6dcff;       /* lilac: combinats, xarrups */
+  --cat-food: #ffe0cf;      /* peach: menjar */
+  --cat-card: #ffdcec;      /* rose: cartrons, fitxes */
+  --cat-off: #ecebef;       /* sold out / unavailable */
+  /* badges ("stickers") on cards */
+  --tag-bg: #ffffff;
+  /* depth */
+  --shadow: 0 6px 18px rgb(91 63 214 / .12);
+  --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
+  --sticker-shadow: drop-shadow(0 3px 5px rgb(42 33 64 / .16));
+  --icon-filter: none;      /* category icons are dark strokes */
+  /* type */
+  --font-display: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
+  --font-body: Nunito, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+.th[data-theme="dark"] {
+  --bg: #18171c;            /* neutral near-black, not purple */
+  --surface: #24232a;
+  --surface-2: #2e2d35;
+  --line: #3a3842;
+  --text: #f2f0f6;
+  --text-2: #bdb9c6;
+  --text-3: #b8b5c2;
+  --primary: #9b86ff;
+  --on-primary: #18171c;    /* 6.6:1 */
+  --primary-soft: #2c2450;
+  --focus: #c9bbff;
+  --count: #ff6fa8;
+  --on-count: #18171c;
+  --ok-bg: #1d3a30;   --ok-text: #8ee6b8;     --ok-strong: #45c785;   --on-ok-strong: #18171c;
+  --warn-bg: #3a3218; --warn-text: #ffd36b;
+  --bad-bg: #3d1f30;  --bad-text: #ff9bbf;
+  --info-bg: #2c2450; --info-text: #c9bbff;
+  --age-ok: #1d3a30;  --age-warn: #ffc531;    --age-late: #ff8a80;    --on-age-late: #18171c;
+  --cat-drink: #1d3a30;
+  --cat-beer: #3a3218;
+  --cat-mix: #2c2450;
+  --cat-food: #40281f;
+  --cat-card: #3d1f30;
+  --cat-off: #26242e;
+  --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --shadow: 0 6px 18px rgb(0 0 0 / .45);
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
+  --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));
+  --icon-filter: brightness(0) invert(1);  /* category icons turn white */
+}
+
+/* ---------- comandes · ready board components (colours only from tokens) ---------- */
+body{margin:0}
+.th,.th *{box-sizing:border-box}
+.disp{font-family:var(--font-display)}
+.bubble{position:absolute;display:block;border-radius:50%;z-index:-1;pointer-events:none}
+.panel{background:var(--surface);border-radius:32px;box-shadow:var(--shadow)}
+.newest{background:var(--primary);color:var(--on-primary);border-radius:40px;box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:36px 32px 34px 32px;text-align:center}
+.tile{min-width:0;min-height:0;border-radius:32px;box-shadow:var(--shadow);color:var(--text);display:flex;align-items:center;justify-content:center}
+.sim{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 18px;border:2px dashed var(--text-3);border-radius:999px;background:var(--surface-2);color:var(--text);font-family:var(--font-body);font-size:16px;font-weight:800;white-space:nowrap;cursor:pointer}
+.sim:hover{border-style:solid}
+.sim:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.bell{transform-origin:50% 14%}
+@keyframes ringA{0%{box-shadow:var(--shadow),0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent)}100%{box-shadow:var(--shadow),0 0 0 48px color-mix(in srgb, var(--primary) 0%, transparent)}}
+@keyframes ringB{0%{box-shadow:var(--shadow),0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent)}100%{box-shadow:var(--shadow),0 0 0 48px color-mix(in srgb, var(--primary) 0%, transparent)}}
+@keyframes bellA{0%,100%{transform:rotate(0)}12%{transform:rotate(16deg)}26%{transform:rotate(-13deg)}40%{transform:rotate(9deg)}54%{transform:rotate(-6deg)}68%{transform:rotate(3deg)}}
+@keyframes bellB{0%,100%{transform:rotate(0)}12%{transform:rotate(16deg)}26%{transform:rotate(-13deg)}40%{transform:rotate(9deg)}54%{transform:rotate(-6deg)}68%{transform:rotate(3deg)}}
+.freshA{animation:ringA 1.8s ease-out 3}
+.freshB{animation:ringB 1.8s ease-out 3}
+.freshA .bell{animation:bellA 1.8s ease-in-out 3}
+.freshB .bell{animation:bellB 1.8s ease-in-out 3}
+@media (prefers-reduced-motion: reduce){.freshA,.freshB,.freshA .bell,.freshB .bell{animation:none}}
+</style>
+</helmet>
+<div class="th" data-theme="{{theme}}" style="width:1920px;height:1080px;box-sizing:border-box;display:flex;flex-direction:column;gap:36px;padding:52px 72px;position:relative;overflow:hidden;isolation:isolate">
+
+  <!-- Soft bubbles (decoration) -->
+  <span class="bubble" aria-hidden="true" style="top:-210px;right:-150px;width:560px;height:560px;background:var(--primary-soft)"></span>
+  <span class="bubble" aria-hidden="true" style="bottom:-170px;left:-130px;width:330px;height:330px;background:var(--cat-card)"></span>
+  <span class="bubble" aria-hidden="true" style="top:44px;left:1150px;width:30px;height:30px;background:var(--cat-drink)"></span>
+  <span class="bubble" aria-hidden="true" style="top:150px;left:1194px;width:18px;height:18px;background:var(--cat-beer)"></span>
+
+  <!-- Title and instruction -->
+  <header style="display:flex;align-items:center;justify-content:space-between;gap:48px;flex:none">
+    <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+      <h1 class="disp" style="margin:0;font-size:112px;font-weight:800;line-height:.95;letter-spacing:-.02em">Llestes per recollir</h1>
+      <span style="font-size:40px;font-weight:800;line-height:1.3;color:var(--primary)">Quina Musical 2026</span>
+    </div>
+    <div class="panel" style="flex:none;display:flex;align-items:center;gap:24px;padding:22px 34px 22px 22px;max-width:620px">
+      <span style="flex:none;width:92px;height:92px;border-radius:50%;background:var(--cat-beer);color:var(--text);display:flex;align-items:center;justify-content:center">
+        <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h11l-1.5 18h-8L6 3z M6.4 8h10.2 M17 10h1.5a2.5 2.5 0 0 1 0 5H16.6"></path></svg>
+      </span>
+      <span style="font-size:40px;font-weight:800;line-height:1.15">Passa per la barra amb el teu número</span>
+    </div>
+  </header>
+
+  <!-- Ready numbers -->
+  <main style="flex:1;min-height:0;display:flex;gap:36px">
+    <sc-if value="{{hasReady}}" hint-placeholder-val="{{ true }}">
+      <div class="{{freshClass}}" aria-live="polite" style="{{newestStyle}}">
+        <div style="display:flex;align-items:center;gap:18px">
+          <svg class="bell" width="66" height="66" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4a5 5 0 0 0-5 5v3.5L5.5 15h13L17 12.5V9a5 5 0 0 0-5-5z"></path><path d="M10 18a2 2 0 0 0 4 0"></path><path d="M12 2v2"></path><path d="M2.5 8.5a9 9 0 0 1 2-4"></path><path d="M21.5 8.5a9 9 0 0 0-2-4"></path></svg>
+          <span style="font-size:40px;font-weight:800">Acaba de sortir</span>
+        </div>
+        <span class="disp" style="font-size:380px;font-weight:800;line-height:.84;letter-spacing:-.03em">{{newest}}</span>
+        <span style="font-size:28px;font-weight:700">Comanda {{newest}} · ja la pots recollir</span>
+      </div>
+      <sc-if value="{{hasOthers}}" hint-placeholder-val="{{ true }}">
+        <div style="{{gridStyle}}">
+          <sc-for list="{{others}}" as="o" hint-placeholder-count="4">
+            <div class="tile" style="{{o.style}}">
+              <span class="disp" style="{{numStyle}}">{{o.n}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+    </sc-if>
+    <sc-if value="{{noReady}}" hint-placeholder-val="{{ false }}">
+      <div style="flex:1;border:4px dashed var(--text-3);border-radius:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center">
+        <span class="disp" style="font-size:96px;font-weight:800;line-height:1">Ara no n'hi ha cap</span>
+        <span style="font-size:36px;font-weight:700;color:var(--text-2)">Quan la teva estigui llesta, el número sortirà aquí.</span>
+      </div>
+    </sc-if>
+  </main>
+
+  <!-- In preparation and review controls -->
+  <footer style="flex:none;display:flex;align-items:stretch;gap:24px">
+    <div class="panel" style="flex:1;display:flex;align-items:center;gap:36px;padding:16px 36px;min-height:112px">
+      <span style="font-size:36px;font-weight:800;color:var(--text-2);white-space:nowrap">En preparació:</span>
+      <span class="disp" style="font-size:76px;font-weight:800;line-height:1;letter-spacing:.01em">{{prepLine}}</span>
+    </div>
+    <div style="display:flex;flex-direction:column;justify-content:center;gap:8px">
+      <button class="sim" onClick="{{simReady}}" aria-label="{{simReadyAria}}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+        {{simReadyLabel}}
+      </button>
+      <button class="sim" onClick="{{simCollect}}" aria-label="{{simCollectAria}}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path></svg>
+        {{simCollectLabel}}
+      </button>
+    </div>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1920,"height":1080},"theme":{"editor":"enum","options":["light","dark"],"default":"light"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const now = Date.now();
+    this.state = {
+      ready: [
+        { n: 12, at: now - 9 * 60000 },
+        { n: 15, at: now - 7 * 60000 },
+        { n: 21, at: now - 5 * 60000 },
+        { n: 27, at: now - 3 * 60000 },
+        { n: 33, at: now - 40000 }
+      ],
+      prep: [34, 35, 36, 38],
+      lastNum: 38,
+      flip: 0
+    };
+  }
+  nextNumber(ready, prep) {
+    const held = {};
+    ready.forEach((r) => { held[r.n] = true; });
+    prep.forEach((p) => { held[p] = true; });
+    held[37] = true;
+    let n = this.state.lastNum;
+    for (let i = 0; i < 31; i++) { n = n >= 40 ? 10 : n + 1; if (!held[n]) return n; }
+    return n;
+  }
+  chime() {
+    try {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      this._ac = this._ac || new C();
+      const ac = this._ac;
+      const t0 = ac.currentTime;
+      [659, 988, 1319].forEach((f, i) => {
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        const t = t0 + i * 0.14;
+        o.type = 'sine';
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+        o.connect(g); g.connect(ac.destination);
+        o.start(t); o.stop(t + 0.75);
+      });
+    } catch (e) { /* no sound available */ }
+  }
+  simReady() {
+    const s = this.state;
+    if (!s.prep.length) return;
+    const n = s.prep[0];
+    const ready = s.ready.concat([{ n, at: Date.now() }]);
+    const rest = s.prep.slice(1);
+    const next = this.nextNumber(ready, rest);
+    this.setState({ ready, prep: rest.concat([next]), lastNum: next, flip: s.flip + 1 });
+    this.chime();
+  }
+  simCollect() {
+    const s = this.state;
+    if (!s.ready.length) return;
+    const oldest = s.ready.slice().sort((a, b) => a.at - b.at)[0];
+    this.setState({ ready: s.ready.filter((r) => r !== oldest) });
+  }
+  renderVals() {
+    const s = this.state;
+    const byTime = s.ready.slice().sort((a, b) => a.at - b.at);
+    const newest = byTime.length ? byTime[byTime.length - 1] : null;
+    // Each number keeps its pastel tile colour while it's on the board
+    const tones = ['drink', 'beer', 'mix', 'food', 'card'];
+    const others = byTime.slice(0, -1).map((r) => r.n).sort((a, b) => a - b)
+      .map((num) => ({ n: num, style: 'background:var(--cat-' + tones[num % tones.length] + ')' }));
+    const n = others.length;
+    const cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : n <= 12 ? 4 : 5;
+    const rows = Math.max(1, Math.ceil(n / cols));
+    const areaW = n ? 1776 - 620 - 36 : 0;
+    const areaH = 572;
+    const gap = 24;
+    const tileW = (areaW - (cols - 1) * gap) / cols;
+    const tileH = (areaH - (rows - 1) * gap) / rows;
+    // Bricolage digits are wider than a condensed face: about 0.62em each
+    const font = Math.floor(Math.min(tileH * 0.78, tileW * 0.46, 250));
+    const oldest = byTime.length ? byTime[0].n : null;
+    return {
+      theme: 'dark',
+      hasReady: !!newest,
+      noReady: !newest,
+      hasOthers: n > 0,
+      newest: newest ? newest.n : '',
+      freshClass: 'newest ' + (s.flip % 2 ? 'freshB' : 'freshA'),
+      newestStyle: n ? 'width:620px;flex:none' : 'flex:1',
+      others,
+      gridStyle: 'flex:1;min-width:0;display:grid;grid-template-columns:repeat(' + cols + ', minmax(0, 1fr));grid-template-rows:repeat(' + rows + ', minmax(0, 1fr));gap:' + gap + 'px',
+      numStyle: 'font-size:' + font + 'px;font-weight:800;line-height:1;letter-spacing:-.02em',
+      prepLine: s.prep.length ? s.prep.join(' · ') : 'cap',
+      simReady: () => this.simReady(),
+      simCollect: () => this.simCollect(),
+      simReadyLabel: s.prep.length ? 'Simular: ' + s.prep[0] + ' llesta' : 'Simular: llesta',
+      simReadyAria: s.prep.length ? 'Simular que la comanda ' + s.prep[0] + ' està llesta' : 'Simular una comanda llesta',
+      simCollectLabel: oldest ? 'Simular: ' + oldest + ' recollida' : 'Simular: recollida',
+      simCollectAria: oldest ? 'Simular que la comanda ' + oldest + ' ja s\'ha recollit' : 'No hi ha cap comanda per recollir'
+    };
+  }
+}
+</script>
+</body>
+</html>

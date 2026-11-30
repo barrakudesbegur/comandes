@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Mètriques en directe</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+/* comandes · "Pastel" look. Light and dark theme tokens.
+   Every colour in the apps comes from these variables; never hard-code one.
+   Usage: <div class="th" data-theme="light|dark"> … </div> */
+.th {
+  /* grounds and surfaces */
+  --bg: #f4efff;            /* page ground (lilac) */
+  --surface: #ffffff;       /* chips, sheets, tab bar, inputs */
+  --surface-2: #efe9fb;     /* wells, pressed, secondary buttons */
+  --line: #e2daf5;          /* hairlines, dashed separators */
+  /* text */
+  --text: #2a2140;          /* 14.6:1 on --bg */
+  --text-2: #5c566d;        /* secondary, 6.6:1 on --bg */
+  --text-3: #6b6385;        /* tertiary labels, tab labels, 5.3:1 on --surface */
+  /* brand */
+  --primary: #5b3fd6;       /* grape: main actions, active chip, the "+" */
+  --on-primary: #ffffff;    /* 6.7:1 */
+  --primary-soft: #e9e0ff;  /* selected rows, soft buttons */
+  --focus: #5b3fd6;
+  --count: #c4306a;         /* tab and list badges */
+  --on-count: #ffffff;
+  /* status (pill background / text) */
+  --ok-bg: #d6f5e6;   --ok-text: #1d6b47;     --ok-strong: #1d7a4f;   --on-ok-strong: #ffffff;
+  --warn-bg: #fff1bf; --warn-text: #a14a00;
+  --bad-bg: #ffdcec;  --bad-text: #b3261e;
+  --info-bg: #e6dcff; --info-text: #5b3fd6;
+  --age-ok: #d6f5e6;  --age-warn: #ffc531;    --age-late: #b3261e;    --on-age-late: #ffffff;
+  /* product category cards */
+  --cat-drink: #d6f5e6;     /* mint: refrescs, aigua */
+  --cat-beer: #fff1bf;      /* butter: cervesa, clara, vi */
+  --cat-mix: #e6dcff;       /* lilac: combinats, xarrups */
+  --cat-food: #ffe0cf;      /* peach: menjar */
+  --cat-card: #ffdcec;      /* rose: cartrons, fitxes */
+  --cat-off: #ecebef;       /* sold out / unavailable */
+  /* badges ("stickers") on cards */
+  --tag-bg: #ffffff;
+  /* depth */
+  --shadow: 0 6px 18px rgb(91 63 214 / .12);
+  --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
+  --sticker-shadow: drop-shadow(0 3px 5px rgb(42 33 64 / .16));
+  --icon-filter: none;      /* category icons are dark strokes */
+  /* type */
+  --font-display: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
+  --font-body: Nunito, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+.th[data-theme="dark"] {
+  --bg: #18171c;            /* neutral near-black, not purple */
+  --surface: #24232a;
+  --surface-2: #2e2d35;
+  --line: #3a3842;
+  --text: #f2f0f6;
+  --text-2: #bdb9c6;
+  --text-3: #b8b5c2;
+  --primary: #9b86ff;
+  --on-primary: #18171c;    /* 6.6:1 */
+  --primary-soft: #2c2450;
+  --focus: #c9bbff;
+  --count: #ff6fa8;
+  --on-count: #18171c;
+  --ok-bg: #1d3a30;   --ok-text: #8ee6b8;     --ok-strong: #45c785;   --on-ok-strong: #18171c;
+  --warn-bg: #3a3218; --warn-text: #ffd36b;
+  --bad-bg: #3d1f30;  --bad-text: #ff9bbf;
+  --info-bg: #2c2450; --info-text: #c9bbff;
+  --age-ok: #1d3a30;  --age-warn: #ffc531;    --age-late: #ff8a80;    --on-age-late: #18171c;
+  --cat-drink: #1d3a30;
+  --cat-beer: #3a3218;
+  --cat-mix: #2c2450;
+  --cat-food: #40281f;
+  --cat-card: #3d1f30;
+  --cat-off: #26242e;
+  --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --shadow: 0 6px 18px rgb(0 0 0 / .45);
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
+  --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));
+  --icon-filter: brightness(0) invert(1);  /* category icons turn white */
+}
+/* ---- components (colours only from the tokens above) ---- */
+body{margin:0}
+.th *,.th *::before,.th *::after{box-sizing:border-box}
+.th a{color:inherit}
+.th :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.bub{position:absolute;display:block;border-radius:50%;z-index:-1;pointer-events:none}
+.top{position:relative;flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:16px 18px 4px 18px}
+.top-l{display:flex;flex-direction:column;gap:2px;min-width:0}
+.eyebrow{font-size:13px;font-weight:700;line-height:18px;color:var(--text-2)}
+.title{margin:0;font-family:var(--font-display);font-size:32px;font-weight:700;line-height:36px;letter-spacing:-.01em}
+.conn{flex:none;display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:6px 12px 6px 10px;border-radius:999px;background:var(--ok-bg);color:var(--ok-text);font-size:12.5px;font-weight:800;line-height:16px}
+.conn-dot{display:block;width:9px;height:9px;border-radius:50%;background:var(--ok-strong);box-shadow:0 0 0 3px var(--surface)}
+.mnav{position:relative;flex:none;display:flex;gap:9px;padding:8px 18px 12px 18px}
+.mchip{display:flex;align-items:center;height:46px;padding:0 20px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-display);font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap}
+.mchip[aria-current="page"]{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.scroll{position:relative;flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding:2px 16px 112px 16px}
+.btn{-webkit-appearance:none;appearance:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:0 22px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:16px;font-weight:800;line-height:1.2;text-align:center;text-decoration:none;cursor:pointer}
+.card{background:var(--surface);border-radius:26px;box-shadow:var(--shadow)}
+.live{display:flex;align-items:center;gap:8px;padding:0 2px;font-size:14px;font-weight:800;color:var(--text-2)}
+.dot{display:block;width:9px;height:9px;border-radius:50%;background:var(--ok-strong)}
+.h2{margin:0;font-family:var(--font-display);font-size:18px;font-weight:700;line-height:23px}
+.h2 .sub{font-family:var(--font-body);font-size:13px;font-weight:700;color:var(--text-2)}
+.h3{margin:0;font-family:var(--font-display);font-size:15px;font-weight:700;line-height:20px}
+.fig{font-family:var(--font-display);font-weight:700;line-height:1;letter-spacing:-.01em}
+.lab{font-size:13px;font-weight:800;line-height:17px;color:var(--text-2)}
+.hint{font-size:13px;font-weight:700;line-height:17px;color:var(--text-2)}
+.swrow{-webkit-appearance:none;appearance:none;margin:0;border:0;width:100%;min-height:72px;padding:12px 14px 12px 16px;display:flex;align-items:center;gap:12px;border-radius:24px;background:var(--primary-soft);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);text-align:left;cursor:pointer}
+.sw-word{font-size:13px;font-weight:800;color:var(--text-2)}
+.sw{position:relative;flex:none;display:inline-block;width:52px;height:32px;border-radius:999px;background:var(--surface-2);box-shadow:inset 0 0 0 2px var(--text-3)}
+.sw-k{position:absolute;top:5px;left:5px;width:22px;height:22px;border-radius:50%;background:var(--text-3)}
+[aria-checked="true"] .sw{background:var(--primary);box-shadow:none}
+[aria-checked="true"] .sw-k{left:25px;background:var(--on-primary)}
+.badge{flex:none;display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;background:var(--info-bg);color:var(--info-text);font-size:12px;font-weight:800;line-height:15px}
+.bars{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.bar-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px;font-weight:800;line-height:18px}
+.bar-line{display:flex;align-items:center;gap:10px}
+.track{flex:1;min-width:0;display:block;height:14px;border-radius:999px;background:var(--surface-2)}
+.fill{display:block;height:14px;border-radius:999px;background:var(--primary)}
+.bar-val{flex:none;min-width:40px;text-align:right;font-family:var(--font-display);font-size:16px;font-weight:700;line-height:20px;white-space:nowrap}
+.t-row{display:flex;align-items:flex-start;gap:10px}
+.t-art{display:block;flex:none;width:40px;height:40px;margin-top:-2px;filter:var(--sticker-shadow)}
+.t-name{font-family:var(--font-display);font-size:16px;font-weight:600;line-height:20px}
+.recon{list-style:none;margin:0;padding:10px 0 0 0;border-top:2px dashed var(--line);display:flex;flex-direction:column;gap:6px}
+.recon li{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;line-height:19px;color:var(--text-2)}
+.recon .num{font-family:var(--font-display);font-weight:700;color:var(--text);white-space:nowrap}
+.recon .tot{color:var(--text);font-weight:800;padding-top:6px;border-top:2px solid var(--line)}
+.stack{display:flex;gap:3px;height:42px;padding:3px;border-radius:999px;background:var(--surface);box-shadow:inset 0 0 0 2px var(--primary)}
+.seg{display:flex;align-items:center;font-size:15px;font-weight:800;line-height:1}
+.legend{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px;font-size:14px;font-weight:800;line-height:18px}
+.legend li{display:flex;align-items:center;gap:9px}
+.swatch{flex:none;width:18px;height:18px;border-radius:6px}
+.btn:active,.swrow:active{transform:translateY(1px)}
+@media (prefers-reduced-motion: reduce){.btn:active,.swrow:active{transform:none}}
+.tabbar{position:absolute;left:12px;right:12px;bottom:12px;height:64px;z-index:3;display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));border-radius:26px;background:var(--surface);box-shadow:var(--shadow)}
+.tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;height:64px;padding-bottom:9px;border-radius:22px;color:var(--text-3);font-family:var(--font-body);font-size:11px;font-weight:700;line-height:14px;text-decoration:none}
+.tab-ico{position:relative;display:flex;align-items:center;justify-content:center;width:44px;height:28px;border-radius:999px}
+.tab[aria-current="page"]{color:var(--primary);font-weight:800}
+.tab[aria-current="page"] .tab-ico{background:var(--primary-soft)}
+.count{position:absolute;top:-6px;left:25px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;border:2px solid var(--surface);background:var(--count);color:var(--on-count);font-family:var(--font-body);font-size:11px;font-weight:800;line-height:16px;text-align:center}
+.plus{position:absolute;top:-28px;left:50%;margin-left:-33px;width:66px;height:66px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:6px solid var(--surface);background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+</style>
+</helmet>
+<div class="th" data-theme="{{theme}}" style="width:390px;height:844px;display:flex;flex-direction:column;position:relative;overflow:hidden;isolation:isolate">
+
+  <!-- Soft bubbles -->
+  <span class="bub" aria-hidden="true" style="top:-96px;right:-74px;width:210px;height:210px;background:var(--primary-soft)"></span>
+  <span class="bub" aria-hidden="true" style="top:60px;right:128px;width:14px;height:14px;background:var(--cat-card)"></span>
+  <span class="bub" aria-hidden="true" style="top:84px;right:40px;width:9px;height:9px;background:var(--cat-drink)"></span>
+
+  <!-- Top bar -->
+  <header class="top">
+    <div class="top-l">
+      <span class="eyebrow">Quina Musical 2026 · Oberta</span>
+      <h1 class="title">{{title}}</h1>
+    </div>
+    <span class="conn"><span class="conn-dot" aria-hidden="true"></span>Connectat</span>
+  </header>
+
+  <nav class="mnav" aria-label="Eines de responsable">
+    <a href="ManagerMenu.dc.html" class="mchip">Menú</a>
+    <a href="Metrics.dc.html" class="mchip" aria-current="page">Mètriques</a>
+    <a href="CloseEvent.dc.html" class="mchip">Tancar</a>
+  </nav>
+
+  <div class="scroll">
+    <div class="live">
+      <span class="dot" aria-hidden="true"></span>
+      En directe · actualitzat a les 21:48
+    </div>
+
+    <!-- Review toggle -->
+    <button role="switch" class="swrow" aria-checked="{{member.checked}}" onClick="{{toggleMember}}">
+      <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+        <span style="font-size:16px;font-weight:800;line-height:20px">Veure com a membre</span>
+        <span class="hint">{{member.hint}}</span>
+      </span>
+      <span class="sw-word">{{member.word}}</span>
+      <span class="sw" aria-hidden="true"><span class="sw-k"></span></span>
+    </button>
+
+    <!-- Income: managers only -->
+    <sc-if value="{{showMoney}}" hint-placeholder-val="{{ true }}">
+      <section class="card" aria-labelledby="h-ing" style="padding:16px;display:flex;flex-direction:column;gap:16px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <h2 id="h-ing" class="h2">Ingressos</h2>
+            <span class="fig" style="font-size:44px">{{incomeTotal}}</span>
+          </div>
+          <span class="badge">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+            Només responsables
+          </span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <h3 class="h3">Per mètode</h3>
+          <ul class="bars">
+            <sc-for list="{{methods}}" as="m" hint-placeholder-count="4">
+              <li style="display:flex;flex-direction:column;gap:5px">
+                <span class="bar-top">
+                  <span>{{m.label}}</span>
+                  <span style="color:var(--text-2)">{{m.pct}}</span>
+                </span>
+                <span class="bar-line">
+                  <span class="track" aria-hidden="true"><span class="fill" style="width:{{m.w}}%"></span></span>
+                  <span class="bar-val">{{m.value}}</span>
+                </span>
+              </li>
+            </sc-for>
+          </ul>
+        </div>
+      </section>
+    </sc-if>
+
+    <!-- Waiting and time -->
+    <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+      <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:4px">
+        <span class="lab">Comandes esperant</span>
+        <span class="fig" style="font-size:44px">7</span>
+        <span class="hint">fetes, encara no llestes</span>
+      </div>
+      <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:4px">
+        <span class="lab">Temps mitjà</span>
+        <span class="fig" style="font-size:44px">4 min</span>
+        <span class="hint">de feta a llesta</span>
+      </div>
+    </div>
+
+    <!-- Top entries -->
+    <section class="card" aria-labelledby="h-top" style="padding:16px;display:flex;flex-direction:column;gap:14px">
+      <h2 id="h-top" class="h2">Més venuts <span class="sub">· unitats</span></h2>
+      <ul class="bars" style="gap:14px">
+        <sc-for list="{{top}}" as="t" hint-placeholder-count="5">
+          <li class="t-row">
+            <img class="t-art" src="{{t.img}}" alt="">
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+              <span class="t-name">{{t.label}}</span>
+              <span class="bar-line">
+                <span class="track" aria-hidden="true"><span class="fill" style="width:{{t.w}}%"></span></span>
+                <span class="bar-val">{{t.value}}</span>
+              </span>
+              <sc-if value="{{showMoney}}" hint-placeholder-val="{{ true }}"><span class="hint">{{t.money}}</span></sc-if>
+            </span>
+          </li>
+        </sc-for>
+      </ul>
+      <sc-if value="{{showMoney}}" hint-placeholder-val="{{ true }}">
+        <ul class="recon" aria-label="Com surt el total d'ingressos">
+          <sc-for list="{{recon}}" as="rc" hint-placeholder-count="3">
+            <li><span>{{rc.label}}</span><span class="num">{{rc.value}}</span></li>
+          </sc-for>
+          <li class="tot"><span>Total</span><span class="num">{{incomeTotal}}</span></li>
+        </ul>
+      </sc-if>
+    </section>
+
+    <!-- Limited stock -->
+    <section class="card" aria-labelledby="h-stock" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+      <h2 id="h-stock" class="h2">Estoc de les entrades limitades</h2>
+      <div style="display:flex;align-items:center;gap:10px">
+        <img src="/_blob/57f9e2dc11af5756ca20e96a8d4ea043" alt="" style="display:block;flex:none;width:52px;height:52px;filter:var(--sticker-shadow)">
+        <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+          <span class="t-name" style="font-size:17px">Tall de pizza</span>
+          <span class="hint">Avís als responsables a 5</span>
+        </span>
+        <span style="display:flex;align-items:baseline;gap:6px">
+          <span class="fig" style="font-size:40px">8</span>
+          <span style="font-weight:800;font-size:15px">queden</span>
+        </span>
+      </div>
+    </section>
+
+    <!-- Channel -->
+    <section class="card" aria-labelledby="h-chan" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+      <h2 id="h-chan" class="h2">Qui fa les comandes</h2>
+      <div class="stack" aria-hidden="true">
+        <span class="seg" style="width:38%;padding-left:12px;border-radius:999px 8px 8px 999px;background:var(--primary);color:var(--on-primary)">38%</span>
+        <span class="seg" style="flex:1;justify-content:flex-end;padding-right:12px;border-radius:8px 999px 999px 8px;background:var(--primary-soft);color:var(--text)">62%</span>
+      </div>
+      <ul class="legend">
+        <li><span class="swatch" aria-hidden="true" style="background:var(--primary)"></span>Clients, des del seu mòbil · 38%</li>
+        <li><span class="swatch" aria-hidden="true" style="background:var(--primary-soft);box-shadow:inset 0 0 0 2px var(--primary)"></span>Membres · 62%</li>
+      </ul>
+    </section>
+
+    <!-- Links -->
+    <section aria-label="Informe" style="display:flex;flex-direction:column;gap:10px">
+      <button class="btn" onClick="{{openSheet}}">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>
+        Obrir el full de Google
+      </button>
+      <button class="btn" onClick="{{downloadCsv}}">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg>
+        Descarrega CSV
+      </button>
+      <span role="status" style="min-height:20px;font-size:14px;font-weight:800;color:var(--text-2);text-align:center">{{toast}}</span>
+    </section>
+  </div>
+
+  <!-- Bottom tabs ("B") -->
+  <nav class="tabbar" aria-label="Seccions">
+    <a class="tab" href="MemberOrders.dc.html">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"></path><path d="M9 8h6M9 12h6M9 16h3.5"></path></svg>
+        <span class="count">4</span>
+      </span>
+      Comandes
+    </a>
+    <a class="tab" href="MemberDeliver.dc.html">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5a7.5 7.5 0 0 1 15 0"></path><path d="M2.5 16.5h19M5 19.5h14M12 9V7M10.5 6.5h3"></path></svg>
+        <span class="count">3</span>
+      </span>
+      Per portar
+    </a>
+    <a class="tab" href="Main.dc.html">
+      <span class="plus">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"></path></svg>
+      </span>
+      Nova
+    </a>
+    <a class="tab" href="Main.dc.html">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg>
+      </span>
+      Jo
+    </a>
+    <a class="tab" href="Metrics.dc.html" aria-current="page">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"></circle><circle cx="12" cy="12" r="1.3"></circle><circle cx="19" cy="12" r="1.3"></circle></svg>
+      </span>
+      Més
+    </a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844},"theme":{"editor":"enum","options":["light","dark"],"default":"light"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { asMember: false, toast: '' };
+  }
+  eur(c) {
+    const v = Math.round(Math.abs(c));
+    const whole = String(Math.floor(v / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const cents = String(v % 100);
+    return (c < 0 ? '−' : '') + whole + ',' + (cents.length < 2 ? '0' + cents : cents) + ' €';
+  }
+  sw(on) {
+    return { word: on ? 'Sí' : 'No', checked: on ? 'true' : 'false' };
+  }
+  renderVals() {
+    const s = this.state;
+    // Payments by method, in cents. They add up to the income total.
+    const methodDefs = [['Tap to Pay', 81250], ['Efectiu', 51200], ['Mòbil del client', 47950], ['Datàfon', 27550]];
+    const total = methodDefs.reduce((n, m) => n + m[1], 0);
+    const maxM = Math.max.apply(null, methodDefs.map((m) => m[1]));
+    const methods = methodDefs.map((m) => ({ label: m[0], value: this.eur(m[1]), pct: Math.round((m[1] / total) * 100) + '%', w: Math.round((m[1] / maxM) * 100) }));
+    // Top entries: units, unit price and what they brought in.
+    const topDefs = [
+      { label: 'Cervesa', img: '/_blob/96b5f72f42ca8222ade8833a04b2ea6f', units: 214, unit: 250, income: 53500, note: '' },
+      { label: 'Refresc', img: '/_blob/91edaec99909ea425b6277a2541c6f8a', units: 131, unit: 200, income: 26200, note: '' },
+      { label: 'Combinat', img: '/_blob/f79782cf602d83b3e2cb3692f4954834', units: 88, unit: 500, income: 44000, note: ' · Red Bull a part' },
+      { label: 'Tall de pizza', img: '/_blob/57f9e2dc11af5756ca20e96a8d4ea043', units: 61, unit: 300, income: 18300, note: '' },
+      { label: 'Cartró normal', img: '/_blob/27854a16fa9362c0866cb61a78aa1615', units: 34, unit: 0, income: 26350, note: '' }
+    ];
+    const maxT = topDefs[0].units;
+    const top = topDefs.map((t) => ({
+      label: t.label, img: t.img, value: String(t.units), w: Math.round((t.units / maxT) * 100),
+      money: t.unit ? t.units + ' × ' + this.eur(t.unit) + ' = ' + this.eur(t.income) + t.note : t.units + ' a preus de la Quina = ' + this.eur(t.income)
+    }));
+    const topSum = topDefs.reduce((n, t) => n + t.income, 0);
+    const otherEntries = 37300;
+    const redBull = { units: 23, unit: 100 };
+    const recon = [
+      { label: 'Aquests 5', value: this.eur(topSum) },
+      { label: 'Altres entrades', value: this.eur(otherEntries) },
+      { label: 'Suplement Red Bull · ' + redBull.units + ' × ' + this.eur(redBull.unit), value: this.eur(redBull.units * redBull.unit) }
+    ];
+    const sw = this.sw(s.asMember);
+    return {
+      theme: this.props.theme ?? 'light',
+      title: 'Mètriques',
+      showMoney: !s.asMember,
+      member: {
+        checked: sw.checked, word: sw.word,
+        hint: s.asMember ? 'Ara veus el que veu un membre: sense imports' : 'Amaga els imports, com ho veu qui no és responsable'
+      },
+      toggleMember: () => this.setState({ asMember: !s.asMember, toast: '' }),
+      incomeTotal: this.eur(total),
+      methods: methods,
+      top: top,
+      recon: recon,
+      toast: s.toast,
+      openSheet: () => this.setState({ toast: "S'obre el full de Google · s'actualitza cada 5 minuts" }),
+      downloadCsv: () => this.setState({ toast: 'Descarregant quina-musical-2026.csv' })
+    };
+  }
+}
+</script>
+</body>
+</html>

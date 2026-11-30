@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Tancar l'esdeveniment · fosc</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+/* comandes · "Pastel" look. Light and dark theme tokens.
+   Every colour in the apps comes from these variables; never hard-code one.
+   Usage: <div class="th" data-theme="light|dark"> … </div> */
+.th {
+  /* grounds and surfaces */
+  --bg: #f4efff;            /* page ground (lilac) */
+  --surface: #ffffff;       /* chips, sheets, tab bar, inputs */
+  --surface-2: #efe9fb;     /* wells, pressed, secondary buttons */
+  --line: #e2daf5;          /* hairlines, dashed separators */
+  /* text */
+  --text: #2a2140;          /* 14.6:1 on --bg */
+  --text-2: #5c566d;        /* secondary, 6.6:1 on --bg */
+  --text-3: #6b6385;        /* tertiary labels, tab labels, 5.3:1 on --surface */
+  /* brand */
+  --primary: #5b3fd6;       /* grape: main actions, active chip, the "+" */
+  --on-primary: #ffffff;    /* 6.7:1 */
+  --primary-soft: #e9e0ff;  /* selected rows, soft buttons */
+  --focus: #5b3fd6;
+  --count: #c4306a;         /* tab and list badges */
+  --on-count: #ffffff;
+  /* status (pill background / text) */
+  --ok-bg: #d6f5e6;   --ok-text: #1d6b47;     --ok-strong: #1d7a4f;   --on-ok-strong: #ffffff;
+  --warn-bg: #fff1bf; --warn-text: #a14a00;
+  --bad-bg: #ffdcec;  --bad-text: #b3261e;
+  --info-bg: #e6dcff; --info-text: #5b3fd6;
+  --age-ok: #d6f5e6;  --age-warn: #ffc531;    --age-late: #b3261e;    --on-age-late: #ffffff;
+  /* product category cards */
+  --cat-drink: #d6f5e6;     /* mint: refrescs, aigua */
+  --cat-beer: #fff1bf;      /* butter: cervesa, clara, vi */
+  --cat-mix: #e6dcff;       /* lilac: combinats, xarrups */
+  --cat-food: #ffe0cf;      /* peach: menjar */
+  --cat-card: #ffdcec;      /* rose: cartrons, fitxes */
+  --cat-off: #ecebef;       /* sold out / unavailable */
+  /* badges ("stickers") on cards */
+  --tag-bg: #ffffff;
+  /* depth */
+  --shadow: 0 6px 18px rgb(91 63 214 / .12);
+  --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
+  --sticker-shadow: drop-shadow(0 3px 5px rgb(42 33 64 / .16));
+  --icon-filter: none;      /* category icons are dark strokes */
+  /* type */
+  --font-display: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
+  --font-body: Nunito, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+.th[data-theme="dark"] {
+  --bg: #18171c;            /* neutral near-black, not purple */
+  --surface: #24232a;
+  --surface-2: #2e2d35;
+  --line: #3a3842;
+  --text: #f2f0f6;
+  --text-2: #bdb9c6;
+  --text-3: #b8b5c2;
+  --primary: #9b86ff;
+  --on-primary: #18171c;    /* 6.6:1 */
+  --primary-soft: #2c2450;
+  --focus: #c9bbff;
+  --count: #ff6fa8;
+  --on-count: #18171c;
+  --ok-bg: #1d3a30;   --ok-text: #8ee6b8;     --ok-strong: #45c785;   --on-ok-strong: #18171c;
+  --warn-bg: #3a3218; --warn-text: #ffd36b;
+  --bad-bg: #3d1f30;  --bad-text: #ff9bbf;
+  --info-bg: #2c2450; --info-text: #c9bbff;
+  --age-ok: #1d3a30;  --age-warn: #ffc531;    --age-late: #ff8a80;    --on-age-late: #18171c;
+  --cat-drink: #1d3a30;
+  --cat-beer: #3a3218;
+  --cat-mix: #2c2450;
+  --cat-food: #40281f;
+  --cat-card: #3d1f30;
+  --cat-off: #26242e;
+  --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --shadow: 0 6px 18px rgb(0 0 0 / .45);
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
+  --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));
+  --icon-filter: brightness(0) invert(1);  /* category icons turn white */
+}
+/* ---- components (colours only from the tokens above) ---- */
+body{margin:0}
+.th *,.th *::before,.th *::after{box-sizing:border-box}
+.th a{color:inherit}
+.th :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.bub{position:absolute;display:block;border-radius:50%;z-index:-1;pointer-events:none}
+.top{position:relative;flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:16px 18px 4px 18px}
+.top-l{display:flex;flex-direction:column;gap:2px;min-width:0}
+.eyebrow{font-size:13px;font-weight:700;line-height:18px;color:var(--text-2)}
+.title{margin:0;font-family:var(--font-display);font-size:32px;font-weight:700;line-height:36px;letter-spacing:-.01em}
+.conn{flex:none;display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:6px 12px 6px 10px;border-radius:999px;background:var(--ok-bg);color:var(--ok-text);font-size:12.5px;font-weight:800;line-height:16px}
+.conn-dot{display:block;width:9px;height:9px;border-radius:50%;background:var(--ok-strong);box-shadow:0 0 0 3px var(--surface)}
+.mnav{position:relative;flex:none;display:flex;gap:9px;padding:8px 18px 12px 18px}
+.mchip{display:flex;align-items:center;height:46px;padding:0 20px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-display);font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap}
+.mchip[aria-current="page"]{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.scroll{position:relative;flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.btn{-webkit-appearance:none;appearance:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:0 22px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:16px;font-weight:800;line-height:1.2;text-align:center;text-decoration:none;cursor:pointer}
+.btn-primary{min-height:56px;background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.btn-primary[aria-disabled="true"]{background:var(--surface-2);color:var(--text-2);box-shadow:none;cursor:not-allowed}
+.btn-soft{background:var(--surface-2);box-shadow:none}
+.rnd{-webkit-appearance:none;appearance:none;margin:0;border:0;flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;background:var(--surface-2);color:var(--text);font-family:var(--font-body);font-size:22px;font-weight:800;line-height:1;cursor:pointer}
+.back{align-self:flex-start;-webkit-appearance:none;appearance:none;margin:0;border:0;display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 18px 0 10px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:15px;font-weight:800;cursor:pointer}
+.card{background:var(--surface);border-radius:26px;box-shadow:var(--shadow)}
+.flash{display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:18px;background:var(--ok-bg);color:var(--ok-text);font-size:15px;font-weight:800;line-height:20px}
+.h2{margin:0;font-family:var(--font-display);font-size:22px;font-weight:700;line-height:27px}
+.fig{font-family:var(--font-display);font-weight:700;line-height:1;letter-spacing:-.01em}
+.lab{font-size:13px;font-weight:800;line-height:17px;color:var(--text-2)}
+.hint{font-size:13px;font-weight:700;line-height:17px;color:var(--text-2)}
+.pillv{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:12.5px;font-weight:800;line-height:16px;white-space:nowrap}
+.steps{list-style:none;margin:0;padding:2px 16px 12px 16px;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:6px;position:relative;flex:none}
+.step{display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 10px 6px 6px;border-radius:999px;box-shadow:var(--shadow-sm)}
+.step-dot{flex:none;display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;font-size:14px;font-weight:800}
+.step-l{font-size:13px;font-weight:800;line-height:16px;min-width:0}
+.left-o{display:flex;align-items:flex-start;gap:12px;padding:12px 14px 14px 12px;border-radius:24px;box-shadow:var(--shadow)}
+.left-art{display:block;flex:none;width:50px;height:50px;filter:var(--sticker-shadow)}
+.left-t{font-family:var(--font-display);font-size:16px;font-weight:700;line-height:21px}
+.box{-webkit-appearance:none;appearance:none;margin:0;border:0;width:100%;min-height:84px;padding:12px 14px 12px 12px;display:flex;align-items:center;gap:12px;border-radius:24px;background:var(--surface);color:var(--text);box-shadow:var(--shadow);font-family:var(--font-body);text-align:left;cursor:pointer}
+.box-dot{flex:none;display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%}
+.box-name{font-family:var(--font-display);font-size:19px;font-weight:700;line-height:23px}
+.rep{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.rep li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;font-size:14px;font-weight:800;line-height:19px}
+.rep .v{font-family:var(--font-display);font-size:16px;font-weight:700;white-space:nowrap}
+.warnbox{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:22px;background:var(--warn-bg);color:var(--text)}
+.crow{display:flex;align-items:center;gap:8px;min-height:56px;padding:6px 0}
+.denom{flex:none;width:72px;font-family:var(--font-display);font-size:20px;font-weight:700;white-space:nowrap}
+.cnum{min-width:32px;text-align:center;font-family:var(--font-display);font-size:22px;font-weight:700}
+.field{width:100%;min-height:52px;padding:12px 14px;border:2px solid var(--line);border-radius:16px;background:var(--surface);color:var(--text);font-family:var(--font-body);font-size:17px;font-weight:700}
+.field::placeholder{color:var(--text-3);opacity:1}
+.sum{position:absolute;left:12px;right:12px;bottom:112px;z-index:2;display:flex;flex-direction:column;gap:10px;padding:14px}
+.scrim{position:absolute;inset:0;display:flex;align-items:flex-end;background:color-mix(in srgb, var(--bg) 72%, transparent);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.sheet{width:100%;display:flex;flex-direction:column;gap:12px;background:var(--surface);color:var(--text);border-radius:28px 28px 0 0;box-shadow:var(--shadow)}
+.grab{align-self:center;width:44px;height:5px;border-radius:3px;background:var(--line)}
+.btn:active,.rnd:active,.box:active{transform:translateY(1px)}
+@media (prefers-reduced-motion: reduce){.btn:active,.rnd:active,.box:active{transform:none}}
+.tabbar{position:absolute;left:12px;right:12px;bottom:12px;height:64px;z-index:3;display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));border-radius:26px;background:var(--surface);box-shadow:var(--shadow)}
+.tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;height:64px;padding-bottom:9px;border-radius:22px;color:var(--text-3);font-family:var(--font-body);font-size:11px;font-weight:700;line-height:14px;text-decoration:none}
+.tab-ico{position:relative;display:flex;align-items:center;justify-content:center;width:44px;height:28px;border-radius:999px}
+.tab[aria-current="page"]{color:var(--primary);font-weight:800}
+.tab[aria-current="page"] .tab-ico{background:var(--primary-soft)}
+.count{position:absolute;top:-6px;left:25px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;border:2px solid var(--surface);background:var(--count);color:var(--on-count);font-family:var(--font-body);font-size:11px;font-weight:800;line-height:16px;text-align:center}
+.plus{position:absolute;top:-28px;left:50%;margin-left:-33px;width:66px;height:66px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:6px solid var(--surface);background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+</style>
+</helmet>
+<div class="th" data-theme="{{theme}}" style="width:390px;height:844px;display:flex;flex-direction:column;position:relative;overflow:hidden;isolation:isolate">
+
+  <!-- Soft bubbles -->
+  <span class="bub" aria-hidden="true" style="top:-96px;right:-74px;width:210px;height:210px;background:var(--primary-soft)"></span>
+  <span class="bub" aria-hidden="true" style="top:60px;right:128px;width:14px;height:14px;background:var(--cat-card)"></span>
+  <span class="bub" aria-hidden="true" style="top:84px;right:40px;width:9px;height:9px;background:var(--cat-drink)"></span>
+
+  <!-- Top bar -->
+  <header class="top">
+    <div class="top-l">
+      <span class="eyebrow">{{status}}</span>
+      <h1 class="title">{{title}}</h1>
+    </div>
+    <span class="conn"><span class="conn-dot" aria-hidden="true"></span>Connectat</span>
+  </header>
+
+  <sc-if value="{{showNav}}" hint-placeholder-val="{{ true }}">
+    <nav class="mnav" aria-label="Eines de responsable">
+      <a href="ManagerMenuDark.dc.html" class="mchip">Menú</a>
+      <a href="MetricsDark.dc.html" class="mchip">Mètriques</a>
+      <a href="CloseEventDark.dc.html" class="mchip" aria-current="page">Tancar</a>
+    </nav>
+  </sc-if>
+
+  <!-- ============ WIZARD ============ -->
+  <sc-if value="{{isWizard}}" hint-placeholder-val="{{ true }}">
+    <ol class="steps" aria-label="Passos per tancar l'esdeveniment">
+      <sc-for list="{{steps}}" as="st" hint-placeholder-count="3">
+        <li class="step" aria-current="{{st.current}}" style="{{st.style}}">
+          <span class="step-dot" style="{{st.dot}}">
+            <sc-if value="{{st.done}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if>
+            <sc-if value="{{st.notDone}}" hint-placeholder-val="{{ true }}">{{st.n}}</sc-if>
+          </span>
+          <span class="step-l" style="{{st.labelStyle}}">{{st.label}}<span style="{{sr}}">{{st.sr}}</span></span>
+        </li>
+      </sc-for>
+    </ol>
+
+    <!-- Step 1: leftover orders -->
+    <sc-if value="{{isStep1}}" hint-placeholder-val="{{ true }}">
+      <div class="scroll" style="padding:4px 16px 112px 16px">
+        <h2 class="h2">3 comandes encara obertes: es tancaran com a lliurades</h2>
+        <ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px">
+          <sc-for list="{{leftovers}}" as="o" hint-placeholder-count="3">
+            <li class="left-o" style="{{o.cardStyle}}">
+              <img class="left-art" src="{{o.img}}" alt="">
+              <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+                <span style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                  <span class="left-t">{{o.title}}</span>
+                  <sc-if value="{{o.hasTag}}" hint-placeholder-val="{{ true }}"><span class="pillv" style="flex:none;background:var(--ok-bg);color:var(--ok-text)">{{o.tag}}</span></sc-if>
+                </span>
+                <span style="font-size:14px;font-weight:700;line-height:19px;color:var(--text-2)">{{o.detail}}</span>
+                <sc-if value="{{o.unpaid}}" hint-placeholder-val="{{ false }}">
+                  <a href="MemberOrdersDark.dc.html" class="btn" style="min-height:48px;font-size:15px;margin-top:4px">Cobrar-la abans de tancar</a>
+                  <span class="hint">Si no, es tancarà sense cobrar.</span>
+                </sc-if>
+              </span>
+            </li>
+          </sc-for>
+        </ul>
+        <span style="font-size:14px;font-weight:700;line-height:19px;color:var(--text-2)">Les comandes que esperen el pagament al mòbil del client caduquen.</span>
+        <button class="btn btn-primary" onClick="{{toStep2}}">Continuar</button>
+      </div>
+    </sc-if>
+
+    <!-- Step 2: cash boxes -->
+    <sc-if value="{{isStep2}}" hint-placeholder-val="{{ false }}">
+      <div class="scroll" style="padding:4px 16px 112px 16px">
+        <button class="back" onClick="{{toStep1}}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+          Comandes
+        </button>
+        <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
+          <div role="status" class="flash">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+            {{toast}}
+          </div>
+        </sc-if>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+          <h2 class="h2">Compta cada caixa</h2>
+          <span class="lab" style="font-size:14px">{{countedText}}</span>
+        </div>
+        <sc-for list="{{boxes}}" as="b" hint-placeholder-count="3">
+          <button class="box" onClick="{{b.open}}" aria-label="{{b.aria}}">
+            <span class="box-dot" style="{{b.dot}}">
+              <sc-if value="{{b.counted}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if>
+            </span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+              <span class="box-name">{{b.name}}</span>
+              <span class="hint">{{b.kind}} · esperat {{b.expected}}</span>
+              <sc-if value="{{b.counted}}" hint-placeholder-val="{{ false }}">
+                <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:2px">
+                  <span style="font-weight:800;font-size:14px">Comptat {{b.total}}</span>
+                  <span class="pillv" style="{{b.diffStyle}}">{{b.diff}}</span>
+                </span>
+              </sc-if>
+            </span>
+            <span style="flex:none;display:flex;align-items:center;gap:2px;font-weight:800;font-size:14px">{{b.action}}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+            </span>
+          </button>
+        </sc-for>
+        <button class="btn btn-primary" aria-disabled="{{step3Disabled}}" onClick="{{toStep3}}">{{step3Label}}</button>
+      </div>
+    </sc-if>
+
+    <!-- Step 3: report and close -->
+    <sc-if value="{{isStep3}}" hint-placeholder-val="{{ false }}">
+      <div class="scroll" style="padding:4px 16px 112px 16px">
+        <button class="back" onClick="{{backToStep2}}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+          Caixes
+        </button>
+        <section class="card" aria-labelledby="h-report" style="padding:16px;display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;align-items:center;gap:12px">
+            <span style="flex:none;width:44px;height:44px;border-radius:50%;background:var(--ok-strong);color:var(--on-ok-strong);display:flex;align-items:center;justify-content:center">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+            </span>
+            <h2 id="h-report" class="fig" style="margin:0;font-size:30px">Informe llest</h2>
+          </div>
+          <ul class="rep">
+            <sc-for list="{{report}}" as="r" hint-placeholder-count="5">
+              <li style="{{r.border}}">
+                <span>{{r.label}}</span>
+                <span class="v" style="{{r.valueStyle}}">{{r.value}}</span>
+              </li>
+            </sc-for>
+          </ul>
+        </section>
+        <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+          <button class="btn" style="font-size:15px;padding:6px 12px;line-height:1.15" onClick="{{openSheet}}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>
+            Obrir el full de Google
+          </button>
+          <button class="btn" style="font-size:15px;padding:6px 12px;line-height:1.15" onClick="{{downloadCsv}}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg>
+            Descarrega CSV
+          </button>
+        </div>
+        <span role="status" style="font-size:14px;font-weight:800;color:var(--text-2);text-align:center">{{linkToast}}</span>
+        <div class="warnbox">
+          <span style="font-family:var(--font-display);font-weight:700;font-size:16px">En tancar-lo:</span>
+          <ul style="margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:700;line-height:19px">
+            <li>Els dispositius compartits caduquen.</li>
+            <li>S'acaben les invitacions només per a aquest esdeveniment.</li>
+            <li>Ja no es poden fer comandes. Un responsable el pot tornar a obrir per corregir un error.</li>
+          </ul>
+        </div>
+        <button class="btn btn-primary" style="min-height:60px;font-size:18px" onClick="{{askClose}}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+          Tancar l'esdeveniment
+        </button>
+      </div>
+    </sc-if>
+  </sc-if>
+
+  <!-- ============ COUNT CALCULATOR ============ -->
+  <sc-if value="{{isCount}}" hint-placeholder-val="{{ false }}">
+    <div class="scroll" style="padding:8px 16px 276px 16px">
+      <button class="back" onClick="{{cancelCount}}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+        Caixes
+      </button>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px">
+        <div style="display:flex;flex-direction:column;gap:5px;min-width:0">
+          <h2 class="fig" style="margin:0;font-size:30px">{{cnt.title}}</h2>
+          <span class="hint">{{cnt.breakdown}}</span>
+        </div>
+        <div style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px">
+          <span class="lab">Esperat</span>
+          <span class="fig" style="font-size:26px">{{cnt.expected}}</span>
+        </div>
+      </div>
+      <div class="card" style="padding:4px 14px">
+        <sc-for list="{{cnt.rows}}" as="r" hint-placeholder-count="9">
+          <div class="crow" style="{{r.border}}">
+            <span class="denom">{{r.label}}</span>
+            <button class="rnd" onClick="{{r.minus}}" aria-label="{{r.minusAria}}">−</button>
+            <span class="cnum">{{r.n}}</span>
+            <button class="rnd" onClick="{{r.plus}}" aria-label="{{r.plusAria}}">+</button>
+            <span style="flex:1;text-align:right;font-weight:800;font-size:15px;white-space:nowrap;{{r.subStyle}}">{{r.sub}}</span>
+          </div>
+        </sc-for>
+      </div>
+      <label style="display:flex;flex-direction:column;gap:6px;font-weight:800;font-size:14px">Nota (opcional)
+        <input class="field" placeholder="Per exemple: un bitllet de 5 € estripat">
+      </label>
+    </div>
+    <div class="card sum">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span style="display:flex;flex-direction:column;gap:3px">
+          <span class="lab">Total comptat</span>
+          <span class="fig" style="font-size:36px">{{cnt.total}}</span>
+        </span>
+        <span role="status" class="pillv" style="font-size:16px;padding:7px 14px;{{cnt.diffStyle}}">{{cnt.diff}}</span>
+      </div>
+      <button class="btn btn-primary" onClick="{{cnt.save}}">Desar recompte</button>
+    </div>
+  </sc-if>
+
+  <!-- ============ CLOSED ============ -->
+  <sc-if value="{{isClosed}}" hint-placeholder-val="{{ false }}">
+    <div style="position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 24px 116px 24px;text-align:center">
+      <div aria-hidden="true" style="position:relative;width:250px;height:150px;flex:none">
+        <img src="/_blob/96b5f72f42ca8222ade8833a04b2ea6f" alt="" style="position:absolute;left:0;top:30px;width:96px;height:96px;transform:rotate(-12deg);filter:var(--sticker-shadow)">
+        <img src="/_blob/f79782cf602d83b3e2cb3692f4954834" alt="" style="position:absolute;right:0;top:30px;width:96px;height:96px;transform:rotate(12deg);filter:var(--sticker-shadow)">
+        <img src="/_blob/27854a16fa9362c0866cb61a78aa1615" alt="" style="position:absolute;left:65px;top:0;width:120px;height:120px;transform:rotate(3deg);filter:var(--sticker-shadow)">
+        <span style="position:absolute;left:50%;bottom:0;margin-left:-29px;width:58px;height:58px;border-radius:50%;border:5px solid var(--bg);background:var(--ok-strong);color:var(--on-ok-strong);display:flex;align-items:center;justify-content:center">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+        </span>
+      </div>
+      <span class="fig" style="font-size:38px;line-height:1.05">Esdeveniment tancat</span>
+      <span style="font-size:17px;font-weight:800;line-height:23px;color:var(--text-2)">Quina Musical 2026 · tancat per la Júlia a les 23:58</span>
+      <button class="btn" style="width:100%;margin-top:10px" onClick="{{openSheet}}">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>
+        Obrir el full de Google
+      </button>
+      <button class="btn btn-soft" style="width:100%" onClick="{{askReopen}}">Tornar-lo a obrir</button>
+      <span role="status" style="font-size:14px;font-weight:800;color:var(--text-2)">{{linkToast}}</span>
+    </div>
+  </sc-if>
+
+  <!-- Bottom tabs ("B") -->
+  <nav class="tabbar" aria-label="Seccions">
+    <a class="tab" href="MemberOrdersDark.dc.html">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"></path><path d="M9 8h6M9 12h6M9 16h3.5"></path></svg>
+        <span class="count">4</span>
+      </span>
+      Comandes
+    </a>
+    <a class="tab" href="MemberDeliverDark.dc.html">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5a7.5 7.5 0 0 1 15 0"></path><path d="M2.5 16.5h19M5 19.5h14M12 9V7M10.5 6.5h3"></path></svg>
+        <span class="count">3</span>
+      </span>
+      Per portar
+    </a>
+    <a class="tab" href="MainDark.dc.html">
+      <span class="plus">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"></path></svg>
+      </span>
+      Nova
+    </a>
+    <a class="tab" href="MainDark.dc.html">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg>
+      </span>
+      Jo
+    </a>
+    <a class="tab" href="CloseEventDark.dc.html" aria-current="page">
+      <span class="tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"></circle><circle cx="12" cy="12" r="1.3"></circle><circle cx="19" cy="12" r="1.3"></circle></svg>
+      </span>
+      Més
+    </a>
+  </nav>
+
+  <!-- ============ CONFIRM ============ -->
+  <sc-if value="{{isConfirm}}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" style="z-index:6">
+      <div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="cf-title" aria-describedby="cf-detail" style="padding:10px 16px 28px 16px">
+        <span class="grab" aria-hidden="true"></span>
+        <span id="cf-title" style="font-family:var(--font-display);font-size:23px;font-weight:700;line-height:29px">{{confirm.title}}</span>
+        <span id="cf-detail" style="font-size:16px;font-weight:700;line-height:22px;color:var(--text-2)">{{confirm.detail}}</span>
+        <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px;margin-top:6px">
+          <button class="btn btn-soft" style="min-height:56px" onClick="{{cancelConfirm}}">Cancel·lar</button>
+          <button class="btn btn-primary" onClick="{{doConfirm}}">{{confirm.yes}}</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844},"theme":{"editor":"enum","options":["light","dark"],"default":"light"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = this.start();
+  }
+  start() {
+    return { screen: 'wizard', step: 1, box: null, draft: null, saved: { barra: [6, 10, 8, 7, 9, 6, 5, 4, 2] }, confirm: null, toast: '', linkToast: '' };
+  }
+  denoms() { return [5000, 2000, 1000, 500, 200, 100, 50, 20, 10]; }
+  boxDefs() {
+    return [
+      { id: 'barra', name: 'Barra', kind: "Caixa de l'estació", title: 'Caixa de la Barra', expected: 64200, breakdown: 'Fons 150,00 € + efectiu 497,00 € − retorns 5,00 €' },
+      { id: 'laia', name: 'Laia', kind: 'Caixa de membre', title: 'Caixa de la Laia', expected: 8550, breakdown: 'Sense fons · efectiu 85,50 €' },
+      { id: 'marc', name: 'Marc', kind: 'Caixa de membre', title: 'Caixa del Marc', expected: 4000, breakdown: 'Fons 20,00 € + efectiu 20,00 €' }
+    ];
+  }
+  eur(c) {
+    const v = Math.round(Math.abs(c));
+    const whole = String(Math.floor(v / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const cents = String(v % 100);
+    return (c < 0 ? '−' : '') + whole + ',' + (cents.length < 2 ? '0' + cents : cents) + ' €';
+  }
+  sum(counts) {
+    const d = this.denoms();
+    return counts.reduce((n, k, i) => n + k * d[i], 0);
+  }
+  diff(total, expected) {
+    const d = total - expected;
+    if (d > 0) return { text: 'Sobren ' + this.eur(d), style: 'background:var(--warn-bg);color:var(--warn-text)' };
+    if (d < 0) return { text: 'Falten ' + this.eur(-d), style: 'background:var(--bad-bg);color:var(--bad-text)' };
+    return { text: 'Quadra', style: 'background:var(--ok-bg);color:var(--ok-text)' };
+  }
+  ask(title, detail, yes, apply) {
+    this.setState({ confirm: { title: title, detail: detail, yes: yes, apply: apply } });
+  }
+  renderVals() {
+    const s = this.state;
+    const SEP = 'border-bottom:2px dashed var(--line)';
+    const boxes = this.boxDefs();
+    const stepDefs = ['Comandes', 'Caixes', 'Informe'];
+    const steps = stepDefs.map((label, i) => {
+      const n = i + 1;
+      const done = n < s.step;
+      const cur = n === s.step;
+      return {
+        n: n, label: label, done: done, notDone: !done,
+        current: cur ? 'step' : 'false',
+        sr: done ? ', fet' : cur ? ', ara' : '',
+        style: cur ? 'background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)' : done ? 'background:var(--ok-bg);color:var(--ok-text)' : 'background:var(--surface);color:var(--text-2)',
+        dot: cur ? 'background:var(--on-primary);color:var(--primary)' : done ? 'background:var(--ok-strong);color:var(--on-ok-strong)' : 'background:var(--surface-2);color:var(--text-2)',
+        labelStyle: ''
+      };
+    });
+
+    const leftovers = [
+      { title: 'Comanda 31 · 5,00 € sense cobrar', detail: 'Llesta · Recollida · 1 × Combinat (Gin amb Coca-Cola)', img: '/_blob/67255dc112d22348c199fd393c99d653', unpaid: true, hasTag: false, tag: '', cardStyle: 'background:var(--bad-bg)' },
+      { title: 'Comanda 28 · 7,50 €', detail: 'Llesta · Taula 12 · 3 × Cervesa', img: '/_blob/96b5f72f42ca8222ade8833a04b2ea6f', unpaid: false, hasTag: true, tag: 'Pagada', cardStyle: 'background:var(--surface)' },
+      { title: 'Comanda 35 · 4,00 €', detail: 'Feta · Recollida · 2 × Refresc', img: '/_blob/91edaec99909ea425b6277a2541c6f8a', unpaid: false, hasTag: true, tag: 'Pagada', cardStyle: 'background:var(--surface)' }
+    ];
+
+    const countedN = boxes.filter((b) => s.saved[b.id]).length;
+    const boxRows = boxes.map((b) => {
+      const counts = s.saved[b.id];
+      const total = counts ? this.sum(counts) : 0;
+      const df = this.diff(total, b.expected);
+      return {
+        name: b.name, kind: b.kind, expected: this.eur(b.expected),
+        counted: !!counts, total: this.eur(total), diff: df.text, diffStyle: df.style,
+        dot: counts ? 'background:var(--ok-strong);color:var(--on-ok-strong)' : 'background:var(--surface-2);box-shadow:inset 0 0 0 2px var(--line)',
+        action: counts ? 'Revisar' : 'Comptar',
+        aria: b.name + ', esperat ' + this.eur(b.expected) + (counts ? ', comptat ' + this.eur(total) + ', ' + df.text : ', per comptar'),
+        open: () => this.setState({ screen: 'count', box: b.id, draft: (counts || [0, 0, 0, 0, 0, 0, 0, 0, 0]).slice(), toast: '' })
+      };
+    });
+    const allCounted = countedN === boxes.length;
+    const missing = boxes.length - countedN;
+
+    const box = boxes.find((b) => b.id === s.box);
+    let cnt = { title: '', breakdown: '', expected: '', rows: [], total: '', diff: '', diffStyle: '', save: () => {} };
+    if (box && s.draft) {
+      const labels = ['50 €', '20 €', '10 €', '5 €', '2 €', '1 €', '0,50 €', '0,20 €', '0,10 €'];
+      const d = this.denoms();
+      const draft = s.draft;
+      const total = this.sum(draft);
+      const df = this.diff(total, box.expected);
+      const setAt = (i, v) => { const next = draft.slice(); next[i] = Math.max(0, v); this.setState({ draft: next }); };
+      cnt = {
+        title: box.title,
+        breakdown: box.breakdown,
+        expected: this.eur(box.expected),
+        rows: labels.map((label, i) => ({
+          label: label,
+          n: draft[i],
+          sub: this.eur(draft[i] * d[i]),
+          subStyle: draft[i] ? '' : 'color:var(--text-2)',
+          minus: () => setAt(i, draft[i] - 1),
+          plus: () => setAt(i, draft[i] + 1),
+          minusAria: 'Un de ' + label + ' menys',
+          plusAria: 'Un de ' + label + ' més',
+          border: i < labels.length - 1 ? SEP : ''
+        })),
+        total: this.eur(total),
+        diff: df.text,
+        diffStyle: df.style,
+        save: () => {
+          const saved = Object.assign({}, this.state.saved);
+          saved[box.id] = draft.slice();
+          this.setState({ saved: saved, screen: 'wizard', step: 2, box: null, draft: null, toast: 'Recompte desat: ' + box.title + ' · ' + df.text });
+        }
+      };
+    }
+
+    const expectedAll = boxes.reduce((n, b) => n + b.expected, 0);
+    const countedAll = boxes.reduce((n, b) => n + (s.saved[b.id] ? this.sum(s.saved[b.id]) : 0), 0);
+    const dfAll = this.diff(countedAll, expectedAll);
+    const reportDefs = [
+      ['Comandes tancades com a lliurades', '3', ''],
+      ['Caixes comptades', countedN + ' de ' + boxes.length, ''],
+      ['Efectiu esperat', this.eur(expectedAll), ''],
+      ['Efectiu comptat', this.eur(countedAll), ''],
+      ['Diferència de caixa', dfAll.text, dfAll.text.indexOf('Falten') === 0 ? 'color:var(--bad-text)' : '']
+    ];
+    const report = reportDefs.map((r, i) => ({ label: r[0], value: r[1], valueStyle: r[2], border: i < reportDefs.length - 1 ? SEP : '' }));
+
+    const c = s.confirm;
+    const titles = { wizard: 'Tancar', count: 'Recompte', closed: 'Tancat' };
+    return {
+      theme: 'dark',
+      status: s.screen === 'closed' ? 'Quina Musical 2026 · Tancada' : 'Quina Musical 2026 · Oberta',
+      title: titles[s.screen],
+      showNav: s.screen !== 'count',
+      isWizard: s.screen === 'wizard',
+      isCount: s.screen === 'count' && !!box,
+      isClosed: s.screen === 'closed',
+      isConfirm: !!c,
+      isStep1: s.step === 1,
+      isStep2: s.step === 2,
+      isStep3: s.step === 3,
+      sr: 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap',
+      steps: steps,
+      leftovers: leftovers,
+      boxes: boxRows,
+      countedText: countedN + ' de ' + boxes.length + ' comptades',
+      hasToast: !!s.toast,
+      toast: s.toast,
+      step3Disabled: allCounted ? 'false' : 'true',
+      step3Label: allCounted ? "Continuar a l'informe" : (missing === 1 ? 'Falta 1 caixa per comptar' : 'Falten ' + missing + ' caixes per comptar'),
+      cnt: cnt,
+      report: report,
+      linkToast: s.linkToast,
+      confirm: { title: c ? c.title : '', detail: c ? c.detail : '', yes: c ? c.yes : '' },
+      toStep1: () => this.setState({ step: 1, toast: '' }),
+      toStep2: () => this.setState({ step: 2, toast: '' }),
+      toStep3: () => { if (allCounted) this.setState({ step: 3, toast: '', linkToast: '' }); },
+      backToStep2: () => this.setState({ step: 2, linkToast: '' }),
+      cancelCount: () => this.setState({ screen: 'wizard', step: 2, box: null, draft: null }),
+      openSheet: () => this.setState({ linkToast: "S'obre el full de Google amb l'informe final" }),
+      downloadCsv: () => this.setState({ linkToast: 'Descarregant quina-musical-2026.csv' }),
+      askClose: () => this.ask('Tancar Quina Musical 2026?', "Ja no es podran fer comandes ni cobrar. Els dispositius compartits caduquen i s'acaben les invitacions només per a aquest esdeveniment.", 'Sí, tancar', () => this.setState({ screen: 'closed', confirm: null, linkToast: '' })),
+      askReopen: () => this.ask('Tornar a obrir Quina Musical 2026?', "Serveix per corregir un error. Queda registrat qui l'ha tornat a obrir.", 'Sí, obrir', () => this.setState(this.start())),
+      doConfirm: () => { if (this.state.confirm) this.state.confirm.apply(); },
+      cancelConfirm: () => this.setState({ confirm: null })
+    };
+  }
+}
+</script>
+</body>
+</html>

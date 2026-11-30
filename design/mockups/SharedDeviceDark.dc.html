@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Tauleta compartida · fosc</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+/* comandes · "Pastel" look. Light and dark theme tokens.
+   Every colour in the apps comes from these variables; never hard-code one.
+   Usage: <div class="th" data-theme="light|dark"> … </div> */
+.th {
+  /* grounds and surfaces */
+  --bg: #f4efff;            /* page ground (lilac) */
+  --surface: #ffffff;       /* chips, sheets, tab bar, inputs */
+  --surface-2: #efe9fb;     /* wells, pressed, secondary buttons */
+  --line: #e2daf5;          /* hairlines, dashed separators */
+  /* text */
+  --text: #2a2140;          /* 14.6:1 on --bg */
+  --text-2: #5c566d;        /* secondary, 6.6:1 on --bg */
+  --text-3: #6b6385;        /* tertiary labels, tab labels, 5.3:1 on --surface */
+  /* brand */
+  --primary: #5b3fd6;       /* grape: main actions, active chip, the "+" */
+  --on-primary: #ffffff;    /* 6.7:1 */
+  --primary-soft: #e9e0ff;  /* selected rows, soft buttons */
+  --focus: #5b3fd6;
+  --count: #c4306a;         /* tab and list badges */
+  --on-count: #ffffff;
+  /* status (pill background / text) */
+  --ok-bg: #d6f5e6;   --ok-text: #1d6b47;     --ok-strong: #1d7a4f;   --on-ok-strong: #ffffff;
+  --warn-bg: #fff1bf; --warn-text: #a14a00;
+  --bad-bg: #ffdcec;  --bad-text: #b3261e;
+  --info-bg: #e6dcff; --info-text: #5b3fd6;
+  --age-ok: #d6f5e6;  --age-warn: #ffc531;    --age-late: #b3261e;    --on-age-late: #ffffff;
+  /* product category cards */
+  --cat-drink: #d6f5e6;     /* mint: refrescs, aigua */
+  --cat-beer: #fff1bf;      /* butter: cervesa, clara, vi */
+  --cat-mix: #e6dcff;       /* lilac: combinats, xarrups */
+  --cat-food: #ffe0cf;      /* peach: menjar */
+  --cat-card: #ffdcec;      /* rose: cartrons, fitxes */
+  --cat-off: #ecebef;       /* sold out / unavailable */
+  /* badges ("stickers") on cards */
+  --tag-bg: #ffffff;
+  /* depth */
+  --shadow: 0 6px 18px rgb(91 63 214 / .12);
+  --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
+  --sticker-shadow: drop-shadow(0 3px 5px rgb(42 33 64 / .16));
+  --icon-filter: none;      /* category icons are dark strokes */
+  /* type */
+  --font-display: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
+  --font-body: Nunito, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+.th[data-theme="dark"] {
+  --bg: #18171c;            /* neutral near-black, not purple */
+  --surface: #24232a;
+  --surface-2: #2e2d35;
+  --line: #3a3842;
+  --text: #f2f0f6;
+  --text-2: #bdb9c6;
+  --text-3: #b8b5c2;
+  --primary: #9b86ff;
+  --on-primary: #18171c;    /* 6.6:1 */
+  --primary-soft: #2c2450;
+  --focus: #c9bbff;
+  --count: #ff6fa8;
+  --on-count: #18171c;
+  --ok-bg: #1d3a30;   --ok-text: #8ee6b8;     --ok-strong: #45c785;   --on-ok-strong: #18171c;
+  --warn-bg: #3a3218; --warn-text: #ffd36b;
+  --bad-bg: #3d1f30;  --bad-text: #ff9bbf;
+  --info-bg: #2c2450; --info-text: #c9bbff;
+  --age-ok: #1d3a30;  --age-warn: #ffc531;    --age-late: #ff8a80;    --on-age-late: #18171c;
+  --cat-drink: #1d3a30;
+  --cat-beer: #3a3218;
+  --cat-mix: #2c2450;
+  --cat-food: #40281f;
+  --cat-card: #3d1f30;
+  --cat-off: #26242e;
+  --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --shadow: 0 6px 18px rgb(0 0 0 / .45);
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
+  --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));
+  --icon-filter: brightness(0) invert(1);  /* category icons turn white */
+}
+
+/* ---------- component layer (colours only from the tokens above) ---------- */
+body{margin:0}
+/* Inks for text on a light sticker (--tag-bg), which stays light in both themes. */
+.th{--bubble:var(--primary-soft);--ink-tag:var(--text);--ink-bad:var(--bad-text);--ink-info:var(--info-text);font-size:16px;font-weight:600;line-height:1.3}
+.th[data-theme="dark"]{--bubble:var(--surface);--ink-tag:var(--bg);--ink-bad:var(--bad-bg);--ink-info:var(--info-bg)}
+:where(.th) *,:where(.th) *::before,:where(.th) *::after{box-sizing:border-box}
+:where(.th) button{font:inherit;color:inherit;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-appearance:none;appearance:none;text-align:left}
+:where(.th) :where(h1,h2,h3,p){margin:0;font-size:inherit;font-weight:inherit;line-height:inherit}
+.th button:focus-visible,.th a:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.disp{font-family:var(--font-display)}
+.muted{color:var(--text-2)}
+.bub{position:absolute;display:block;border-radius:50%;pointer-events:none}
+.sticker{display:block;filter:var(--sticker-shadow)}
+.card{background:var(--surface);border-radius:26px;box-shadow:var(--shadow)}
+
+/* buttons */
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:56px;padding:0 26px;border-radius:999px;font-family:var(--font-body);font-weight:800;font-size:17px;line-height:1.1;text-decoration:none;white-space:nowrap;text-align:center}
+.pill-primary{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.pill-soft{background:var(--surface-2);color:var(--text)}
+.pill-tint{background:var(--primary-soft);color:var(--primary)}
+.pill:active,.chip:active,.tile:active,.key:active,.st:active{transform:translateY(1px) scale(.985)}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 18px;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-weight:800;font-size:16px;line-height:1.1;white-space:nowrap}
+.chip[aria-selected="true"]{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+
+/* badges */
+.tag{display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;font-weight:800;font-size:13px;line-height:17px;white-space:nowrap}
+.t-ok{background:var(--ok-bg);color:var(--ok-text)}
+.t-bad{background:var(--bad-bg);color:var(--bad-text)}
+.t-pick{background:var(--cat-drink);color:var(--text)}
+.stk{background:var(--tag-bg);color:var(--ink-tag);box-shadow:var(--shadow-sm);font-size:12px;line-height:15px;padding:4px 10px}
+.ink-bad{color:var(--ink-bad)}
+.ink-info{color:var(--ink-info)}
+
+/* review switcher (not part of the app) */
+.rev{position:relative;z-index:2;height:62px;flex:none;display:flex;align-items:center;gap:14px;padding:0 22px;background:var(--surface-2);border-bottom:2px dashed var(--line)}
+.rev-lbl{font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-2)}
+.rev .chip{min-height:44px;font-size:15px}
+
+/* header */
+.hdr{position:relative;z-index:1;height:80px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 22px}
+.hdr-l,.hdr-r{display:flex;align-items:center;gap:10px}
+.hdr-l{gap:20px}
+.eyebrow{font-size:13px;font-weight:700;line-height:18px;color:var(--text-2)}
+.station{font-family:var(--font-display);font-size:34px;font-weight:800;line-height:38px;letter-spacing:-.01em}
+.chip-actor{min-height:52px;padding:0 16px 0 6px;font-size:17px}
+.nobody{min-height:48px;display:inline-flex;align-items:center;padding:0 16px;border:2px dashed var(--text-3);border-radius:999px;font-size:15px;font-weight:800;color:var(--text-2)}
+.session{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 16px 0 6px;border-radius:999px;background:var(--surface);box-shadow:var(--shadow-sm);font-size:15px;font-weight:800}
+.conn{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px 0 12px;border-radius:999px;background:var(--ok-bg);color:var(--ok-text);font-weight:800;font-size:14px}
+.conn-dot{width:10px;height:10px;border-radius:50%;background:var(--ok-strong);box-shadow:0 0 0 3px var(--surface)}
+.stage{position:relative;z-index:1;flex:1;min-height:0;display:flex}
+
+/* (a) who */
+.who{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:10px 60px 24px 60px}
+.who-head{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.title-xl{font-family:var(--font-display);font-size:52px;font-weight:800;line-height:56px;letter-spacing:-.015em}
+.who-grid{width:100%;max-width:1000px;display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:14px}
+.tile{position:relative;min-height:150px;padding:14px 8px;border-radius:26px;background:var(--surface);color:var(--text);box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+.tile[aria-pressed="true"]{background:var(--primary);color:var(--on-primary)}
+.tile-name{font-family:var(--font-display);font-size:24px;font-weight:700;line-height:1}
+.tile .stk{position:absolute;top:12px;right:10px;transform:rotate(4deg)}
+.note{width:100%;max-width:1000px;display:flex;align-items:center;gap:14px;padding:14px 20px;border-radius:22px;background:var(--warn-bg);color:var(--text)}
+.note-ic{width:40px;height:40px;flex:none;border-radius:50%;background:var(--surface);color:var(--warn-text);display:flex;align-items:center;justify-content:center}
+.confirm{width:640px;padding:32px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.title-l{font-family:var(--font-display);font-size:46px;font-weight:800;line-height:50px;letter-spacing:-.01em}
+.btns{display:flex;gap:12px;margin-top:8px}
+.btns .pill{min-width:200px}
+
+/* (b) approval */
+.appr{flex:1;min-height:0;display:flex;gap:20px;padding:6px 24px 22px 24px}
+.req{width:470px;flex:none;padding:22px;display:flex;flex-direction:column;gap:14px}
+.req-amt{font-family:var(--font-display);font-size:54px;font-weight:800;line-height:1;letter-spacing:-.015em}
+.req-lines{border-top:2px dashed var(--line);padding-top:12px;display:flex;flex-direction:column;gap:6px}
+.rl{display:flex;align-items:center;gap:12px;padding:6px 0;border-bottom:2px dashed var(--line)}
+.rl img{width:40px;height:40px;flex:none}
+.rl-t{flex:1;min-width:0;display:flex;flex-direction:column}
+.b{font-weight:800;font-size:16px}
+.gate{margin-top:auto;display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:22px;color:var(--text)}
+.gate[data-done="true"]{background:var(--ok-bg)}
+.gate[data-done="false"]{background:var(--warn-bg)}
+.gate-ic{width:46px;height:46px;flex:none;border-radius:50%;background:var(--surface);display:flex;align-items:center;justify-content:center}
+.gate[data-done="true"] .gate-ic{color:var(--ok-text)}
+.gate[data-done="false"] .gate-ic{color:var(--warn-text)}
+.ok-panel{flex:1;min-width:0;padding:22px 28px;display:flex;flex-direction:column}
+.h2{font-family:var(--font-display);font-size:40px;font-weight:800;line-height:44px;letter-spacing:-.01em}
+.mgr-grid{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:14px}
+.mgr{position:relative;min-height:176px;border-radius:26px;background:var(--surface-2);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+.mgr .tile-name{font-size:26px}
+.pin-h{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pin-title{font-family:var(--font-display);font-size:30px;font-weight:700;line-height:34px}
+.dots{display:flex;gap:18px;padding:4px 0}
+.dot{width:24px;height:24px;border-radius:50%;background:var(--surface-2);box-shadow:inset 0 0 0 3px var(--text-3)}
+.dot[data-on="true"]{background:var(--primary);box-shadow:inset 0 0 0 3px var(--primary)}
+.pin-msg{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 16px;border-radius:999px;background:var(--bad-bg);color:var(--bad-text);font-size:16px;font-weight:800}
+.pad{display:grid;grid-template-columns:repeat(3, 80px);column-gap:22px;row-gap:10px}
+.pad[data-locked="true"]{opacity:.4;pointer-events:none}
+.key{width:80px;height:80px;border-radius:50%;background:var(--surface-2);color:var(--text);box-shadow:var(--shadow-sm);display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:32px;font-weight:700;line-height:1;text-align:center}
+.key:active{background:var(--primary-soft)}
+.key-del{background:var(--primary-soft);color:var(--primary);box-shadow:none}
+.try{margin-top:auto;font-size:13px;font-weight:700;color:var(--text-2)}
+.done-badge{width:110px;height:110px;flex:none;border-radius:50%;background:var(--ok-strong);color:var(--on-ok-strong);display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow)}
+.log{width:100%;max-width:520px;text-align:left;border:2px dashed var(--line);border-radius:20px;background:var(--bg);padding:12px 16px;display:flex;flex-direction:column;gap:6px}
+.log span{font-size:15px;font-weight:700}
+
+/* (c) enrol */
+.enrol{width:780px;padding:26px 30px;display:flex;flex-direction:column;gap:18px}
+.title-form{font-family:var(--font-display);font-size:40px;font-weight:800;line-height:44px;letter-spacing:-.01em}
+.field{display:flex;flex-direction:column;gap:8px}
+.lbl{font-weight:800;font-size:15px}
+.ro{display:flex;align-items:center;gap:12px;min-height:58px;padding:0 18px;border-radius:20px;background:var(--bg);color:var(--text)}
+.st-grid{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px}
+.st{position:relative;min-height:100px;padding:10px 16px 10px 12px;border-radius:24px;color:var(--text);box-shadow:var(--shadow-sm);display:flex;align-items:center;gap:12px;text-align:left}
+.st[data-st="Barra"]{background:var(--cat-beer)}
+.st[data-st="Cuina"]{background:var(--cat-food)}
+.st[aria-checked="true"]{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.st img{width:72px;height:72px;flex:none}
+.st-name{font-family:var(--font-display);font-size:30px;font-weight:700;line-height:1}
+.st-radio{margin-left:auto;width:30px;height:30px;flex:none;border-radius:50%;background:var(--surface);color:var(--primary);display:flex;align-items:center;justify-content:center}
+.facts{display:flex;flex-direction:column;gap:10px}
+.fact{display:flex;align-items:center;gap:12px;font-size:16px;font-weight:700}
+.fact-ic{width:34px;height:34px;flex:none;border-radius:50%;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center}
+</style>
+</helmet>
+<div class="th" data-theme="{{theme}}" style="width:1194px;height:834px;box-sizing:border-box;display:flex;flex-direction:column;position:relative;overflow:hidden">
+
+  <!-- soft bubbles -->
+  <span class="bub" aria-hidden="true" style="top:-60px;right:-90px;width:300px;height:300px;background:var(--bubble)"></span>
+  <span class="bub" aria-hidden="true" style="top:150px;left:-60px;width:150px;height:150px;background:var(--cat-card)"></span>
+  <span class="bub" aria-hidden="true" style="top:96px;right:290px;width:14px;height:14px;background:var(--cat-drink)"></span>
+  <span class="bub" aria-hidden="true" style="bottom:34px;right:120px;width:10px;height:10px;background:var(--cat-beer)"></span>
+
+  <!-- Review switcher (not part of the app) -->
+  <div class="rev">
+    <span class="rev-lbl">Revisió</span>
+    <div role="tablist" aria-label="Pantalles per revisar" style="display:flex;gap:8px">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+        <button class="chip" role="tab" aria-selected="{{t.selected}}" onClick="{{t.pick}}">{{t.label}}</button>
+      </sc-for>
+    </div>
+  </div>
+
+  <!-- App header -->
+  <header class="hdr">
+    <div class="hdr-l">
+      <div style="display:flex;flex-direction:column">
+        <span class="eyebrow">Quina Musical 2026 · Oberta</span>
+        <h1 class="station">{{headTitle}}</h1>
+      </div>
+      <sc-if value="{{showChip}}" hint-placeholder-val="{{ true }}">
+        <button class="chip chip-actor" onClick="{{toPicker}}" aria-label="{{chipAria}}">
+          <span style="{{chipAvatar}}">{{chipInitial}}</span>
+          <span>Ara: {{chipName}}</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+        </button>
+      </sc-if>
+      <sc-if value="{{showNobody}}" hint-placeholder-val="{{ false }}">
+        <span class="nobody">Ningú triat</span>
+      </sc-if>
+    </div>
+    <div class="hdr-r">
+      <sc-if value="{{showSession}}" hint-placeholder-val="{{ false }}">
+        <span class="session">
+          <span style="{{sessionAvatar}}">A</span>
+          Sessió de l'Arnau · responsable
+        </span>
+      </sc-if>
+      <div class="conn"><span class="conn-dot"></span>Connectat</div>
+    </div>
+  </header>
+
+  <!-- ============ (a) WHO IS USING THE TABLET ============ -->
+  <sc-if value="{{isWhoPick}}" hint-placeholder-val="{{ true }}">
+    <div class="stage">
+      <div class="who">
+        <div class="who-head">
+          <img class="sticker" src="/_blob/96b5f72f42ca8222ade8833a04b2ea6f" alt="" aria-hidden="true" style="position:absolute;left:-104px;top:-6px;width:80px;height:80px;transform:rotate(-10deg)">
+          <img class="sticker" src="/_blob/a62b65b0bfc17e5a06b2dee56dd2a0ff" alt="" aria-hidden="true" style="position:absolute;right:-100px;top:4px;width:74px;height:74px;transform:rotate(9deg)">
+          <h2 class="title-xl">Qui fa servir la tauleta?</h2>
+          <span style="font-size:18px;font-weight:700;color:var(--text-2)">Toca el teu nom.</span>
+        </div>
+        <div class="who-grid">
+          <sc-for list="{{people}}" as="p" hint-placeholder-count="8">
+            <button class="tile" onClick="{{p.pick}}" aria-pressed="{{p.pressed}}" aria-label="{{p.aria}}">
+              <span style="{{p.avatar}}">{{p.initial}}</span>
+              <span class="tile-name">{{p.name}}</span>
+              <sc-if value="{{p.manager}}" hint-placeholder-val="{{ false }}"><span class="tag stk ink-info">Responsable</span></sc-if>
+            </button>
+          </sc-for>
+        </div>
+        <div class="note">
+          <span class="note-ic">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v5 M12 7.5v.5"></path></svg>
+          </span>
+          <span style="font-size:17px;font-weight:800;line-height:1.35">Les accions quedaran al teu nom. No es verifica: queda marcat a l'historial.</span>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isWhoPicked}}" hint-placeholder-val="{{ false }}">
+    <div class="stage" style="align-items:center;justify-content:center;padding:24px">
+      <div class="card confirm">
+        <span style="{{bigAvatar}}">{{chipInitial}}</span>
+        <h2 class="title-l">Ara: {{chipName}}</h2>
+        <span style="font-size:18px;font-weight:700;line-height:1.4;max-width:460px">Tot el que facis en aquesta tauleta quedarà al teu nom fins que algú altre triï el seu.</span>
+        <span style="font-size:15px;font-weight:700;color:var(--text-2)">Ho pots revisar al teu mòbil, a Jo › Fet al teu nom.</span>
+        <div class="btns">
+          <button class="pill pill-soft" onClick="{{toPicker}}">No sóc jo</button>
+          <a class="pill pill-primary" href="BarViewDark.dc.html">Anar a la barra</a>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- ============ (b) MANAGER APPROVAL ============ -->
+  <sc-if value="{{isApprove}}" hint-placeholder-val="{{ false }}">
+    <div class="stage">
+      <div class="appr">
+
+        <!-- The request -->
+        <div class="card req">
+          <span style="font-size:14px;font-weight:800;color:var(--text-2)">Retorn · ho demana {{actorArticle}}</span>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span class="req-amt">Retornar 2,50 €</span>
+            <span style="font-size:20px;font-weight:800">Cervesa · comanda 21</span>
+          </div>
+          <div class="req-lines">
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              <span class="tag t-pick">Recollida</span>
+              <span class="tag t-ok">Pagada en efectiu</span>
+            </div>
+            <div class="rl">
+              <img class="sticker" src="/_blob/96b5f72f42ca8222ade8833a04b2ea6f" alt="">
+              <div class="rl-t">
+                <span class="b">2 × Cervesa</span>
+                <span style="font-size:13px;font-weight:800;color:var(--bad-text)">1 a retornar · s'ha vessat</span>
+              </div>
+              <span class="b">5,00 €</span>
+            </div>
+            <div class="rl">
+              <img class="sticker" src="/_blob/064e61e5854f3612e2533fb48be12430" alt="">
+              <div class="rl-t"><span class="b">1 × Patates xips</span></div>
+              <span class="b">1,50 €</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;padding:4px 0">
+              <span class="b">Pagat</span>
+              <span class="b">6,50 €</span>
+            </div>
+          </div>
+          <div class="gate" data-done="{{gateDone}}">
+            <span class="gate-ic">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{gateIcon}}"></path></svg>
+            </span>
+            <div style="display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:18px;font-weight:800">{{gateTitle}}</span>
+              <span style="font-size:14px;font-weight:700">{{gateDetail}}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- The approval -->
+        <div class="card ok-panel">
+
+          <sc-if value="{{isPickManager}}" hint-placeholder-val="{{ true }}">
+            <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:22px">
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <h2 class="h2">Qui ho aprova?</h2>
+                <span style="font-size:17px;font-weight:700;color:var(--text-2)">Ha de ser aquí, al costat, i posar el seu PIN de 4 xifres.</span>
+              </div>
+              <div class="mgr-grid">
+                <sc-for list="{{managers}}" as="m" hint-placeholder-count="2">
+                  <button class="tile mgr" onClick="{{m.pick}}">
+                    <span style="{{m.avatar}}">{{m.initial}}</span>
+                    <span class="tile-name">{{m.name}}</span>
+                    <sc-if value="{{m.locked}}" hint-placeholder-val="{{ false }}"><span class="tag stk ink-bad">PIN bloquejat</span></sc-if>
+                  </button>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{isPin}}" hint-placeholder-val="{{ false }}">
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:12px">
+              <div class="pin-h">
+                <div style="display:flex;align-items:center;gap:12px">
+                  <span style="{{mgrAvatar}}">{{mgrInitial}}</span>
+                  <h2 class="pin-title">{{mgrName}}, posa el teu PIN</h2>
+                </div>
+                <button class="chip" style="background:var(--surface-2);box-shadow:none" onClick="{{changeManager}}">Canviar</button>
+              </div>
+              <div class="dots" aria-label="{{pinAria}}" role="img">
+                <sc-for list="{{dots}}" as="d" hint-placeholder-count="4">
+                  <span class="dot" data-on="{{d.on}}"></span>
+                </sc-for>
+              </div>
+              <div role="status" style="min-height:36px;display:flex;align-items:center">
+                <sc-if value="{{hasPinMsg}}" hint-placeholder-val="{{ false }}">
+                  <span class="pin-msg">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2L12 3z M12 10v4 M12 17.5v.5"></path></svg>
+                    {{pinMsg}}
+                  </span>
+                </sc-if>
+              </div>
+              <div class="pad" data-locked="{{padLocked}}">
+                <sc-for list="{{keys}}" as="k" hint-placeholder-count="12">
+                  <sc-if value="{{k.isDigit}}" hint-placeholder-val="{{ true }}">
+                    <button class="key" onClick="{{k.press}}">{{k.label}}</button>
+                  </sc-if>
+                  <sc-if value="{{k.isDel}}" hint-placeholder-val="{{ false }}">
+                    <button class="key key-del" onClick="{{k.press}}" aria-label="Esborrar">
+                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h11v14H9l-6-7 6-7z M12.5 9.5l5 5 M17.5 9.5l-5 5"></path></svg>
+                    </button>
+                  </sc-if>
+                  <sc-if value="{{k.isSpacer}}" hint-placeholder-val="{{ false }}"><span></span></sc-if>
+                </sc-for>
+              </div>
+              <sc-if value="{{isLocked}}" hint-placeholder-val="{{ false }}">
+                <button class="pill pill-primary" onClick="{{changeManager}}">Triar un altre responsable</button>
+              </sc-if>
+              <span class="try">Per provar-ho: 1234</span>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{isApproved}}" hint-placeholder-val="{{ false }}">
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center">
+              <div class="done-badge">
+                <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+              </div>
+              <h2 class="title-l">Aprovat per {{approver}}</h2>
+              <span style="font-size:19px;font-weight:800">Retorn fet: 2,50 € · Cervesa · comanda 21</span>
+              <span style="font-size:17px;font-weight:700;color:var(--text-2)">Treu 2,50 € de la caixa de la Barra i torna'ls al client.</span>
+              <div class="log">
+                <span style="display:flex;align-items:center;gap:8px;font-weight:800">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16 M4 12h16 M4 18h10"></path></svg>
+                  A l'historial
+                </span>
+                <span>Fet per: {{actorName}} · triat a la tauleta, sense verificar</span>
+                <span>Aprovat per: {{approver}} · amb PIN</span>
+              </div>
+              <div class="btns" style="margin-top:6px">
+                <button class="pill pill-soft" onClick="{{resetApproval}}">Tornar a començar</button>
+                <a class="pill pill-primary" href="BarViewDark.dc.html">Anar a la barra</a>
+              </div>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- ============ (c) ENROL THE TABLET ============ -->
+  <sc-if value="{{isEnrolForm}}" hint-placeholder-val="{{ false }}">
+    <div class="stage" style="align-items:center;justify-content:center;padding:4px 20px 20px 20px">
+      <div class="card enrol">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <h2 class="title-form">Configurar aquesta tauleta</h2>
+          <span style="font-size:17px;font-weight:700;color:var(--text-2)">Serà una tauleta compartida: qui la faci servir triarà el seu nom amb un toc.</span>
+        </div>
+        <div class="field">
+          <span class="lbl" id="enrol-event">Esdeveniment</span>
+          <div class="ro" aria-labelledby="enrol-event" role="group">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M3 10h18 M8 3v4 M16 3v4"></path></svg>
+            <span style="font-size:18px;font-weight:800">Quina Musical 2026</span>
+            <span class="tag t-ok">Oberta</span>
+          </div>
+        </div>
+        <div class="field" role="radiogroup" aria-labelledby="enrol-station">
+          <span class="lbl" id="enrol-station">Estació</span>
+          <div class="st-grid">
+            <sc-for list="{{stations}}" as="st" hint-placeholder-count="2">
+              <button class="st" data-st="{{st.name}}" role="radio" aria-checked="{{st.checked}}" onClick="{{st.pick}}">
+                <img class="sticker" src="{{st.img}}" alt="">
+                <span style="display:flex;flex-direction:column;align-items:flex-start;gap:4px">
+                  <span class="st-name">{{st.name}}</span>
+                  <span style="font-size:14px;font-weight:800">{{st.detail}}</span>
+                </span>
+                <span class="st-radio">
+                  <sc-if value="{{st.on}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if>
+                </span>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+        <div class="facts">
+          <span class="fact">
+            <span class="fact-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v5l3 2"></path></svg></span>
+            Caduca quan es tanqui l'esdeveniment
+          </span>
+          <span class="fact">
+            <span class="fact-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4c4.4 0 8 1.3 8 3s-3.6 3-8 3s-8-1.3-8-3s3.6-3 8-3z M4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7 M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5"></path></svg></span>
+            {{cashLine}}
+          </span>
+          <span class="fact">
+            <span class="fact-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9c-4.6-1-8-4.5-8-9V6l8-3z"></path></svg></span>
+            Un responsable la pot revocar quan vulgui, des de Més › Gent.
+          </span>
+        </div>
+        <button class="pill pill-primary" style="min-height:60px;font-size:20px" onClick="{{enrol}}">Configurar</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isEnrolDone}}" hint-placeholder-val="{{ false }}">
+    <div class="stage" style="align-items:center;justify-content:center;padding:24px">
+      <div class="card confirm">
+        <div style="position:relative;width:150px;height:124px">
+          <div class="done-badge" style="position:absolute;left:0;top:7px">
+            <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+          </div>
+          <img class="sticker" src="{{stationImg}}" alt="" style="position:absolute;right:-12px;bottom:-6px;width:78px;height:78px;transform:rotate(8deg)">
+        </div>
+        <h2 class="title-l">Tauleta configurada</h2>
+        <span style="font-size:20px;font-weight:800">{{station}} · Quina Musical 2026</span>
+        <span style="font-size:16px;font-weight:700;color:var(--text-2)">Caduca quan es tanqui l'esdeveniment. Configurada per l'Arnau.</span>
+        <div class="btns">
+          <button class="pill pill-soft" onClick="{{reEnrol}}">Tornar-ho a fer</button>
+          <button class="pill pill-primary" style="min-width:240px" onClick="{{startUsing}}">Qui fa servir la tauleta?</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1194,"height":834},"theme":{"editor":"enum","options":["light","dark"],"default":"light"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'who', actor: null, whoStep: 'pick', bStep: 'pick', manager: null, pin: '', fails: { 'Júlia': 0, Arnau: 0 }, wrong: false, approver: null, station: 'Barra', enrolStation: 'Barra', enrolled: false };
+  }
+  members() {
+    return [
+      { name: 'Laia', bg: 'var(--cat-food)', fg: 'var(--text)' }, { name: 'Marc', bg: 'var(--cat-drink)', fg: 'var(--text)' }, { name: 'Pau', bg: 'var(--cat-beer)', fg: 'var(--text)' }, { name: 'Júlia', bg: 'var(--cat-card)', fg: 'var(--text)', manager: true },
+      { name: 'Arnau', bg: 'var(--cat-mix)', fg: 'var(--text)', manager: true }, { name: 'Martina', bg: 'var(--count)', fg: 'var(--on-count)' }, { name: 'Nil', bg: 'var(--ok-strong)', fg: 'var(--on-ok-strong)' }, { name: 'Ona', bg: 'var(--primary)', fg: 'var(--on-primary)' }
+    ];
+  }
+  article(name) {
+    const fem = { Laia: 1, 'Júlia': 1, Martina: 1, Ona: 1 };
+    if (/^[AEIOUÀÈÉÍÒÓÚaeiou]/.test(name)) return "l'" + name;
+    return (fem[name] ? 'la ' : 'en ') + name;
+  }
+  avatar(name, size) {
+    const m = this.members().find((x) => x.name === name) || { bg: 'var(--surface-2)', fg: 'var(--text)' };
+    return 'width:' + size + 'px;height:' + size + 'px;box-sizing:border-box;border-radius:50%;background:' + m.bg + ';color:' + m.fg + ';box-shadow:0 0 0 3px var(--surface);display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-weight:700;font-size:' + Math.round(size * 0.48) + 'px;line-height:1;flex:none';
+  }
+  press(d) {
+    const s = this.state;
+    const mgr = s.manager;
+    if (!mgr || s.fails[mgr] >= 5) return;
+    const pin = (s.pin + d).slice(0, 4);
+    if (pin.length < 4) { this.setState({ pin }); return; }
+    if (pin === '1234') { this.setState({ pin: '', wrong: false, approver: mgr, bStep: 'done' }); return; }
+    const fails = Object.assign({}, s.fails);
+    fails[mgr] = fails[mgr] + 1;
+    this.setState({ pin: '', wrong: true, fails });
+  }
+  renderVals() {
+    const s = this.state;
+    const members = this.members();
+    const tabDefs = [['who', 'Qui ets?'], ['approve', 'Aprovació'], ['enrol', 'Configurar tauleta']];
+    const tabs = tabDefs.map(([id, label]) => ({ label, selected: id === s.tab ? 'true' : 'false', pick: () => this.setState({ tab: id }) }));
+
+    const acting = s.tab === 'approve' ? (s.actor || 'Laia') : s.actor;
+    const enrolTab = s.tab === 'enrol';
+    const headTitle = enrolTab && !s.enrolled ? 'Tauleta nova' : (enrolTab ? s.enrolStation : s.station);
+
+    const people = members.map((m) => ({
+      name: m.name,
+      initial: m.name.charAt(0),
+      avatar: this.avatar(m.name, 68),
+      manager: !!m.manager,
+      pressed: m.name === s.actor ? 'true' : 'false',
+      aria: m.name + (m.manager ? ', responsable' : ''),
+      pick: () => this.setState({ actor: m.name, whoStep: 'picked' })
+    }));
+
+    const mgr = s.manager;
+    const fails = mgr ? s.fails[mgr] : 0;
+    const locked = !!mgr && fails >= 5;
+    const left = 5 - fails;
+    const managers = members.filter((m) => m.manager).map((m) => ({
+      name: m.name,
+      initial: m.name.charAt(0),
+      avatar: this.avatar(m.name, 76),
+      locked: s.fails[m.name] >= 5,
+      pick: () => this.setState({ manager: m.name, pin: '', wrong: false, bStep: 'pin' })
+    }));
+    const dots = [0, 1, 2, 3].map((i) => ({ on: i < s.pin.length ? 'true' : 'false' }));
+    const keyDefs = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
+    const keys = keyDefs.map((k) => ({
+      label: k,
+      isDigit: k !== '' && k !== 'del',
+      isDel: k === 'del',
+      isSpacer: k === '',
+      press: k === 'del' ? () => this.setState({ pin: s.pin.slice(0, -1) }) : () => this.press(k)
+    }));
+    let pinMsg = '';
+    if (locked) pinMsg = 'PIN bloquejat: ' + this.article(mgr) + ' ha de tornar a entrar al seu mòbil';
+    else if (s.wrong) pinMsg = 'PIN incorrecte · ' + (left === 1 ? 'queda 1 intent' : 'queden ' + left + ' intents');
+    const done = s.bStep === 'done';
+
+    const stationDefs = [
+      { name: 'Barra', icon: 'M7 3h10l-1.5 18h-7L7 3z M7.4 8h9.2', img: '/_blob/96b5f72f42ca8222ade8833a04b2ea6f' },
+      { name: 'Cuina', icon: 'M4 10h16v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z M2 10h20 M9 7c0-1.5 1.5-1.5 1.5-3 M14 7c0-1.5 1.5-1.5 1.5-3', img: '/_blob/57f9e2dc11af5756ca20e96a8d4ea043' }
+    ];
+    const stations = stationDefs.map((st) => ({
+      name: st.name,
+      icon: st.icon,
+      img: st.img,
+      detail: 'Caixa de la ' + st.name,
+      checked: st.name === s.enrolStation ? 'true' : 'false',
+      on: st.name === s.enrolStation,
+      pick: () => this.setState({ enrolStation: st.name })
+    }));
+    const stationDef = stationDefs.find((st) => st.name === s.enrolStation) || stationDefs[0];
+
+    return {
+      theme: 'dark',
+      tabs,
+      headTitle,
+      showChip: !enrolTab && !!acting,
+      showNobody: s.tab === 'who' && !s.actor,
+      showSession: enrolTab && !s.enrolled,
+      sessionAvatar: this.avatar('Arnau', 36),
+      chipName: acting || '',
+      chipInitial: acting ? acting.charAt(0) : '',
+      chipAvatar: this.avatar(acting || '', 40),
+      chipAria: 'Ara: ' + (acting || '') + '. Canviar qui fa servir la tauleta',
+      bigAvatar: this.avatar(acting || '', 108),
+      toPicker: () => this.setState({ tab: 'who', whoStep: 'pick' }),
+
+      isWhoPick: s.tab === 'who' && (s.whoStep === 'pick' || !s.actor),
+      isWhoPicked: s.tab === 'who' && s.whoStep === 'picked' && !!s.actor,
+      people,
+
+      isApprove: s.tab === 'approve',
+      actorArticle: this.article(s.actor || 'Laia'),
+      actorName: s.actor || 'Laia',
+      gateDone: done ? 'true' : 'false',
+      gateIcon: done ? 'M5 12.5l4.5 4.5L19 7.5' : 'M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z M8 11V8a4 4 0 0 1 8 0v3',
+      gateTitle: done ? 'Aprovat per ' + s.approver : "Cal l'aprovació d'un responsable",
+      gateDetail: done ? 'Queda a l\'historial amb el seu PIN.' : 'Els retorns només els poden aprovar la Júlia o l\'Arnau.',
+      isPickManager: s.bStep === 'pick',
+      isPin: s.bStep === 'pin',
+      isApproved: done,
+      managers,
+      mgrName: mgr || '',
+      mgrInitial: mgr ? mgr.charAt(0) : '',
+      mgrAvatar: this.avatar(mgr || '', 52),
+      dots,
+      pinAria: s.pin.length + ' de 4 xifres',
+      keys,
+      hasPinMsg: !!pinMsg,
+      pinMsg,
+      isLocked: locked,
+      padLocked: locked ? 'true' : 'false',
+      changeManager: () => this.setState({ bStep: 'pick', manager: null, pin: '', wrong: false }),
+      approver: s.approver || '',
+      resetApproval: () => this.setState({ bStep: 'pick', manager: null, pin: '', wrong: false, approver: null, fails: { 'Júlia': 0, Arnau: 0 } }),
+
+      isEnrolForm: enrolTab && !s.enrolled,
+      isEnrolDone: enrolTab && s.enrolled,
+      stations,
+      stationImg: stationDef.img,
+      cashLine: "L'efectiu que s'hi cobri anirà a la caixa de la " + s.enrolStation,
+      station: s.enrolStation,
+      enrol: () => this.setState({ enrolled: true, station: s.enrolStation }),
+      reEnrol: () => this.setState({ enrolled: false }),
+      startUsing: () => this.setState({ tab: 'who', actor: null, whoStep: 'pick' })
+    };
+  }
+}
+</script>
+</body>
+</html>

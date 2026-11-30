@@ -1,0 +1,853 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Per portar i lliurament</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&amp;family=Nunito:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+/* comandes · "Pastel" look. Light and dark theme tokens.
+   Every colour in the apps comes from these variables; never hard-code one.
+   Usage: <div class="th" data-theme="light|dark"> … </div> */
+.th {
+  /* grounds and surfaces */
+  --bg: #f4efff;            /* page ground (lilac) */
+  --surface: #ffffff;       /* chips, sheets, tab bar, inputs */
+  --surface-2: #efe9fb;     /* wells, pressed, secondary buttons */
+  --line: #e2daf5;          /* hairlines, dashed separators */
+  /* text */
+  --text: #2a2140;          /* 14.6:1 on --bg */
+  --text-2: #5c566d;        /* secondary, 6.6:1 on --bg */
+  --text-3: #6b6385;        /* tertiary labels, tab labels, 5.3:1 on --surface */
+  /* brand */
+  --primary: #5b3fd6;       /* grape: main actions, active chip, the "+" */
+  --on-primary: #ffffff;    /* 6.7:1 */
+  --primary-soft: #e9e0ff;  /* selected rows, soft buttons */
+  --focus: #5b3fd6;
+  --count: #c4306a;         /* tab and list badges */
+  --on-count: #ffffff;
+  /* status (pill background / text) */
+  --ok-bg: #d6f5e6;   --ok-text: #1d6b47;     --ok-strong: #1d7a4f;   --on-ok-strong: #ffffff;
+  --warn-bg: #fff1bf; --warn-text: #a14a00;
+  --bad-bg: #ffdcec;  --bad-text: #b3261e;
+  --info-bg: #e6dcff; --info-text: #5b3fd6;
+  --age-ok: #d6f5e6;  --age-warn: #ffc531;    --age-late: #b3261e;    --on-age-late: #ffffff;
+  /* product category cards */
+  --cat-drink: #d6f5e6;     /* mint: refrescs, aigua */
+  --cat-beer: #fff1bf;      /* butter: cervesa, clara, vi */
+  --cat-mix: #e6dcff;       /* lilac: combinats, xarrups */
+  --cat-food: #ffe0cf;      /* peach: menjar */
+  --cat-card: #ffdcec;      /* rose: cartrons, fitxes */
+  --cat-off: #ecebef;       /* sold out / unavailable */
+  /* badges ("stickers") on cards */
+  --tag-bg: #ffffff;
+  /* depth */
+  --shadow: 0 6px 18px rgb(91 63 214 / .12);
+  --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
+  --sticker-shadow: drop-shadow(0 3px 5px rgb(42 33 64 / .16));
+  --icon-filter: none;      /* category icons are dark strokes */
+  /* type */
+  --font-display: 'Bricolage Grotesque', Nunito, system-ui, sans-serif;
+  --font-body: Nunito, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+.th[data-theme="dark"] {
+  --bg: #18171c;            /* neutral near-black, not purple */
+  --surface: #24232a;
+  --surface-2: #2e2d35;
+  --line: #3a3842;
+  --text: #f2f0f6;
+  --text-2: #bdb9c6;
+  --text-3: #b8b5c2;
+  --primary: #9b86ff;
+  --on-primary: #18171c;    /* 6.6:1 */
+  --primary-soft: #2c2450;
+  --focus: #c9bbff;
+  --count: #ff6fa8;
+  --on-count: #18171c;
+  --ok-bg: #1d3a30;   --ok-text: #8ee6b8;     --ok-strong: #45c785;   --on-ok-strong: #18171c;
+  --warn-bg: #3a3218; --warn-text: #ffd36b;
+  --bad-bg: #3d1f30;  --bad-text: #ff9bbf;
+  --info-bg: #2c2450; --info-text: #c9bbff;
+  --age-ok: #1d3a30;  --age-warn: #ffc531;    --age-late: #ff8a80;    --on-age-late: #18171c;
+  --cat-drink: #1d3a30;
+  --cat-beer: #3a3218;
+  --cat-mix: #2c2450;
+  --cat-food: #40281f;
+  --cat-card: #3d1f30;
+  --cat-off: #26242e;
+  --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --shadow: 0 6px 18px rgb(0 0 0 / .45);
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
+  --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));
+  --icon-filter: brightness(0) invert(1);  /* category icons turn white */
+}
+/* ---- comandes components, "Pastel" look. Every colour below is a token from above. ---- */
+body{margin:0}
+.th[data-theme="dark"]{color-scheme:dark}
+.th :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.pa-btn{font:inherit;color:inherit;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-appearance:none;appearance:none;text-align:left;text-decoration:none}
+.pa-d{font-family:var(--font-display)}
+.pa-t{font-family:var(--font-body)}
+.pa-scrollx{scrollbar-width:none}
+.pa-scrollx::-webkit-scrollbar{display:none}
+
+/* soft bubbles behind the header */
+.pa-bub{position:absolute;z-index:-1;display:block;border-radius:50%;pointer-events:none}
+.pa-bub-a{top:-96px;right:-74px;width:210px;height:210px;background:var(--primary-soft)}
+.th[data-theme="dark"] .pa-bub-a{background:var(--surface)}
+.pa-bub-b{top:92px;right:150px;width:14px;height:14px;background:var(--cat-card)}
+.pa-bub-c{top:22px;right:168px;width:9px;height:9px;background:var(--cat-drink)}
+
+/* header */
+.pa-head{position:relative;flex-shrink:0;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:16px 18px 8px 18px}
+.pa-event{font-size:13px;font-weight:700;line-height:18px;color:var(--text-2)}
+.pa-title{font-family:var(--font-display);font-size:32px;font-weight:700;line-height:36px;letter-spacing:-.01em}
+.pa-live{flex-shrink:0;display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:6px 12px 6px 10px;border-radius:999px;background:var(--ok-bg);color:var(--ok-text);font-size:12.5px;font-weight:800;line-height:16px}
+.pa-live-dot{display:block;width:9px;height:9px;border-radius:50%;background:var(--ok-strong);box-shadow:0 0 0 3px var(--surface)}
+
+/* text roles */
+.pa-h{font-family:var(--font-display);font-size:17px;font-weight:700;line-height:22px}
+.pa-sub{font-size:13px;font-weight:700;line-height:18px;color:var(--text-2)}
+.pa-lbl{font-size:13px;font-weight:800;line-height:18px;color:var(--text-2)}
+.pa-amt{font-family:var(--font-display);font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.pa-where{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:800}
+
+/* buttons: pills, the grape one is the main action */
+.pa-b{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;padding:0 20px;box-sizing:border-box;border:0;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:17px;font-weight:800;line-height:1.15;text-align:center;text-decoration:none;cursor:pointer;-webkit-appearance:none;appearance:none}
+.pa-b:active{transform:scale(.98)}
+.pa-b-pri{background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)}
+.pa-b-ok{background:var(--ok-strong);color:var(--on-ok-strong);box-shadow:var(--shadow)}
+.pa-b-soft{background:var(--surface-2);color:var(--text);box-shadow:none}
+.pa-b-bad{background:var(--bad-bg);color:var(--bad-text);box-shadow:none}
+.pa-key{min-height:52px;border-radius:18px;padding:0 8px;font-family:var(--font-display);font-size:22px;font-weight:600}
+
+/* chips */
+.pa-chip{flex-shrink:0;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;box-sizing:border-box;border:0;border-radius:999px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-family:var(--font-display);font-size:15px;font-weight:600;line-height:1.15;white-space:nowrap;cursor:pointer;-webkit-appearance:none;appearance:none}
+.pa-chip-s{background:var(--surface-2);box-shadow:none}
+.pa-chip-t{padding:8px 16px;font-family:var(--font-body);font-weight:800;white-space:normal;text-align:left}
+.pa-back{align-self:flex-start;gap:4px;padding:0 18px 0 10px}
+.pa-chip-ico{flex-shrink:0;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.pa-chip-ico img{display:block;width:21px;height:21px}
+.pa-ico-f{filter:var(--icon-filter)}
+
+/* cards and wells */
+.pa-card{background:var(--surface);color:var(--text);border-radius:26px;box-shadow:var(--shadow)}
+.pa-well{background:var(--surface-2);border-radius:20px}
+.pa-box{border:2px solid var(--line);border-radius:22px}
+
+/* status pills */
+.pa-pill{flex-shrink:0;display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:var(--surface-2);color:var(--text-2);font-family:var(--font-body);font-size:12px;font-weight:800;line-height:16px;white-space:nowrap}
+.pa-p-info{background:var(--info-bg);color:var(--info-text)}
+.pa-p-bad{background:var(--bad-bg);color:var(--bad-text)}
+.pa-p-count{background:var(--count);color:var(--on-count)}
+
+/* product illustrations: sticker SVGs, never a plate or disc behind them */
+.pa-art{display:block;flex-shrink:0;filter:var(--sticker-shadow)}
+.pa-thumb{width:40px;height:40px}
+.pa-mini{width:32px;height:32px}
+.pa-thumbs{display:flex;align-items:center;gap:2px}
+
+/* order lines */
+.pa-line{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:2px dashed var(--line)}
+.pa-qty{font-family:var(--font-body);font-weight:800}
+.pa-pname{font-family:var(--font-display);font-size:16px;font-weight:600}
+.pa-lprice{flex-shrink:0;font-family:var(--font-display);font-size:17px;font-weight:700;white-space:nowrap}
+
+/* inputs */
+.pa-field{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:800;color:var(--text)}
+.pa-in{width:100%;min-height:52px;box-sizing:border-box;padding:12px 16px;border:2px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);font-family:var(--font-body);font-size:17px;font-weight:700}
+.pa-in::placeholder{color:var(--text-3);opacity:1}
+.pa-in:focus{border-color:var(--focus)}
+
+/* bottom sheets */
+.pa-scrim{position:absolute;inset:0;display:flex;align-items:flex-end;background:color-mix(in srgb, var(--text) 42%, transparent)}
+.th[data-theme="dark"] .pa-scrim{background:color-mix(in srgb, var(--bg) 74%, transparent)}
+.pa-sheet{width:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;padding:10px 18px 26px 18px;border-radius:28px 28px 0 0;background:var(--surface);color:var(--text);box-shadow:var(--shadow);overflow-y:auto}
+.pa-grab{flex-shrink:0;align-self:center;display:block;width:44px;height:5px;border-radius:3px;background:var(--line)}
+.pa-close{flex-shrink:0;width:44px;height:44px;border-radius:50%;background:var(--surface-2);color:var(--text);display:flex;align-items:center;justify-content:center}
+
+/* banners */
+.pa-banner{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:22px}
+.pa-dni{background:var(--info-bg);color:var(--text)}
+.pa-dni-ico{flex-shrink:0;color:var(--info-text)}
+.pa-dni-t{font-family:var(--font-display);font-size:24px;font-weight:700;line-height:1.05;color:var(--info-text)}
+
+/* toast */
+.pa-toast{position:absolute;left:16px;right:16px;bottom:108px;z-index:4;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;border-radius:22px;background:var(--text);color:var(--bg);box-shadow:var(--shadow)}
+.pa-toast-ok{flex-shrink:0;width:30px;height:30px;border-radius:50%;background:var(--ok-bg);color:var(--ok-text);display:flex;align-items:center;justify-content:center}
+.pa-toast-x{flex-shrink:0;width:44px;height:44px;border-radius:50%;color:var(--bg);display:flex;align-items:center;justify-content:center}
+
+/* product cards (menu grid) */
+.pa-pc{position:relative;width:100%;height:168px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:0 14px 11px 14px;border-radius:26px;box-shadow:var(--shadow);color:var(--text)}
+.pa-pc-art{position:absolute;top:8px;right:8px;width:104px;height:104px}
+.pa-tags{position:absolute;top:12px;left:11px;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.pa-tag{display:block;padding:4px 9px;border-radius:999px;background:var(--tag-bg);box-shadow:var(--shadow-sm);font-family:var(--font-body);font-size:11px;font-weight:800;line-height:14px;white-space:nowrap;transform:rotate(-4deg)}
+.pa-tag-r{transform:rotate(3deg)}
+.pa-tg-bad{color:var(--bad-text)}
+.pa-tg-info{color:var(--info-text)}
+.pa-tg-warn{color:var(--warn-text)}
+.pa-tg-card{color:var(--count)}
+.pa-tag-off{background:var(--text);color:var(--bg);box-shadow:none}
+.pa-name{max-width:100%;font-family:var(--font-display);font-size:17px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pa-price{font-family:var(--font-display);font-size:20px;font-weight:700;line-height:24px;white-space:nowrap}
+
+/* tab bar "B": floating, with the raised grape "+" */
+.pa-nav{position:absolute;left:12px;right:12px;bottom:12px;z-index:3;height:64px;border-radius:26px;background:var(--surface);box-shadow:var(--shadow);display:grid;grid-template-columns:repeat(5, minmax(0, 1fr))}
+.pa-tab{position:relative;height:64px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;padding-bottom:10px;border-radius:26px;font-family:var(--font-body);font-size:11px;font-weight:700;line-height:14px;color:var(--text-3);text-decoration:none}
+.pa-tab-on{color:var(--primary);font-weight:800}
+.pa-tab-on::after{content:"";position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--primary)}
+.pa-tab-ico{position:relative;display:block;width:24px;height:24px}
+.pa-tab-ico svg{display:block}
+.pa-count{position:absolute;top:-7px;left:14px;min-width:20px;height:20px;box-sizing:border-box;padding:0 5px;border-radius:10px;border:2px solid var(--surface);background:var(--count);color:var(--on-count);font-family:var(--font-body);font-size:11px;font-weight:800;line-height:16px;text-align:center}
+.pa-plus{position:absolute;top:-24px;left:50%;width:70px;height:70px;margin-left:-35px;box-sizing:border-box;border-radius:50%;border:6px solid var(--surface);background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center}
+/* ---- this artboard ---- */
+.pa-onum{font-family:var(--font-display);font-weight:700;line-height:.95;letter-spacing:-.02em}
+.pa-push{position:absolute;top:8px;left:10px;right:10px;z-index:7;display:flex;align-items:center;gap:6px;padding:6px 6px 6px 10px;border-radius:24px;background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.pa-push-ico{flex-shrink:0;width:40px;height:40px;border-radius:14px;background:var(--primary);color:var(--on-primary);display:flex;align-items:center;justify-content:center}
+.pa-other{flex-shrink:0;width:100%;box-sizing:border-box;display:flex;align-items:flex-start;gap:10px;padding:12px;border:2px dashed var(--line);border-radius:26px;background:var(--cat-off);color:var(--text)}
+.pa-map{position:relative;align-self:center;width:318px;height:112px;border-radius:16px;overflow:hidden;background:var(--surface-2)}
+.pa-map svg{display:block}
+.m-stage{fill:var(--cat-mix)}
+.m-bar{fill:var(--cat-drink)}
+.m-lbl{fill:var(--text);font-family:var(--font-body);font-size:11px;font-weight:800}
+.m-area{fill:none;stroke:var(--text-3);stroke-width:1;stroke-dasharray:3 3}
+.m-tbl circle{fill:var(--surface);stroke:var(--text-3);stroke-width:1.5}
+.pa-map-pin{position:absolute;display:flex;align-items:center;box-sizing:border-box;background:var(--primary);color:var(--on-primary);font-size:11px;font-weight:800;line-height:1;white-space:nowrap;box-shadow:0 0 0 4px var(--primary-soft), var(--shadow-sm)}
+</style>
+</helmet>
+<div class="th" data-theme="{{theme}}" style="width:390px;height:844px;box-sizing:border-box;display:flex;flex-direction:column;position:relative;overflow:hidden;isolation:isolate">
+
+  <span class="pa-bub pa-bub-a" aria-hidden="true"></span>
+  <span class="pa-bub pa-bub-b" aria-hidden="true"></span>
+  <span class="pa-bub pa-bub-c" aria-hidden="true"></span>
+
+  <!-- Top bar -->
+  <div class="pa-head">
+    <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+      <span class="pa-event">Quina Musical 2026 · Oberta</span>
+      <span class="pa-title">{{title}}</span>
+    </div>
+    <span class="pa-live"><span class="pa-live-dot"></span>Connectat</span>
+  </div>
+
+  <!-- ============ PUSH NOTIFICATION (simulated) ============ -->
+  <sc-if value="{{showPush}}" hint-placeholder-val="{{ true }}">
+    <div role="status" class="pa-push">
+      <button class="pa-btn" onClick="{{openPush}}" style="flex:1;min-width:0;min-height:48px;display:flex;align-items:center;gap:10px;padding:4px 0">
+        <span class="pa-push-ico">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15L6 16z"></path><path d="M10 20.5a2 2 0 0 0 4 0"></path></svg>
+        </span>
+        <span style="display:flex;flex-direction:column;gap:1px">
+          <span style="font-size:12px;font-weight:800;color:var(--text-3)">comandes · ara</span>
+          <span style="font-size:15px;font-weight:800;line-height:1.2">La comanda 12 de la taula 🌵 està llesta</span>
+        </span>
+      </button>
+      <button class="pa-btn pa-close" onClick="{{closePush}}" aria-label="Tancar l'avís">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </button>
+    </div>
+  </sc-if>
+
+  <!-- ============ LIST ============ -->
+  <div style="flex:1;overflow-y:auto;padding:4px 16px 190px 16px;display:flex;flex-direction:column;gap:10px">
+
+    <!-- Les que portes -->
+    <sc-if value="{{hasCarrying}}" hint-placeholder-val="{{ false }}">
+      <div style="flex-shrink:0;display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;flex-direction:column;gap:2px;padding:4px 4px 0 4px">
+          <span class="pa-h" style="display:flex;align-items:center;gap:8px;font-size:20px;line-height:26px">Les que portes <span class="pa-pill pa-p-count" style="font-size:13px">{{carryingCount}}</span></span>
+          <span class="pa-sub">La resta ja veu que les portes tu. Toca'n una per obrir-la.</span>
+        </div>
+        <sc-for list="{{carrying}}" as="t" hint-placeholder-count="2">
+          <div class="pa-card" style="flex-shrink:0;padding:12px 12px 14px 12px;display:flex;flex-direction:column;gap:12px">
+            <button class="pa-btn" onClick="{{t.open}}" style="width:100%;min-height:48px;display:flex;align-items:flex-start;gap:12px">
+              <span class="pa-onum" style="font-size:44px;min-width:52px">{{t.number}}</span>
+              <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+                <span style="font-size:17px;font-weight:800">{{t.where}}</span>
+                <span class="pa-sub" style="font-size:14px">{{t.summary}}</span>
+                <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:2px">
+                  <span class="pa-thumbs">
+                    <sc-for list="{{t.thumbs}}" as="im" hint-placeholder-count="2"><img class="pa-art pa-mini" src="{{im}}" alt=""></sc-for>
+                  </span>
+                  <span class="pa-pill" style="{{t.payStyle}}">{{t.payLabel}}</span>
+                  <sc-if value="{{t.alcohol}}" hint-placeholder-val="{{ false }}"><span class="pa-pill pa-p-info">+18 · Demana el DNI</span></sc-if>
+                </span>
+              </span>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;margin-top:10px;color:var(--text-3)"><path d="M9 6l6 6-6 6"></path></svg>
+            </button>
+            <div role="img" aria-label="{{t.mapAria}}" class="pa-map">
+              <svg width="318" height="112" viewBox="0 0 318 112" aria-hidden="true">
+                <rect class="m-stage" x="8" y="6" width="92" height="22" rx="8"></rect>
+                <text class="m-lbl" x="54" y="21" text-anchor="middle">Escenari</text>
+                <rect class="m-bar" x="252" y="6" width="58" height="22" rx="8"></rect>
+                <text class="m-lbl" x="281" y="21" text-anchor="middle">Barra</text>
+                <rect class="m-area" x="10" y="34" width="298" height="36" rx="10"></rect>
+                <g class="m-tbl">
+                  <circle cx="190" cy="17" r="5"></circle>
+                  <circle cx="24" cy="44" r="5"></circle><circle cx="54" cy="44" r="5"></circle><circle cx="84" cy="44" r="5"></circle><circle cx="114" cy="44" r="5"></circle><circle cx="144" cy="44" r="5"></circle><circle cx="174" cy="44" r="5"></circle><circle cx="204" cy="44" r="5"></circle><circle cx="234" cy="44" r="5"></circle><circle cx="264" cy="44" r="5"></circle><circle cx="294" cy="44" r="5"></circle>
+                  <circle cx="24" cy="61" r="5"></circle><circle cx="54" cy="61" r="5"></circle><circle cx="84" cy="61" r="5"></circle><circle cx="114" cy="61" r="5"></circle><circle cx="144" cy="61" r="5"></circle><circle cx="174" cy="61" r="5"></circle><circle cx="204" cy="61" r="5"></circle><circle cx="234" cy="61" r="5"></circle><circle cx="264" cy="61" r="5"></circle><circle cx="294" cy="61" r="5"></circle>
+                  <circle cx="24" cy="78" r="5"></circle><circle cx="54" cy="78" r="5"></circle><circle cx="84" cy="78" r="5"></circle><circle cx="114" cy="78" r="5"></circle><circle cx="144" cy="78" r="5"></circle><circle cx="174" cy="78" r="5"></circle><circle cx="204" cy="78" r="5"></circle><circle cx="234" cy="78" r="5"></circle><circle cx="264" cy="78" r="5"></circle><circle cx="294" cy="78" r="5"></circle>
+                  <circle cx="24" cy="95" r="5"></circle><circle cx="54" cy="95" r="5"></circle><circle cx="84" cy="95" r="5"></circle><circle cx="114" cy="95" r="5"></circle><circle cx="144" cy="95" r="5"></circle><circle cx="174" cy="95" r="5"></circle><circle cx="204" cy="95" r="5"></circle><circle cx="234" cy="95" r="5"></circle><circle cx="264" cy="95" r="5"></circle><circle cx="294" cy="95" r="5"></circle>
+                </g>
+              </svg>
+              <span class="pa-map-pin" style="{{t.pinStyle}}">{{t.pinLabel}}</span>
+            </div>
+            <button class="pa-b" style="{{t.actionStyle}}" onClick="{{t.act}}">{{t.actionLabel}}</button>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <!-- Ready deliveries, grouped by table -->
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+      <sc-if value="{{r.isSection}}" hint-placeholder-val="{{ false }}">
+        <div style="flex-shrink:0;display:flex;flex-direction:column;gap:2px;padding:8px 4px 0 4px">
+          <span class="pa-h" style="font-size:20px;line-height:26px">{{r.label}}</span>
+          <span class="pa-sub">{{r.sub}}</span>
+        </div>
+      </sc-if>
+      <sc-if value="{{r.isGroup}}" hint-placeholder-val="{{ false }}">
+        <span style="flex-shrink:0;font-size:14px;font-weight:800;color:var(--text-2);padding:2px 4px 0 4px">{{r.label}}</span>
+      </sc-if>
+      <sc-if value="{{r.isEmpty}}" hint-placeholder-val="{{ false }}">
+        <span style="flex-shrink:0;font-size:15px;font-weight:700;color:var(--text-2);padding:6px 4px">{{r.label}}</span>
+      </sc-if>
+      <sc-if value="{{r.isPick}}" hint-placeholder-val="{{ true }}">
+        <button class="pa-btn pa-card" aria-pressed="{{r.pressed}}" onClick="{{r.toggle}}" style="{{r.style}}">
+          <span style="{{r.boxStyle}}" aria-hidden="true">
+            <sc-if value="{{r.selected}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if>
+          </span>
+          <span class="pa-onum" style="font-size:40px;min-width:48px">{{r.number}}</span>
+          <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+            <span style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+              <span style="font-size:16px;font-weight:800">{{r.where}}</span>
+              <span class="pa-lbl" style="white-space:nowrap">{{r.ago}}</span>
+            </span>
+            <span class="pa-sub" style="font-size:14px">{{r.summary}}</span>
+            <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:2px">
+              <span class="pa-thumbs">
+                <sc-for list="{{r.thumbs}}" as="im" hint-placeholder-count="2"><img class="pa-art pa-mini" src="{{im}}" alt=""></sc-for>
+              </span>
+              <span class="pa-pill" style="{{r.payStyle}}">{{r.payLabel}}</span>
+              <sc-if value="{{r.alcohol}}" hint-placeholder-val="{{ false }}"><span class="pa-pill pa-p-info">+18</span></sc-if>
+            </span>
+          </span>
+        </button>
+      </sc-if>
+      <sc-if value="{{r.isOther}}" hint-placeholder-val="{{ false }}">
+        <div class="pa-other">
+          <span class="pa-onum" style="font-size:40px;min-width:48px;margin-left:38px">{{r.number}}</span>
+          <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+            <span style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+              <span style="font-size:16px;font-weight:800">{{r.where}}</span>
+              <span class="pa-lbl" style="white-space:nowrap">{{r.ago}}</span>
+            </span>
+            <span class="pa-sub" style="font-size:14px">{{r.summary}}</span>
+            <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:2px">
+              <span class="pa-thumbs">
+                <sc-for list="{{r.thumbs}}" as="im" hint-placeholder-count="1"><img class="pa-art pa-mini" src="{{im}}" alt=""></sc-for>
+              </span>
+              <span class="pa-pill" style="background:var(--surface);color:var(--text)">{{r.takenLabel}}</span>
+            </span>
+          </span>
+        </div>
+      </sc-if>
+    </sc-for>
+  </div>
+
+  <!-- ============ STICKY TAKE BUTTON ============ -->
+  <sc-if value="{{hasSelection}}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;left:16px;right:16px;bottom:108px;z-index:4">
+      <button class="pa-b pa-b-pri" style="width:100%;min-height:58px" onClick="{{takeSelected}}">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h16l-1.6 9.5H5.6L4 10z"></path><path d="M8.5 10L12 4.5l3.5 5.5"></path></svg>
+        M'ho emporto ({{selCount}})
+      </button>
+    </div>
+  </sc-if>
+
+  <!-- ============ FEEDBACK ============ -->
+  <sc-if value="{{hasNote}}" hint-placeholder-val="{{ false }}">
+    <div role="status" class="pa-toast">
+      <span class="pa-toast-ok" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+      </span>
+      <span style="flex:1;font-size:15px;font-weight:800;line-height:1.25;padding:6px 0">{{note}}</span>
+      <button class="pa-btn pa-toast-x" onClick="{{closeNote}}" aria-label="Tancar">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </button>
+    </div>
+  </sc-if>
+
+  <!-- ============ HANDOVER SHEET ============ -->
+  <sc-if value="{{isSheet}}" hint-placeholder-val="{{ false }}">
+    <div class="pa-scrim" style="z-index:8">
+      <div class="pa-sheet" role="dialog" aria-modal="true" aria-label="{{sh.aria}}" style="gap:14px;max-height:810px">
+        <span class="pa-grab" aria-hidden="true"></span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+          <div style="display:flex;align-items:center;gap:12px;min-width:0">
+            <span class="pa-onum" style="font-size:52px">{{sh.number}}</span>
+            <div style="display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:18px;font-weight:800">{{sh.where}}</span>
+              <span class="pa-sub">Te la portes tu</span>
+            </div>
+          </div>
+          <button class="pa-btn pa-close" onClick="{{closeSheet}}" aria-label="Tancar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </button>
+        </div>
+
+        <sc-if value="{{sh.askId}}" hint-placeholder-val="{{ true }}">
+          <div class="pa-banner pa-dni">
+            <svg class="pa-dni-ico" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"></rect><circle cx="8.5" cy="11" r="2.2"></circle><path d="M5.2 16.2c.8-1.4 1.9-2 3.3-2s2.5.6 3.3 2M14.5 10h4M14.5 13.5h3"></path></svg>
+            <div style="display:flex;flex-direction:column;gap:4px">
+              <span class="pa-dni-t">Demana el DNI</span>
+              <span style="font-size:14px;font-weight:700;line-height:1.3">{{sh.dniSub}}</span>
+            </div>
+          </div>
+        </sc-if>
+
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="pa-pill" style="font-size:13px;{{sh.payStyle}}">{{sh.payTag}}</span>
+          <span style="font-size:14px;font-weight:700;color:var(--text-2)">{{sh.payInfo}}</span>
+        </div>
+
+        <div class="pa-box" style="padding:2px 14px">
+          <sc-for list="{{sh.lines}}" as="l" hint-placeholder-count="3">
+            <div class="pa-line">
+              <img class="pa-art pa-thumb" src="{{l.img}}" alt="" style="{{l.artStyle}}">
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;{{l.style}}">
+                <span style="line-height:1.3"><span class="pa-qty">{{l.qty}}</span> <span class="pa-pname">{{l.name}}</span></span>
+                <sc-if value="{{l.hasDetail}}" hint-placeholder-val="{{ false }}"><span class="pa-sub">{{l.detail}}</span></sc-if>
+              </div>
+              <div style="flex-shrink:0;display:flex;align-items:center;gap:6px">
+                <sc-if value="{{l.alcohol}}" hint-placeholder-val="{{ false }}"><span class="pa-pill pa-p-info">+18</span></sc-if>
+                <sc-if value="{{l.gone}}" hint-placeholder-val="{{ false }}"><span class="pa-pill pa-p-bad">Treta · sense DNI</span></sc-if>
+                <span class="pa-lprice" style="{{l.style}}">{{l.price}}</span>
+              </div>
+            </div>
+          </sc-for>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0 8px 0">
+            <span style="font-size:17px;font-weight:800">{{sh.totalTitle}}</span>
+            <span class="pa-amt" style="font-size:26px">{{sh.totalLabel}}</span>
+          </div>
+        </div>
+
+        <sc-if value="{{sh.hasRefund}}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;gap:12px;align-items:flex-start;border-radius:22px;padding:14px 16px;{{sh.refundStyle}}">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M9 14L4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></svg>
+            <div style="display:flex;flex-direction:column;gap:4px">
+              <span class="pa-d" style="font-size:19px;font-weight:700;line-height:1.2">{{sh.refundTitle}}</span>
+              <span style="font-size:14px;font-weight:700;line-height:1.3">{{sh.refundSub}}</span>
+              <span style="font-size:14px;font-weight:800;line-height:1.3">{{sh.rest}}</span>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{sh.isCharging}}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+              <span class="pa-h">{{sh.chargeTitle}}</span>
+              <button class="pa-chip pa-chip-s pa-back" onClick="{{sh.stopCharge}}">
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5.5L8.5 12l6.5 6.5"></path></svg>
+                Enrere
+              </button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+              <sc-for list="{{sh.methods}}" as="m" hint-placeholder-count="4">
+                <button class="pa-b" style="{{m.style}}" onClick="{{m.pick}}">{{m.label}}</button>
+              </sc-for>
+            </div>
+            <span class="pa-sub">En cobrar-la, queda lliurada.</span>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{sh.showMain}}" hint-placeholder-val="{{ true }}">
+          <button class="pa-b" style="width:100%;min-height:60px;flex-shrink:0;{{sh.mainStyle}}" onClick="{{sh.main}}">{{sh.mainLabel}}</button>
+        </sc-if>
+        <sc-if value="{{sh.canFailId}}" hint-placeholder-val="{{ true }}">
+          <button class="pa-b pa-b-bad" style="width:100%;flex-shrink:0" onClick="{{sh.failId}}">No ha passat el DNI</button>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- Tab bar "B" -->
+  <nav class="pa-nav" aria-label="Seccions">
+    <a class="pa-tab" href="MemberOrders.dc.html" aria-label="Comandes (4)">
+      <span class="pa-tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"></path><path d="M9 8h6M9 12h6M9 16h3.5"></path></svg>
+        <span class="pa-count" aria-hidden="true">4</span>
+      </span>
+      Comandes
+    </a>
+    <a class="pa-tab pa-tab-on" href="MemberDeliver.dc.html" aria-label="Per portar (3)" aria-current="page">
+      <span class="pa-tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5a7.5 7.5 0 0 1 15 0"></path><path d="M2.5 16.5h19M5 19.5h14M12 9V7M10.5 6.5h3"></path></svg>
+        <span class="pa-count" aria-hidden="true">3</span>
+      </span>
+      Per portar
+    </a>
+    <a class="pa-tab" href="Main.dc.html" aria-label="Nova comanda">
+      <span class="pa-plus"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"></path></svg></span>
+      Nova
+    </a>
+    <a class="pa-tab" href="Main.dc.html">
+      <span class="pa-tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg>
+      </span>
+      Jo
+    </a>
+    <a class="pa-tab" href="Main.dc.html">
+      <span class="pa-tab-ico">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"></circle><circle cx="12" cy="12" r="1.3"></circle><circle cx="19" cy="12" r="1.3"></circle></svg>
+      </span>
+      Més
+    </a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844},"theme":{"editor":"enum","options":["light","dark"],"default":"light"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { push: true, sel: [], taken: [], done: [], failed: [], open: null, charging: false, note: '' };
+  }
+  orders() {
+    return [
+      { id: 'o12', number: 12, table: '🌵', mine: true, ago: 'llesta ara', paid: 'cash', lines: [
+        { name: 'Vi blanc', detail: '', qty: 1, unit: 300, alcohol: true },
+        { name: 'Clara', detail: '', qty: 1, unit: 200, alcohol: true },
+        { name: 'Aigua', detail: '', qty: 1, unit: 150 }
+      ] },
+      { id: 'o23', number: 23, table: '10', mine: true, ago: 'llesta fa 2 min', paid: 'phone', lines: [
+        { name: 'Combinat', detail: 'Gin · Tònica', qty: 1, unit: 500, alcohol: true },
+        { name: 'Tall de pizza', detail: 'Formatges', qty: 1, unit: 300 }
+      ] },
+      { id: 'o21', number: 21, table: '11', mine: true, ago: 'llesta fa 4 min', paid: 'tap', lines: [
+        { name: 'Refresc', detail: 'Coca-Cola', qty: 2, unit: 200 },
+        { name: 'Tall de pizza', detail: 'Pernil i formatge', qty: 1, unit: 300 }
+      ] },
+      { id: 'o19', number: 19, table: '12', mine: true, ago: 'llesta fa 2 min', paid: null, lines: [
+        { name: 'Cervesa', detail: '', qty: 2, unit: 250, alcohol: true },
+        { name: 'Patates xips', detail: '', qty: 1, unit: 150 },
+        { name: 'Fruits secs', detail: '', qty: 1, unit: 100 }
+      ] },
+      { id: 'o26', number: 26, table: '4', mine: false, ago: 'llesta fa 3 min', paid: 'phone', takenBy: 'Pau', lines: [
+        { name: 'Combinat', detail: 'Vodka · Red Bull', qty: 1, unit: 600, alcohol: true }
+      ] },
+      { id: 'o15', number: 15, table: '27', mine: false, ago: 'llesta fa 6 min', paid: null, lines: [
+        { name: 'Aigua', detail: '', qty: 1, unit: 150 },
+        { name: 'Fruits secs', detail: '', qty: 1, unit: 100 }
+      ] },
+      { id: 'o33', number: 33, place: "Al costat de l'escenari", mine: false, ago: 'llesta fa 1 min', paid: 'phone', lines: [
+        { name: 'Cervesa', detail: '', qty: 2, unit: 250, alcohol: true }
+      ] }
+    ];
+  }
+  // Illustration key → asset, as in design/illustrations/manifest.json.
+  arts() {
+    return {
+      'combination-combinat-gin-tonica': '/_blob/d65921a46f8dfffa96c5b4bb7775a733',
+      'option-combinat-coca-cola': '/_blob/67255dc112d22348c199fd393c99d653',
+      'option-combinat-llimona': '/_blob/9aabfa1d15ee769442aa8f08b6f8d1a6',
+      'option-combinat-red-bull': '/_blob/e06edea7b64a0f5d1e3b15fa2c04124f',
+      'option-combinat-tonica': '/_blob/1537769b329cd7678a554c2e2f1e0b2c',
+      'placeholder': '/_blob/9565f28e0317af16b59af2365c58f7da',
+      'product-aigua': '/_blob/225d542cfb84472ce696253f33963c3b',
+      'product-cartro-especial': '/_blob/d33cd48d8f8801243658d9623c5c7d0b',
+      'product-cartro-normal': '/_blob/27854a16fa9362c0866cb61a78aa1615',
+      'product-cervesa': '/_blob/96b5f72f42ca8222ade8833a04b2ea6f',
+      'product-clara': '/_blob/b3815302a9c48254044d984d9cac2bdf',
+      'product-combinat': '/_blob/f79782cf602d83b3e2cb3692f4954834',
+      'product-crispetes': '/_blob/fae9b6e60615c60053d5ccfcd9103766',
+      'product-free-damm': '/_blob/e6eb4ec4af3b04e3fd71f65cd5e7534e',
+      'product-fruits-secs': '/_blob/dd1910f4be0a6e9ff0dbc70b37d3d8d8',
+      'product-patates-xips': '/_blob/064e61e5854f3612e2533fb48be12430',
+      'product-refresc': '/_blob/91edaec99909ea425b6277a2541c6f8a',
+      'product-tall-de-pizza': '/_blob/57f9e2dc11af5756ca20e96a8d4ea043',
+      'product-vi-blanc': '/_blob/98a5e5101a8abdfbddb7f01b2d43678f',
+      'product-xarrup': '/_blob/560cba3ded939f81b3c300b1fbee5c68',
+      'variant-pizza-formatges': '/_blob/53150a0d1eac94285ea3b88f6e9861a4',
+      'variant-pizza-pernil-i-formatge': '/_blob/fb89c8cb917d63a5f6a9d62bb365f6f5',
+      'variant-refresc-aquarius': '/_blob/bbe61c63431e44db8b41244b705cf8f4',
+      'variant-refresc-coca-cola': '/_blob/a62b65b0bfc17e5a06b2dee56dd2a0ff',
+      'variant-refresc-coca-cola-zero': '/_blob/187d0abe6f31f334b63e33527d8f0f35',
+      'variant-refresc-fanta-llimona': '/_blob/c2b580589e5ff6c62eb29420680be61f',
+      'variant-refresc-fanta-taronja': '/_blob/b1a3bd0a9dd9d29a758c27f6e38d7352',
+      'variant-refresc-nestea': '/_blob/1a8851820b0397aac91f7b5a5d68f3ae'
+    };
+  }
+  // Which illustration each catalog level has: the product, and the variants, options and combinations drawn on their own.
+  looks() {
+    return {
+      'Aigua': { product: 'product-aigua' },
+      'Refresc': { product: 'product-refresc', variants: { 'Coca-Cola': 'variant-refresc-coca-cola', 'Coca-Cola Zero': 'variant-refresc-coca-cola-zero', 'Fanta taronja': 'variant-refresc-fanta-taronja', 'Fanta llimona': 'variant-refresc-fanta-llimona', 'Nestea': 'variant-refresc-nestea', 'Aquarius': 'variant-refresc-aquarius' } },
+      'Cervesa': { product: 'product-cervesa' },
+      'Clara': { product: 'product-clara' },
+      'Free Damm': { product: 'product-free-damm' },
+      'Vi blanc': { product: 'product-vi-blanc' },
+      'Combinat': { product: 'product-combinat', options: { 'Coca-Cola': 'option-combinat-coca-cola', 'Tònica': 'option-combinat-tonica', 'Llimona': 'option-combinat-llimona', 'Red Bull': 'option-combinat-red-bull' }, combos: { 'Gin · Tònica': 'combination-combinat-gin-tonica' } },
+      'Xarrup': { product: 'product-xarrup' },
+      'Patates xips': { product: 'product-patates-xips' },
+      'Fruits secs': { product: 'product-fruits-secs' },
+      'Crispetes': { product: 'product-crispetes' },
+      'Tall de pizza': { product: 'product-tall-de-pizza', variants: { 'Pernil i formatge': 'variant-pizza-pernil-i-formatge', 'Formatges': 'variant-pizza-formatges' } },
+      'Cartró normal': { product: 'product-cartro-normal' },
+      'Cartró especial': { product: 'product-cartro-especial' }
+    };
+  }
+  // The most specific illustration wins: a combination, then an option picked, then the variant, then the product, then the placeholder.
+  pic(name, detail) {
+    const A = this.arts();
+    const k = this.looks()[name];
+    if (!k) return A.placeholder;
+    const parts = detail ? detail.split(' · ') : [];
+    const key = (k.combos || {})[parts.join(' · ')]
+      || parts.map((p) => (k.options || {})[p]).find(Boolean)
+      || parts.map((p) => (k.variants || {})[p]).find(Boolean)
+      || k.product;
+    return A[key] || A.placeholder;
+  }
+  eur(c) { return (c / 100).toFixed(2).replace('.', ',') + ' €'; }
+  sum(lines) { return lines.reduce((a, l) => a + l.unit * l.qty, 0); }
+  where(o) { return o.place ? o.place : 'Taula ' + o.table; }
+  area(o) {
+    if (o.place) return '';
+    const n = parseInt(o.table, 10);
+    if (isNaN(n) || n > 20) return 'Zona descoberta';
+    return 'Carpa';
+  }
+  spot(o) {
+    if (o.place) return { x: 122, y: 17 };
+    const n = parseInt(o.table, 10);
+    if (isNaN(n)) return { x: 190, y: 17 };
+    return { x: 24 + ((n - 1) % 10) * 30, y: 44 + Math.floor((n - 1) / 10) * 17 };
+  }
+  joinCa(names) {
+    if (names.length < 2) return names.join('');
+    return names.slice(0, -1).join(', ') + ' i ' + names[names.length - 1];
+  }
+  lineText(l) { return (l.qty > 1 ? l.qty + ' × ' : '') + l.name; }
+  renderVals() {
+    const s = this.state;
+    const orders = this.orders();
+    const byId = {};
+    orders.forEach((o) => { byId[o.id] = o; });
+    const has = (arr, id) => arr.indexOf(id) >= 0;
+    const info = (o) => {
+      const failed = has(s.failed, o.id);
+      const alcohol = o.lines.some((l) => l.alcohol);
+      const kept = o.lines.filter((l) => !(failed && l.alcohol));
+      const total = this.sum(o.lines);
+      const due = this.sum(kept);
+      return { failed, alcohol, kept, total, due, removed: total - due };
+    };
+    const payLabel = (o, i) => (o.paid ? 'Pagada' : i.due ? 'Per cobrar ' + this.eur(i.due) : 'Res a cobrar');
+    const payStyle = (o, i) => (o.paid ? 'background:var(--ok-strong);color:var(--on-ok-strong)' : i.due ? 'background:var(--warn-bg);color:var(--warn-text)' : 'background:var(--surface-2);color:var(--text-2)');
+    const summary = (lines) => (lines.length ? lines.map((l) => this.lineText(l)).join(' · ') : 'No queda res per lliurar');
+    const thumbs = (lines) => lines.map((l) => this.pic(l.name, l.detail));
+    const PRI = 'background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow)';
+    const OK = 'background:var(--ok-strong);color:var(--on-ok-strong);box-shadow:var(--shadow)';
+
+    const refundNote = (o, i) => {
+      if (!i.failed || !o.paid || !i.removed) return '';
+      return o.paid === 'cash' ? 'has tornat ' + this.eur(i.removed) + ' de la teva caixa' : 'es retornen ' + this.eur(i.removed) + ' a la targeta del client';
+    };
+    const doneText = (o, i, method) => {
+      const r = refundNote(o, i);
+      if (!i.kept.length) return 'Comanda ' + o.number + ': no quedava res per lliurar' + (r ? ' · ' + r : '');
+      let t = 'Comanda ' + o.number + (method ? ' cobrada amb ' + method + ' i lliurada' : ' lliurada');
+      if (i.failed) t += " sense l'alcohol";
+      if (r) t += ' · ' + r;
+      return t;
+    };
+    const finish = (o, text) => this.setState({ done: s.done.concat([o.id]), taken: s.taken.filter((x) => x !== o.id), open: null, charging: false, note: text });
+
+    // Ready deliveries, grouped by table
+    const blank = { isSection: false, isGroup: false, isPick: false, isOther: false, isEmpty: false, label: '', sub: '', thumbs: [] };
+    const row = (x) => Object.assign({}, blank, x);
+    const avail = orders.filter((o) => !has(s.taken, o.id) && !has(s.done, o.id));
+    const pick = (o) => {
+      const i = info(o);
+      const on = has(s.sel, o.id);
+      return row({
+        isPick: true,
+        number: o.number,
+        where: this.where(o),
+        ago: o.ago,
+        summary: summary(i.kept),
+        thumbs: thumbs(i.kept),
+        payLabel: payLabel(o, i),
+        payStyle: payStyle(o, i),
+        alcohol: i.alcohol,
+        selected: on,
+        pressed: on ? 'true' : 'false',
+        style: 'flex-shrink:0;width:100%;padding:12px 14px;display:flex;align-items:flex-start;gap:10px;text-align:left;' + (on ? 'background:var(--primary-soft);box-shadow:var(--shadow), inset 0 0 0 3px var(--primary)' : ''),
+        boxStyle: 'width:28px;height:28px;flex-shrink:0;border-radius:9px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;margin-top:6px;color:var(--on-primary);' + (on ? 'background:var(--primary);border:2px solid var(--primary)' : 'background:var(--surface);border:2px solid var(--text-3)'),
+        toggle: () => this.setState({ sel: on ? s.sel.filter((x) => x !== o.id) : s.sel.concat([o.id]), note: '' })
+      });
+    };
+    const otherTaken = (o) => row({ isOther: true, number: o.number, where: this.where(o), ago: o.ago, summary: summary(o.lines), thumbs: thumbs(o.lines), takenLabel: 'La porta ' + o.takenBy });
+
+    const rows = [];
+    const assigned = ['10', '11', '12', '🌵'];
+    const mine = avail.filter((o) => o.mine);
+    rows.push(row({ isSection: true, label: 'Les meves taules', sub: 'Tens assignades la 10, 11, 12 i 🌵' }));
+    if (!mine.length) rows.push(row({ isEmpty: true, label: 'Ara no hi ha res llest a les teves taules.' }));
+    assigned.forEach((t) => {
+      const g = mine.filter((o) => o.table === t);
+      if (g.length) {
+        rows.push(row({ isGroup: true, label: 'Taula ' + t }));
+        g.forEach((o) => rows.push(pick(o)));
+      }
+    });
+    rows.push(row({ isSection: true, label: 'Altres taules', sub: 'Si et queden de pas, també te les pots endur.' }));
+    const keyOf = (o) => (o.place ? 999 : parseInt(o.table, 10) || 500);
+    const others = avail.filter((o) => !o.mine).sort((a, b) => keyOf(a) - keyOf(b));
+    if (!others.length) rows.push(row({ isEmpty: true, label: 'Res més per portar.' }));
+    let last = null;
+    others.forEach((o) => {
+      const w = this.where(o);
+      if (w !== last) { rows.push(row({ isGroup: true, label: w })); last = w; }
+      rows.push(o.takenBy ? otherTaken(o) : pick(o));
+    });
+
+    // The ones I'm carrying
+    const pinBase = (o) => {
+      const p = this.spot(o);
+      if (o.place) return 'left:' + (p.x - 4) + 'px;top:' + (p.y - 11) + 'px;height:22px;padding:0 7px;border-radius:999px;';
+      return 'left:' + (p.x - 13) + 'px;top:' + (p.y - 13) + 'px;width:26px;height:26px;border-radius:50%;justify-content:center;';
+    };
+    const carrying = s.taken.map((id) => byId[id]).map((o) => {
+      const i = info(o);
+      const area = this.area(o);
+      const unpaid = !o.paid && i.due > 0;
+      const open = () => this.setState({ open: o.id, charging: false, note: '' });
+      return {
+        number: o.number,
+        where: this.where(o) + (area ? ' · ' + area : ''),
+        summary: summary(i.kept),
+        thumbs: thumbs(i.kept),
+        payLabel: payLabel(o, i),
+        payStyle: payStyle(o, i),
+        alcohol: i.alcohol && !i.failed,
+        mapAria: o.place ? "Mapa del recinte amb el lloc marcat: al costat de l'escenari" : 'Mapa del recinte amb la taula ' + o.table + ' marcada',
+        pinLabel: o.place ? 'Aquí' : o.table,
+        pinStyle: pinBase(o),
+        actionLabel: !i.kept.length ? 'Fet' : unpaid ? 'Cobrar ' + this.eur(i.due) : 'Lliurat',
+        actionStyle: 'width:100%;' + (unpaid && i.kept.length ? PRI : OK),
+        open,
+        act: () => {
+          if (i.alcohol && !i.failed) { open(); return; }
+          if (unpaid && i.kept.length) { this.setState({ open: o.id, charging: true, note: '' }); return; }
+          finish(o, doneText(o, i, ''));
+        }
+      };
+    });
+
+    // Handover sheet
+    let sh = { aria: '', number: '', where: '', askId: false, dniSub: '', payTag: '', payStyle: '', payInfo: '', lines: [], totalTitle: 'Total', totalLabel: '', hasRefund: false, refundTitle: '', refundSub: '', rest: '', refundStyle: '', isCharging: false, chargeTitle: '', methods: [], stopCharge: null, showMain: false, mainLabel: '', mainStyle: '', main: null, canFailId: false, failId: null };
+    const cur = s.open ? byId[s.open] : null;
+    if (cur) {
+      const o = cur;
+      const i = info(o);
+      const unpaid = !o.paid && i.due > 0;
+      const methodText = { cash: 'en efectiu', phone: 'amb el mòbil del client', tap: 'amb Tap to Pay' };
+      let refundTitle = '';
+      let refundSub = '';
+      let refundStyle = 'background:var(--ok-bg);color:var(--ok-text)';
+      if (i.failed) {
+        if (o.paid === 'cash') { refundTitle = 'Torna ' + this.eur(i.removed) + ' de la teva caixa'; refundSub = "Dona-li els diners en mà. Queda apuntat a la teva caixa, i no cal cap responsable."; }
+        else if (o.paid) { refundTitle = 'Es retornen ' + this.eur(i.removed) + ' a la targeta del client'; refundSub = 'Es fa sol, i no cal cap responsable.'; }
+        else { refundTitle = 'No estava pagada: no cal tornar res'; refundSub = i.due ? 'Ara només cal cobrar ' + this.eur(i.due) + '.' : 'No queda res per cobrar.'; refundStyle = 'background:var(--warn-bg);color:var(--warn-text)'; }
+      }
+      sh = {
+        aria: 'Lliurar la comanda ' + o.number,
+        number: o.number,
+        where: this.where(o),
+        askId: i.alcohol && !i.failed,
+        dniSub: 'Porta alcohol: ' + this.joinCa(o.lines.filter((l) => l.alcohol).map((l) => this.lineText(l))) + ". Si no en té 18, no li donis l'alcohol.",
+        payTag: payLabel(o, i),
+        payStyle: payStyle(o, i),
+        payInfo: o.paid ? 'Pagada ' + methodText[o.paid] + ' · ' + this.eur(i.total) : 'Es cobra en lliurar-la',
+        lines: o.lines.map((l) => {
+          const gone = i.failed && !!l.alcohol;
+          return {
+            qty: l.qty + ' ×',
+            name: l.name,
+            img: this.pic(l.name, l.detail),
+            artStyle: gone ? 'opacity:.45;filter:grayscale(1)' : '',
+            hasDetail: !!l.detail,
+            detail: l.detail,
+            price: this.eur(l.unit * l.qty),
+            alcohol: !!l.alcohol && !gone,
+            gone,
+            style: gone ? 'text-decoration:line-through;color:var(--text-2)' : ''
+          };
+        }),
+        totalTitle: i.failed ? "Total sense l'alcohol" : 'Total',
+        totalLabel: this.eur(i.due),
+        hasRefund: i.failed,
+        refundTitle,
+        refundSub,
+        refundStyle,
+        rest: i.kept.length ? 'Lliura-li la resta: ' + this.joinCa(i.kept.map((l) => l.qty + ' × ' + l.name)) + '.' : 'No queda res per lliurar.',
+        isCharging: s.charging,
+        chargeTitle: 'Cobrar ' + this.eur(i.due) + ' amb…',
+        methods: [['Tap to Pay', true], ['Efectiu', false], ['Datàfon', false], ['QR per pagar', false]].map(([label, big]) => ({
+          label,
+          style: big ? 'grid-column:1 / -1;min-height:60px;' + PRI : 'background:var(--surface-2);color:var(--text);box-shadow:none',
+          pick: () => finish(o, doneText(o, i, label))
+        })),
+        stopCharge: () => this.setState({ charging: false }),
+        showMain: !s.charging,
+        mainLabel: !i.kept.length ? 'Fet, no queda res per lliurar' : unpaid ? 'Cobrar ' + this.eur(i.due) : 'Lliurat',
+        mainStyle: unpaid && i.kept.length ? PRI : OK,
+        main: () => {
+          if (unpaid && i.kept.length) { this.setState({ charging: true }); return; }
+          finish(o, doneText(o, i, ''));
+        },
+        canFailId: i.alcohol && !i.failed && !s.charging,
+        failId: () => this.setState({ failed: s.failed.concat([o.id]) })
+      };
+    }
+
+    return {
+      theme: this.props.theme ?? 'light',
+      title: 'Per portar',
+      showPush: s.push,
+      openPush: () => {
+        const sel = has(s.sel, 'o12') || !has(avail.map((o) => o.id), 'o12') ? s.sel : s.sel.concat(['o12']);
+        this.setState({ push: false, sel, note: '' });
+      },
+      closePush: () => this.setState({ push: false }),
+      hasCarrying: carrying.length > 0,
+      carryingCount: carrying.length,
+      carrying,
+      rows,
+      hasSelection: s.sel.length > 0 && !s.open,
+      selCount: s.sel.length,
+      takeSelected: () => {
+        const n = s.sel.length;
+        if (!n) return;
+        this.setState({ taken: s.taken.concat(s.sel), sel: [], push: false, note: n === 1 ? "Te l'emportes. Ja surt com a teva per a tothom." : "Te n'emportes " + n + '. Ja surten com a teves per a tothom.' });
+      },
+      hasNote: !!s.note && !s.sel.length && !s.open,
+      note: s.note,
+      closeNote: () => this.setState({ note: '' }),
+      isSheet: !!cur,
+      sh,
+      closeSheet: () => this.setState({ open: null, charging: false })
+    };
+  }
+}
+</script>
+</body>
+</html>
