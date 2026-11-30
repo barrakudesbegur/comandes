@@ -9,7 +9,7 @@ import { dark, light } from '@comandes/theme';
  * Build-time switches, read from the environment of `expo start`, `eas build`, `eas update` or the web export, and
  * checked here:
  * - `APP_VARIANT`: `development`, `preview` or `production` (the default). Each is its own app on the phone, with its
- *   own name, ids and icon ground, so the three can sit side by side: «comandes dev» (green), «comandes prova»
+ *   own name, ids and icon ground, so the three can sit side by side: «Comandes dev» (green), «Comandes prova»
  *   (orange) and «comandes» (grape). eas.json sets it per profile.
  * - `APPLE_ACCOUNT=personal`: the iPhone build is signed by the personal Apple account, which can't hold the real
  *   bundle id (a bundle id never moves between accounts). Production then uses `….preview` on iOS, keeping its name
@@ -58,9 +58,9 @@ const tapToPayAndroid = env.TAP_TO_PAY === '1' || env.TAP_TO_PAY_ANDROID === '1'
 const tapToPay = tapToPayIos || tapToPayAndroid;
 
 const VARIANTS = {
-  development: { name: 'comandes dev', id: 'org.barrakudesbegur.comandes.dev' },
-  preview: { name: 'comandes prova', id: 'org.barrakudesbegur.comandes.preview' },
-  production: { name: 'comandes', id: 'org.barrakudesbegur.comandes' },
+  development: { name: 'Comandes dev', id: 'org.barrakudesbegur.comandes.dev' },
+  preview: { name: 'Comandes prova', id: 'org.barrakudesbegur.comandes.preview' },
+  production: { name: 'Comandes', id: 'org.barrakudesbegur.comandes' },
 } as const;
 
 const { name } = VARIANTS[variant];
