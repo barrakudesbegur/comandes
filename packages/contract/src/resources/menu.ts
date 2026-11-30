@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { ILLUSTRATION_MEDIA_TYPES, MENU_ENTRY_SCOPE_FIELDS, SOLD_OUT_CAUSES } from '@comandes/domain';
+import { CATEGORY_TONES, ILLUSTRATION_MEDIA_TYPES, MENU_ENTRY_SCOPE_FIELDS, SOLD_OUT_CAUSES } from '@comandes/domain';
 
 import {
   ApiClientId,
@@ -159,9 +159,19 @@ export const MenuEntry = component(
   },
 );
 
+export const CategoryTone = component('CategoryTone', z.enum(CATEGORY_TONES), {
+  description: 'The category’s colour family, matching the theme’s `--cat-*` tokens.',
+});
+
 export const Category = component(
   'Category',
-  z.object({ id: CategoryId, name: z.string(), sortOrder: z.int(), icon: Illustration.exactOptional() }),
+  z.object({
+    id: CategoryId,
+    name: z.string(),
+    sortOrder: z.int(),
+    tone: CategoryTone.exactOptional(),
+    icon: Illustration.exactOptional(),
+  }),
 );
 
 export const Menu = component(

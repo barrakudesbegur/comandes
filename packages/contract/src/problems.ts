@@ -84,7 +84,7 @@ export const PROBLEMS = {
   idempotencyKeyInUse: {
     status: 409,
     title: 'A request with this `Idempotency-Key` is still being processed',
-    extra: {},
+    extra: { retryAfterSeconds: opt(z.int().min(1).meta({ description: 'Also sent as `Retry-After`.' })) },
   },
   rateLimited: {
     status: 429,
@@ -153,6 +153,11 @@ export const PROBLEMS = {
       lineId: opt(LineId),
     },
   },
+  cancelNeedsBar: {
+    status: 409,
+    title: 'Part of it was paid at the bar: ask there to cancel it',
+    extra: { orderId: opt(OrderId) },
+  },
   unknownTable: { status: 422, title: 'No such table at this event', extra: { tableId: TableId } },
   amountTooHigh: {
     status: 422,
@@ -170,7 +175,11 @@ export const PROBLEMS = {
     title: 'The payment failed',
     extra: { declineCode: opt(z.string().meta({ description: 'Stripe’s decline code, when there is one.' })) },
   },
-  paymentProviderUnavailable: { status: 503, title: 'Stripe can’t be reached right now', extra: {} },
+  paymentProviderUnavailable: {
+    status: 503,
+    title: 'Stripe can’t be reached right now',
+    extra: { retryAfterSeconds: opt(z.int().min(1).meta({ description: 'Also sent as `Retry-After`.' })) },
+  },
   pinIncorrect: { status: 403, title: 'Wrong PIN', extra: { attemptsLeft: z.int().min(0) } },
   pinLocked: {
     status: 423,
@@ -178,6 +187,16 @@ export const PROBLEMS = {
     extra: {},
   },
   pinNotSet: { status: 409, title: 'That member has no PIN yet', extra: {} },
+  featureDisabled: {
+    status: 503,
+    title: 'That feature is switched off',
+    extra: {
+      feature: z.string().meta({
+        description: 'Which one, e.g. `tapToPay`, `webPush`, `onlinePayments`, `sheets`.',
+        examples: ['tapToPay'],
+      }),
+    },
+  },
   conflict: { status: 409, title: 'Conflict', extra: {} },
   internal: { status: 500, title: 'Something went wrong on our side', extra: {} },
 } as const satisfies Record<ProblemCode, ProblemDefinition>;

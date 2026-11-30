@@ -15,6 +15,7 @@ import { TAGS } from './base.ts';
 import { contract } from './contract.ts';
 import { type AuthKind, type RouteMeta, SECURITY_SCHEMES, securityFor } from './http.ts';
 import { isProblemCode, Problem, PROBLEMS } from './problems.ts';
+import { MemberPushData, MemberSocketMessage } from './realtime/live.ts';
 import { EventWebhook, MenuEntryWebhook, OrderWebhook, TestWebhook, WebhookPayload } from './realtime/webhooks.ts';
 import { components } from './registry.ts';
 
@@ -29,7 +30,70 @@ export const DOCUMENTED_SCHEMAS = {
   EventWebhook,
   TestWebhook,
   Problem,
+  MemberSocketMessage,
+  MemberPushData,
 };
+
+/**
+ * The member WebSocket isn't in the contract's routes (the Worker upgrades it before oRPC sees the request), so the
+ * document describes it by hand, marked `x-comandes-websocket`.
+ */
+export const LIVE_SOCKET_PATH = '/events/{eventId}/live';
+
+interface SocketExtensions {
+  'x-comandes-access'?: string;
+  'x-comandes-websocket'?: unknown;
+}
+
+function liveSocket(): OpenAPI.PathItemObject<SocketExtensions> {
+  const problem = (name: string) => ({
+    'application/problem+json': { schema: { $ref: `#/components/schemas/${name}` } },
+  });
+  return {
+    get: {
+      operationId: 'openMemberLive',
+      summary: 'Open the member WebSocket',
+      description: [
+        'Upgrades to a WebSocket. The server sends JSON text frames, each a `MemberSocketMessage`: first a `snapshot`, or',
+        '`resumed` when `lastEventId` let it catch up, then one delta per change. Each delta’s `prevSeq` is the `seq` of the',
+        'message before it on this socket; if it isn’t the last one you got, reconnect for a fresh snapshot. Keep-alive is',
+        'plain text: send `ping`, get `pong`. Changes go through REST: the socket only carries them out.',
+        '',
+        '**Auth:** a stream ticket for `live` (`?ticket=`), a member session, or the member cookie.',
+      ].join('\n'),
+      tags: ['Streams'],
+      security: securityFor(['ticket', 'member']),
+      parameters: [
+        { name: 'eventId', in: 'path', required: true, schema: { $ref: '#/components/schemas/EventId' } },
+        {
+          name: 'ticket',
+          in: 'query',
+          required: false,
+          description: 'A `live` stream ticket, for browsers.',
+          schema: { $ref: '#/components/schemas/StreamTicket' },
+        },
+        {
+          name: 'lastEventId',
+          in: 'query',
+          required: false,
+          description:
+            'The last `seq` this client has. Without it, or when it’s too old, the socket opens with a snapshot.',
+          schema: { type: 'string', pattern: '^\\d+$' },
+        },
+      ],
+      responses: {
+        '101': { description: 'Switching to the WebSocket protocol.' },
+        '401': { description: '`unauthorized`', content: problem('UnauthorizedProblem') },
+        '403': { description: '`forbidden`', content: problem('ForbiddenProblem') },
+      },
+      'x-comandes-access': 'everyday',
+      'x-comandes-websocket': {
+        serverMessages: { $ref: '#/components/schemas/MemberSocketMessage' },
+        clientMessages: 'Plain text `ping`, answered with `pong`.',
+      },
+    },
+  };
+}
 
 /**
  * Builds the API description from the contract:
@@ -133,21 +197,45 @@ type Operation = OpenAPI.OperationObject & Record<string, unknown>;
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const;
 
 function* operationsOf(document: OpenAPI.Document): Generator<Operation> {
+  for (const [, op] of methodsOf(document)) yield op;
+}
+
+function* methodsOf(document: OpenAPI.Document): Generator<[(typeof METHODS)[number], Operation]> {
   for (const pathItem of Object.values(document.paths ?? {})) {
     if (pathItem === undefined) continue;
     for (const method of METHODS) {
       const op: OpenAPI.OperationObject | undefined = pathItem[method];
-      if (op !== undefined) yield op;
+      if (op !== undefined) yield [method, op];
     }
   }
 }
+
+const UNSAFE_METHODS = new Set<string>(['post', 'put', 'patch', 'delete']);
+
+const OPTIONAL_IDEMPOTENCY_KEY: OpenAPI.ParameterObject = {
+  name: 'Idempotency-Key',
+  in: 'header',
+  required: false,
+  description:
+    'Optional here. Accepted on every POST, PUT, PATCH and DELETE: a retry with the same key gets the stored response ' +
+    'replayed instead of doing it twice.',
+  schema: { $ref: '#/components/schemas/IdempotencyKey' },
+};
+
+/** Problems sent with `Retry-After`. */
+const RETRY_AFTER_CODES = new Set<ProblemCode>(['rateLimited', 'paymentProviderUnavailable', 'idempotencyKeyInUse']);
+
+const RETRY_AFTER: OpenAPI.HeaderObject = {
+  description: 'Seconds to wait before trying again.',
+  schema: { type: 'integer', minimum: 1 },
+};
 
 function describeAuth(auth: readonly AuthKind[]): string {
   const words: Record<AuthKind, string> = {
     public: 'no credentials',
     client: 'a client key',
     customer: 'a client key and a customer token',
-    pay: 'a client key and a pay token',
+    pay: 'a pay token',
     member: 'a member session',
     secret: 'a secret key',
     ticket: 'a stream ticket (`?ticket=`)',
@@ -160,7 +248,7 @@ function finish(document: OpenAPI.Document): OpenAPI.Document {
   const byOperationId = new Map(
     listProcedures(contract).map(({ procedure }) => [procedure['~orpc'].route.operationId, procedure]),
   );
-  for (const op of operationsOf(document)) {
+  for (const [method, op] of methodsOf(document)) {
     const procedure = op.operationId === undefined ? undefined : byOperationId.get(op.operationId);
     if (procedure === undefined) continue;
     const meta = metaOf(procedure);
@@ -172,6 +260,10 @@ function finish(document: OpenAPI.Document): OpenAPI.Document {
       if ('$ref' in parameter) continue;
       tidyParameter(document, parameter);
     }
+    const hasKey = (op.parameters ?? []).some(
+      (parameter) => 'name' in parameter && parameter.name === 'Idempotency-Key',
+    );
+    if (UNSAFE_METHODS.has(method) && !hasKey) op.parameters = [...(op.parameters ?? []), OPTIONAL_IDEMPOTENCY_KEY];
     for (const [status, response] of Object.entries(op.responses ?? {})) {
       if (Number(status) < 400 || '$ref' in response) continue;
       const media = response.content?.['application/json'];
@@ -181,14 +273,14 @@ function finish(document: OpenAPI.Document): OpenAPI.Document {
       const codes = PROBLEM_CODES.filter((code) => PROBLEMS[code].status === Number(status) && mentions(media, code));
       response.description =
         codes.length === 0 ? status : codes.map((code) => `\`${code}\`: ${PROBLEMS[code].title}`).join('. ');
-      if (Number(status) === 429) {
-        response.headers = {
-          'Retry-After': { description: 'Seconds to wait.', schema: { type: 'integer', minimum: 1 } },
-        };
-      }
+      if (codes.some((code) => RETRY_AFTER_CODES.has(code))) response.headers = { 'Retry-After': RETRY_AFTER };
     }
   }
-  const finished = { ...document, webhooks: webhooks() };
+  const finished = {
+    ...document,
+    paths: { ...document.paths, [LIVE_SOCKET_PATH]: liveSocket() },
+    webhooks: webhooks(),
+  };
   return { ...finished, components: { ...finished.components, schemas: reachableSchemas(finished) } };
 }
 

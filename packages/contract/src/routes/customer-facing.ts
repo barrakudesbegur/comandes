@@ -3,11 +3,20 @@ import { z } from 'zod';
 
 import { operation } from '../base.ts';
 import { idempotencyHeaders, IfMatch, memberHeaders, pageQuery, page } from '../http.ts';
-import { StationId, TableId, Timestamp } from '../primitives.ts';
+import { EventId, PayToken, PushSubscriptionId, StationId, StreamTicket, TableId, Timestamp } from '../primitives.ts';
 import { CustomerStreamEvent, PublicStreamEvent } from '../realtime/streams.ts';
-import { PublicEvent } from '../resources/event.ts';
+import { PushSubscription, PushSubscriptionInput } from '../resources/customer.ts';
+import { PublicEvent, Slug } from '../resources/event.ts';
 import { Menu, MenuEntry, MenuEntryPatch } from '../resources/menu.ts';
-import { IssuedCustomer, Order, OrderCreated, OrderCreateInput, OrderReason, OrderStatus } from '../resources/order.ts';
+import {
+  IssuedCustomer,
+  Order,
+  OrderCreated,
+  OrderCreateInput,
+  OrderReason,
+  OrderStatus,
+  PayLink,
+} from '../resources/order.ts';
 import { OnlinePayment, PaymentState } from '../resources/payment.ts';
 import { Tables } from '../resources/venue.ts';
 import { entryParams, eventParams, orderParams } from './params.ts';
@@ -22,6 +31,22 @@ const lastEventId = z
   .regex(/^\d+$/u)
   .exactOptional()
   .meta({ description: 'The last `seq` you got. `EventSource` sends it by itself when it reconnects.' });
+
+/** Streams take their ticket and resume point in the query too, for `EventSource`, which can’t set headers. */
+const streamInput = z.object({
+  params: eventParams,
+  query: z.object({
+    ticket: StreamTicket.exactOptional().meta({
+      description: 'From `POST /stream-tickets`, instead of `Authorization`.',
+    }),
+    lastEventId: z
+      .string()
+      .regex(/^\d+$/u)
+      .exactOptional()
+      .meta({ description: 'Like `Last-Event-ID`, for clients that open a new `EventSource` themselves.' }),
+  }),
+  headers: z.object({ 'last-event-id': lastEventId }),
+});
 
 const arrayable = <T extends z.ZodType>(schema: T) => z.union([schema, z.array(schema)]);
 
@@ -200,14 +225,23 @@ export const cancelOrder = operation({
   operationId: 'cancelOrder',
   summary: 'Cancel an order',
   description:
-    'A customer can cancel their order until it’s ready. Any member can cancel an unpaid order before it’s ready; ' +
-    'a paid or ready order needs a manager, and its payments are refunded. Pending payments are cancelled and the ' +
-    'stock comes back.',
+    'A customer can cancel their own order while it’s `awaitingPayment` or `placed`, paid or not: what they paid on ' +
+    'their phone is refunded automatically. If part of it was paid another way (cash, card at the bar), the customer ' +
+    'gets `cancelNeedsBar` and has to ask at the bar. Any member can cancel an unpaid order before it’s ready; a paid ' +
+    'or ready order needs a manager, and its payments are refunded. Pending payments are cancelled and the stock ' +
+    'comes back.',
   tag: 'Orders',
   auth: ['customer', 'member'],
   access: 'everyday',
   quina: true,
-  problems: ['invalidTransition', 'versionConflict', 'preconditionRequired', 'approvalRequired', 'eventNotOpen'],
+  problems: [
+    'invalidTransition',
+    'cancelNeedsBar',
+    'versionConflict',
+    'preconditionRequired',
+    'approvalRequired',
+    'eventNotOpen',
+  ],
 })
   .input(
     z.object({
@@ -224,10 +258,10 @@ export const createOnlinePayment = operation({
   operationId: 'createOnlinePayment',
   summary: 'Pay on the customer’s phone',
   description:
-    'Creates, or reuses, a PaymentIntent for what the order still owes, and returns its client secret for Stripe.js. ' +
-    'With the customer token of the order’s customer, or with the pay token of a member’s pay QR.',
+    'Creates, or reuses, a PaymentIntent for what the order still owes, and returns its client secret for Stripe.js, ' +
+    'for the order’s own customer. A member’s pay QR uses `POST /events/{eventId}/pay/{payToken}/online-payment`.',
   tag: 'Payments',
-  auth: ['customer', 'pay'],
+  auth: ['customer'],
   quina: true,
   problems: [
     'invalidTransition',
@@ -255,7 +289,7 @@ export const streamEvent = operation({
   quina: true,
   problems: [],
 })
-  .input(z.object({ params: eventParams, headers: z.object({ 'last-event-id': lastEventId }) }))
+  .input(streamInput)
   .output(eventIterator(PublicStreamEvent));
 
 export const streamCustomerOrders = operation({
@@ -266,13 +300,13 @@ export const streamCustomerOrders = operation({
   description:
     'Every change to this customer’s orders, each with the whole order. Opens with a `snapshot` unless ' +
     '`Last-Event-ID` lets it send just what was missed. From a browser’s `EventSource`, authenticate with ' +
-    '`?ticket=` from `POST /stream-tickets`.',
+    '`?ticket=` from `POST /stream-tickets`. A pay token streams just its one order.',
   tag: 'Streams',
-  auth: ['customer', 'ticket'],
+  auth: ['customer', 'pay', 'ticket'],
   quina: true,
   problems: [],
 })
-  .input(z.object({ params: eventParams, headers: z.object({ 'last-event-id': lastEventId }) }))
+  .input(streamInput)
   .output(eventIterator(CustomerStreamEvent));
 
 export const updateMenuEntry = operation({
@@ -304,3 +338,85 @@ export const health = operation({
 })
   .input(z.object({}))
   .output(z.object({ status: z.literal('ok'), version: z.string() }));
+
+export const getEventBySlug = operation({
+  method: 'GET',
+  path: '/events/by-slug/{slug}',
+  operationId: 'getEventBySlug',
+  summary: 'Find an event by its slug',
+  description: 'For links such as `/<slug>/t/<tableId>`. The same as `GET /events/{eventId}`.',
+  tag: 'Events',
+  auth: ['client', 'member', 'secret'],
+  problems: [],
+})
+  .input(z.object({ params: z.object({ slug: Slug }) }))
+  .output(PublicEvent);
+
+const payParams = z.object({ eventId: EventId, payToken: PayToken });
+
+export const getPayLink = operation({
+  method: 'GET',
+  path: '/events/{eventId}/pay/{payToken}',
+  operationId: 'getPayLink',
+  summary: 'Open a pay link',
+  description:
+    'What a member’s pay QR leads to: the order’s number, its lines and what is left to pay. The pay token in the ' +
+    'path is the only credential. It pays only what that order owes now, and expires.',
+  tag: 'Payments',
+  auth: ['public'],
+  problems: [],
+})
+  .input(z.object({ params: payParams }))
+  .output(PayLink);
+
+export const createPayLinkPayment = operation({
+  method: 'POST',
+  path: '/events/{eventId}/pay/{payToken}/online-payment',
+  operationId: 'createPayLinkPayment',
+  summary: 'Pay a pay link on the customer’s phone',
+  description:
+    'Creates, or reuses, a PaymentIntent for what the order still owes, as `POST …/orders/{orderId}/online-payment` ' +
+    'does. The pay token is single-use per balance: once that balance is paid, the link is spent.',
+  tag: 'Payments',
+  auth: ['public'],
+  problems: [
+    'invalidTransition',
+    'amountTooLow',
+    'eventNotOpen',
+    'idempotencyKeyMissing',
+    'idempotencyKeyReused',
+    'idempotencyKeyInUse',
+    'paymentProviderUnavailable',
+  ],
+})
+  .input(z.object({ params: payParams, headers: z.object(idempotencyHeaders) }))
+  .output(OnlinePayment);
+
+export const createPushSubscription = operation({
+  method: 'POST',
+  path: '/events/{eventId}/customers/me/push-subscriptions',
+  operationId: 'createPushSubscription',
+  summary: 'Save a Web Push subscription',
+  description:
+    'For apps that use comandes’ own push (the customer app; `PublicEvent.webPush` has the VAPID key). The quina ' +
+    'player app gets its pushes from quina’s cloud instead. Saving the same endpoint again returns the same one.',
+  tag: 'Customers',
+  auth: ['customer'],
+  successStatus: 201,
+  problems: [],
+})
+  .input(z.object({ params: eventParams, body: PushSubscriptionInput }))
+  .output(PushSubscription);
+
+export const deletePushSubscription = operation({
+  method: 'DELETE',
+  path: '/events/{eventId}/customers/me/push-subscriptions/{subscriptionId}',
+  operationId: 'deletePushSubscription',
+  summary: 'Delete a Web Push subscription',
+  tag: 'Customers',
+  auth: ['customer'],
+  successStatus: 204,
+  problems: [],
+})
+  .input(z.object({ params: z.object({ eventId: EventId, subscriptionId: PushSubscriptionId }) }))
+  .output(z.void());

@@ -271,7 +271,9 @@ export function checkOrderActor(
       return allowed.includes('system') ? ok('system') : err({ code: 'forbidden', action });
     case 'customer':
       if (order.customerId !== actor.customerId) return err({ code: 'forbidden', action });
-      return allowed.includes('customer') ? ok('customer') : err({ code: 'forbidden', action });
+      if (!allowed.includes('customer')) return err({ code: 'forbidden', action });
+      if (command.kind === 'cancel' && paidAtTheBar(context.payments)) return err({ code: 'cancelNeedsBar' });
+      return ok('customer');
     case 'member':
       if (allowed.includes('member')) return ok(actor.managerAuthority ? 'manager' : 'member');
       if (allowed.includes('manager')) {
@@ -279,6 +281,15 @@ export function checkOrderActor(
       }
       return err({ code: 'forbidden', action });
   }
+}
+
+/**
+ * A customer may cancel their own order while it awaits payment or is placed, paid or not: what they paid on their
+ * phone goes back automatically through Stripe. Money taken any other way (cash, Tap to Pay, the external terminal)
+ * has to be returned by the bar, so the customer is sent there (`cancelNeedsBar`).
+ */
+export function paidAtTheBar(payments: readonly PaymentRecord[]): boolean {
+  return payments.some((payment) => payment.status === 'succeeded' && payment.method !== 'customerPhone');
 }
 
 /**

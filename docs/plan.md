@@ -61,6 +61,18 @@ Agents add one line per decision the spec didn't settle: the date, the workstrea
 - 2026-11-30 · lead · Build on Workers Free and switch to Workers Paid before the 22 Dec rehearsal. Workers Free's Durable Object quota (100k SQLite rows written a day) is shared by the whole account, and quina's GameRoom alone used it up on 30 Nov. So `EventRoom` keeps its writes small: no presence rows, batched log and outbox rows, idempotency rows that expire. W12's load test measures how many rows a 400-order night writes.
 - 2026-11-30 · lead · The Access token endpoint has no CORS, so every platform sends `{ code, codeVerifier, redirectUri }` to `POST /v1/auth/session`. The Worker does the exchange: it doesn't follow redirects, and treats a 302 as failure.
 - 2026-11-30 · lead · A Cloudflare token can't be limited to one Zero Trust list, because editing a list needs "Zero Trust Edit", which also edits every Access app. So the main Worker never holds that token. A tiny separate Worker, `comandes-access-sync`, holds it, is reachable only through a service binding, and offers only "add or remove this email in `comandes-external`".
+- 2026-11-30 · lead · Member sessions:
+  - opaque tokens (`mat_` access, `rtk_` refresh), looked up by hash so they can be revoked instantly;
+  - the web build uses an httpOnly `__Secure-comandes-session` cookie on the API host, plus a `Comandes-CSRF: 1` header;
+  - shared devices use the same sessions.
+- 2026-11-30 · lead · Stream tickets last 60 s and can be reused until then, so EventSource can reconnect on its own. They're bound to the subject, the event and the stream (`event` | `customerOrders` | `live`).
+- 2026-11-30 · lead · The member WebSocket is `/v1/events/{id}/live?ticket=…&lastEventId=…`.
+  - It opens with `snapshot` or `resumed`.
+  - Each delta carries `seq` and `prevSeq`.
+  - A text ping/pong is answered by auto-response, without waking the Durable Object.
+- 2026-11-30 · lead · `Idempotency-Key` is honoured on every unsafe method, and the stored response is replayed. `Retry-After` is sent on 429, on 503, and on 409 `idempotencyKeyInUse`.
+- 2026-11-30 · lead · A customer can cancel their own order while it's awaitingPayment or placed. Their phone payments are refunded automatically. If the order also has a payment taken at the bar, the cancel is refused with 409 `cancel-needs-bar`.
+- 2026-11-30 · lead · Same-origin requests from our customer app need no `Comandes-Client`; they map to a built-in "customer-web" client.
 - 2026-11-30 · lead · quina's cloud subscribes to these webhooks: `order.placed`, `order.ready`, `order.taken`, `order.handed_over`, `order.cancelled`, `order.payment_updated`, `menu.entry_updated`, at `https://quina.barrakudesbegur.org/hooks/comandes`.
 - 2026-11-30 · W0a · TypeScript 6.0.3, not 7: typescript-eslint 8.74 accepts `<6.1` and svelte-check 4.7 `^5 || ^6`, and TS 7.1 (the one with an API) isn't stable. Move to 7.1 when typescript-eslint supports it (its tsgo backend, issue #10940).
 - 2026-11-30 · W0a · ESLint 10 with typescript-eslint `strictTypeChecked` + `stylisticTypeChecked`, not oxlint: oxlint's type-aware mode needs TS 7, and the React Compiler, Svelte and TanStack Query rules are ESLint plugins. `@eslint-react` replaces `eslint-plugin-react` (no ESLint 10); `eslint-plugin-react-hooks` 7 carries the React Compiler rules; `eslint-plugin-expo`'s env and box-shadow checks are `no-restricted-syntax` selectors (the plugin is typed for ESLint 9). Prettier formats (Biome's Svelte support is partial).

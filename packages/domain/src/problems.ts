@@ -32,6 +32,7 @@ export const PROBLEM_CODES = [
   'invalidSelection',
   // Orders
   'invalidTransition',
+  'cancelNeedsBar',
   'unknownTable',
   // Payments
   'amountTooHigh',
@@ -44,6 +45,7 @@ export const PROBLEM_CODES = [
   'pinLocked',
   'pinNotSet',
   // Anything else
+  'featureDisabled',
   'conflict',
   'internal',
 ] as const;
@@ -111,6 +113,7 @@ export type DomainProblem =
       readonly command: string;
       readonly lineId?: LineId;
     }
+  | { readonly code: 'cancelNeedsBar'; readonly orderId?: OrderId }
   | { readonly code: 'unknownTable'; readonly tableId: TableId }
   | { readonly code: 'forbidden'; readonly action: string }
   | { readonly code: 'approvalRequired'; readonly action: string }

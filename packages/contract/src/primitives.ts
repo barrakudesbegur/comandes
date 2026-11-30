@@ -174,6 +174,11 @@ export const StreamTicket = tokenSchema(
   'StreamTicket',
   'A short-lived ticket (`stk_…`) for opening a stream with `?ticket=` where headers can’t be set (`EventSource`).',
 );
+export const AccessToken = tokenSchema(
+  'access',
+  'AccessToken',
+  'A member session’s access token (`mat_…`): opaque and short-lived. Send as `Authorization: Bearer …`.',
+);
 export const RefreshToken = tokenSchema(
   'refresh',
   'RefreshToken',

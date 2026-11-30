@@ -60,19 +60,21 @@ export const UnpaidOrderLimits = component(
   },
 );
 
-export const Seller = component(
-  'Seller',
-  z.object({
-    name: z.string(),
-    taxId: z.string().meta({ description: 'The NIF.' }),
-    address: z.string(),
-    email: z.email(),
-    phone: z.string().exactOptional(),
-    privacyUrl: Url,
-    legalUrl: Url.exactOptional(),
-  }),
-  { description: 'Who sells: shown before paying, as consumer law asks.' },
-);
+const organizationShape = {
+  name: text(120),
+  taxId: text(20).meta({ description: 'The NIF.' }),
+  address: text(200),
+  email: z.email(),
+  phone: text(30).exactOptional(),
+  privacyUrl: Url.exactOptional(),
+  legalUrl: Url.exactOptional(),
+};
+
+export const Organization = component('Organization', z.object(organizationShape), {
+  description: 'Who sells, at every event: shown before paying, as consumer law asks.',
+});
+
+export const OrganizationInput = component('OrganizationInput', z.object(organizationShape), { strategy: 'input' });
 
 export const EventNotices = component(
   'EventNotices',
@@ -112,9 +114,20 @@ const publicEventShape = {
   defaultVatRate: VatRate,
   customerOrdering: CustomerOrdering,
   unpaidOrderLimits: UnpaidOrderLimits,
-  seller: Seller,
+  seller: Organization.meta({ description: 'The organization (`GET /organization`).' }),
   notices: EventNotices,
   stripe: StripePublic,
+  webPush: z
+    .object({
+      vapidPublicKey: z
+        .string()
+        .regex(/^[\w-]{80,100}$/u)
+        .meta({
+          description: 'comandes’ VAPID public key (base64url), for `pushManager.subscribe({ applicationServerKey })`.',
+        }),
+    })
+    .exactOptional()
+    .meta({ description: 'Left out when comandes’ Web Push is off.' }),
   seq: Seq.exactOptional().meta({ description: 'The event log position when this was read.' }),
 };
 
@@ -194,7 +207,6 @@ export const EventInput = component(
     defaultVatRate: VatRate.exactOptional(),
     unpaidOrderLimits: UnpaidOrderLimits.exactOptional(),
     customerRateLimits: CustomerRateLimits.exactOptional(),
-    seller: Seller.exactOptional(),
     notices: EventNotices.exactOptional(),
   }),
   { strategy: 'input' },
@@ -212,7 +224,6 @@ export const EventPatch = component(
     defaultVatRate: VatRate.exactOptional(),
     unpaidOrderLimits: UnpaidOrderLimits.exactOptional(),
     customerRateLimits: CustomerRateLimits.exactOptional(),
-    seller: Seller.exactOptional(),
     notices: EventNotices.exactOptional(),
   }),
   { strategy: 'input', description: 'Send only the fields that change; `null` clears an optional one.' },

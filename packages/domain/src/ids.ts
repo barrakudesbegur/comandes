@@ -237,7 +237,9 @@ export const TOKEN_PREFIXES = {
   pay: 'ptk',
   /** A short-lived ticket to open a stream with `?ticket=`. */
   streamTicket: 'stk',
-  /** A member session's refresh token. */
+  /** A member session's access token: opaque, short-lived. Shared devices use the same session tokens. */
+  access: 'mat',
+  /** A member session's refresh token. Rotates on every use. */
   refresh: 'rtk',
 } as const;
 
@@ -249,6 +251,7 @@ export type SecretKey = Token<'secretKey'>;
 export type ApprovalToken = Token<'approval'>;
 export type PayToken = Token<'pay'>;
 export type StreamTicket = Token<'streamTicket'>;
+export type AccessToken = Token<'access'>;
 export type RefreshToken = Token<'refresh'>;
 
 /** 20 random bytes: 160 bits, above the 128 the spec asks for, and exactly 32 base32 characters. */

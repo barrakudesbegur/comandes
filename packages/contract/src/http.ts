@@ -49,6 +49,9 @@ export const ETag = component('ETag', z.string().regex(/^"[1-9]\d{0,9}"$/u), { e
 
 /** Headers every mutating member request may carry. */
 export const memberHeaders = {
+  'comandes-csrf': z.literal('1').exactOptional().meta({
+    description: 'Required when the session comes from the web cookie, against cross-site requests.',
+  }),
   'comandes-acting-member': MemberId.exactOptional().meta({
     description:
       'Shared devices only: the member chosen on the device’s name picker. Actions are done in their name, marked ' +
@@ -82,8 +85,8 @@ export function page<T extends z.ZodType>(item: T) {
  * - `public`: nothing.
  * - `client`: an app's publishable key (`Comandes-Client: cpk_…`).
  * - `customer`: a client key plus a customer token (`Authorization: Bearer ct_…`).
- * - `pay`: a client key plus a pay token from a pay QR (`Authorization: Bearer ptk_…`).
- * - `member`: a member session (`Authorization: Bearer <access token>`).
+ * - `pay`: a pay token from a member's pay QR (`Authorization: Bearer ptk_…`).
+ * - `member`: a member session (`Authorization: Bearer mat_…`), or on the web its cookie (with `Comandes-CSRF: 1`).
  * - `secret`: a server's secret key (`Authorization: Bearer csk_…`), limited by its scopes.
  * - `ticket`: a stream ticket (`?ticket=stk_…`), for `EventSource`.
  */
@@ -108,7 +111,7 @@ export const SECURITY_SCHEMES = {
     name: 'Comandes-Client',
     description:
       'An app’s publishable key (`cpk_…`). Sent by every customer-facing app on every request; CORS and rate limits ' +
-      'apply to it.',
+      'apply to it. comandes’ own customer app, on the API’s origin, doesn’t send it.',
   },
   customerToken: {
     type: 'http',
@@ -120,13 +123,23 @@ export const SECURITY_SCHEMES = {
     type: 'http',
     scheme: 'bearer',
     bearerFormat: 'ptk_…',
-    description: 'A pay token from a member’s pay QR. Pays what one order owes.',
+    description: 'A pay token from a member’s pay QR: it reaches only that order, and only to pay it.',
   },
   memberSession: {
     type: 'http',
     scheme: 'bearer',
-    bearerFormat: 'JWT',
-    description: 'A member session’s access token, from `POST /auth/session` or `POST /auth/refresh`.',
+    bearerFormat: 'mat_…',
+    description:
+      'A member session’s access token (`mat_…`), from `POST /auth/session` or `POST /auth/refresh`. Native apps and ' +
+      'shared devices use it.',
+  },
+  memberCookie: {
+    type: 'apiKey',
+    in: 'cookie',
+    name: '__Secure-comandes-session',
+    description:
+      'The member app’s web build: the session is an httpOnly cookie instead of a bearer token. Requests ' +
+      'authenticated by it must also send `Comandes-CSRF: 1`.',
   },
   secretKey: {
     type: 'http',
@@ -143,7 +156,7 @@ export const SECURITY_SCHEMES = {
 } as const;
 
 export function securityFor(auth: readonly AuthKind[]): Record<string, string[]>[] {
-  return auth.map((kind) => {
+  return auth.flatMap<Record<string, string[]>>((kind) => {
     switch (kind) {
       case 'public':
         return {};
@@ -152,9 +165,9 @@ export function securityFor(auth: readonly AuthKind[]): Record<string, string[]>
       case 'customer':
         return { clientKey: [], customerToken: [] };
       case 'pay':
-        return { clientKey: [], payToken: [] };
+        return { payToken: [] };
       case 'member':
-        return { memberSession: [] };
+        return [{ memberSession: [] }, { memberCookie: [] }];
       case 'secret':
         return { secretKey: [] };
       case 'ticket':

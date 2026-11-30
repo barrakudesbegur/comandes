@@ -393,6 +393,36 @@ export const TakeInput = component('TakeInput', z.object({ orderIds: z.array(Ord
   description: '“M’ho emporto”: ready deliveries this member is bringing.',
 });
 
+export const OrderLineSummary = component(
+  'OrderLineSummary',
+  z.object({
+    id: LineId,
+    name: z.string().meta({ description: 'The product, or the custom amount’s description.' }),
+    variantName: z.string().exactOptional(),
+    optionNames: z.array(z.string()),
+    quantity: z.int().min(1),
+    totalCents: NonNegativeCents,
+    giveAway: z.boolean(),
+    illustration: Illustration.exactOptional(),
+  }),
+  { description: 'A line as a customer sees it on a pay page: what it is, how many, and what it costs.' },
+);
+
+export const PayLink = component(
+  'PayLink',
+  z.object({
+    eventId: EventId,
+    orderId: OrderId,
+    number: z.int().min(1).exactOptional(),
+    status: OrderStatus,
+    balanceCents: NonNegativeCents.meta({ description: 'What is left to pay. 0 once paid.' }),
+    currency: z.literal('eur'),
+    lines: z.array(OrderLineSummary).meta({ description: 'The lines still on the order.' }),
+    expiresAt: Timestamp,
+  }),
+  { description: 'What a member’s pay QR shows on the customer’s phone.' },
+);
+
 /** What webhooks and the public stream carry about an order: never the customer token, never personal data. */
 export const OrderSummary = component(
   'OrderSummary',

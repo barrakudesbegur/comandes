@@ -50,6 +50,10 @@ export type AvailabilityKind = (typeof AVAILABILITY_KINDS)[number];
 export const SOLD_OUT_CAUSES = ['stock', 'manual'] as const;
 export type SoldOutCause = (typeof SOLD_OUT_CAUSES)[number];
 
+/** A category's colour family, matching the theme's `--cat-*` tokens. The catalog editor sets it. */
+export const CATEGORY_TONES = ['drink', 'beer', 'mix', 'food', 'card'] as const;
+export type CategoryTone = (typeof CATEGORY_TONES)[number];
+
 export const ILLUSTRATION_MEDIA_TYPES = ['image/svg+xml', 'image/png', 'image/webp'] as const;
 export type IllustrationMediaType = (typeof ILLUSTRATION_MEDIA_TYPES)[number];
 

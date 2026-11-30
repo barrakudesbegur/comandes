@@ -1,0 +1,380 @@
+import { z } from 'zod';
+
+import { AUDIT_OUTCOMES, MENU_ENTRY_SCOPE_FIELDS } from '@comandes/domain';
+
+import {
+  ApiClientId,
+  AuditEntryId,
+  Cents,
+  CategoryId,
+  CombinationId,
+  CustomerId,
+  DeviceId,
+  EventId,
+  MemberId,
+  NonNegativeCents,
+  OptionGroupId,
+  OptionId,
+  ProductId,
+  PublishableKey,
+  PurchasePriceId,
+  RequestId,
+  SecretKey,
+  Seq,
+  text,
+  Timestamp,
+  Url,
+  VariantId,
+  VatRate,
+  WebhookDeliveryId,
+  WebhookEndpointId,
+  WebhookMessageId,
+} from '../primitives.ts';
+import { WebhookEventType } from '../realtime/webhooks.ts';
+import { component } from '../registry.ts';
+import { Identification } from './member.ts';
+import { CategoryTone, Illustration } from './menu.ts';
+
+// Catalog --------------------------------------------------------------------------------------------------------
+
+/** An uploaded illustration, by its key in the illustration store (`PUT /illustrations/{key}`, outside the contract). */
+export const IllustrationKey = component(
+  'IllustrationKey',
+  z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}\.(?:svg|png|webp)$/u),
+  {
+    description: 'An uploaded illustration’s key, e.g. `product-cervesa.svg`.',
+    examples: ['product-cervesa.svg'],
+    strategy: 'input',
+  },
+);
+
+export const CategoryInput = component(
+  'CategoryInput',
+  z.object({
+    name: text(40),
+    sortOrder: z.int().exactOptional(),
+    tone: CategoryTone.exactOptional(),
+    iconKey: IllustrationKey.exactOptional(),
+  }),
+  { strategy: 'input' },
+);
+
+export const CatalogVariant = component(
+  'CatalogVariant',
+  z.object({
+    id: VariantId,
+    name: z.string(),
+    defaultPriceCents: NonNegativeCents,
+    illustration: Illustration.exactOptional(),
+  }),
+);
+
+export const CatalogOption = component(
+  'CatalogOption',
+  z.object({
+    id: OptionId,
+    name: z.string(),
+    defaultPriceDeltaCents: Cents,
+    illustration: Illustration.exactOptional(),
+  }),
+);
+
+export const CatalogOptionGroup = component(
+  'CatalogOptionGroup',
+  z.object({
+    id: OptionGroupId,
+    name: z.string(),
+    min: z.int().min(0),
+    max: z.int().min(1).exactOptional().meta({ description: 'Absent: no limit.' }),
+    options: z.array(CatalogOption),
+  }),
+);
+
+export const CatalogCombination = component(
+  'CatalogCombination',
+  z.object({
+    id: CombinationId,
+    variantId: VariantId.exactOptional(),
+    optionIds: z.array(OptionId),
+    illustration: Illustration,
+  }),
+);
+
+export const Product = component(
+  'Product',
+  z.object({
+    id: ProductId,
+    name: z.string(),
+    description: z.string().exactOptional(),
+    categoryId: CategoryId,
+    alcohol: z.boolean(),
+    defaultVatRate: VatRate,
+    customerVisible: z.boolean(),
+    allowNotes: z.boolean(),
+    archived: z.boolean(),
+    variants: z.array(CatalogVariant).min(1),
+    optionGroups: z.array(CatalogOptionGroup),
+    combinations: z.array(CatalogCombination),
+    illustration: Illustration.exactOptional(),
+    purchasePriceCents: NonNegativeCents.exactOptional().meta({ description: 'The current purchase price.' }),
+    createdAt: Timestamp,
+    updatedAt: Timestamp,
+  }),
+  { description: 'A product of the catalog, with its default prices. Archived, never deleted.' },
+);
+
+export const ProductInput = component(
+  'ProductInput',
+  z.object({
+    name: text(60),
+    description: text(300).exactOptional(),
+    categoryId: CategoryId,
+    alcohol: z.boolean(),
+    defaultVatRate: VatRate.exactOptional().meta({ description: 'Default 10.' }),
+    customerVisible: z.boolean().exactOptional().meta({ description: 'Default true.' }),
+    allowNotes: z.boolean().exactOptional().meta({ description: 'Default false.' }),
+    illustrationKey: IllustrationKey.exactOptional(),
+    variants: z
+      .array(
+        z.object({
+          id: VariantId.exactOptional().meta({ description: 'To keep an existing variant; left out for a new one.' }),
+          name: text(40),
+          defaultPriceCents: NonNegativeCents,
+          illustrationKey: IllustrationKey.exactOptional(),
+        }),
+      )
+      .min(1)
+      .max(30),
+    optionGroups: z
+      .array(
+        z.object({
+          id: OptionGroupId.exactOptional(),
+          name: text(40),
+          min: z.int().min(0),
+          max: z.int().min(1).exactOptional(),
+          options: z
+            .array(
+              z.object({
+                id: OptionId.exactOptional(),
+                name: text(40),
+                defaultPriceDeltaCents: Cents,
+                illustrationKey: IllustrationKey.exactOptional(),
+              }),
+            )
+            .min(1)
+            .max(40),
+        }),
+      )
+      .max(10),
+    combinations: z
+      .array(
+        z.object({
+          id: CombinationId.exactOptional(),
+          variantId: VariantId.exactOptional(),
+          optionIds: z.array(OptionId).max(10),
+          illustrationKey: IllustrationKey,
+        }),
+      )
+      .max(50)
+      .meta({ description: 'Combinations name existing variants and options: save new ones first.' }),
+  }),
+  {
+    strategy: 'input',
+    description:
+      'The whole product. Variants and options keep their ids when sent with them; left-out ones are removed from the ' +
+      'catalog (orders keep their snapshots).',
+  },
+);
+
+export const ProductPatch = component(
+  'ProductPatch',
+  z.object({ archived: z.boolean().exactOptional(), categoryId: CategoryId.exactOptional() }),
+  { strategy: 'input', description: 'Archive or unarchive a product, or move it to another category.' },
+);
+
+export const PurchasePrice = component(
+  'PurchasePrice',
+  z.object({ id: PurchasePriceId, amountCents: NonNegativeCents, from: Timestamp, setBy: MemberId }),
+  { description: 'What the association pays for one unit, from a date. The current one is the latest.' },
+);
+
+export const PurchasePriceInput = component(
+  'PurchasePriceInput',
+  z.object({ amountCents: NonNegativeCents, from: Timestamp.exactOptional().meta({ description: 'Default: now.' }) }),
+  { strategy: 'input' },
+);
+
+// API clients and webhooks ---------------------------------------------------------------------------------------
+
+export const Origin = z
+  .string()
+  .regex(/^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?$/u)
+  .meta({
+    description: 'An origin, without a path: `https://quina.barrakudesbegur.org`.',
+    examples: ['https://quina.barrakudesbegur.org'],
+  });
+
+export const ApiClientScope = component(
+  'ApiClientScope',
+  z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('menuEntries'),
+      productIds: z.array(ProductId).min(1),
+      fields: z.array(z.enum(MENU_ENTRY_SCOPE_FIELDS)).min(1),
+      eventIds: z.array(EventId).exactOptional().meta({ description: 'Absent: at every event.' }),
+    }),
+    z.object({ kind: z.literal('orders'), eventIds: z.array(EventId).exactOptional() }),
+  ]),
+  {
+    description:
+      'What a secret key may do. `menuEntries`: change these fields of the menu entries of these catalog products ' +
+      '(products, not entries, so the key keeps working at the next event). `orders`: read orders, to catch up on ' +
+      'missed webhooks.',
+    examples: [
+      { kind: 'menuEntries', productIds: ['prd_01mawhdag0yg00000000000001'], fields: ['prices', 'availability'] },
+    ],
+  },
+);
+
+export const ApiClient = component(
+  'ApiClient',
+  z.object({
+    id: ApiClientId,
+    name: z.string(),
+    publishableKey: PublishableKey,
+    secretKeyHint: z
+      .string()
+      .exactOptional()
+      .meta({ description: 'The secret key’s last 4 characters, to recognise it.' }),
+    allowedOrigins: z.array(Origin),
+    scopes: z.array(ApiClientScope),
+    createdAt: Timestamp,
+    keysRotatedAt: Timestamp.exactOptional(),
+  }),
+  { description: 'An app or a server that uses the API.' },
+);
+
+export const ApiClientInput = component(
+  'ApiClientInput',
+  z.object({ name: text(60), allowedOrigins: z.array(Origin).max(20), scopes: z.array(ApiClientScope).max(20) }),
+  { strategy: 'input' },
+);
+
+export const ApiClientPatch = component(
+  'ApiClientPatch',
+  z.object({
+    name: text(60).exactOptional(),
+    allowedOrigins: z.array(Origin).max(20).exactOptional(),
+    scopes: z.array(ApiClientScope).max(20).exactOptional(),
+  }),
+  { strategy: 'input' },
+);
+
+export const ApiClientWithSecret = component(
+  'ApiClientWithSecret',
+  z.object({
+    client: ApiClient,
+    secretKey: SecretKey.exactOptional().meta({ description: 'Shown this once. Store it as the server’s secret.' }),
+  }),
+);
+
+export const RotateKeysInput = component(
+  'RotateKeysInput',
+  z.object({
+    keys: z
+      .array(z.enum(['publishable', 'secret']))
+      .min(1)
+      .meta({ description: 'Which to replace. The old ones stop working at once.' }),
+  }),
+  { strategy: 'input' },
+);
+
+export const WebhookEndpoint = component(
+  'WebhookEndpoint',
+  z.object({
+    id: WebhookEndpointId,
+    clientId: ApiClientId,
+    url: Url,
+    eventTypes: z.array(WebhookEventType).min(1),
+    enabled: z.boolean(),
+    createdAt: Timestamp,
+  }),
+);
+
+export const WebhookEndpointInput = component(
+  'WebhookEndpointInput',
+  z.object({
+    url: z.url({ protocol: /^https$/u }).meta({ description: 'HTTPS only.' }),
+    eventTypes: z.array(WebhookEventType).min(1),
+    enabled: z.boolean().exactOptional(),
+  }),
+  { strategy: 'input' },
+);
+
+export const WebhookEndpointWithSecret = component(
+  'WebhookEndpointWithSecret',
+  z.object({
+    endpoint: WebhookEndpoint,
+    signingSecret: z
+      .string()
+      .regex(/^whsec_[A-Za-z0-9+/]{32,88}={0,2}$/u)
+      .exactOptional()
+      .meta({ description: 'Shown this once: verify `webhook-signature` with it (Standard Webhooks).' }),
+  }),
+);
+
+export const WebhookDelivery = component(
+  'WebhookDelivery',
+  z.object({
+    id: WebhookDeliveryId,
+    messageId: WebhookMessageId,
+    endpointId: WebhookEndpointId,
+    type: WebhookEventType,
+    eventId: EventId.exactOptional(),
+    seq: Seq.exactOptional(),
+    attempt: z.int().min(1),
+    status: z.enum(['pending', 'succeeded', 'failed']),
+    responseStatus: z.int().min(100).max(599).exactOptional(),
+    at: Timestamp,
+    nextAttemptAt: Timestamp.exactOptional(),
+  }),
+  { description: 'One attempt to deliver a webhook message.' },
+);
+
+// Audit ----------------------------------------------------------------------------------------------------------
+
+export const AuditActor = component(
+  'AuditActor',
+  z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('member'), memberId: MemberId, identification: Identification }),
+    z.object({ kind: z.literal('customer'), customerId: CustomerId }),
+    z.object({ kind: z.literal('apiClient'), apiClientId: ApiClientId }),
+    z.object({ kind: z.literal('system') }),
+  ]),
+);
+
+const snapshot = z
+  .record(z.string(), z.unknown())
+  .meta({ description: 'A minimal snapshot of what changed. Never tokens, PINs or codes.' });
+
+export const AuditEntry = component(
+  'AuditEntry',
+  z.object({
+    id: AuditEntryId,
+    at: Timestamp,
+    action: z
+      .string()
+      .meta({ description: 'A permission action (`refund.create`) or `session.signedIn`, `pin.failed`…' }),
+    outcome: z.enum(AUDIT_OUTCOMES),
+    actor: AuditActor,
+    approverId: MemberId.exactOptional(),
+    target: z.object({ kind: z.string(), id: z.string() }).exactOptional(),
+    before: snapshot.exactOptional(),
+    after: snapshot.exactOptional(),
+    reason: z.string().exactOptional(),
+    eventId: EventId.exactOptional(),
+    deviceId: DeviceId.exactOptional(),
+    requestId: RequestId,
+  }),
+  { description: 'One audit log entry. Entries are never changed or deleted.' },
+);

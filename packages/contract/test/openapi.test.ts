@@ -75,7 +75,9 @@ describe('openapi.json', () => {
 
   it('gives every operation a unique operationId, a summary, a tag and its security', () => {
     const ops = operations(document);
-    expect(ops.length).toBe(listProcedures(contract).length);
+    const sockets = ops.filter((op) => (op as Record<string, unknown>)['x-comandes-websocket'] !== undefined);
+    expect(sockets.map((op) => op.path)).toEqual(['/events/{eventId}/live']);
+    expect(ops.length).toBe(listProcedures(contract).length + sockets.length);
     const ids = ops.map((op) => op.operationId);
     expect(new Set(ids).size).toBe(ids.length);
     for (const op of ops) {
