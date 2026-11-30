@@ -1,0 +1,76 @@
+# Deploys from GitHub instead of a laptop: the same scripts/deploy.ts that `npm run deploy:*` runs, with an API
+# token instead of wrangler's OAuth. Manual only (Actions › Deploy › Run workflow). docs/ops/deploy.md › From GitHub
+# Actions has the one-time setup: the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets and the environments.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+        required: true
+      target:
+        description: 'What: the API with the customer app, the member web build, or both'
+        type: choice
+        options: [all, api, member-web]
+        default: all
+        required: true
+
+permissions:
+  contents: read
+
+# One deploy per environment at a time, and never cancelled halfway (a migration could be running).
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.target }} to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # A GitHub environment per target, so production can require a reviewer and hold its own secrets.
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ inputs.environment == 'production' && 'https://comandes.barrakudesbegur.org' || 'https://comandes-staging.barrakudesbegur.org' }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      TARGET: ${{ inputs.target }}
+    steps:
+      - name: Production deploys only from main
+        if: inputs.environment == 'production' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Production deploys only from main (this run is on $GITHUB_REF)."
+          exit 1
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install (npm workspaces)
+        run: npm ci --no-audit --no-fund
+
+      # Production: the guard refuses while an event is open, before anything is built or migrated.
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/deploy.ts "$TARGET" "$ENVIRONMENT"
+
+      - name: Health
+        if: env.TARGET != 'member-web'
+        run: |
+          if [ "$ENVIRONMENT" = production ]; then origin=https://comandes.barrakudesbegur.org; else origin=https://comandes-staging.barrakudesbegur.org; fi
+          for _ in 1 2 3 4 5; do
+            if curl -fsS "$origin/v1/health"; then echo; exit 0; fi
+            sleep 5
+          done
+          echo "::error::$origin/v1/health didn't answer. Roll back if needed: docs/ops/deploy.md › Rolling back."
+          exit 1

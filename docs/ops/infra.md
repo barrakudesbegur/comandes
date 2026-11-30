@@ -55,6 +55,8 @@ None of these has a DNS record yet (checked 30 Nov), so a Worker Custom Domain c
 
 The account is on the **Workers Free** plan (seen 30 Nov). The spec needs Workers Paid before the night. That's a billing change, so it's the user's (see Needs the user).
 
+On Free, the Durable Object quota (100k SQLite rows written a day) is the whole account's, shared with quina. It ran out at 06:50 UTC on 30 Nov, and every `EventRoom` write then fails until 00:00 UTC. So Paid is needed for staging tests too, not only for the night.
+
 ### Cloudflare Access (Zero Trust)
 
 - **Team domain:** `barrakudesbegur.cloudflareaccess.com`. It's the existing team, shared with quina-musical and Fitxes.
@@ -237,7 +239,7 @@ No sign-in, two-factor, CAPTCHA or terms screen came up during this setup. These
 1. **Workers Paid.** The account is on Workers Free. The spec needs Paid before the night: Dashboard › Compute › Workers plans › Paid › Upgrade (5 USD a month, plus usage).
 2. **The live Stripe restricted key, and the test one.** Creating a restricted key asks for two-factor verification. The exact permissions are in [secrets.md](secrets.md) › `STRIPE_SECRET_KEY`.
 3. **The live Stripe webhook endpoint**, once the production Worker is deployed. The lead can create the test-mode one itself (secrets.md › `STRIPE_WEBHOOK_SECRET`).
-4. **The Cloudflare API token for the Zero Trust list** (secrets.md › `ZERO_TRUST_API_TOKEN`). Cloudflare can't limit a token to one list: the only permission that edits lists is **Zero Trust: Edit**, which also edits Access apps. The secrets file explains how to keep it as narrow as possible, plus an option that needs no token at all.
+4. **The Cloudflare API token for the Zero Trust list** (secrets.md › The Zero Trust list Worker). Cloudflare can't limit a token to one list: the only permission that edits lists is **Zero Trust: Edit**, which also edits Access apps. So it goes only into the separate `comandes-access-sync` Worker, which the production API reaches through a service binding. The secrets file explains how to keep the token as narrow as possible, plus an option that needs no token at all.
 5. **The Google service account key:**
    ```sh
    gcloud iam service-accounts keys create ~/comandes-sheets-key.json \
@@ -257,5 +259,5 @@ No sign-in, two-factor, CAPTCHA or terms screen came up during this setup. These
 ## Open points for the lead
 
 - **The names in `apps/api/wrangler.jsonc` don't match** what exists: it says `comandes` (production D1), `comandes-files` and `comandes-files-staging`. The real names are `comandes-production`, `comandes-production-files` and `comandes-staging-files` (the snippet above).
-- **Staging and production share the Access app and the `comandes-external` list.** That's fine for logging in, because comandes itself decides who is a member (`POST /v1/auth/session` refuses anyone who isn't). But staging removing an invitation could remove an address that production still needs. Two options: leave `ZERO_TRUST_API_TOKEN` unset on staging, so staging never edits the list, or add a second list `comandes-external-staging` as a third Allow policy and point staging's `ZERO_TRUST_LIST_ID` at it.
+- **Staging and production share the Access app and the `comandes-external` list.** That's fine for logging in, because comandes itself decides who is a member (`POST /v1/auth/session` refuses anyone who isn't). But staging removing an invitation could remove an address that production still needs. Settled on 30 Nov: only production has the `comandes-access-sync` Worker and its binding, so staging never edits the list. If staging needs invitations, add a second list `comandes-external-staging` as a third Allow policy, with a `comandes-access-sync-staging` Worker of its own (secrets.md).
 - **Apple Pay and the association file:** see Stripe above. The spec's note that Apple Pay "verifies once the deployed customer app serves Apple's domain-association file" looks outdated, because Stripe already shows it active.

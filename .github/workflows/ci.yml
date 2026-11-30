@@ -1,5 +1,7 @@
-# The whole repo's check on every push to main and every pull request: typecheck, lint (zero warnings), format and
-# tests (the API's in workerd), then both web builds. No deploys and no secrets.
+# The whole repo's check on every push to main and every pull request. No deploys and no secrets.
+# - check: typecheck, lint (zero warnings), format and tests (the API's in workerd); openapi.json is up to date.
+# - bundles: the deployable bundles, built exactly as `npm run deploy:*` builds them, then `wrangler deploy --dry-run`.
+# - contract: oasdiff, openapi.json against main's merge base, commented on the pull request (docs/ops/deploy.md).
 name: CI
 
 on:
@@ -16,7 +18,7 @@ concurrency:
 
 jobs:
   check:
-    name: Check and build
+    name: Check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -39,13 +41,146 @@ jobs:
           npm run build -w @comandes/contract
           git diff --exit-code -- packages/contract/openapi.json
 
-      - name: 'Build: the customer app (Vite)'
-        run: npm run build -w @comandes/customer
+  bundles:
+    name: Bundles
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: 'Build: the member app for the web (Metro)'
-        run: npm run export:web -w @comandes/member
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
 
-      # TODO(oasdiff): from the API freeze (14 Dec), fail on breaking changes against the last released spec:
-      #   oasdiff breaking <last released openapi.json> packages/contract/openapi.json --fail-on ERR
-      - name: 'Contract: no breaking changes (TODO: oasdiff)'
-        run: echo "oasdiff is not set up yet (docs/plan.md › API frozen on 14 Dec)."
+      - name: Install (npm workspaces)
+        run: npm ci --no-audit --no-fund
+
+      # The customer app (Vite, with its size budget) into the API Worker, and the member app's web export (Metro)
+      # into the comandes-equip Worker with production's headers. `--dry-run` bundles and checks both Workers'
+      # configs without uploading, so it needs no Cloudflare credentials.
+      - name: 'Build: the customer app and the member web export, then wrangler deploy --dry-run'
+        run: npm run deploy:dry-run
+
+  contract:
+    name: 'Contract: breaking changes (oasdiff)'
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      # The API freeze (docs/plan.md › Milestones). Before this date (UTC) breaking changes are only commented on the
+      # pull request; from it on, they fail the check. This is the one-line switch: move the date, or set it to a
+      # past date to enforce now.
+      OASDIFF_ENFORCE_FROM: '2026-12-14'
+      OASDIFF_VERSION: 1.41.0
+      OASDIFF_SHA256: 96365453163118e6503eb71742643d9ee67f91aedbaadd1a1ce9c6213e3b71c7
+      SPEC: packages/contract/openapi.json
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The pull request's own head, not GitHub's merge commit, and enough history to find the merge base.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Install oasdiff
+        run: |
+          archive="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/$archive"
+          echo "${OASDIFF_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" oasdiff
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: The spec at main's merge base
+        id: base
+        run: |
+          git fetch --no-tags origin main
+          base=$(git merge-base origin/main HEAD)
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+          if git cat-file -e "$base:$SPEC" 2>/dev/null; then
+            git show "$base:$SPEC" > "$RUNNER_TEMP/base-openapi.json"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No $SPEC at the merge base ${base}: nothing to compare." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Breaking changes
+        id: breaking
+        if: steps.base.outputs.exists == 'true'
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          base_spec="$RUNNER_TEMP/base-openapi.json"
+          report="$RUNNER_TEMP/oasdiff.md"
+          # How many breaking changes (errors and warnings). No output, or null, means none.
+          count=$(oasdiff breaking "$base_spec" "$SPEC" --format json | jq -s 'if (.[0] // []) == [] then 0 else (.[0] | length) end')
+          if [ "$count" -gt 0 ]; then changes=true; else changes=false; fi
+          echo "changes=$changes" >> "$GITHUB_OUTPUT"
+          # The same changes as markdown, for the comment and the job summary.
+          oasdiff breaking "$base_spec" "$SPEC" --format markdown > "$report"
+          # Error-level changes as annotations. Exit 1 means some exist; anything else is oasdiff failing.
+          status=0
+          oasdiff breaking "$base_spec" "$SPEC" --format githubactions --fail-on ERR || status=$?
+          case "$status" in
+            0) echo "errors=false" >> "$GITHUB_OUTPUT" ;;
+            1) echo "errors=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::oasdiff failed (exit $status)." && exit "$status" ;;
+          esac
+          {
+            echo "## oasdiff: \`$SPEC\` against main's merge base (\`${BASE_SHA:0:12}\`)"
+            echo
+            if [ "$changes" = 'true' ]; then cat "$report"; else echo "No breaking changes."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # One sticky comment per pull request, found by its marker: written when there are breaking changes, and
+      # updated (not deleted) once they're gone. Fork pull requests get a read-only token, so they skip it.
+      - name: Comment on the pull request
+        if: steps.breaking.outcome == 'success' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          CHANGES: ${{ steps.breaking.outputs.changes }}
+          ERRORS: ${{ steps.breaking.outputs.errors }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          marker='<!-- comandes:oasdiff -->'
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
+          if [ "$CHANGES" != 'true' ] && [ -z "$existing" ]; then exit 0; fi
+          if [ "$(date -u +%F)" \< "$OASDIFF_ENFORCE_FROM" ]; then
+            mode="Informational until the API freeze on $OASDIFF_ENFORCE_FROM. From then on, error-level changes fail this check."
+          else
+            mode="The API is frozen (since $OASDIFF_ENFORCE_FROM): error-level changes fail this check."
+          fi
+          body="$RUNNER_TEMP/comment.md"
+          {
+            echo "$marker"
+            echo "### oasdiff: breaking changes in \`$SPEC\`"
+            echo
+            echo "Compared with main's merge base \`${BASE_SHA:0:12}\`. $mode"
+            echo
+            if [ "$CHANGES" = 'true' ]; then cat "$RUNNER_TEMP/oasdiff.md"; else echo "No breaking changes any more."; fi
+            if [ "$ERRORS" = 'true' ]; then
+              echo
+              echo "quina builds against this contract: tell the quina-musical session about any change that stays."
+            fi
+          } > "$body"
+          if [ -n "$existing" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F "body=@$body" > /dev/null
+          else
+            gh pr comment "$PR" --body-file "$body"
+          fi
+
+      - name: Enforce the freeze
+        if: steps.breaking.outputs.errors == 'true'
+        run: |
+          if [ "$(date -u +%F)" \< "$OASDIFF_ENFORCE_FROM" ]; then
+            echo "::notice::Breaking changes found. Informational until $OASDIFF_ENFORCE_FROM."
+          else
+            echo "::error::Breaking changes in $SPEC after the API freeze ($OASDIFF_ENFORCE_FROM)."
+            exit 1
+          fi

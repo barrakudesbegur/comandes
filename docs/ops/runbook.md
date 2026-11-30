@@ -1,0 +1,123 @@
+# La nit: the runbook for the Quina Musical
+
+For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (its scenarios are in [rehearsal.md](rehearsal.md)). Print this page. Words in quotes are the app's Catalan labels.
+
+**Who does what** (members doing a job, not kinds of member):
+- **Tech:** the person with the laptop, logged in to Cloudflare and Stripe, who can roll back. Not serving.
+- **The duty manager:** a manager of the event. Prices, stock, refunds, pausing customer orders, the decision to switch to plan B, the cash counts.
+- **The bar:** whoever runs each station's tablet (the bar view).
+- **The floor:** members delivering to tables and charging there.
+- **quina:** the quina-musical session's person, on quina's console.
+
+## Abans: by 20 Dec
+
+- [ ] **Workers Paid on.** On Workers Free, the account's Durable Object quota (100k rows written a day, shared with quina) ran out by 06:50 UTC on 30 Nov, and every `EventRoom` write then fails until 00:00 UTC: on the night, that would stop every order and payment.
+- [ ] Production deployed and checked (deploy.md).
+- [ ] Every secret set (secrets.md); the live Stripe webhook endpoint created; the Sheets template in the shared drive.
+- [ ] The event exists as a draft: menu with prices and VAT, stations, venue map, managers, members invited.
+- [ ] Phones: production builds installed (Play internal testing; TestFlight). See mobile.md.
+- [ ] After the rehearsal: fixes only, deployed by 24 Dec. **From opening to closing: no deploys, no `secret put`, no EAS updates.**
+
+## Muntatge: the setup checklist (26 Dec, and again before doors)
+
+**Devices**
+- [ ] Every member's phone: the app installed and signed in; a PIN set (managers); notifications allowed; above 80% charge, with a power bank for each member on the floor.
+- [ ] Every phone that takes cards: Tap to Pay set up, and one €0.50 test payment, refunded. Android: Developer options off, no screen recorder or overlay apps running.
+- [ ] Bar tablets: enrolled as **shared devices** for their station by a manager; plugged in; auto-lock off; volume up; dark theme if the tent is dark; screen pinning (Android) or Guided Access (iPad) on.
+- [ ] Ready-board screens: a browser on `https://comandes.barrakudesbegur.org/<event slug>/llestes`, full screen, sleep off, plugged in. Tap once so the chime can play.
+- [ ] Sabadell Smart POS terminals: charged, paper in, signed in. Each takes and refunds (or voids) a €0.50 test.
+
+**The event**
+- [ ] Stations, and each menu entry on the right station.
+- [ ] The venue map's table labels match the printed QRs. Assigned tables set for each floor member.
+- [ ] Menu and prices against the printed price list, VAT per entry, limited stock entered. «Cartró normal» and «Cartró especial» show the prices quina's cloud set (check with quina).
+- [ ] **Cash floats:** count each float with two people, note it on paper, and enter it on the box the first time it's used (the bar's box, each floor member's box).
+- [ ] **Table QRs:** printed (quina's links, `quina.barrakudesbegur.org/26/t/<tableId>`), one per table. Scan three at random: the right table label shows.
+- [ ] **Stripe Terminal location:** the event's location exists, with the venue's address (Stripe Dashboard, live mode › Terminal › Locations).
+- [ ] **Stripe webhook:** Dashboard › Developers › Webhooks › the comandes endpoint shows recent deliveries succeeding.
+
+**Network**
+- [ ] Mobile data on each carrier, at the bar, at the farthest tables and at the entrance: open `https://comandes.barrakudesbegur.org/v1/health` on a phone. It answers `{"status":"ok",…}` in under a second or two.
+- [ ] The venue Wi-Fi, if used: no captive portal (it would cut the tablets' live connection), same check from a tablet.
+- [ ] The tablets and the ready boards on the steadiest network. A spare 4G/5G hotspot, charged, at the bar.
+
+**A test payment and refund, end to end** (live mode)
+- [ ] A customer order from a phone, paid with Apple Pay or Google Pay (€0.50 entry or the smallest price) → it rings on the bar view → "Llest" → it shows on the ready board → "Recollida".
+- [ ] A manager refunds it from the order's detail. Stripe Dashboard › Payments shows it refunded.
+
+**Plan B kit**, at each station: numbered paper slips `P1`…`P300` (a colour unlike the app's numbers), pens, a printed price list, the Sabadell terminals.
+
+## Abans d'obrir: two hours before doors
+
+- [ ] Tech: `npm run deploy:guard` passes (no event open yet) and nothing is waiting to deploy. `npx wrangler deployments list --env production --cwd apps/api` shows the version you expect.
+- [ ] Tech: the Cloudflare dashboard › Workers & Pages › `comandes` › Observability shows no errors in the last hour.
+- [ ] The duty manager opens the event. From now on, no deploys.
+- [ ] A member places a test order on their phone → the bar view rings → "Llest" → cancel it (unpaid, so any member can).
+- [ ] quina's console sees the event and the card entries.
+
+## Durant la nit: who watches what
+
+| Who | Watches | Where | Acts when |
+|---|---|---|---|
+| Tech | errors, latency, the `EventRoom` | Cloudflare › Workers & Pages › `comandes` › **Observability** (Logs, filtered to errors) and **Metrics** (requests, errors, CPU, Durable Objects); or `npx wrangler tail --env production --cwd apps/api --status error --format pretty` | errors keep coming for 2 minutes, or `/v1/health` fails |
+| Tech | the webhook to quina and Stripe's webhooks | Stripe Dashboard › Webhooks › the endpoint's deliveries; Admin › API clients › quina › recent deliveries | deliveries fail |
+| The duty manager | card payments | Stripe Dashboard (live) › **Payments**: failed and incomplete ones; Terminal › Readers | several failures in a few minutes |
+| The duty manager | the queue | "Més" › metrics: orders waiting, the average time to ready, stock left | the wait passes 15 minutes: pause customer orders |
+| The bar | the connection state in the bar view's header, the queue | the tablet | offline for more than a minute |
+| quina | quina's console and its webhooks | quina's side | quina reports failures |
+
+**Every 30 minutes, Tech:** `/v1/health`; Workers Metrics; the Stripe webhook deliveries; the Google Sheet refreshed in the last 5 minutes; the tablets' batteries.
+
+**Everyday situations, not plan B**
+- **The bar is overwhelmed:** the duty manager turns off "Comandes de clients" (behind a PIN on the tablet), and back on once the queue is down. Member orders still work.
+- **Something runs out:** stock at 0 marks it "Esgotat" by itself; otherwise the duty manager sets it.
+- **One phone can't take Tap to Pay** (won't connect within a minute, PIN errors): that member uses "Datàfon", "Efectiu" or "QR per pagar".
+- **A customer's phone payment fails:** they try again, or pay at the bar.
+- **A brief drop** (the offline banner for seconds): keep working. The app queues what you do and sends it once (ADR 0007).
+- **Card payments taken in Stripe's own app** whose note didn't match: a manager attaches them from the unmatched card payments list.
+- **Something is badly broken after a change:** Tech rolls back (deploy.md › Rolling back). Never deploy during the night unless a rollback can't fix it (deploy.md › Emergencies).
+
+## Pla B: the Sabadell terminals and cash
+
+### When to switch
+
+| What you see | What to do | Who decides |
+|---|---|---|
+| Tap to Pay and customers' phone payments both fail for 5 minutes, while the app otherwise works (check status.stripe.com) | **Cards on the Sabadell terminals, recorded in the app:** "Datàfon" in the charge sheet records an `externalTerminal` payment at once. Pause customer orders: paying from the phone won't work. | The duty manager |
+| The app can't reach the server for more than 3 minutes on every device (offline banner, `/v1/health` fails), or the venue's internet is down | **Paper:** slips, the Sabadell terminals and cash. | The duty manager, with Tech |
+
+Announce it: at each station, to the floor (the members' group chat), and to quina, so the player app can tell players to order at the bar.
+
+### Paper mode
+1. Every sale gets the next paper slip: its number (`P12`), what was sold, the total, the method (`E` efectiu, `D` datàfon) and the table for a delivery.
+2. Call the paper number out ("la P12"), never an app number.
+3. **Card:** charge it on the Sabadell terminal, then write the slip number on the terminal's receipt and keep the receipt with the slip.
+4. **Cash:** into the usual box. Write `E` and the amount on the slip.
+5. Orders already in the app before the drop: finish them by hand. Mark them in the app once it's back ("Llest", "Lliurat", "Cobrar").
+6. Keep the slips in order, per station.
+
+### Entering the paper afterwards
+As soon as the app works again, and **before closing the event**. Two people per pile: one reads, one types.
+1. For each slip: "Nova" › the products › handover "Ara" › customer name `Paper P12` › "Cobrar ara" ›
+   - **Datàfon** for a card slip (an `externalTerminal` payment), or
+   - **Efectiu** for a cash slip, with the amount given equal to the total, so there's no change.
+2. If the app's price differs from what was charged (a price changed during the night), sell it as "Import lliure" with the slip's total and the description `Paper P12`.
+3. **Enter cash slips on the device whose box holds that cash** (the bar's tablet for the bar's box, the member's own phone for their box). Otherwise the box's expected cash is wrong at the count.
+4. Tick each slip once entered.
+5. Check: the app's "Datàfon" total for the night equals the Sabadell terminals' totals (their partial close report).
+
+## Tancament: closing
+
+1. Turn off "Comandes de clients" 15 minutes before the end, and finish the queue.
+2. Enter any paper slips left (Pla B above).
+3. Attach any unmatched card payments.
+4. Refunds still owed: do them now, while the event is open.
+5. The duty manager runs "Tancar l'esdeveniment":
+   1. **Leftover orders** close as handed over. Note the unpaid ones the report lists.
+   2. **Count each cash box** with two people. Enter what it holds. The difference from expected is recorded; add a note for any difference.
+   3. **The final report:** the Google Sheet refreshes one last time, and the CSV and the audit archive are written.
+6. **Sabadell terminals:** run each terminal's daily close and keep the receipts. Their total must equal "Datàfon" in the report.
+7. **Stripe:** the night's payments in the Dashboard equal Tap to Pay plus the customers' phone payments in the report, refunds included.
+8. **Export:** from "Més" › metrics, open the Google Sheet and download the CSV into the association's shared drive.
+9. **Cash** goes to the treasurer with the count sheet. Shared devices end with the event: collect the tablets and chargers.
+10. **Tech, the next day:** the Sheet has the final numbers; `npm run deploy:guard` passes again, so deploys are open.

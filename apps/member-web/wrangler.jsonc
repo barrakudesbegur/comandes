@@ -1,0 +1,34 @@
+{
+  // comandes-equip: the member app's web build (Expo's `expo export --platform web`), served by an assets-only Worker
+  // with no script, on its own hostname so member sessions never share an origin with customer pages.
+  //
+  // Deploy it with `npm run deploy:member-web:staging` or `npm run deploy:member-web:production` (scripts/deploy.ts).
+  // The script exports the app into ./dist against that environment's API and writes ./dist/_headers there, with
+  // the CSP for that API, HSTS and no framing (docs/ops/deploy.md › The member web build). Don't deploy by hand:
+  // a bare `wrangler deploy` would ship whatever is in ./dist.
+  //
+  // The top level is never deployed for real (it has no route); `staging` and `production` are the two Workers.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "comandes-equip-local",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // An unknown path gets index.html, so Expo Router's routes (`/auth` after sign-in, for one) load the app.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "html_handling": "auto-trailing-slash",
+  },
+
+  "env": {
+    "staging": {
+      "name": "comandes-equip-staging",
+      "routes": [{ "pattern": "equip-comandes-staging.barrakudesbegur.org", "custom_domain": true }],
+    },
+    "production": {
+      "name": "comandes-equip",
+      "routes": [{ "pattern": "equip-comandes.barrakudesbegur.org", "custom_domain": true }],
+    },
+  },
+}

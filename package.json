@@ -17,7 +17,14 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "pin-exact": "node scripts/pin-exact.ts"
+    "pin-exact": "node scripts/pin-exact.ts",
+    "deploy:staging": "node scripts/deploy.ts api staging",
+    "deploy:production": "node scripts/deploy.ts api production",
+    "deploy:member-web:staging": "node scripts/deploy.ts member-web staging",
+    "deploy:member-web:production": "node scripts/deploy.ts member-web production",
+    "deploy:guard": "node scripts/deploy.ts guard production",
+    "deploy:dry-run": "node scripts/deploy.ts all production --dry-run",
+    "eas": "cd apps/member && npx --yes eas-cli@27.11.0"
   },
   "devDependencies": {
     "@eslint-react/eslint-plugin": "5.30.7",
