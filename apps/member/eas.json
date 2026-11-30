@@ -85,7 +85,10 @@
       }
     },
     "production-personal": {
-      "extends": "preview"
+      "ios": {
+        "bundleIdentifier": "org.barrakudesbegur.comandes.personal",
+        "ascAppId": "6841124800"
+      }
     },
     "production": {
       "ios": {

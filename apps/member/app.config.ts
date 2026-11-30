@@ -12,8 +12,9 @@ import { dark, light } from '@comandes/theme';
  *   own name, ids and icon ground, so the three can sit side by side: «Comandes dev» (green), «Comandes prova»
  *   (orange) and «Comandes» (grape). eas.json sets it per profile.
  * - `APPLE_ACCOUNT=personal`: the iPhone build is signed by the personal Apple account, which can't hold the real
- *   bundle id (a bundle id never moves between accounts). Production then uses `….preview` on iOS, keeping its name
- *   and icon. The `production-personal` profile sets it (docs/ops/mobile.md).
+ *   bundle id (a bundle id never moves between accounts). Production then uses `….personal` on iOS, its own TestFlight
+ *   app «Comandes Barrakudes» with the public link, apart from prova's. It keeps production's name and icon. The
+ *   `production-personal` profile sets it (docs/ops/mobile.md).
  * - `EAS_PROJECT_ID` overrides `EAS_PROJECT` below.
  * - `GOOGLE_SERVICES_JSON`: Firebase's `google-services.json` for Android push (FCM), an EAS file variable
  *   (docs/ops/mobile.md › 8). Without it, Android builds get no push.
@@ -63,10 +64,13 @@ const VARIANTS = {
   production: { name: 'Comandes', id: 'org.barrakudesbegur.comandes' },
 } as const;
 
+// Production's iPhone app while it lives on the personal Apple account (APPLE_ACCOUNT above).
+const PERSONAL_IOS_ID = 'org.barrakudesbegur.comandes.personal';
+
 const { name } = VARIANTS[variant];
 const androidPackage = VARIANTS[variant].id;
 const iosBundleId =
-  variant === 'production' && env.APPLE_ACCOUNT === 'personal' ? VARIANTS.preview.id : VARIANTS[variant].id;
+  variant === 'production' && env.APPLE_ACCOUNT === 'personal' ? PERSONAL_IOS_ID : VARIANTS[variant].id;
 
 // The icon, splash and web icons are drawn in design/app-icon (python3 design/app-icon/build.py).
 const ART = './assets/app-icon';
