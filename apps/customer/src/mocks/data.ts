@@ -89,7 +89,12 @@ export function mockEvent(): PublicEvent {
       noWithdrawal: 'Productes per consumir ara: sense dret de desistiment.',
       notAnInvoice: 'Això no és una factura.',
     },
-    stripe: { publishableKey: 'pk_test_mock', livemode: false, captureMethod: 'automatic_async' },
+    stripe: {
+      publishableKey: 'pk_test_mock',
+      livemode: false,
+      captureMethod: 'automatic_async',
+      paymentMethodConfiguration: 'pmc_mock',
+    },
   } satisfies PublicEvent;
 }
 

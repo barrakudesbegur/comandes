@@ -18,7 +18,8 @@
     "deploy:staging": "npm --prefix ../.. run deploy:staging",
     "deploy:production": "npm --prefix ../.. run deploy:production",
     "seed:local": "node scripts/seed.ts local",
-    "seed:staging": "node scripts/seed.ts staging"
+    "seed:staging": "node scripts/seed.ts staging",
+    "sheets:template": "node scripts/sheets-template.ts"
   },
   "dependencies": {
     "@comandes/contract": "*",

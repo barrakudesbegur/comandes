@@ -459,6 +459,7 @@
           bind:this={payer}
           publishableKey={event.stripe.publishableKey}
           captureMethod={event.stripe.captureMethod}
+          paymentMethodConfiguration={event.stripe.paymentMethodConfiguration}
           amountCents={priced.totalCents}
           disabled={!canOrder}
           {createIntent}

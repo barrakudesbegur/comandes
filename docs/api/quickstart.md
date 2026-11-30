@@ -70,7 +70,12 @@ curl "$API/events/by-slug/quina-2026" -H "Comandes-Client: $CPK"
     "noWithdrawal": "No hi ha dret de desistiment.",
     "notAnInvoice": "Això no és una factura."
   },
-  "stripe": { "publishableKey": "pk_test_51Example", "livemode": false, "captureMethod": "automatic_async" },
+  "stripe": {
+    "publishableKey": "pk_test_51Example",
+    "livemode": false,
+    "captureMethod": "automatic_async",
+    "paymentMethodConfiguration": "pmc_1Example"
+  },
   "seq": 1230
 }
 ```
@@ -410,7 +415,7 @@ if (created.customer !== undefined) localStorage.setItem(TOKEN_KEY, created.cust
 
 ## 7. Pay with Stripe
 
-comandes' PaymentIntents have a fixed shape: the order's amount, in EUR, automatic payment methods, `automatic_async` capture, and no `setup_future_usage`. So you can use Stripe's **deferred intent** flow: mount the Express Checkout Element (Apple Pay, Google Pay) and the Payment Element (cards) with the amount you show, place the order when the customer confirms, then confirm the payment with the client secret you got back.
+comandes' PaymentIntents have a fixed shape: the order's amount, in EUR, automatic payment methods narrowed by a Payment Method Configuration (card, Apple Pay and Google Pay only), `automatic_async` capture, and no `setup_future_usage`. So you can use Stripe's **deferred intent** flow: mount the Express Checkout Element (Apple Pay, Google Pay) and the Payment Element (cards) with the amount you show, place the order when the customer confirms, then confirm the payment with the client secret you got back.
 
 ```ts
 import { loadStripe } from '@stripe/stripe-js';
@@ -424,6 +429,7 @@ const elements = stripe.elements({
   amount: totalCents, // the cart's total, as in expectedTotalCents
   currency: 'eur',
   captureMethod: event.stripe.captureMethod, // 'automatic_async': without it, confirmPayment refuses the intent
+  paymentMethodConfiguration: event.stripe.paymentMethodConfiguration, // the intent's: card, Apple Pay, Google Pay
 });
 const express = elements.create('expressCheckout');
 express.mount('#express-checkout');

@@ -131,6 +131,7 @@
         bind:this={payer}
         publishableKey={event.stripe.publishableKey}
         captureMethod={event.stripe.captureMethod}
+        paymentMethodConfiguration={event.stripe.paymentMethodConfiguration}
         amountCents={link.balanceCents}
         disabled={busy}
         {createIntent}

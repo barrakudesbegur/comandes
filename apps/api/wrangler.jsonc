@@ -31,6 +31,9 @@
     "MEMBER_WEB_ORIGINS": "http://localhost:8081",
     // Tap to Pay's runtime switch, per platform (W3's getTerminal). Empty until Apple and Stripe approve.
     "TAP_TO_PAY_PLATFORMS": "android,ios",
+    // Stripe's Payment Method Configuration for online PaymentIntents and Elements: card, Apple Pay and Google Pay
+    // only. Not a secret. Per Stripe account and mode: this is the sandbox's (docs/ops/infra.md). Empty: online
+    // payments off (src/env.ts).
   },
   "secrets": {
     "required": [
@@ -41,6 +44,7 @@
       "STRIPE_SECRET_KEY",
       "STRIPE_PUBLISHABLE_KEY",
       "STRIPE_WEBHOOK_SECRET",
+      "STRIPE_PAYMENT_METHOD_CONFIGURATION",
       "VAPID_PUBLIC_KEY",
       "VAPID_PRIVATE_KEY",
       "VAPID_SUBJECT",
@@ -132,6 +136,7 @@
         "PUBLIC_ORIGIN": "https://comandes.barrakudesbegur.org",
         "MEMBER_WEB_ORIGINS": "https://equip-comandes.barrakudesbegur.org",
         "TAP_TO_PAY_PLATFORMS": "",
+        // and put its id here. Until then online payments stay off in production.
       },
       // The Zero Trust list Worker (apps/access-sync). Deploy it before this environment: a binding to a missing
       // Worker fails the deploy.

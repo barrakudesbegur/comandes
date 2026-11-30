@@ -107,6 +107,13 @@ export const StripePublic = component(
       description:
         "The capture method of every online PaymentIntent. Pass it to Elements' `captureMethod` in the deferred-intent flow, or `confirmPayment` refuses the intent.",
     }),
+    paymentMethodConfiguration: z
+      .string()
+      .regex(/^pmc_[A-Za-z0-9]+$/u)
+      .meta({
+        description: 'Pass to Elements as `paymentMethodConfiguration`; the PaymentIntent uses the same configuration.',
+        examples: ['pmc_1Example'],
+      }),
   }),
 );
 
@@ -170,7 +177,12 @@ export const PublicEvent = component('PublicEvent', z.object(publicEventShape), 
         noWithdrawal: 'No hi ha dret de desistiment.',
         notAnInvoice: 'Això no és una factura.',
       },
-      stripe: { publishableKey: 'pk_test_51Example', livemode: false, captureMethod: 'automatic_async' },
+      stripe: {
+        publishableKey: 'pk_test_51Example',
+        livemode: false,
+        captureMethod: 'automatic_async',
+        paymentMethodConfiguration: 'pmc_1Example',
+      },
     },
   ],
 });

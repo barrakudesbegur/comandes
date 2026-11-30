@@ -9,6 +9,7 @@ import { DEFAULT_NOTICES, type EventRecord, tableLinkTemplateOf } from '../db/ev
 import type { MemberRecord } from '../db/members.ts';
 import type { OrganizationRecord } from '../db/organization.ts';
 import type { Config } from '../env.ts';
+import { stripeBlock } from '../integrations/stripe/payments.ts';
 import type { EventDoc } from '../room/state.ts';
 
 /** D1 records as the contract's resources. Optional fields are left out when empty, never null. */
@@ -123,15 +124,7 @@ export function eventFromRecord(
     status: event.status,
     customerOrdering: event.settings.customerOrdering,
     ...(organization === undefined ? {} : { seller: organizationView(organization) }),
-    ...(config.stripe === undefined
-      ? {}
-      : {
-          stripe: {
-            publishableKey: config.stripe.publishableKey,
-            livemode: config.stripe.livemode,
-            captureMethod: 'automatic_async' as const,
-          },
-        }),
+    ...stripeBlock(config),
     ...(config.webPush === undefined ? {} : { webPush: { vapidPublicKey: config.webPush.publicKey } }),
   };
 }

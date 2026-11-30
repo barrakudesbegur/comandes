@@ -1,8 +1,8 @@
-import { type ApiClientId, type EventId, isId } from '@comandes/domain';
+import { type ApiClientId, type EventId, isId, type WebhookEventType } from '@comandes/domain';
 
 import { forgetCachedClients } from '../../auth/caller.ts';
 import { hashToken, newId, randomBytes, token } from '../../auth/crypto.ts';
-import { newProofKey } from '../../auth/customer-proofs.ts';
+import { issueProofKey } from '../../auth/customer-proofs.ts';
 import {
   type ApiClientRecord,
   deleteWebhookEndpoint,
@@ -13,7 +13,6 @@ import {
   listApiClients,
   listWebhookEndpoints,
   updateApiClient,
-  setSealedProofKey,
   updateWebhookEndpoint,
   type WebhookEndpointRecord,
 } from '../../db/api-clients.ts';
@@ -542,6 +541,53 @@ export function newWebhookSecret(): string {
   return `whsec_${btoa(String.fromCharCode(...randomBytes(24)))}`;
 }
 
+/** How long a rotated-out signing secret still signs deliveries, so receivers can switch without missing any. */
+const PREVIOUS_SECRET_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** A new webhook endpoint for the client, its signing secret sealed in D1: `signingSecret` is shown this once. */
+export async function createWebhookEndpointWithSecret(
+  db: D1Database,
+  pepper: string,
+  input: {
+    readonly apiClientId: ApiClientId;
+    readonly url: string;
+    readonly eventTypes: readonly WebhookEventType[];
+    readonly enabled?: boolean;
+  },
+  now: string,
+): Promise<{ readonly endpoint: WebhookEndpointRecord; readonly signingSecret: string }> {
+  const signingSecret = newWebhookSecret();
+  const id = newId('webhookEndpoint');
+  const endpoint = await insertWebhookEndpoint(
+    db,
+    { id, ...input, secret: await sealWebhookSecret(pepper, id, signingSecret) },
+    now,
+  );
+  return { endpoint, signingSecret };
+}
+
+/** A new signing secret for the endpoint, sealed; the old one also signs for 24 h. The new one is shown this once. */
+export async function rotateWebhookEndpointSecret(
+  db: D1Database,
+  pepper: string,
+  endpoint: WebhookEndpointRecord,
+  now: Date,
+): Promise<string> {
+  const signingSecret = newWebhookSecret();
+  await updateWebhookEndpoint(
+    db,
+    endpoint.id,
+    {
+      secret: await sealWebhookSecret(pepper, endpoint.id, signingSecret),
+      // As stored: sealed, or clear for an endpoint made before secrets were sealed.
+      previousSecret: endpoint.secret,
+      previousSecretExpiresAt: new Date(now.getTime() + PREVIOUS_SECRET_TTL_MS).toISOString(),
+    },
+    now.toISOString(),
+  );
+  return signingSecret;
+}
+
 export const listApiClientsProcedure = os.apiClients.list.handler(async ({ context: ctx }) => {
   await authorizeMember(ctx, 'apiClient.manage');
   return { items: (await listApiClients(ctx.env.DB)).map(clientView) };
@@ -569,8 +615,7 @@ export const createApiClientProcedure = os.apiClients.create.handler(async ({ co
         },
         nowIso(ctx),
       );
-      const proof = await newProofKey(ctx.config.sessionPepper, client.id);
-      await setSealedProofKey(ctx.env.DB, client.id, proof.sealed, { onlyIfMissing: false });
+      const proofKey = await issueProofKey(ctx.env.DB, ctx.config.sessionPepper, client.id);
       forgetCachedOrigins();
       await audit(
         ctx.env.DB,
@@ -583,7 +628,7 @@ export const createApiClientProcedure = os.apiClients.create.handler(async ({ co
         },
         nowIso(ctx),
       );
-      return { client: clientView(client), secretKey: keys.secretKey, proofKey: proof.proofKey };
+      return { client: clientView(client), secretKey: keys.secretKey, proofKey };
     },
     { required: true },
   );
@@ -621,8 +666,9 @@ export const rotateKeysProcedure = os.apiClients.rotateKeys.handler(async ({ con
   const client = await requireClient(ctx, input.params.clientId);
   const keys = await newKeys(ctx.config.sessionPepper);
   const which = new Set(input.body.keys);
-  const proof = which.has('proof') ? await newProofKey(ctx.config.sessionPepper, client.id) : undefined;
-  if (proof !== undefined) await setSealedProofKey(ctx.env.DB, client.id, proof.sealed, { onlyIfMissing: false });
+  const proofKey = which.has('proof')
+    ? await issueProofKey(ctx.env.DB, ctx.config.sessionPepper, client.id)
+    : undefined;
   await updateApiClient(
     ctx.env.DB,
     client.id,
@@ -647,7 +693,7 @@ export const rotateKeysProcedure = os.apiClients.rotateKeys.handler(async ({ con
   return {
     client: clientView(await requireClient(ctx, client.id)),
     ...(which.has('secret') ? { secretKey: keys.secretKey } : {}),
-    ...(proof === undefined ? {} : { proofKey: proof.proofKey }),
+    ...(proofKey === undefined ? {} : { proofKey }),
   };
 });
 
@@ -668,15 +714,12 @@ export const createWebhookEndpointProcedure = os.apiClients.createWebhookEndpoin
       'createWebhookEndpoint',
       { clientId: client.id, body: input.body },
       async () => {
-        const signingSecret = newWebhookSecret();
-        const id = newId('webhookEndpoint');
-        const endpoint = await insertWebhookEndpoint(
+        const { endpoint, signingSecret } = await createWebhookEndpointWithSecret(
           ctx.env.DB,
+          ctx.config.sessionPepper,
           {
-            id,
             apiClientId: client.id,
             url: input.body.url,
-            secret: await sealWebhookSecret(ctx.config.sessionPepper, id, signingSecret),
             eventTypes: input.body.eventTypes,
             ...(input.body.enabled === undefined ? {} : { enabled: input.body.enabled }),
           },
@@ -757,19 +800,8 @@ export const rotateWebhookSecretProcedure = os.apiClients.rotateWebhookSecret.ha
     const who = await authorizeMember(ctx, 'apiClient.manage');
     const { clientId, endpointId } = input.params;
     const endpoint = await requireEndpoint(ctx, clientId, endpointId);
-    const signingSecret = newWebhookSecret();
     // For 24 h deliveries are signed with both secrets, so receivers can switch without missing any.
-    await updateWebhookEndpoint(
-      ctx.env.DB,
-      endpointId,
-      {
-        secret: await sealWebhookSecret(ctx.config.sessionPepper, endpoint.id, signingSecret),
-        // As stored: sealed, or clear for an endpoint made before secrets were sealed.
-        previousSecret: endpoint.secret,
-        previousSecretExpiresAt: new Date(ctx.now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
-      },
-      nowIso(ctx),
-    );
+    const signingSecret = await rotateWebhookEndpointSecret(ctx.env.DB, ctx.config.sessionPepper, endpoint, ctx.now);
     await audit(
       ctx.env.DB,
       {

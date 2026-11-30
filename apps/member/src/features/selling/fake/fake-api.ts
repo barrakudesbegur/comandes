@@ -91,7 +91,12 @@ function event(eventId: EventId): Event {
       noWithdrawal: 'No hi ha dret de desistiment.',
       notAnInvoice: 'Això no és una factura.',
     },
-    stripe: { publishableKey: 'pk_test_fake', livemode: false, captureMethod: 'automatic_async' },
+    stripe: {
+      publishableKey: 'pk_test_fake',
+      livemode: false,
+      captureMethod: 'automatic_async',
+      paymentMethodConfiguration: 'pmc_fake',
+    },
     customerRateLimits: DEFAULT_CUSTOMER_RATE_LIMITS,
     managerIds: [fakeMemberId],
     createdAt: now,

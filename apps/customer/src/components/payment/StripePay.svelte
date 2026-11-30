@@ -26,6 +26,11 @@
     publishableKey: string;
     /** The PaymentIntents' capture method (`PublicEvent.stripe`): Elements must match it, or confirming fails. */
     captureMethod: 'automatic' | 'automatic_async' | 'manual';
+    /**
+     * The PaymentIntents' Payment Method Configuration (`PublicEvent.stripe`): card, Apple Pay and Google Pay only.
+     * Elements must use the same one, or confirming fails.
+     */
+    paymentMethodConfiguration: string;
     amountCents: number;
     /** Ordering isn't possible now (paused, a problem in the cart): the buttons do nothing. */
     disabled: boolean;
@@ -42,6 +47,7 @@
   const {
     publishableKey,
     captureMethod,
+    paymentMethodConfiguration,
     amountCents,
     disabled,
     createIntent,
@@ -118,6 +124,7 @@
       amount: amountCents,
       currency: 'eur',
       captureMethod,
+      paymentMethodConfiguration,
       appearance: appearance(),
       fonts: [{ family: 'Nunito', src: `url(${bodyFontUrl()})`, weight: '600 800' }],
     };

@@ -34,3 +34,4 @@ EXPO_ACCESS_TOKEN=disabled
 
 # The seed's token (`npm run seed:local`): POST /v1/internal/seed answers only with it, and never in production.
 SEED_TOKEN=dev-only-seed-token-0123456789abcdef
+STRIPE_PAYMENT_METHOD_CONFIGURATION=disabled

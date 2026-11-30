@@ -5828,7 +5828,8 @@
             "stripe": {
               "publishableKey": "pk_test_51Example",
               "livemode": false,
-              "captureMethod": "automatic_async"
+              "captureMethod": "automatic_async",
+              "paymentMethodConfiguration": "pmc_1Example"
             }
           }
         ]
@@ -6996,9 +6997,15 @@
           "captureMethod": {
             "const": "automatic_async",
             "description": "The capture method of every online PaymentIntent. Pass it to Elements' `captureMethod` in the deferred-intent flow, or `confirmPayment` refuses the intent."
+          },
+          "paymentMethodConfiguration": {
+            "type": "string",
+            "pattern": "^pmc_[A-Za-z0-9]+$",
+            "description": "Pass to Elements as `paymentMethodConfiguration`; the PaymentIntent uses the same configuration.",
+            "examples": ["pmc_1Example"]
           }
         },
-        "required": ["publishableKey", "livemode", "captureMethod"]
+        "required": ["publishableKey", "livemode", "captureMethod", "paymentMethodConfiguration"]
       },
       "TableId": {
         "type": "string",

@@ -2,11 +2,18 @@ import { z } from 'zod';
 
 import { type CategoryId, type EventId, newTableId, parseId, type ProductId, type RequestId } from '@comandes/domain';
 
-import { newKeys } from '../api/procedures/admin.ts';
+import { createWebhookEndpointWithSecret, newKeys, rotateWebhookEndpointSecret } from '../api/procedures/admin.ts';
 import { eventDoc, organizationView } from '../api/views.ts';
 import { forgetCachedClients } from '../auth/caller.ts';
 import { newId, randomBytes } from '../auth/crypto.ts';
-import { insertApiClient, listApiClients, updateApiClient } from '../db/api-clients.ts';
+import { issueProofKey } from '../auth/customer-proofs.ts';
+import {
+  insertApiClient,
+  listApiClients,
+  listWebhookEndpoints,
+  sealedProofKey,
+  updateApiClient,
+} from '../db/api-clients.ts';
 import { createCategory, getProducts, type ProductView, saveProduct } from '../db/catalog.ts';
 import { defaultSettings, type EventRecord, getEvent, getEventBySlug, insertEvent, updateEvent } from '../db/events.ts';
 import { managerIds } from '../db/members.ts';
@@ -17,19 +24,32 @@ import { ILLUSTRATION_KEY_PATTERN, ILLUSTRATION_PREFIX, illustrationFor, mediaTy
 import { forgetCachedOrigins } from '../http/cors.ts';
 import { entryFromProduct } from '../room/menu-entries.ts';
 import { callRoom, queryRoom } from '../room/stub.ts';
-import { CARD_PRODUCTS, CATEGORIES, EVENTS, FAKE_ORGANIZATION, PRODUCTS, QUINA_CLIENT, TABLE_LABELS } from './quina.ts';
+import {
+  CARD_PRODUCTS,
+  CATEGORIES,
+  EVENTS,
+  FAKE_ORGANIZATION,
+  PRODUCTS,
+  QUINA_CLIENT,
+  QUINA_WEBHOOK,
+  TABLE_LABELS,
+} from './quina.ts';
 
 /**
  * The seed (local and staging, never production): `POST /v1/internal/seed` with `Authorization: Bearer <SEED_TOKEN>`
  * and the illustrations as `{ files: { "product-cervesa.svg": "<svg…" } }` (scripts/seed.ts sends them). It's
- * idempotent: what exists (by name or slug) is kept, so it can run again after a deploy. It answers what quina needs
- * (event ids, entry ids, keys); the secret key only when it was just created.
+ * idempotent: what exists (by name, slug or URL) is kept, so it can run again after a deploy. It answers what quina
+ * needs (event ids, entry ids, keys, its webhook endpoint); each secret (the secret key, the proof key, the webhook
+ * signing secret) only when it was just made or rotated. Proof key and signing secret are sealed in D1, as the admin
+ * procedures keep them.
  */
 
 export const SeedInput = z.object({
   files: z.record(z.string(), z.string()).default({}),
   /** Rotate the existing client's secret key and answer it (the script asks when its file has none). */
   issueSecretKey: z.boolean().default(false),
+  /** Rotate quina's proof key and its webhook endpoint's signing secret, and answer them (`--rotate-quina-secrets`). */
+  rotateQuinaSecrets: z.boolean().default(false),
 });
 
 const IdRow = z.object({ id: z.string(), name: z.string() });
@@ -62,7 +82,8 @@ async function syncRoom(env: Env, config: Config, event: EventRecord, requestId:
 
 export async function runSeed(env: Env, config: Config, input: z.output<typeof SeedInput>, requestId: RequestId) {
   const db = env.DB;
-  const now = new Date().toISOString();
+  const at = new Date();
+  const now = at.toISOString();
 
   // The seller: a fake one, only if nobody filled it in.
   if ((await getOrganization(db)) === undefined) await putOrganization(db, FAKE_ORGANIZATION, undefined, now);
@@ -185,6 +206,24 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
     await updateApiClient(db, client.id, { secretKeyHash: keys.secretKeyHash, secretKeyHint: keys.secretKeyHint }, now);
     secretKey = keys.secretKey;
     forgetCachedClients();
+  }
+  // Its proof key: made with the client (or on its first use), then only rotated when asked.
+  const proofKey =
+    input.rotateQuinaSecrets || (await sealedProofKey(db, client.id)) === undefined
+      ? await issueProofKey(db, config.sessionPepper, client.id)
+      : undefined;
+  // Its webhook endpoint: one at quina's URL, kept as it is once made; its signing secret only rotated when asked.
+  let endpoint = (await listWebhookEndpoints(db, client.id)).find((candidate) => candidate.url === QUINA_WEBHOOK.url);
+  let signingSecret: string | undefined;
+  if (endpoint === undefined) {
+    ({ endpoint, signingSecret } = await createWebhookEndpointWithSecret(
+      db,
+      config.sessionPepper,
+      { apiClientId: client.id, url: QUINA_WEBHOOK.url, eventTypes: QUINA_WEBHOOK.eventTypes },
+      now,
+    ));
+  } else if (input.rotateQuinaSecrets) {
+    signingSecret = await rotateWebhookEndpointSecret(db, config.sessionPepper, endpoint, at);
   }
 
   // The events: a station, the menu, the tables; opened.
@@ -335,7 +374,14 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
       name: client.name,
       publishableKey: client.publishableKey,
       ...(secretKey === undefined ? {} : { secretKey }),
+      ...(proofKey === undefined ? {} : { proofKey }),
       scopes: client.scopes,
+    },
+    webhook: {
+      id: endpoint.id,
+      url: endpoint.url,
+      types: endpoint.eventTypes,
+      ...(signingSecret === undefined ? {} : { secret: signingSecret }),
     },
     events,
   };

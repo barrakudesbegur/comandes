@@ -134,6 +134,12 @@ Checked with the Stripe CLI (logged in to "Barrakudes de Begur"), in test mode a
 
 Stripe already shows Apple Pay active on both comandes names, although neither name resolves yet. So Stripe doesn't seem to need Apple's domain-association file on them any more. If Apple Pay doesn't show on a real iPhone once staging is up, serve the file from `/.well-known/apple-developer-merchantid-domain-association` (from `https://stripe.com/files/apple-pay/apple-developer-merchantid-domain-association`) and press "Verify" again in the Dashboard.
 
+**Payment Method Configuration** for comandes' online PaymentIntents and the customer app's Elements (`STRIPE_PAYMENT_METHOD_CONFIGURATION`, a Worker secret, `STRIPE_PAYMENT_METHOD_CONFIGURATION`). Customers pay by card, Apple Pay or Google Pay only; without it, the Payment Element offered every method the account enables (MB WAY, Bancontact, EPS…). The id isn't secret: `GET /v1/events/{id}` hands it out. The account's "Default" configuration is untouched (quina uses it).
+
+| Name | Test mode | Live mode |
+|---|---|---|
+| `comandes (targeta, Apple Pay, Google Pay)` | **``pmc_…` (kept out of git: Stripe ids embed part of the account id; it's in the staging secret and `apps/api/.dev.vars`)`, created 30 Nov:** card, Apple Pay and Google Pay `on`; every other method (Link included) `off`. Used by local and staging | not created yet: the command is in [secrets.md](secrets.md) › `STRIPE_PAYMENT_METHOD_CONFIGURATION`. Until then production leaves card payments off |
+
 **Webhook endpoints** aren't created yet, because the Workers aren't deployed. The commands are in [secrets.md](secrets.md) › `STRIPE_WEBHOOK_SECRET`.
 
 ### Stripe Terminal: Tap to Pay requirements (Stripe's docs, read 30 Nov 2026)
@@ -168,7 +174,9 @@ Sources: [iPhone](https://docs.stripe.com/terminal/payments/setup-reader/tap-to-
 | Project | `comandes-reports` (name "comandes reports"), created 30 Nov with the personal Google account `gcloud` is logged in to. No organization. |
 | APIs enabled | Google Sheets API (`sheets.googleapis.com`), Google Drive API (`drive.googleapis.com`) |
 | Service account | `comandes-sheets@comandes-reports.iam.gserviceaccount.com` ("comandes Sheets reports") |
-| Keys | none. The user creates one (see Needs the user). |
+| Keys | one, made 30 Nov (key id `4f83f68bad6a3d319e559d7bf4416aa2e088fa70`), in the gitignored `.secrets/google-sheets-key.json`; set on staging (secrets.md › `GOOGLE_SERVICE_ACCOUNT_KEY`) |
+| Shared drive | `0ALn5Zkat2uZEUk9PVA` (the organization's; `comandes-sheets` is a member). The report template and each event's copy are at its root |
+| Report template | «comandes · plantilla d'informe», `1_EkaJD9___wSo-ZU3NaaKzSZdeK_CGiiG4TTmCVg9eg` ([sheets-template.md](sheets-template.md)) |
 | IAM roles on the project | none needed. The service account gets its access from its membership in the shared drive. |
 
 No billing account is linked. The Sheets and Drive APIs don't need one.
@@ -220,7 +228,9 @@ stripe get /v1/payment_method_domains                     # check
 stripe switch <account id> --live                         # live mode, then use `stripe get --live …`
 stripe get --live /v1/payment_method_domains
 stripe switch <account id>                                # back to test mode
+stripe get /v1/payment_method_configurations              # the comandes one: which methods are on
 ```
+To recreate the Payment Method Configuration, run the production command in [secrets.md](secrets.md) › `STRIPE_PAYMENT_METHOD_CONFIGURATION` without `--live`, then set the new id with `wrangler secret put STRIPE_PAYMENT_METHOD_CONFIGURATION --env staging` and in `apps/api/.dev.vars`.
 
 **Google**
 ```sh

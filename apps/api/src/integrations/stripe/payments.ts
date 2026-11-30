@@ -1,3 +1,6 @@
+import type { z } from 'zod';
+
+import type { StripePublic } from '@comandes/contract';
 import type { Cents, EventId, OrderId, PaymentId, RefundId, RefundReason } from '@comandes/domain';
 
 import type { Config } from '../../env.ts';
@@ -55,7 +58,9 @@ export interface RefundResult {
 export interface StripePayments {
   /**
    * The customer's own phone (Stripe.js). The fixed shape of the deferred-intent flow: this amount in EUR,
-   * automatic payment methods, `automatic_async` capture (PublicEvent.stripe.captureMethod), no `setup_future_usage`.
+   * automatic payment methods narrowed by the Payment Method Configuration (PublicEvent.stripe
+   * .paymentMethodConfiguration: card, Apple Pay and Google Pay), `automatic_async` capture
+   * (PublicEvent.stripe.captureMethod), no `setup_future_usage`. Answers `featureDisabled` without a configuration.
    */
   createOnlineIntent: (input: IntentInput) => Promise<IntentResult>;
   /** Tap to Pay: a `card_present` intent the Stripe Terminal SDK confirms on the member's phone, captured at once. */
@@ -73,10 +78,33 @@ export function stripeEnabled(config: Config): boolean {
   return config.stripe !== undefined;
 }
 
+/**
+ * PublicEvent.stripe (and Event.stripe): left out while Stripe is off, and while it has no Payment Method
+ * Configuration, so customer apps offer only paying at handover rather than every method the account enables.
+ */
+export function stripeBlock(config: Config): { readonly stripe?: z.output<typeof StripePublic> } {
+  const stripe = config.stripe;
+  if (stripe?.paymentMethodConfiguration === undefined) return {};
+  return {
+    stripe: {
+      publishableKey: stripe.publishableKey,
+      livemode: stripe.livemode,
+      captureMethod: 'automatic_async',
+      paymentMethodConfiguration: stripe.paymentMethodConfiguration,
+    },
+  };
+}
+
 /** The Stripe calls, or `undefined` while Stripe is off (callers answer `featureDisabled`). */
 export function stripePayments(_env: Env, config: Config): StripePayments | undefined {
   const stripe = config.stripe;
-  return stripe === undefined ? undefined : paymentsWith(new StripeClient(stripe.secretKey));
+  return stripe === undefined
+    ? undefined
+    : paymentsWith(new StripeClient(stripe.secretKey), {
+        ...(stripe.paymentMethodConfiguration === undefined
+          ? {}
+          : { paymentMethodConfiguration: stripe.paymentMethodConfiguration }),
+      });
 }
 
 /** Like `stripePayments`, but answers `featureDisabled` when Stripe is off. */
@@ -121,7 +149,12 @@ function intentResult(intent: StripePaymentIntent): IntentResult {
   return { id: intent.id, clientSecret: intent.client_secret, status: intent.status };
 }
 
-export function paymentsWith(client: StripeClient): StripePayments {
+export interface PaymentsOptions {
+  /** The `pmc_…` every online PaymentIntent uses. Without it, `createOnlineIntent` answers `featureDisabled`. */
+  readonly paymentMethodConfiguration?: string;
+}
+
+export function paymentsWith(client: StripeClient, options: PaymentsOptions = {}): StripePayments {
   async function call<T>(work: () => Promise<T>): Promise<T> {
     try {
       return await work();
@@ -156,8 +189,16 @@ export function paymentsWith(client: StripeClient): StripePayments {
   }
 
   return {
-    createOnlineIntent: (input) =>
-      createIntent(input, { automatic_payment_methods: { enabled: true }, capture_method: 'automatic_async' }),
+    async createOnlineIntent(input) {
+      const configuration = options.paymentMethodConfiguration;
+      // Fail safe: without the configuration, Elements would offer every method the account enables.
+      if (configuration === undefined) throw new ApiProblem('featureDisabled', { feature: 'onlinePayments' });
+      return createIntent(input, {
+        automatic_payment_methods: { enabled: true },
+        payment_method_configuration: configuration,
+        capture_method: 'automatic_async',
+      });
+    },
 
     createTerminalIntent: (input) =>
       createIntent(input, { payment_method_types: ['card_present'], capture_method: 'automatic' }),

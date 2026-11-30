@@ -1,10 +1,12 @@
-// Loads the test data into a running API: `npm run seed:local -w @comandes/api` or `npm run seed:staging -w …`.
+// Loads the test data into a running API: `npm run seed:local -w @comandes/api` or `npm run seed:staging -w …`
+// (add `-- --rotate-quina-secrets` to rotate quina's proof key and webhook signing secret).
 // - local: applies the D1 migrations, starts `wrangler dev` on :8787 if nothing answers there, seeds, stops it;
 //   the token is SEED_TOKEN in apps/api/.dev.vars.
 // - staging: https://comandes-staging.barrakudesbegur.org; the token is in .secrets/seed-staging-token.
-// It sends the illustrations and icons from design/, and writes what quina needs (event and entry ids, the keys) to
-// .secrets/quina-<env>.json, which git ignores. The secret key comes back only when the client is new; a rerun keeps
-// the one already in the file.
+// It sends the illustrations and icons from design/, and writes what quina needs (event and entry ids, the keys, the
+// webhook endpoint) to .secrets/quina-<env>.json, which git ignores. Secrets never go to stdout. Each secret (`csk_`,
+// `cpr_`, `whsec_`) comes back only when it's made or rotated; a rerun merges into the file, keeping the ones there
+// while they still belong to the same client and endpoint.
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,15 +15,24 @@ import { z } from 'zod';
 
 /** What the seed endpoint answers (src/seed/run.ts), as far as this script reads it. */
 const SeedResult = z.looseObject({
-  apiClient: z.looseObject({ id: z.string(), secretKey: z.string().optional() }),
+  apiClient: z.looseObject({ id: z.string(), secretKey: z.string().optional(), proofKey: z.string().optional() }),
+  webhook: z.looseObject({ id: z.string(), secret: z.string().optional() }),
   events: z.array(z.looseObject({ name: z.string(), id: z.string() })),
 });
 
-const environment = process.argv[2];
-if (environment !== 'local' && environment !== 'staging') {
-  process.stderr.write('Usage: node scripts/seed.ts local|staging\n');
+/** The handoff file a previous run wrote (older ones have no webhook). */
+const Handoff = z.looseObject({
+  apiClient: z.looseObject({ id: z.string(), secretKey: z.string().optional(), proofKey: z.string().optional() }),
+  webhook: z.looseObject({ id: z.string(), secret: z.string().optional() }).optional(),
+});
+
+const [environment, ...flags] = process.argv.slice(2);
+const unknown = flags.filter((flag) => flag !== '--rotate-quina-secrets');
+if ((environment !== 'local' && environment !== 'staging') || unknown.length > 0) {
+  process.stderr.write('Usage: node scripts/seed.ts local|staging [--rotate-quina-secrets]\n');
   process.exit(2);
 }
+const rotateQuinaSecrets = flags.includes('--rotate-quina-secrets');
 
 const api = join(import.meta.dirname, '..');
 const root = join(api, '..', '..');
@@ -74,39 +85,59 @@ async function startLocal(): Promise<ChildProcess | undefined> {
   throw new Error('wrangler dev did not start');
 }
 
-/** Whether the handoff file already holds the client's secret key (otherwise the seed issues a new one). */
-function haveSecretKey(target: string): boolean {
-  if (!existsSync(target)) return false;
-  const previous = SeedResult.safeParse(JSON.parse(readFileSync(target, 'utf8')));
-  return previous.success && previous.data.apiClient.secretKey !== undefined;
+/** The handoff file a previous run wrote, if there is one and it reads. */
+function readHandoff(target: string): z.output<typeof Handoff> | undefined {
+  if (!existsSync(target)) return undefined;
+  const previous = Handoff.safeParse(JSON.parse(readFileSync(target, 'utf8')));
+  return previous.success ? previous.data : undefined;
 }
 
+/**
+ * The new answer over the previous file: values only the file has survive, and its secrets too while they belong to
+ * the same client (`csk_`, `cpr_`) and the same endpoint (`whsec_`).
+ */
+function merge(previous: z.output<typeof Handoff> | undefined, result: z.output<typeof SeedResult>) {
+  const sameClient = previous?.apiClient.id === result.apiClient.id;
+  const sameEndpoint = sameClient && previous.webhook?.id === result.webhook.id;
+  return {
+    ...previous,
+    ...result,
+    apiClient: { ...(sameClient ? previous.apiClient : {}), ...result.apiClient },
+    webhook: { ...(sameEndpoint ? previous.webhook : {}), ...result.webhook },
+  };
+}
+
+const target = join(secrets, `quina-${environment}.json`);
 const child = environment === 'local' ? await startLocal() : undefined;
 try {
+  const previous = readHandoff(target);
   const response = await fetch(`${base}/v1/internal/seed`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'comandes-seed-token': readToken() },
     body: JSON.stringify({
       files: illustrations(),
-      issueSecretKey: !haveSecretKey(join(secrets, `quina-${environment}.json`)),
+      issueSecretKey: previous?.apiClient.secretKey === undefined,
+      rotateQuinaSecrets,
     }),
   });
   if (!response.ok) throw new Error(`The seed failed: ${String(response.status)} ${await response.text()}`);
   const result = SeedResult.parse(await response.json());
-  const target = join(secrets, `quina-${environment}.json`);
+  const handoff = merge(previous, result);
   mkdirSync(secrets, { recursive: true });
-  if (result.apiClient.secretKey === undefined && existsSync(target)) {
-    const previous = SeedResult.safeParse(JSON.parse(readFileSync(target, 'utf8')));
-    if (
-      previous.success &&
-      previous.data.apiClient.id === result.apiClient.id &&
-      previous.data.apiClient.secretKey !== undefined
-    ) {
-      result.apiClient.secretKey = previous.data.apiClient.secretKey;
-    }
-  }
-  writeFileSync(target, `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 });
+  writeFileSync(target, `${JSON.stringify(handoff, null, 2)}\n`, { mode: 0o600 });
   say(`Seeded ${environment}: ${result.events.map((event) => `${event.name} (${event.id})`).join(', ')}`);
+  // Which secrets are new, by name only: their values stay in the file.
+  const fresh = [
+    ...(result.apiClient.secretKey === undefined ? [] : ['secret key']),
+    ...(result.apiClient.proofKey === undefined ? [] : ['proof key']),
+    ...(result.webhook.secret === undefined ? [] : ['webhook signing secret']),
+  ];
+  if (fresh.length > 0) say(`New: ${fresh.join(', ')}`);
+  const missing = [
+    ...(handoff.apiClient.proofKey === undefined ? ['proof key'] : []),
+    ...(handoff.webhook.secret === undefined ? ['webhook signing secret'] : []),
+  ];
+  if (missing.length > 0) say(`Not in the file: ${missing.join(', ')}. Run again with --rotate-quina-secrets.`);
   say(`quina's ids and keys: ${target}`);
 } finally {
   child?.kill();

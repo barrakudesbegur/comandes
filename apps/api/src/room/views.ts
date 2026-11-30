@@ -4,6 +4,7 @@ import type { Event, EventState, Menu, Order, PublicEvent, ReadyBoard } from '@c
 import { type CustomerId, defaultTableLinkTemplate } from '@comandes/domain';
 
 import type { Config } from '../env.ts';
+import { stripeBlock } from '../integrations/stripe/payments.ts';
 import type { RoomState } from './state.ts';
 
 /**
@@ -60,18 +61,10 @@ export function eventStateView(room: RoomState): EventStateView {
   return { status: room.status, customerOrdering: room.customerOrdering };
 }
 
-/** What every view of the event adds from the environment: Stripe's publishable key and the VAPID key. */
+/** What every view of the event adds from the environment: the Stripe block and the VAPID key. */
 function environmentParts(config: Config): Pick<EventView, 'stripe' | 'webPush'> {
   return {
-    ...(config.stripe === undefined
-      ? {}
-      : {
-          stripe: {
-            publishableKey: config.stripe.publishableKey,
-            livemode: config.stripe.livemode,
-            captureMethod: 'automatic_async' as const,
-          },
-        }),
+    ...stripeBlock(config),
     ...(config.webPush === undefined ? {} : { webPush: { vapidPublicKey: config.webPush.publicKey } }),
   };
 }

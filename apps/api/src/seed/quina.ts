@@ -1,3 +1,5 @@
+import type { WebhookEventType } from '@comandes/domain';
+
 /**
  * The test data the seed loads (local and staging): the Quina Musical's menu, as the mockups show it
  * (design/mockups/Main.dc.html for the menu, ManagerMenu.dc.html for availability and the catalog extras), the
@@ -239,6 +241,20 @@ export const QUINA_CLIENT = {
     'http://localhost:5173',
   ],
 } as const;
+
+/** quina's webhook endpoint: its cloud hears about its players' orders and the card entries it prices. */
+export const QUINA_WEBHOOK = {
+  url: 'https://quina.barrakudesbegur.org/hooks/comandes',
+  eventTypes: [
+    'order.placed',
+    'order.ready',
+    'order.taken',
+    'order.handed_over',
+    'order.cancelled',
+    'order.payment_updated',
+    'menu.entry_updated',
+  ],
+} as const satisfies { readonly url: string; readonly eventTypes: readonly WebhookEventType[] };
 
 /** Table labels: 1–12, and a cactus. Ids are made once and shared by both events, as a copied map keeps them. */
 export const TABLE_LABELS: readonly string[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '🌵'];

@@ -3,9 +3,9 @@
 #
 #   scripts/vendor-client.sh <dest>      e.g. scripts/vendor-client.sh ../quina-musical/vendor/comandes-client
 #
-# The build is packages/client/dist: ESM plus .d.ts with @comandes/contract and @comandes/domain inlined, and a
-# package.json whose only dependencies are zod and oRPC. The commit it came from is in the header of index.mjs and
-# index.d.mts, and in package.json's `gitHead`. In the other repo, depend on it with
+# The build is packages/client/dist: ESM plus .d.ts for @comandes/client and @comandes/client/contract, with the
+# contract and the domain inlined, and a package.json whose only dependencies are zod and oRPC. The commit it came
+# from is in each file's header and in package.json's `gitHead`. In the other repo, depend on it with
 # `"@comandes/client": "file:vendor/comandes-client"` and run npm install.
 #
 # <dest> is replaced, but only if it's empty or an earlier copy of @comandes/client.

@@ -8,6 +8,7 @@
   interface Props {
     publishableKey: string;
     captureMethod: 'automatic' | 'automatic_async' | 'manual';
+    paymentMethodConfiguration: string;
     amountCents: number;
     disabled: boolean;
     createIntent: () => Promise<string | undefined>;

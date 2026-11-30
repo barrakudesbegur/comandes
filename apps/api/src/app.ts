@@ -15,6 +15,7 @@ import { router } from './api/router.ts';
 import { openStream } from './api/streams.ts';
 import { type Caller, resolveCaller } from './auth/caller.ts';
 import { constantTimeEqual } from './auth/crypto.ts';
+import { getEvent } from './db/events.ts';
 import { type Config, config, ConfigError } from './env.ts';
 import { illustrationRoutes } from './files/routes.ts';
 import { applyCors, preflight } from './http/cors.ts';
@@ -22,7 +23,7 @@ import { ApiProblem, internalProblem, PROBLEM_CONTENT_TYPE, problemResponse, toA
 import { limit } from './http/rate-limit.ts';
 import { applySecurityHeaders, DOCS_CSP, DOCS_SCRIPT, requestIdFor } from './http/security.ts';
 import { integrationRoutes } from './integrations/routes.ts';
-import { roomFor } from './room/stub.ts';
+import { callRoom, roomFor } from './room/stub.ts';
 import { runSeed, SeedInput } from './seed/run.ts';
 
 /**
@@ -76,6 +77,12 @@ const handler = openApiHandler<ApiContext>(router);
  */
 const AUTH_PATHS = new Set(['/v1/auth/session', '/v1/auth/refresh']);
 
+/**
+ * The routes that never read the member's session, so an expired or ended access token the app still sends (the
+ * refresh always carries one) doesn't refuse them: the refresh, signing in, the dev login and the sign-in settings.
+ */
+const SESSIONLESS_PATHS = new Set(['/v1/auth/config', '/v1/auth/session', '/v1/auth/refresh', '/v1/auth/dev-session']);
+
 export const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 app.use('*', async (c, next) => {
@@ -115,9 +122,16 @@ app.use('/v1/*', async (c, next) => {
   const ip = c.req.header('cf-connecting-ip') ?? '0.0.0.0';
   await limit(c.env, 'RL_IP', ip);
   if (AUTH_PATHS.has(c.req.path)) await limit(c.env, 'RL_AUTH', ip);
-  const caller = await resolveCaller(c.req.raw, c.env, cfg, c.get('requestId'), (promise) => {
-    c.executionCtx.waitUntil(promise);
-  });
+  const caller = await resolveCaller(
+    c.req.raw,
+    c.env,
+    cfg,
+    c.get('requestId'),
+    (promise) => {
+      c.executionCtx.waitUntil(promise);
+    },
+    { ignoreMemberSession: SESSIONLESS_PATHS.has(c.req.path) },
+  );
   if (caller.credential.kind === 'customer') await limit(c.env, 'RL_CUSTOMER', caller.credential.tokenHash);
   if (caller.credential.kind === 'secret') await limit(c.env, 'RL_SECRET', caller.credential.client.id);
   c.set('caller', caller);
@@ -201,16 +215,39 @@ app.post('/v1/auth/dev-session', async (c) => {
 
 // The seed (local and staging) ---------------------------------------------------------------------------------
 
-/** Loads the test data (src/seed/): only with the seed token, which production never has. */
-app.post('/v1/internal/seed', async (c) => {
+/** The internal routes answer only with the seed token, which production never has; anyone else gets a 404. */
+function requireSeedToken(c: Context<{ Bindings: Env; Variables: Variables }>): void {
   const token = c.get('config').seedToken;
   const given = c.req.header('comandes-seed-token');
   if (token === undefined || given === undefined || !constantTimeEqual(given, token)) throw new ApiProblem('notFound');
+}
+
+/** Loads the test data (src/seed/). */
+app.post('/v1/internal/seed', async (c) => {
+  requireSeedToken(c);
   const parsed = SeedInput.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) {
     throw new ApiProblem('validation', { issues: [{ path: ['files'], message: 'Not a map of files' }] });
   }
   return c.json(await runSeed(c.env, c.get('config'), parsed.data, c.get('requestId')));
+});
+
+/**
+ * Writes an event's Google Sheet now, as the Worker itself: what a manager's «Actualitza el full» does, for checking
+ * the Sheets setup on staging, which has no dev login (docs/ops/sheets-template.md).
+ */
+app.post('/v1/internal/events/:eventId/sheet/sync', async (c) => {
+  requireSeedToken(c);
+  const eventId = parseId('event', c.req.param('eventId'));
+  if (eventId === undefined || (await getEvent(c.env.DB, eventId)) === undefined) throw new ApiProblem('notFound');
+  const result = await callRoom(
+    c.env,
+    eventId,
+    'sheets.sync',
+    {},
+    { caller: { kind: 'system' }, requestId: c.get('requestId') },
+  );
+  return c.json(result.value);
 });
 
 /** Local only: an event room's rows written since it woke, in total and per command (load/, the load test). */

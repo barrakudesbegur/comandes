@@ -8,6 +8,7 @@ import { type SessionLookup, sessionByHash, sessionUsable } from '../../auth/cal
 import { hashToken, token } from '../../auth/crypto.ts';
 import {
   clearedCookies,
+  CSRF_HEADER,
   type IssuedTokens,
   issueSession,
   readCookie,
@@ -214,6 +215,10 @@ export const refresh = os.auth.refresh.handler(async ({ context: ctx, input }) =
   const presented = input.body?.refreshToken ?? fromCookie;
   if (presented === undefined || !isToken('refresh', presented)) {
     throw new ApiProblem('unauthorized', {}, 'No refresh token.');
+  }
+  // The caller skips the access cookie here (it has usually expired), so the cookie's CSRF rule is checked here.
+  if (input.body?.refreshToken === undefined && ctx.request.headers.get(CSRF_HEADER) !== '1') {
+    throw new ApiProblem('forbidden', {}, 'Cookie-authenticated requests must send `Comandes-CSRF: 1`.');
   }
   const hash = await hashToken(ctx.config.sessionPepper, presented);
   const now = nowIso(ctx);

@@ -27,6 +27,7 @@ export default defineProject(async () => {
             ACCESS_OIDC_CLIENT_ID: 'test-client',
             STRIPE_SECRET_KEY: 'disabled',
             STRIPE_PUBLISHABLE_KEY: 'disabled',
+            STRIPE_PAYMENT_METHOD_CONFIGURATION: 'pmc_TestSandbox1',
             STRIPE_WEBHOOK_SECRET: 'disabled',
             VAPID_PUBLIC_KEY: 'disabled',
             VAPID_PRIVATE_KEY: 'disabled',

@@ -10,6 +10,7 @@
   interface Props {
     publishableKey: string;
     captureMethod: string;
+    paymentMethodConfiguration: string;
     amountCents: number;
     sellerName: string;
     disabled: boolean;
@@ -22,6 +23,7 @@
   const {
     publishableKey,
     captureMethod,
+    paymentMethodConfiguration,
     amountCents,
     sellerName,
     disabled,
@@ -81,7 +83,8 @@
       <label class="lbl">CVC<input class="field" inputmode="numeric" autocomplete="cc-csc" value="123" /></label>
     </div>
     <span class="sub tiny">
-      Pagament simulat a {sellerName} ({publishableKey}, {captureMethod}). La 4000 0000 0000 0002 es rebutja.
+      Pagament simulat a {sellerName} ({publishableKey}, {captureMethod}, {paymentMethodConfiguration}). La 4000 0000
+      0000 0002 es rebutja.
     </span>
   </div>
 </div>

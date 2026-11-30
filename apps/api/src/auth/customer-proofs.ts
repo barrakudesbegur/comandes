@@ -26,6 +26,13 @@ export async function newProofKey(
   return { proofKey, sealed: await seal(pepper, purposeOf(clientId), proofKey) };
 }
 
+/** Makes the client a new proof key and stores it sealed, replacing any it had: the clear key is shown this once. */
+export async function issueProofKey(db: D1Database, pepper: string, clientId: ApiClientId): Promise<ProofKey> {
+  const made = await newProofKey(pepper, clientId);
+  await setSealedProofKey(db, clientId, made.sealed, { onlyIfMissing: false });
+  return made.proofKey;
+}
+
 /** The client's proof key, made now if it has none yet. */
 export async function proofKeyOf(db: D1Database, pepper: string, clientId: ApiClientId): Promise<ProofKey> {
   const stored = await sealedProofKey(db, clientId);

@@ -10,7 +10,7 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 - The Zero Trust token and its two ids go only to `comandes-access-sync` ([below](#the-zero-trust-list-worker-comandes-access-sync)), never to the API Workers.
 - Run the commands from the repo root. `--cwd apps/api` points wrangler at the API's config.
 - **Deploys don't check secrets:** `secrets.required` is only at the top level of `wrangler.jsonc`. The API parses its env with Zod (`src/env.ts`): `SESSION_PEPPER` and `PIN_PEPPER` must be there, and any other secret that's missing or `disabled` switches its integration off. If the Worker doesn't exist yet, the first `secret put` asks whether to create it: answer yes, or deploy first.
-- Some values don't exist yet (the Stripe keys, the Google key, the drive, the template, the Expo token). Until then the lead sets the word `disabled`.
+- Some values don't exist yet (the Stripe keys, the Expo token). Until then the lead sets the word `disabled`.
 - **In Claude Code's `!` mode, wrangler can't ask for the value.** Copy the value to the clipboard, then run the `pbpaste |` command shown, which also clears the clipboard. In a normal terminal you can drop `pbpaste |` and paste at wrangler's prompt instead.
 - **Each `secret put` deploys a new version of the Worker**, with the same effect on the `EventRoom` as a deploy (deploy.md › The guard). Never change a secret while an event is open.
 - Check what's set: `npx wrangler secret list --env production --cwd apps/api` (names only).
@@ -31,13 +31,15 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 | `STRIPE_WEBHOOK_SECRET` | verifies Stripe's webhooks | **lead** on staging, **user** on production | `disabled` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Web Push for the customer app | **lead** (generated) | set |
 | `VAPID_SUBJECT` | the contact in Web Push requests | **lead** | set |
-| `GOOGLE_SERVICE_ACCOUNT_KEY` | the `comandes-sheets` key, JSON | **user** creates it; then either can set it | `disabled` |
-| `GOOGLE_SHARED_DRIVE_ID` | where the report copies go | **lead**, once the user names the drive | `disabled` |
-| `GOOGLE_SHEETS_TEMPLATE_ID` | the report template | **lead**, once the template exists (W11) | `disabled` |
+| `GOOGLE_SERVICE_ACCOUNT_KEY` | the `comandes-sheets` key, JSON (in `.secrets/google-sheets-key.json`) | **lead** (the key exists) | set |
+| `GOOGLE_SHARED_DRIVE_ID` | where the report copies go: `0ALn5Zkat2uZEUk9PVA` | **lead** | set |
+| `GOOGLE_SHEETS_TEMPLATE_ID` | the report template: `1_EkaJD9___wSo-ZU3NaaKzSZdeK_CGiiG4TTmCVg9eg` | **lead** | set |
 | `EXPO_ACCESS_TOKEN` | Expo Push with enhanced security | **user** | `disabled` |
 | `SEED_TOKEN` | lets `npm run seed:staging` load the test data | **lead** (generated). **Staging only, never production** | set |
 
 The main Worker doesn't read any `ZERO_TRUST_*`: those belong to `comandes-access-sync`.
+
+`STRIPE_PAYMENT_METHOD_CONFIGURATION` is a Worker secret (not sensitive, but kept out of the public repo): production's still has to be created ([below](#stripe_payment_method_configuration-a-var-not-a-secret)).
 
 **The Zero Trust list Worker** (`comandes-access-sync` for production; `comandes-access-sync-staging` gets none, so it stays off):
 
@@ -65,7 +67,7 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
 - `SESSION_SIGNING_KEY`, in this file's first version, is gone: `SESSION_PEPPER` replaced it. `ACCESS_TEAM_DOMAIN` isn't used by any Worker. If either was set on an API Worker, delete it there (`npx wrangler secret delete <NAME> --env <env> --cwd apps/api`).
 
 ### `SEED_TOKEN`
-- **What:** the bearer token of `POST /v1/internal/seed`, which `npm run seed:staging -w @comandes/api` calls to load the test data. At least 32 characters; 48 random bytes, base64.
+- **What:** the token (header `comandes-seed-token`) of `POST /v1/internal/seed`, which `npm run seed:staging -w @comandes/api` calls to load the test data, and of `POST /v1/internal/events/{id}/sheet/sync`, which writes an event's Google Sheet as the Worker (sheets-template.md › Checking it on staging). At least 32 characters; 48 random bytes, base64.
 - **Staging only.** Never set it on production: the API ignores it there anyway (`src/env.ts`), and production must never be seedable.
 - **Lead sets it:** the seed script reads it from `.secrets/seed-staging-token` (gitignored), so the same value goes to both places:
   ```sh
@@ -147,6 +149,21 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
   ! pbpaste | tr -d '\n' | npx wrangler secret put STRIPE_WEBHOOK_SECRET --env production --cwd apps/api && pbcopy < /dev/null
   ```
 
+### `STRIPE_PAYMENT_METHOD_CONFIGURATION` (a Worker secret)
+- **What:** the Payment Method Configuration (`pmc_…`) of every online PaymentIntent, also handed to the customer apps for Elements: card, Apple Pay and Google Pay only. One per Stripe mode. It lives in `apps/api/wrangler.jsonc` › vars; an empty value turns card payments on the customer's phone off (Tap to Pay keeps working). Staging's is in [infra.md](infra.md) › Stripe.
+- **Production: the lead or the user creates it** with the Stripe CLI in live mode. It reads the methods the account has from its default configuration and turns on only card, Apple Pay and Google Pay (Link and the rest off):
+  ```sh
+  ! stripe get --live /v1/payment_method_configurations 2>/dev/null \
+    | jq -r '.data[] | select(.is_default) | to_entries[] | select(.value | type == "object" and has("display_preference")) | .key' \
+    | awk '{ p = ($0 == "card" || $0 == "apple_pay" || $0 == "google_pay") ? "on" : "off"; printf "-d\n%s[display_preference][preference]=%s\n", $0, p }' \
+    | tr '\n' '\0' \
+    | xargs -0 stripe post --live /v1/payment_method_configurations -d "name=comandes (targeta, Apple Pay, Google Pay)" 2>/dev/null \
+    | jq '{id, name, livemode, error: .error.message}'
+  ```
+  If Stripe refuses for permissions (the CLI's live key is restricted), add `--api-key` with a live key that can write Payment Method Configurations, or create it in the Dashboard (live mode) › Settings › Payment methods › Create configuration, with the same name and methods.
+  Check: `stripe get --live /v1/payment_method_configurations/<pmc id> 2>/dev/null | jq -r 'to_entries[] | select(.value | type == "object" and .display_preference?.value == "on") | .key'` prints only `apple_pay`, `card`, `google_pay`.
+- **Then** set it: `printf %s pmc_… | npx wrangler secret put STRIPE_PAYMENT_METHOD_CONFIGURATION --env production --cwd apps/api`.
+
 ### `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`
 - **What:** comandes' Web Push key pair for the customer app. The public key is base64url (87 characters); the private key is a JWK JSON string. A different pair per environment. **Keep production's stable:** a new pair makes every customer's existing push subscription stop working.
 - **Lead sets them** (the keys go from a temporary file straight into wrangler; the file is deleted). The API signs and encrypts on its own (`src/integrations/push/web-push.ts`) and doesn't depend on `@pushforge/builder`; its CLI, pinned here, only makes the pair in the formats the API reads:
@@ -168,31 +185,39 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
   ```
 
 ### `GOOGLE_SERVICE_ACCOUNT_KEY`
-- **What:** the JSON key of `comandes-sheets@comandes-reports.iam.gserviceaccount.com`, the whole file as one secret. The Worker signs a JWT with it for the Sheets and Drive scopes. One key per environment, so either can be revoked on its own.
-- **User creates the keys** (gcloud is logged in with the account that owns the project). The file goes into wrangler and is deleted at once:
+- **What:** the JSON key of `comandes-sheets@comandes-reports.iam.gserviceaccount.com`, the whole file as one secret. The Worker signs a JWT with it for the Sheets and Drive scopes.
+- **The key that exists** (made 30 Nov with gcloud, with the user's go-ahead): key id `4f83f68bad6a3d319e559d7bf4416aa2e088fa70`, in **`.secrets/google-sheets-key.json`** (gitignored, mode 600). It's set on staging, and `npm run sheets:template -w @comandes/api` reads it. **Keep the file:** production gets it too (below). Never print it or copy it anywhere else.
+- **Staging (done 30 Nov)**, from the file:
   ```sh
-  ! F=$(mktemp) && gcloud iam service-accounts keys create "$F" --iam-account=comandes-sheets@comandes-reports.iam.gserviceaccount.com --project=comandes-reports && npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_KEY --env staging --cwd apps/api < "$F"; rm -f "$F"
+  ! npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_KEY --env staging --cwd apps/api < .secrets/google-sheets-key.json
+  ```
+- **Production**, when it's set up, from the same file:
+  ```sh
+  ! npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_KEY --env production --cwd apps/api < .secrets/google-sheets-key.json
+  ```
+  One key for both means revoking it stops both. To keep them apart, give production a key of its own instead (the file goes into wrangler and is deleted at once):
+  ```sh
   ! F=$(mktemp) && gcloud iam service-accounts keys create "$F" --iam-account=comandes-sheets@comandes-reports.iam.gserviceaccount.com --project=comandes-reports && npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_KEY --env production --cwd apps/api < "$F"; rm -f "$F"
   ```
-  The lead can't do this for the user: creating a key hands out a credential of the user's Google project.
 - See the keys: `gcloud iam service-accounts keys list --iam-account=comandes-sheets@comandes-reports.iam.gserviceaccount.com --managed-by=user`. Revoke one: `gcloud iam service-accounts keys delete <key id> --iam-account=…`.
 - The key works only after the service account is a member of the shared drive (infra.md › Needs the user › 6).
 
 ### `GOOGLE_SHARED_DRIVE_ID`
-- **What:** the id of the organization's shared drive where each event's report copy goes. The last part of the drive's URL. Staging can use the same drive (its copies are named after staging's events) or a separate one.
-- **Lead sets it** once the user has named the drive and added the service account:
+- **What:** where each event's report copy goes: the copies are made with this id as their parent. The organization's shared drive is **`0ALn5Zkat2uZEUk9PVA`** (its root; `https://drive.google.com/drive/folders/0ALn5Zkat2uZEUk9PVA`), and `comandes-sheets` is a member of it. Not a secret, but kept with the others. A folder inside the drive would work too, if the copies should stop landing at the root. Staging and production use the same drive: the copies are named after their events («comandes · Quina Musical (prova)» is staging's).
+- **Set on staging 30 Nov.** Production:
   ```sh
-  ! printf %s <drive id> | npx wrangler secret put GOOGLE_SHARED_DRIVE_ID --env staging --cwd apps/api
-  ! printf %s <drive id> | npx wrangler secret put GOOGLE_SHARED_DRIVE_ID --env production --cwd apps/api
+  ! printf %s 0ALn5Zkat2uZEUk9PVA | npx wrangler secret put GOOGLE_SHARED_DRIVE_ID --env staging --cwd apps/api
+  ! printf %s 0ALn5Zkat2uZEUk9PVA | npx wrangler secret put GOOGLE_SHARED_DRIVE_ID --env production --cwd apps/api
   ```
 
 ### `GOOGLE_SHEETS_TEMPLATE_ID`
-- **What:** the id of the template spreadsheet (from its URL, `/spreadsheets/d/<id>/`). It must be in the shared drive, or shared with the service account.
-- **Lead sets it** once W11 has made the template:
+- **What:** the id of the template spreadsheet (from its URL, `/spreadsheets/d/<id>/`). It must be in the shared drive, or shared with the service account. The template is «comandes · plantilla d'informe», **`1_EkaJD9___wSo-ZU3NaaKzSZdeK_CGiiG4TTmCVg9eg`**, at the shared drive's root ([sheets-template.md](sheets-template.md) says how it's made). Not a secret. Both environments use it.
+- **Set on staging 30 Nov.** Production:
   ```sh
-  ! printf %s <spreadsheet id> | npx wrangler secret put GOOGLE_SHEETS_TEMPLATE_ID --env staging --cwd apps/api
-  ! printf %s <spreadsheet id> | npx wrangler secret put GOOGLE_SHEETS_TEMPLATE_ID --env production --cwd apps/api
+  ! printf %s 1_EkaJD9___wSo-ZU3NaaKzSZdeK_CGiiG4TTmCVg9eg | npx wrangler secret put GOOGLE_SHEETS_TEMPLATE_ID --env staging --cwd apps/api
+  ! printf %s 1_EkaJD9___wSo-ZU3NaaKzSZdeK_CGiiG4TTmCVg9eg | npx wrangler secret put GOOGLE_SHEETS_TEMPLATE_ID --env production --cwd apps/api
   ```
+- Staging got the three Google secrets in one version, with `wrangler secret bulk` from stdin (the key read from its file, never printed). Production can do the same, or run the three `secret put` lines above.
 
 ### `EXPO_ACCESS_TOKEN`
 - **What:** an Expo access token, sent as `Authorization: Bearer …` to Expo's push API. Expo requires it once **Enhanced Security for Push Notifications** is on in the project's settings on expo.dev, which is recommended: without it, anyone who learns a member's push token can send them pushes.

@@ -355,6 +355,29 @@ describe('syncing the Google Sheet', () => {
   });
 });
 
+describe('the internal sync, for checking staging', () => {
+  const SEED_TOKEN = 'test-seed-token-0123456789abcdef0123'; // vitest.config.ts
+
+  it('needs the seed token, and runs the manager’s sync as the Worker', async () => {
+    const night = await openNight();
+    const path = `/internal/events/${night.eventId}/sheet/sync`;
+    expectStatus(await call(path, { method: 'POST' }), 404);
+    expectStatus(await call(path, { method: 'POST', headers: { 'comandes-seed-token': 'wrong' } }), 404);
+    // A member's session isn't the token.
+    expectStatus(await call(path, { method: 'POST', headers: night.owner.auth }), 404);
+    const unknown = await call('/internal/events/evt_01jfzzzzzzzzzzzzzzzzzzzzzz/sheet/sync', {
+      method: 'POST',
+      headers: { 'comandes-seed-token': SEED_TOKEN },
+    });
+    expectStatus(unknown, 404);
+    // Google is off in the tests: the room ran the sync as the Worker (no member needed) and said so.
+    const sync = await call(path, { method: 'POST', headers: { 'comandes-seed-token': SEED_TOKEN } });
+    expect(sync.status).toBe(503);
+    expect(field(sync.body, 'code')).toBe('featureDisabled');
+    expect(field(sync.body, 'feature')).toBe('sheets');
+  });
+});
+
 describe('the final report at close', () => {
   it('archives the report, the CSV and the audit log to R2, once per closing', async () => {
     const night = await openNight();

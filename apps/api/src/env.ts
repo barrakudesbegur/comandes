@@ -57,6 +57,13 @@ const EnvSchema = z.object({
       .optional(),
   ),
   STRIPE_WEBHOOK_SECRET: optionalSecret,
+  // A plain var (wrangler.jsonc), not a secret: the Payment Method Configuration of online PaymentIntents.
+  STRIPE_PAYMENT_METHOD_CONFIGURATION: optionalSecret.pipe(
+    z
+      .string()
+      .regex(/^pmc_[A-Za-z0-9]+$/u)
+      .optional(),
+  ),
   VAPID_PUBLIC_KEY: optionalSecret,
   VAPID_PRIVATE_KEY: optionalSecret,
   VAPID_SUBJECT: optionalSecret,
@@ -77,6 +84,12 @@ export interface StripeConfig {
   readonly publishableKey: string;
   readonly webhookSecret?: string;
   readonly livemode: boolean;
+  /**
+   * The Payment Method Configuration (`pmc_…`) every online PaymentIntent and the customer's Elements use: card,
+   * Apple Pay and Google Pay only (docs/ops/infra.md). Absent: online payments are off (no `stripe` block in the
+   * public event, and `createOnlineIntent` answers `featureDisabled`), while Tap to Pay keeps working.
+   */
+  readonly paymentMethodConfiguration?: string;
 }
 
 export interface WebPushConfig {
@@ -157,6 +170,9 @@ export function config(env: Env): Config {
             publishableKey: value.STRIPE_PUBLISHABLE_KEY,
             livemode: value.STRIPE_PUBLISHABLE_KEY.startsWith('pk_live_'),
             ...(value.STRIPE_WEBHOOK_SECRET === undefined ? {} : { webhookSecret: value.STRIPE_WEBHOOK_SECRET }),
+            ...(value.STRIPE_PAYMENT_METHOD_CONFIGURATION === undefined
+              ? {}
+              : { paymentMethodConfiguration: value.STRIPE_PAYMENT_METHOD_CONFIGURATION }),
           },
         }
       : {}),

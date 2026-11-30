@@ -241,12 +241,22 @@ export function isSameOrigin(request: Request, config: Config): boolean {
   return request.headers.get('sec-fetch-site') === 'same-origin';
 }
 
+export interface ResolveOptions {
+  /**
+   * Leave the member's access token (bearer or cookie) out: the sign-in and refresh routes never read it. The apps
+   * send it with every call, the refresh included, and it has usually expired by then (the access cookie even lives
+   * as long as the refresh one), so checking it would refuse the very call that renews it.
+   */
+  readonly ignoreMemberSession?: boolean;
+}
+
 export async function resolveCaller(
   request: Request,
   env: Env,
   config: Config,
   requestId: RequestId,
   waitUntil: (promise: Promise<unknown>) => void,
+  options: ResolveOptions = {},
 ): Promise<Caller> {
   const now = new Date();
   const nowIso = now.toISOString();
@@ -287,6 +297,7 @@ export async function resolveCaller(
   };
   if (bearer !== undefined) {
     if (isToken('access', bearer)) {
+      if (options.ignoreMemberSession === true) return { ...base, credential: { kind: 'none' } };
       return { ...base, credential: await sessionCredential(env.DB, config, bearer, 'bearer', nowIso, waitUntil) };
     }
     if (isToken('secretKey', bearer)) {
@@ -310,7 +321,7 @@ export async function resolveCaller(
   }
 
   // The web build's cookie: only from a member web origin, and with the CSRF header on anything that changes state.
-  const cookieToken = readCookie(request, SESSION_COOKIE);
+  const cookieToken = options.ignoreMemberSession === true ? undefined : readCookie(request, SESSION_COOKIE);
   if (
     cookieToken !== undefined &&
     origin !== undefined &&

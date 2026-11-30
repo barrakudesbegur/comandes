@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cents, type EventId, type OrderId, type PaymentId, type RefundId } from '@comandes/domain';
 
 import { app } from '../src/app.ts';
+import { config } from '../src/env.ts';
 import { setPaymentsGatewayForTests } from '../src/features/payments/gateway.ts';
 import { encodeForm, STRIPE_API_VERSION, StripeClient } from '../src/integrations/stripe/client.ts';
-import { paymentsWith } from '../src/integrations/stripe/payments.ts';
+import { paymentsWith, stripeBlock } from '../src/integrations/stripe/payments.ts';
 import { stripeSignature, verifyStripeSignature } from '../src/integrations/stripe/signature.ts';
 import { parseVenueAddress } from '../src/integrations/stripe/terminal.ts';
 import { eventIdOf, person } from './event-fixtures.ts';
@@ -24,6 +25,9 @@ import { cardPresentCharge, paymentIntent, refund, stripeEvent, terminalAppInten
 
 const WEBHOOK_SECRET = 'whsec_test_3f1b2c4d5e6f708192a3b4c5d6e7f809';
 
+/** A Payment Method Configuration id for the tests (vitest.config.ts › bindings). */
+const PMC = 'pmc_TestSandbox1';
+
 /** The test env with Stripe on (the shared one has it `disabled`). */
 const stripeEnv = {
   ...env,
@@ -31,6 +35,9 @@ const stripeEnv = {
   STRIPE_PUBLISHABLE_KEY: 'pk_test_comandes',
   STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
 };
+
+/** Stripe on, but without a Payment Method Configuration. */
+const noConfigurationEnv = { ...stripeEnv, STRIPE_PAYMENT_METHOD_CONFIGURATION: '' as const };
 
 interface Captured {
   readonly url: string;
@@ -131,7 +138,7 @@ describe('the Stripe client', () => {
 
   it('creates the online PaymentIntent in the deferred-intent shape, with comandes’ metadata and the key', async () => {
     const captured = stubStripe(() => Response.json(paymentIntent({ status: 'requires_payment_method' })));
-    const payments = paymentsWith(new StripeClient('rk_test_comandes'));
+    const payments = paymentsWith(new StripeClient('rk_test_comandes'), { paymentMethodConfiguration: PMC });
     const result = await payments.createOnlineIntent({
       ...ids(),
       amountCents: cents(1250),
@@ -156,6 +163,7 @@ describe('the Stripe client', () => {
       currency: 'eur',
       description: 'Comanda 12 · Quina Musical 2026',
       'automatic_payment_methods[enabled]': 'true',
+      payment_method_configuration: PMC,
       capture_method: 'automatic_async',
       'metadata[comandes_event_id]': EVENT_ID,
       'metadata[comandes_order_id]': ORDER_ID,
@@ -169,7 +177,7 @@ describe('the Stripe client', () => {
     const captured = stubStripe(() =>
       Response.json(paymentIntent({ status: 'requires_payment_method', payment_method_types: ['card_present'] })),
     );
-    await paymentsWith(new StripeClient('rk_test_comandes')).createTerminalIntent({
+    await paymentsWith(new StripeClient('rk_test_comandes'), { paymentMethodConfiguration: PMC }).createTerminalIntent({
       ...ids(),
       amountCents: cents(1250),
       description: 'Comanda 12',
@@ -179,6 +187,21 @@ describe('the Stripe client', () => {
     expect(params['payment_method_types[0]']).toBe('card_present');
     expect(params['capture_method']).toBe('automatic');
     expect(params).not.toHaveProperty('automatic_payment_methods[enabled]');
+    // The configuration is for the customer's own phone; card_present intents never take it.
+    expect(params).not.toHaveProperty('payment_method_configuration');
+  });
+
+  it('refuses online intents without a Payment Method Configuration, before calling Stripe', async () => {
+    const captured = stubStripe(() => Response.json(paymentIntent({ status: 'requires_payment_method' })));
+    const payments = paymentsWith(new StripeClient('rk_test_comandes'));
+    const input = { ...ids(), amountCents: cents(1250), description: 'x', idempotencyKey: 'key-no-pmc' };
+    await expect(payments.createOnlineIntent(input)).rejects.toMatchObject({
+      code: 'featureDisabled',
+      data: { feature: 'onlinePayments' },
+    });
+    expect(captured).toHaveLength(0);
+    // Tap to Pay doesn't need it.
+    await expect(payments.createTerminalIntent(input)).resolves.toMatchObject({ id: 'pi_3SdFhK2eZvKYlo2C0aBcDeFg' });
   });
 
   it('answers paymentFailed for a declined card, and retries a 500 once with the same key', async () => {
@@ -188,7 +211,7 @@ describe('the Stripe client', () => {
         { status: 402 },
       ),
     );
-    const payments = paymentsWith(new StripeClient('rk_test_comandes'));
+    const payments = paymentsWith(new StripeClient('rk_test_comandes'), { paymentMethodConfiguration: PMC });
     const input = { ...ids(), amountCents: cents(1250), description: 'x', idempotencyKey: 'key-2' };
     await expect(payments.createOnlineIntent(input)).rejects.toMatchObject({
       code: 'paymentFailed',
@@ -247,6 +270,43 @@ describe('the Stripe client', () => {
       'metadata[comandes_refund_id]': REFUND_ID,
       'metadata[comandes_reason]': 'overpaid',
     });
+  });
+});
+
+describe('the event’s stripe block', () => {
+  it('hands out the keys and the Payment Method Configuration', async () => {
+    expect(PMC).toMatch(/^pmc_[A-Za-z0-9]+$/u);
+    const stripe = {
+      publishableKey: 'pk_test_comandes',
+      livemode: false,
+      captureMethod: 'automatic_async',
+      paymentMethodConfiguration: PMC,
+    };
+    expect(stripeBlock(config(stripeEnv))).toEqual({ stripe });
+    const owner = await person({ admin: true });
+    const event = await createEvent(owner, 'Amb targeta');
+    const listed = await callApp('/events', { headers: owner.auth });
+    expectStatus(listed, 200);
+    const items = field(listed.body, 'items');
+    expect(Array.isArray(items) ? items.find((item) => field(item, 'id') === event.id) : undefined).toMatchObject({
+      stripe,
+    });
+  });
+
+  it('is left out without a Payment Method Configuration, so card payments are off (Tap to Pay isn’t)', async () => {
+    const cfg = config(noConfigurationEnv);
+    expect(cfg.stripe).toBeDefined();
+    expect(cfg.stripe).not.toHaveProperty('paymentMethodConfiguration');
+    expect(stripeBlock(cfg)).toEqual({});
+    expect(stripeBlock(config(env))).toEqual({});
+    const owner = await person({ admin: true });
+    const event = await createEvent(owner, 'Sense configuració');
+    const listed = await callApp('/events', { headers: owner.auth }, noConfigurationEnv);
+    expectStatus(listed, 200);
+    const items = field(listed.body, 'items');
+    const item: unknown = Array.isArray(items) ? items.find((entry) => field(entry, 'id') === event.id) : undefined;
+    expect(item).toBeDefined();
+    expect(item).not.toHaveProperty('stripe');
   });
 });
 

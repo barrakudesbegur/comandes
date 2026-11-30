@@ -71,7 +71,7 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 
 **For Stripe's deferred-intent flow,** the PaymentIntent has a fixed shape that clients rely on:
 - the order's amount, in EUR;
-- automatic payment methods and automatic capture;
+- automatic payment methods narrowed by a Payment Method Configuration (card, Apple Pay and Google Pay only; `PublicEvent.stripe.paymentMethodConfiguration`, which Elements must use too), and automatic capture;
 - no `setup_future_usage`.
 
 With that, a client can mount the Express Checkout Element in `payment` mode with the amount it shows. It places the order inside the element's `confirm` event, then calls `confirmPayment` with the returned `clientSecret`. If the order is refused at that point (`priceChanged` or `soldOut`), the client cancels the payment sheet and shows the new state.
