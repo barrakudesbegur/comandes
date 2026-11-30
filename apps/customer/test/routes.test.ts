@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { matchRoute } from '../src/lib/routes.ts';
+import { matchRoute, paths, SITE_PAGES } from '../src/lib/routes.ts';
 
 describe('the URLs', () => {
   it('reads every page of an event', () => {
@@ -18,6 +18,17 @@ describe('the URLs', () => {
     });
     const token = `ptk_${'a'.repeat(32)}`;
     expect(matchRoute(`/quina-2026/pagar/${token}`)).toEqual({ name: 'pay', slug: 'quina-2026', payToken: token });
+  });
+
+  it('reads the legal pages that belong to no event', () => {
+    expect(matchRoute('/privadesa')).toEqual({ name: 'site', page: 'privadesa' });
+    expect(matchRoute('/avis-legal')).toEqual({ name: 'site', page: 'avis-legal' });
+    expect(matchRoute('/galetes/')).toEqual({ name: 'site', page: 'galetes' });
+    for (const page of SITE_PAGES) expect(matchRoute(paths.site(page))).toEqual({ name: 'site', page });
+    // An event's own legal pages are still the event's.
+    expect(matchRoute('/quina-2026/galetes')).toEqual({ name: 'legal', slug: 'quina-2026', page: 'galetes' });
+    expect(matchRoute('/quina-2026/avis-legal')).toEqual({ name: 'notFound' });
+    expect(matchRoute('/qui-ven')).toEqual({ name: 'home', slug: 'qui-ven' });
   });
 
   it("refuses what isn't one", () => {

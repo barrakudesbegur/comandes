@@ -451,6 +451,66 @@ textarea.field {
   color: var(--warn-text);
 }
 
+/* Legal pages: the event's (/quina-2026/privadesa) and the app-wide ones (/privadesa) share their texts. */
+.legal-text {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 18px 20px;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.legal-text p,
+.legal-text ul {
+  margin: 0;
+}
+
+.legal-text ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 20px;
+}
+
+.legal-text .h:not(:first-child) {
+  margin-top: 8px;
+}
+
+.legal-text code {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.legal-text .note {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-tile);
+  background: var(--info-bg);
+  color: var(--info-text);
+  font-weight: 700;
+}
+
+.legal-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.8125rem;
+}
+
+.legal-nav a {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  padding: 0 8px;
+}
+
+.legal-nav a[aria-current='page'] {
+  color: var(--text);
+  text-decoration: none;
+}
+
 /* Page layout */
 .page {
   position: relative;

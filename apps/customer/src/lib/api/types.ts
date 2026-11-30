@@ -24,3 +24,5 @@ export type CustomerStreamEvent = z.output<typeof C.CustomerStreamEvent>;
 export type PublicStreamEvent = z.output<typeof C.PublicStreamEvent>;
 export type ReadyBoard = z.output<typeof C.ReadyBoard>;
 export type Seller = PublicEvent['seller'];
+/** Who's responsible: the same as every event's `seller`. */
+export type Organization = z.output<typeof C.Organization>;

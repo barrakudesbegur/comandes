@@ -20,6 +20,11 @@
     <Sticker src={PLACEHOLDER_ILLUSTRATION} size={140} eager />
     <h1>comandes</h1>
     <p class="lead">Escaneja el QR de la teva taula per veure el menú i demanar des del mòbil.</p>
+    <nav class="legal-nav" aria-label="Informació legal">
+      <a href={paths.site('privadesa')}>Privadesa</a>
+      <a href={paths.site('avis-legal')}>Avís legal</a>
+      <a href={paths.site('galetes')}>Galetes</a>
+    </nav>
   </main>
 {/if}
 

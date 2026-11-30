@@ -4,6 +4,7 @@ import {
   OnlinePayment,
   Order,
   OrderCreated,
+  Organization,
   page,
   PayLink,
   PublicEvent,
@@ -34,6 +35,7 @@ const OrderPage = page(Order);
 const enc = encodeURIComponent;
 
 export const api = {
+  organization: () => request(Organization, '/organization'),
   eventBySlug: (slug: string) => request(PublicEvent, `/events/by-slug/${enc(slug)}`),
   menu: (eventId: string) => request(Menu, `/events/${enc(eventId)}/menu`),
   tables: (eventId: string) => request(Tables, `/events/${enc(eventId)}/tables`),

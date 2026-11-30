@@ -8,6 +8,13 @@ import { isTableId, isToken, type PayToken, type TableId } from '@comandes/domai
 export const LEGAL_PAGES = ['qui-ven', 'privadesa', 'galetes'] as const;
 export type LegalPage = (typeof LEGAL_PAGES)[number];
 
+/**
+ * The legal pages that belong to no event (`/privadesa`): the privacy policy the app stores link to, for members and
+ * customers alike. They take these three names from the event slugs, so an event can't be called `privadesa`.
+ */
+export const SITE_PAGES = ['privadesa', 'avis-legal', 'galetes'] as const;
+export type SitePage = (typeof SITE_PAGES)[number];
+
 export type Route =
   | { readonly name: 'root' }
   | { readonly name: 'table'; readonly slug: string; readonly tableId: TableId }
@@ -18,12 +25,17 @@ export type Route =
   | { readonly name: 'pay'; readonly slug: string; readonly payToken: PayToken }
   | { readonly name: 'board'; readonly slug: string }
   | { readonly name: 'legal'; readonly slug: string; readonly page: LegalPage }
+  | { readonly name: 'site'; readonly page: SitePage }
   | { readonly name: 'notFound' };
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
 function isLegalPage(value: string): value is LegalPage {
   return (LEGAL_PAGES as readonly string[]).includes(value);
+}
+
+function isSitePage(value: string): value is SitePage {
+  return (SITE_PAGES as readonly string[]).includes(value);
 }
 
 export function matchRoute(pathname: string): Route {
@@ -39,6 +51,7 @@ export function matchRoute(pathname: string): Route {
     });
   const [slug, section, arg, ...rest] = parts;
   if (slug === undefined) return { name: 'root' };
+  if (section === undefined && isSitePage(slug)) return { name: 'site', page: slug };
   if (!SLUG.test(slug) || rest.length > 0) return { name: 'notFound' };
   if (section === undefined) return { name: 'home', slug };
   if (arg === undefined) {
@@ -64,4 +77,5 @@ export const paths = {
   order: (slug: string, orderId: string) => `/${slug}/comanda/${orderId}`,
   board: (slug: string) => `/${slug}/llestes`,
   legal: (slug: string, page: LegalPage) => `/${slug}/${page}`,
+  site: (page: SitePage) => `/${page}`,
 };

@@ -8,6 +8,7 @@ import {
   Order,
   OrderCreated,
   OrderCreateInput,
+  Organization,
   PayLink,
   PROBLEMS,
   PublicEvent,
@@ -99,6 +100,11 @@ function sseResponse(
 export function handlers(server: MockServer) {
   const event = () => server.state.event;
   return [
+    http.get(`${BASE}/organization`, async () => {
+      await network();
+      const { seller } = event();
+      return seller === undefined ? problem({ code: 'notFound' }) : checked(Organization, seller);
+    }),
     http.get(`${BASE}/events/by-slug/:slug`, async ({ params }) => {
       await network();
       return params['slug'] === EVENT_SLUG ? checked(PublicEvent, event()) : problem({ code: 'notFound' });

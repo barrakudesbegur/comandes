@@ -16,6 +16,7 @@
   import NotFound from './routes/NotFound.svelte';
   import OrderPage from './routes/OrderPage.svelte';
   import Root from './routes/Root.svelte';
+  import SitePage from './routes/SitePage.svelte';
 
   const route = $derived(router.route);
   const slug = $derived('slug' in route ? route.slug : undefined);
@@ -56,6 +57,8 @@
           return 'Llestes per recollir';
         case 'legal':
           return { 'qui-ven': 'Qui ven', privadesa: 'Privadesa', galetes: 'Galetes' }[route.page];
+        case 'site':
+          return { privadesa: 'Privadesa', 'avis-legal': 'Avís legal', galetes: 'Galetes' }[route.page];
         case 'notFound':
           return 'No existeix';
         default:
@@ -96,6 +99,8 @@
 
 {#if route.name === 'root'}
   <Root />
+{:else if route.name === 'site'}
+  <SitePage page={route.page} />
 {:else if route.name === 'notFound'}
   <NotFound />
 {:else if route.name === 'board'}
