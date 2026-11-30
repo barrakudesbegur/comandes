@@ -161,7 +161,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         image: `${ART}/splash.png`,
         // The sticker sits inside the circle Android 12+ keeps (192 dp of a 288 dp splash icon).
         imageWidth: 180,
-        dark: { backgroundColor: DARK_GROUND, image: `${ART}/splash.png` },
+        // The same sticker on the dark ground: without its own `image`, Android takes the light drawables instead of
+        // shipping a second, identical set (drawable-night-*), and iOS uses the one image for both appearances.
+        dark: { backgroundColor: DARK_GROUND },
       },
     ],
     'expo-updates',
@@ -180,8 +182,32 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-build-properties',
       {
-        // Stripe Terminal's Android SDK needs 26.
-        android: { minSdkVersion: 26 },
+        android: {
+          // Stripe Terminal's Android SDK needs 26.
+          minSdkVersion: 26,
+          // 64-bit ARM only. Every phone the app supports is arm64 (Tap to Pay needs it), and so are the emulators
+          // on Apple silicon, so the dev client needs nothing else. The default adds armeabi-v7a, x86 and x86_64:
+          // three more copies of every native library, half of the old 156 MB APK. One list for every variant,
+          // because the fingerprint hashes it and `eas update` never sees APP_VARIANT (docs/ops/mobile.md).
+          buildArchs: ['arm64-v8a'],
+          // R8 (SDK 58's default, stated here so it can't silently go away) and resource shrinking. Stripe Terminal's
+          // AARs, Reanimated, Worklets and expo-modules ship their own keep rules; Nitro and MMKV mark theirs with
+          // @DoNotStrip and @Keep, which React Native's rules honour; JS assets are kept by the bundler's
+          // res/raw/keep.xml. Tap to Pay reads its layouts from code R8 can't see, kept by Stripe's
+          // `-keep class com.stripe.cots.R$* { <fields>; }`; R8 9.4 (AGP 9.4) stops that keeping the resources
+          // (stripe/stripe-terminal-android#760): check `layout/activity_contactless_payment` is still in the APK
+          // (aapt2 dump resources) before moving to AGP 9.4, or set android.r8.optimizedResourceShrinking=false.
+          enableMinifyInReleaseBuilds: true,
+          enableShrinkResourcesInReleaseBuilds: true,
+          // `-dontrepackage`: since AGP 9.1, R8 moves classes into the default package. Tap to Pay's rules keep only
+          // some links of Kotlin's package-private multifile chains (CollectionsKt__*), so R8 moved the others away
+          // from their superclass and the app crashed at launch with IllegalAccessError (it did, before this).
+          extraProguardRules: '-dontrepackage',
+          // React Native's <Image> decodes no GIF or WebP here (expo-image draws every picture, with its own
+          // decoders), so Fresco's GIF and WebP libraries stay out.
+          gifEnabled: false,
+          webpEnabled: false,
+        },
       },
     ],
     ...(tapToPay
