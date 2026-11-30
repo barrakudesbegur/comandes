@@ -183,3 +183,53 @@ _Avoid_: Example PWA, ordering site
 **Quina player app**:
 quina-musical's web app for players, which orders through the comandes API.
 _Avoid_: Quina app, player PWA
+
+## On screen, in Catalan
+
+The terms above are English, for code and docs. The apps speak Catalan, and each term has one word on screen. _Avoid_ lists are about English docs and code, so the Catalan words below ("responsable", "client", "caixa", "datàfon", "invitació") are the right ones on screen.
+
+| Term | On screen | Note |
+|---|---|---|
+| Event | esdeveniment | Never "festa". Its states: "En preparació", "Obert", "Tancat". |
+| Member | membre | |
+| External member | membre extern | Never "convidat". |
+| Everyday work | — | Not named on screen. |
+| Role | — | Shown as the role itself ("responsable", "admin"). |
+| Manager | **responsable** | On the _Avoid_ list: needs the UI note. |
+| Admin | admin (the screen: "Administració") | |
+| Customer | **client** | On the _Avoid_ list: needs the UI note. Never "ell". |
+| Catalog | catàleg | |
+| Product | producte | Also the member UI's word for a menu entry. |
+| Variant | variant (the pick asks "Quin?") | |
+| Option group | opcions (the pick asks, for example, "Amb què?") | |
+| Illustration | dibuix | |
+| Station | estació (the bar: "barra") | |
+| Token | fitxa | Already noted. |
+| Menu | menú | |
+| Menu entry | producte | Not "entrada", which reads as an admission ticket. |
+| Station ticket | comanda | Proposed new entry (`docs/spec/domain.md:145`). Never "tiquet"; a receipt is "rebut". |
+| Order | comanda | Already noted. |
+| Order number | "Comanda 46"; "número" only as a label | |
+| Handover | lliurament | |
+| Pickup | Recollida (member) · "Recollir a la barra" (customer) | |
+| Delivery | A taula / Per portar (member) · "Portar-m'ho" (customer) | |
+| On the spot | Ara (the chip) · "Venda al moment" (the order) | |
+| Payment | pagament; members "cobren", customers "paguen" | |
+| Give-away | **invitació** / invitar (its reason: "Cortesia") | On the _Avoid_ list ("invitation"): needs the UI note. For people, "Convidar" and "Accés" would keep "invitació" to one meaning; today people invitations still say "Invitació". |
+| Custom amount | import lliure | |
+| Refund | retorn (the order: "Retornada") | Never "devolució". |
+| Cash box | **caixa** | On the _Avoid_ list: needs the UI note. |
+| Venue map | mapa (del recinte) | |
+| Table | taula | |
+| Landmark | punt de referència | |
+| Area | zona | |
+| Assigned tables | taules assignades ("Les teves taules: 10, 11 i 12") | |
+| Shared device | tauleta compartida | |
+| Acting member | "Qui fa servir la tauleta?" | Not a noun on screen. |
+| Personal device | el teu mòbil | |
+| External card terminal | **datàfon** | On the _Avoid_ list: needs the UI note. Never "TPV". |
+| Member app | comandes | The app's name. |
+| Bar view | Barra | |
+| Ready board | — | Not named on screen. Its heading: "Llestes per recollir". |
+| Customer app | — | Not named on screen. |
+| Quina player app | — | Not named in comandes. |
