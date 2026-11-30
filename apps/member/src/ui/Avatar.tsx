@@ -24,7 +24,9 @@ export function avatarPair(seed: string): readonly [keyof Colors, keyof Colors] 
   // FNV-1a: spreads similar ids (mem_01…a, mem_01…b) across the eight pairs.
   let hash = 0x811c9dc5;
   for (const char of seed) hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0;
-  return pairs[hash % pairs.length] ?? ['surface2', 'text'];
+  // FNV-1a's low bits depend only on the characters' low bits, so ids that differ in a pair of digits can share
+  // them; the pick comes from the well-mixed high bits instead.
+  return pairs[(hash >>> 16) % pairs.length] ?? ['surface2', 'text'];
 }
 
 /** `Laia` → `L`; `Pau Ferrer` → `PF`; an emoji or anything else → its first character. */

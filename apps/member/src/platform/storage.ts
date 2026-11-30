@@ -47,4 +47,10 @@ export const storageKeys = {
   liveSeq: (eventId: string) => `live.seq.${eventId}`,
   pinSkipped: (memberId: string) => `pin.skipped.${memberId}`,
   lastEvent: 'events.last',
+  /** Jo › Avisos: whether this device wants member pushes (on unless turned off). */
+  pushEnabled: 'push.enabled',
+  /** The bar view: the acting member on a shared device, the station on a personal tablet, the struck lines. */
+  barActing: (eventId: string) => `bar.acting.${eventId}`,
+  barStation: (eventId: string) => `bar.station.${eventId}`,
+  barStruck: (eventId: string, stationId: string) => `bar.struck.${eventId}.${stationId}`,
 } as const;

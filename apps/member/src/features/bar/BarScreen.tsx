@@ -1,12 +1,43 @@
 import type { ReactNode } from 'react';
+import { ActivityIndicator, View } from 'react-native';
 
-import { Placeholder } from '@/shell/Placeholder';
-import { t } from '@/strings';
+import { useMe } from '@/auth/session';
+import { useCurrentEvent, useEventId } from '@/shell/event-context';
+import { useTheme } from '@/theme';
+
+import { BarView } from './BarView.tsx';
+import { BarDeviceProvider } from './device.tsx';
+import { useChosenStation } from './stores.ts';
 
 /**
- * The bar view (screens.md › Bar view): the station's masonry queue (`MasonryList`), the sidebar, «Venda», the acting
- * member and the PIN pad. W8 builds it; the route is src/app/(app)/[eventId]/bar.tsx.
+ * The bar view's route (src/app/(app)/[eventId]/bar.tsx). It works out where it runs from `GET /me`: a shared device
+ * knows its station from its session; a personal tablet (a member who opened it from «Més») picks one, once.
  */
 export function BarScreen(): ReactNode {
-  return <Placeholder title={t.titles.bar} owner="W8" />;
+  const eventId = useEventId();
+  const { me } = useMe();
+  const current = useCurrentEvent();
+  const chosen = useChosenStation(eventId);
+  const theme = useTheme();
+  if (me === undefined) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.bg }}>
+        <ActivityIndicator color={theme.colors.primary} />
+      </View>
+    );
+  }
+  const shared = me.device.kind === 'shared';
+  return (
+    <BarDeviceProvider
+      value={{
+        eventId,
+        shared,
+        stationId: shared ? me.device.stationId : chosen,
+        member: { id: me.member.id, shortName: me.member.shortName },
+        manager: current.manager,
+      }}
+    >
+      <BarView />
+    </BarDeviceProvider>
+  );
 }

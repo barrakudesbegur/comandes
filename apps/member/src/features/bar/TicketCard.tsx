@@ -1,0 +1,280 @@
+import type { ReactNode } from 'react';
+import { Pressable, View } from 'react-native';
+
+import type { StationId } from '@comandes/domain';
+import { boxShadow } from '@comandes/theme';
+
+import { haptics } from '@/platform/haptics';
+import { fontFamily, useTheme } from '@/theme';
+import { Button, Divider, Glyph, Pill, Sticker, Text, type GlyphName, type PillTone } from '@/ui';
+
+import { useNow } from './clock.ts';
+import { ageLevel, ageMinutes, isNewTicket, type AgeLevel, type Handover, type StationTicket } from './model.ts';
+import { allStruck } from './strikes.ts';
+import { tb } from './strings.ts';
+
+/**
+ * One station ticket (BarView › `.tk`): the big number, its age, the handover and the customer, the lines to tap
+ * through, paid or not, and «Llest». Built to be read from a step away: a 52 px number, 17 px lines, a 60 px button.
+ */
+export interface TicketCardProps {
+  readonly ticket: StationTicket;
+  readonly struck: ReadonlySet<string>;
+  readonly stationName: (stationId: StationId) => string;
+  readonly memberName: (memberId: string) => string | undefined;
+  readonly onToggleLine: (lineKey: string) => void;
+  readonly onReady: (ticket: StationTicket) => void;
+}
+
+export function handoverPill(
+  handover: Handover,
+  waitingFor: string | undefined,
+): { readonly label: string; readonly tone: PillTone; readonly glyph: GlyphName } {
+  switch (handover.kind) {
+    case 'pickup':
+      return { label: tb.ticket.pickup, tone: 'pickup', glyph: 'pickup' };
+    case 'delivery':
+      return handover.destination.kind === 'table'
+        ? { label: tb.ticket.table(handover.destination.tableLabel), tone: 'table', glyph: 'table' }
+        : { label: handover.destination.place, tone: 'place', glyph: 'pin' };
+    case 'onTheSpot':
+      return {
+        label: waitingFor === undefined ? tb.ticket.onTheSpot : tb.ticket.waitingFor(waitingFor),
+        tone: 'now',
+        glyph: 'onTheSpot',
+      };
+  }
+}
+
+export function ticketLabel(number: number | undefined): string {
+  return number === undefined ? tb.ticket.spotLabel : tb.ticket.orderLabel(number);
+}
+
+export function TicketCard({
+  ticket,
+  struck,
+  stationName,
+  memberName,
+  onToggleLine,
+  onReady,
+}: TicketCardProps): ReactNode {
+  const theme = useTheme();
+  const { colors } = theme;
+  const now = useNow();
+  const minutes = ageMinutes(ticket.placedAt, now);
+  const fresh = isNewTicket(ticket.placedAt, now);
+  const done = allStruck(
+    struck,
+    ticket.lines.map((line) => line.key),
+  );
+  const waitingFor = ticket.placedBy === undefined ? undefined : memberName(ticket.placedBy);
+  const kind = handoverPill(ticket.handover, waitingFor);
+  const label = ticketLabel(ticket.number);
+  const ring = done ? `0px 0px 0px 3px ${colors.okStrong}, ` : '';
+  return (
+    <View
+      accessibilityLabel={tb.ticket.aria(label, kind.label, minutes)}
+      style={{
+        gap: 10,
+        paddingTop: 14,
+        paddingHorizontal: 16,
+        paddingBottom: 16,
+        borderRadius: theme.radii.card,
+        backgroundColor: colors.surface,
+        boxShadow: `${ring}${boxShadow(theme.shadows.card)}`,
+        ...(fresh ? { outlineColor: colors.primary, outlineWidth: 3, outlineStyle: 'solid', outlineOffset: 3 } : {}),
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
+          <Text
+            variant="number"
+            size={ticket.number === undefined ? 40 : 52}
+            style={{ fontFamily: fontFamily('display', 800), lineHeight: ticket.number === undefined ? 44 : 50 }}
+            accessibilityRole="header"
+            numberOfLines={1}
+          >
+            {ticket.number === undefined ? tb.ticket.onTheSpot : String(ticket.number)}
+          </Text>
+          {fresh ? <NewTag /> : null}
+        </View>
+        <AgePill minutes={minutes} level={ageLevel(minutes)} />
+      </View>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <Pill label={kind.label} tone={kind.tone} glyph={kind.glyph} size="md" style={{ maxWidth: '100%' }} />
+        {ticket.customerName === undefined ? null : (
+          <Text variant="lead" size={16} numberOfLines={1} style={{ flexShrink: 1 }}>
+            {ticket.customerName}
+          </Text>
+        )}
+      </View>
+
+      <View>
+        <Divider />
+        {ticket.lines.map((line) => {
+          const isStruck = struck.has(line.key);
+          return (
+            <View key={line.key}>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: isStruck }}
+                accessibilityLabel={tb.ticket.lineAria(line.quantity, line.name, isStruck)}
+                accessibilityHint={tb.ticket.lineHint}
+                onPress={() => {
+                  haptics.selection();
+                  onToggleLine(line.key);
+                }}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  minHeight: 52,
+                  paddingVertical: 8,
+                  paddingHorizontal: 4,
+                  borderRadius: 12,
+                  backgroundColor: pressed ? colors.surface2 : 'transparent',
+                })}
+              >
+                <View style={{ width: 36, height: 36 }}>
+                  <Sticker source={line.illustration} size={36} dimmed={isStruck} />
+                  {isStruck ? (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        right: -5,
+                        bottom: -5,
+                        width: 22,
+                        height: 22,
+                        borderRadius: 11,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: colors.okStrong,
+                        borderWidth: 2,
+                        borderColor: colors.surface,
+                      }}
+                    >
+                      <Glyph name="check" color={colors.onOkStrong} size={13} />
+                    </View>
+                  ) : null}
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 3, paddingTop: 4, alignItems: 'flex-start' }}>
+                  <Text
+                    variant="lead"
+                    size={17}
+                    strike={isStruck}
+                    color={isStruck ? colors.text3 : colors.text}
+                    style={{ lineHeight: 22 }}
+                  >
+                    <Text variant="amount" size={20} color={isStruck ? colors.text3 : colors.text} strike={isStruck}>
+                      {String(line.quantity)}
+                    </Text>
+                    <Text variant="bodyStrong" size={16} color={isStruck ? colors.text3 : colors.text}>
+                      {'× '}
+                    </Text>
+                    {line.name}
+                  </Text>
+                  {line.options.length === 0 ? null : (
+                    <Text variant="body" size={14} tone={isStruck ? 'tertiary' : 'secondary'} strike={isStruck}>
+                      {tb.ticket.with(line.options)}
+                    </Text>
+                  )}
+                  {line.note === undefined ? null : <Pill label={tb.ticket.note(line.note)} tone="warn" size="md" />}
+                </View>
+              </Pressable>
+              <Divider />
+            </View>
+          );
+        })}
+      </View>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+        <PaymentTag ticket={ticket} />
+        {ticket.otherStations.length === 0 ? null : (
+          <Pill
+            label={tb.ticket.alsoAt(ticket.otherStations.map((id) => stationName(id)).join(', '))}
+            tone="neutral"
+            size="md"
+          />
+        )}
+      </View>
+
+      <Button
+        label={tb.ticket.ready}
+        variant="ok"
+        size="lg"
+        icon="check"
+        haptic={false}
+        accessibilityLabel={tb.ticket.readyAria(label)}
+        onPress={() => {
+          haptics.success();
+          onReady(ticket);
+        }}
+      />
+    </View>
+  );
+}
+
+function PaymentTag({ ticket }: { readonly ticket: StationTicket }): ReactNode {
+  switch (ticket.paymentState) {
+    case 'paid':
+      return <Pill label={tb.ticket.paid} tone="ok" glyph="check" size="md" />;
+    case 'nothingDue':
+      return <Pill label={tb.ticket.nothingDue} tone="ok" glyph="gift" size="md" />;
+    case 'unpaid':
+      return <Pill label={tb.ticket.unpaid(ticket.owedCents)} tone="bad" glyph="cash" size="md" />;
+    case 'partlyPaid':
+      return <Pill label={tb.ticket.partlyPaid(ticket.owedCents)} tone="bad" glyph="cash" size="md" />;
+  }
+}
+
+function NewTag(): ReactNode {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        paddingHorizontal: 11,
+        paddingVertical: 4,
+        borderRadius: 999,
+        backgroundColor: theme.colors.primary,
+        boxShadow: boxShadow(theme.shadows.small),
+        transform: [{ rotate: '-4deg' }],
+      }}
+    >
+      <Text variant="label" size={13} color={theme.colors.onPrimary}>
+        {tb.ticket.newTag}
+      </Text>
+    </View>
+  );
+}
+
+/** The age timer (`.age`): green, then amber from 5 minutes, then red after 10. */
+export function AgePill({ minutes, level }: { readonly minutes: number; readonly level: AgeLevel }): ReactNode {
+  const theme = useTheme();
+  const { colors } = theme;
+  const palette = {
+    ok: { background: colors.ageOk, foreground: colors.okText },
+    // The amber stays light in both themes, so its ink is the dark one in both (BarView › --on-age-warn).
+    warn: { background: colors.ageWarn, foreground: theme.name === 'dark' ? colors.bg : colors.text },
+    late: { background: colors.ageLate, foreground: colors.onAgeLate },
+  }[level];
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingVertical: 6,
+        paddingLeft: 10,
+        paddingRight: 12,
+        borderRadius: 999,
+        backgroundColor: palette.background,
+      }}
+    >
+      <Glyph name={level === 'late' ? 'warning' : 'clock'} color={palette.foreground} size={16} />
+      <Text variant="bodyStrong" size={16} color={palette.foreground} style={{ fontVariant: ['tabular-nums'] }}>
+        {tb.ticket.age(minutes)}
+      </Text>
+    </View>
+  );
+}

@@ -1,0 +1,229 @@
+/**
+ * The bar view's texts, in Catalan: short, for a glance across a noisy tent (CLAUDE.md › UI). Words follow
+ * GLOSSARY.md: «membre», «responsable», «estació», «tauleta compartida». Shared words (Desfer, Tancar, the
+ * connection pill) come from `t` in src/strings.ts.
+ */
+import { formatEur, type Cents } from '@comandes/domain';
+
+import { withArticle } from '@/strings';
+
+function plural(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}
+
+const count = (n: number): string => String(n);
+
+export const tb = {
+  title: 'Barra',
+
+  header: {
+    acting: (name: string) => `Ara: ${name}`,
+    actingAria: (name: string) => `Ara: ${name}. Canviar qui fa servir la tauleta`,
+    nobody: 'Ningú triat',
+    nobodyAria: 'Ningú triat. Tria qui fa servir la tauleta',
+    sale: 'Venda',
+    saleAria: 'Venda al taulell',
+    setUp: 'Fer-la compartida',
+    station: 'Estació',
+  },
+
+  ordering: {
+    label: 'Comandes de clients',
+    open: 'obertes',
+    paused: 'pausades',
+    aria: (paused: boolean) => `Comandes de clients: ${paused ? 'pausades' : 'obertes'}. Només responsables, amb PIN.`,
+    pauseTitle: 'Pausar les comandes de clients',
+    resumeTitle: 'Obrir les comandes de clients',
+    pauseDetail: 'Les comandes dels membres continuen entrant.',
+    resumeDetail: 'Els clients podran tornar a demanar des del mòbil.',
+    pausedToast: 'Comandes de clients pausades',
+    resumedToast: 'Comandes de clients obertes',
+    managersOnly: 'Només responsables',
+  },
+
+  connection: {
+    online: 'Connectat',
+    reconnecting: 'Reconnectant…',
+    offline: 'Sense connexió',
+    reconnectingDetail: 'La cua pot anar una mica endarrerida. Segueix treballant.',
+    offlineDetail: 'Segueix treballant: ho enviarem quan torni la connexió.',
+    pending: (n: number) => `${count(n)} ${plural(n, 'canvi per enviar', 'canvis per enviar')}`,
+    retry: 'Reconnectar',
+  },
+
+  queue: {
+    title: 'Per fer',
+    count: (n: number) => `${count(n)} ${plural(n, 'tiquet', 'tiquets')}`,
+    oldestFirst: 'les més antigues primer',
+    emptyTitle: 'Tot fet',
+    emptyDetail: 'Les comandes noves sortiran aquí, amb un so.',
+    loading: 'Carregant la cua…',
+    simulate: 'Simular nova comanda',
+    unreadable: (numbers: readonly number[], count: number) =>
+      numbers.length === 0
+        ? `${String(count)} ${count === 1 ? 'comanda que' : 'comandes que'} aquesta versió no sap llegir`
+        : `${numbers.length === 1 ? 'Comanda' : 'Comandes'} ${numbers.join(', ')}: aquesta versió no les sap llegir`,
+    unreadableDetail: "Actualitza l'app per veure-les. Mentrestant, mira-les en un altre aparell.",
+  },
+
+  ticket: {
+    onTheSpot: 'Ara',
+    newTag: 'Nova',
+    age: (minutes: number) => `${count(minutes)} min`,
+    pickup: 'Recollida',
+    table: (label: string) => `Taula ${label}`,
+    waitingFor: (name: string) => `Ho espera ${withArticle(name)}`,
+    paid: 'Pagada',
+    unpaid: (owed: Cents) => `Per cobrar ${formatEur(owed)}`,
+    partlyPaid: (owed: Cents) => `Falta ${formatEur(owed)}`,
+    nothingDue: 'Invitació',
+    alsoAt: (stations: string) => `També a ${stations}`,
+    ready: 'Llest',
+    note: (note: string) => `Nota: ${note}`,
+    with: (options: readonly string[]) => `amb ${options.join(', ')}`,
+    lineAria: (quantity: number, name: string, done: boolean) =>
+      `${count(quantity)} ${name}, ${done ? 'fet' : 'per fer'}`,
+    lineHint: 'Toca per ratllar-la',
+    aria: (label: string, kind: string, minutes: number) =>
+      `${label}, ${kind}, fa ${count(minutes)} ${plural(minutes, 'minut', 'minuts')}`,
+    orderLabel: (n: number) => `Comanda ${count(n)}`,
+    spotLabel: 'Venda al moment',
+    readyAria: (label: string) => `${label}: llest`,
+    readyToast: (n: number | undefined, waitingFor: string | undefined) =>
+      n !== undefined
+        ? `Comanda ${count(n)} llesta`
+        : waitingFor === undefined
+          ? 'Llesta'
+          : `Llesta per a ${withArticle(waitingFor)}`,
+    unreadyToast: (n: number | undefined) => (n === undefined ? 'Torna a la cua' : `La ${count(n)} torna a la cua`),
+  },
+
+  sidebar: {
+    counts: 'Per preparar',
+    units: (n: number) => `${count(n)} ${plural(n, 'unitat', 'unitats')}`,
+    countsEmpty: 'No queda res per preparar.',
+    countAria: (name: string, n: number) => `${name}: ${count(n)}`,
+    shelf: 'Prestatge',
+    shelfCount: (pickups: number, deliveries: number) =>
+      `${count(pickups)} per recollir · ${count(deliveries)} per portar`,
+    shelfEmpty: 'El prestatge és buit.',
+    collect: 'Recollida',
+    collectAria: (n: number | undefined) =>
+      n === undefined ? 'Marcar com a recollida' : `Comanda ${count(n)} recollida`,
+    collectedToast: (n: number | undefined) => (n === undefined ? 'Recollida' : `Comanda ${count(n)} recollida`),
+    pickupTitle: 'Per recollir',
+    readyAgo: (minutes: number) => `Llesta fa ${count(minutes)} min`,
+    waitingMember: 'Esperant algú',
+    taken: (name: string) => `De camí · ${name}`,
+    takenSomeone: 'De camí',
+    waitingStations: (names: string) => `Falta ${names}`,
+    askId: 'DNI',
+  },
+
+  picker: {
+    title: 'Qui fa servir la tauleta?',
+    tapYourName: 'Toca el teu nom.',
+    note: "Les accions quedaran al teu nom. No es verifica: queda marcat a l'historial.",
+    manager: 'Responsable',
+    empty: 'Encara no hi ha ningú per triar.',
+    loading: 'Carregant la gent…',
+    memberAria: (name: string, manager: boolean) => (manager ? `${name}, responsable` : name),
+    confirmed: (name: string) => `Ara: ${name}`,
+    confirmedDetail: 'Tot el que facis en aquesta tauleta quedarà al teu nom fins que algú altre triï el seu.',
+    reviewHint: 'Ho pots revisar al teu mòbil, a Jo › Fet al teu nom.',
+    notMe: 'No sóc jo',
+    goToBar: 'Anar a la barra',
+  },
+
+  approval: {
+    who: 'Qui ho aprova?',
+    whoDetail: 'Ha de ser aquí, al costat, i posar el seu PIN de 4 xifres.',
+    askedBy: (name: string) => `Ho demana ${withArticle(name)}`,
+    pinTitle: (name: string) => `${name}, posa el teu PIN`,
+    change: 'Canviar',
+    wrong: (left: number) =>
+      left === 1 ? 'PIN incorrecte · queda 1 intent' : `PIN incorrecte · queden ${count(left)} intents`,
+    locked: (name: string) => `PIN bloquejat: ${withArticle(name)} ha d'entrar al seu mòbil`,
+    lockedTag: 'PIN bloquejat',
+    noPin: 'Sense PIN',
+    notSet: (name: string) => `${name} encara no té PIN`,
+    pickOther: 'Triar un altre responsable',
+    noManagers: 'Cap responsable té PIN. Que en posi un des del seu mòbil, a Jo.',
+    gateNeeded: "Cal l'aprovació d'un responsable",
+    gateDone: (name: string) => `Aprovat per ${name}`,
+    gateDoneDetail: "Queda a l'historial amb el seu PIN.",
+    approvedBy: (name: string) => `Aprovat per ${name}`,
+    log: "A l'historial",
+    doneBy: (name: string) => `Fet per: ${name} · triat a la tauleta, sense verificar`,
+    doneByVerified: (name: string) => `Fet per: ${name} · amb el seu PIN`,
+    approvedWithPin: (name: string) => `Aprovat per: ${name} · amb PIN`,
+    checking: 'Comprovant…',
+    cancel: 'Ara no',
+  },
+
+  enrol: {
+    newTablet: 'Tauleta nova',
+    title: 'Configurar aquesta tauleta',
+    subtitle: 'Serà una tauleta compartida: qui la faci servir triarà el seu nom amb un toc.',
+    event: 'Esdeveniment',
+    station: 'Estació',
+    stationBox: "Amb la caixa de l'estació",
+    name: 'Nom de la tauleta',
+    defaultName: (station: string) => `Tauleta ${station}`,
+    expires: "Caduca quan es tanqui l'esdeveniment",
+    cash: (station: string) => `L'efectiu que s'hi cobri anirà a la caixa de: ${station}`,
+    revoke: 'Un responsable la pot revocar quan vulgui, des de Més › Gent.',
+    submit: 'Configurar',
+    session: (name: string) => `Sessió de ${withArticle(name)} · responsable`,
+    managersOnly: 'Només un responsable pot configurar la tauleta.',
+    eventClosed: "L'esdeveniment ja està tancat.",
+    done: 'Tauleta configurada',
+    doneDetail: (name: string) => `Caduca quan es tanqui l'esdeveniment. Configurada per ${withArticle(name)}.`,
+    doneStation: (station: string, event: string) => `${station} · ${event}`,
+    again: 'Tornar-ho a fer',
+    start: 'Qui fa servir la tauleta?',
+    failed: "No s'ha pogut configurar. Torna-ho a provar.",
+    noStations: 'Aquest esdeveniment encara no té estacions.',
+  },
+
+  station: {
+    pick: 'On prepares?',
+    pickDetail: 'Tria l’estació. Ho recordarem en aquest aparell.',
+    change: 'Canviar d’estació',
+  },
+
+  sale: {
+    eyebrow: (station: string) => `${station} · al taulell`,
+    title: 'Venda',
+    close: 'Tancar',
+    cart: 'La venda',
+    chargedByShared: (name: string, station: string) =>
+      `Ho cobra ${withArticle(name)} · l'efectiu va a la caixa de: ${station}`,
+    chargedByOwn: "L'efectiu va a la teva caixa",
+    empty: 'Encara no hi ha res.',
+    handover: 'Lliurament',
+    now: 'Ara',
+    pickup: 'Recollida',
+    charge: 'Cobrar',
+    hint: 'Toca un producte per afegir-lo. Els que diuen «tria» et pregunten quin vols.',
+    minusAria: (name: string) => `Treure un ${name}`,
+    plusAria: (name: string) => `Afegir un ${name}`,
+    soon: 'La venda arriba aviat',
+    soonDetail: 'El menú i el cobrament de la tauleta encara no hi són. Fes servir un mòbil, a Nova.',
+    doneOnTheSpot: 'Lliurada al moment, sense número.',
+    donePickup: (n: number) => `Comanda ${count(n)}: ja és a la cua.`,
+    newSale: 'Nova venda',
+    backToQueue: 'Tornar a la cua',
+  },
+
+  phone: {
+    title: 'Gira la tauleta',
+    detail: 'La barra es veu millor amb la pantalla ampla.',
+  },
+
+  demo: {
+    eyebrow: 'Prova · dades inventades',
+    dropConnection: 'Tallar la connexió',
+    restoreConnection: 'Tornar a connectar',
+  },
+} as const;

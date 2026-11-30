@@ -1,0 +1,210 @@
+import { useEffect, type ReactNode } from 'react';
+import { View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+
+import { boxShadow } from '@comandes/theme';
+
+import { springs } from '@/motion';
+import { fontFamily, useTheme } from '@/theme';
+import { Button, Glyph, PressableScale, Text } from '@/ui';
+
+import type { BarConnection } from './device.tsx';
+import { tb } from './strings.ts';
+
+/**
+ * The bar view's header (BarView › `.hdr`): the event, the station's name big, who is acting, the «Comandes de
+ * clients» switch, the connection, and «Venda».
+ */
+export interface BarHeaderProps {
+  readonly eyebrow: string | undefined;
+  readonly station: string;
+  /** The acting member chip on a shared device; other things (station change, «Fer-la compartida») otherwise. */
+  readonly left?: ReactNode;
+  readonly ordering: { readonly paused: boolean; readonly onPress: () => void } | undefined;
+  readonly connection: BarConnection;
+  readonly onSale: (() => void) | undefined;
+  readonly compact: boolean;
+}
+
+export function BarHeader({
+  eyebrow,
+  station,
+  left,
+  ordering,
+  connection,
+  onSale,
+  compact,
+}: BarHeaderProps): ReactNode {
+  return (
+    <View
+      style={{
+        minHeight: 84,
+        flexDirection: 'row',
+        flexWrap: compact ? 'wrap' : 'nowrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        paddingHorizontal: 22,
+        paddingVertical: 8,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20, flexShrink: 1 }}>
+        <View style={{ flexShrink: 1 }}>
+          {eyebrow === undefined ? null : (
+            <Text variant="sub" numberOfLines={1}>
+              {eyebrow}
+            </Text>
+          )}
+          <Text
+            variant="title"
+            size={34}
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={{ fontFamily: fontFamily('display', 800), lineHeight: 38 }}
+          >
+            {station}
+          </Text>
+        </View>
+        {left}
+      </View>
+      <View
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}
+      >
+        {ordering === undefined ? null : (
+          <OrderingSwitch paused={ordering.paused} onPress={ordering.onPress} compact={compact} />
+        )}
+        <ConnectionState state={connection} />
+        {onSale === undefined ? null : (
+          <Button
+            label={tb.header.sale}
+            accessibilityLabel={tb.header.saleAria}
+            variant="primary"
+            icon="plusBold"
+            onPress={onSale}
+            style={{ minWidth: 120 }}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+/** «Comandes de clients: obertes» with a lock and a switch (`.switch`): only managers, with their PIN. */
+function OrderingSwitch({
+  paused,
+  onPress,
+  compact,
+}: {
+  readonly paused: boolean;
+  readonly onPress: () => void;
+  readonly compact: boolean;
+}): ReactNode {
+  const theme = useTheme();
+  const { colors } = theme;
+  const knob = useSharedValue(paused ? 0 : 1);
+  useEffect(() => {
+    knob.set(withSpring(paused ? 0 : 1, springs.snappy));
+  }, [knob, paused]);
+  const knobStyle = useAnimatedStyle(() => ({ transform: [{ translateX: knob.get() * 18 }] }));
+  return (
+    <PressableScale
+      onPress={onPress}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: !paused }}
+      accessibilityLabel={tb.ordering.aria(paused)}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        minHeight: 52,
+        paddingLeft: 16,
+        paddingRight: 8,
+        borderRadius: 999,
+        backgroundColor: paused ? colors.warnBg : colors.surface,
+        boxShadow: boxShadow(theme.shadows.small),
+      }}
+    >
+      <Glyph name="lock" color={colors.text} size={18} />
+      <Text variant="bodyStrong" numberOfLines={1}>
+        {compact ? '' : `${tb.ordering.label}: `}
+        <Text variant="bodyStrong" style={{ fontFamily: fontFamily('body', 800) }}>
+          {paused ? tb.ordering.paused : tb.ordering.open}
+        </Text>
+      </Text>
+      <View
+        style={{
+          width: 50,
+          height: 32,
+          borderRadius: 999,
+          justifyContent: 'center',
+          paddingHorizontal: 4,
+          backgroundColor: paused ? colors.text3 : colors.okStrong,
+        }}
+      >
+        <Animated.View
+          style={[
+            {
+              width: 24,
+              height: 24,
+              borderRadius: 12,
+              backgroundColor: colors.surface,
+              boxShadow: boxShadow(theme.shadows.small),
+            },
+            knobStyle,
+          ]}
+        />
+      </View>
+    </PressableScale>
+  );
+}
+
+/** «Connectat» in green, «Reconnectant…» in amber, «Sense connexió» in red (`.conn`). */
+export function ConnectionState({ state }: { readonly state: BarConnection }): ReactNode {
+  const { colors } = useTheme();
+  const palette = {
+    open: { background: colors.okBg, foreground: colors.okText, dot: colors.okStrong, label: tb.connection.online },
+    reconnecting: {
+      background: colors.warnBg,
+      foreground: colors.warnText,
+      dot: colors.warnText,
+      label: tb.connection.reconnecting,
+    },
+    offline: {
+      background: colors.badBg,
+      foreground: colors.badText,
+      dot: colors.badText,
+      label: tb.connection.offline,
+    },
+  }[state];
+  return (
+    <View
+      accessibilityRole="text"
+      accessibilityLiveRegion="polite"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: 36,
+        paddingLeft: 12,
+        paddingRight: 14,
+        borderRadius: 999,
+        backgroundColor: palette.background,
+      }}
+    >
+      <View
+        style={{
+          width: 10,
+          height: 10,
+          borderRadius: 5,
+          backgroundColor: palette.dot,
+          outlineColor: colors.surface,
+          outlineWidth: 3,
+          outlineStyle: 'solid',
+        }}
+      />
+      <Text variant="bodyStrong" size={14} color={palette.foreground}>
+        {palette.label}
+      </Text>
+    </View>
+  );
+}
