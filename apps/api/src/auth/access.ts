@@ -12,6 +12,8 @@ import { ApiProblem } from '../http/problem.ts';
  * - The token endpoint answers errors with a 302 to the redirect URL, so the exchange never follows redirects and
  *   anything but a 200 is a failed exchange.
  * - The JWKS is fetched by jose and cached per isolate (10 minutes, with a 30 s cooldown on unknown key ids).
+ * - `picture` is the Google profile photo: the Google login method passes it to Access as an OIDC claim, and the app
+ *   maps it into its ID token (`profile` scope; docs/ops/infra.md). An email-code sign-in has none.
  */
 
 const TokenResponse = z.object({
@@ -23,6 +25,8 @@ const IdTokenClaims = z.object({
   email: z.email(),
   name: z.string().optional(),
   nonce: z.string().optional(),
+  // Never fails the sign-in: anything but a string is ignored, and `googlePhotoUrl` vets the string.
+  picture: z.unknown().optional(),
   sub: z.string(),
 });
 
@@ -30,6 +34,23 @@ export interface AccessIdentity {
   readonly email: string;
   readonly name?: string;
   readonly subject: string;
+  /** The Google profile photo, when it's an https URL on a Google photo host. */
+  readonly avatarUrl?: string;
+}
+
+/** Where Google serves profile photos: `lh3.googleusercontent.com` and its siblings. */
+const GOOGLE_PHOTO_HOST = /^(?:[a-z0-9-]+\.)*googleusercontent\.com$/u;
+const MAX_PHOTO_URL = 2048;
+
+/**
+ * A profile photo URL we're willing to store and have every member's device load: https, on a Google photo host, no
+ * credentials or port, at most 2 KB. Anything else is dropped (undefined), never an error.
+ */
+export function googlePhotoUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > MAX_PHOTO_URL || !URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  const plain = url.protocol === 'https:' && url.username === '' && url.password === '' && url.port === '';
+  return plain && GOOGLE_PHOTO_HOST.test(url.hostname) ? url.href : undefined;
 }
 
 const keySets = new Map<string, JWTVerifyGetKey>();
@@ -97,7 +118,13 @@ export async function exchangeAccessCode(config: AccessConfig, exchange: CodeExc
     if (exchange.nonce !== undefined && claims.nonce !== exchange.nonce) {
       throw new ApiProblem('unauthorized', {}, 'The sign-in doesn’t match this request. Sign in again.');
     }
-    return { email: claims.email, subject: claims.sub, ...(claims.name === undefined ? {} : { name: claims.name }) };
+    const avatarUrl = googlePhotoUrl(claims.picture);
+    return {
+      email: claims.email,
+      subject: claims.sub,
+      ...(claims.name === undefined ? {} : { name: claims.name }),
+      ...(avatarUrl === undefined ? {} : { avatarUrl }),
+    };
   } catch (error) {
     if (error instanceof ApiProblem) throw error;
     const reason = error instanceof joseErrors.JOSEError ? error.code : String(error);

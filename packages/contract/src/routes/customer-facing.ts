@@ -199,8 +199,8 @@ export const listOrders = operation({
   description: [
     '- **A customer token:** that customer’s orders, newest first.',
     '- **A member session:** the event’s orders, filtered. Orders awaiting payment are never listed to members.',
-    '- **A secret key** (scope `orders`): with `updatedSince`, the orders changed since then, oldest change first, ' +
-      'to catch up on missed webhooks.',
+    '- **A secret key** (scope `orders`): the orders placed through its own API client; with `updatedSince`, those ' +
+      'changed since then, oldest change first, to catch up on missed webhooks.',
   ].join('\n'),
   tag: 'Orders',
   auth: ['customer', 'member', 'secret'],
@@ -232,7 +232,8 @@ export const getOrder = operation({
   summary: 'Get an order',
   description:
     'One order with its lines, payments and refunds; members also get its history. A customer token only reaches ' +
-    'its own orders; a secret key (scope `orders`) any, as a fallback when a webhook was missed.',
+    'its own orders; a secret key (scope `orders`) only the orders placed through its own API client, as a fallback ' +
+    'when a webhook was missed; any other order is `notFound`.',
   tag: 'Orders',
   auth: ['customer', 'member', 'secret'],
   quina: true,

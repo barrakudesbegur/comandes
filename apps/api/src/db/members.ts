@@ -31,6 +31,16 @@ export function memberKindForEmail(email: string): MemberKind {
   return normalizeEmail(email).endsWith(`@${BARRAKUDES_DOMAIN}`) ? 'barrakudes' : 'external';
 }
 
+/**
+ * `avatar_url` holds only vetted photo URLs (src/auth/access.ts), but it's cosmetic: a value that isn't an https URL
+ * reads as none rather than failing the member's every read.
+ */
+export const avatarColumn = z
+  .url({ protocol: /^https$/u })
+  .nullable()
+  .catch(null)
+  .transform((value) => value ?? undefined);
+
 const MemberRow = z
   .object({
     id: MemberIdSchema,
@@ -48,6 +58,7 @@ const MemberRow = z
     created_at: z.string(),
     updated_at: z.string(),
     last_sign_in_at: nullableText,
+    avatar_url: avatarColumn,
   })
   .transform((row) => ({
     id: row.id,
@@ -65,12 +76,13 @@ const MemberRow = z
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastSignInAt: row.last_sign_in_at,
+    avatarUrl: row.avatar_url,
   }));
 export type MemberRecord = z.output<typeof MemberRow>;
 
 const MEMBER_COLUMNS =
   'id, email, name, short_name, kind, admin, status, permanent_access, pin_hash, pin_failures, pin_locked, ' +
-  'pin_retry_at, created_at, updated_at, last_sign_in_at';
+  'pin_retry_at, created_at, updated_at, last_sign_in_at, avatar_url';
 
 export function getMember(db: D1Database, id: MemberId): Promise<MemberRecord | undefined> {
   return first(db, MemberRow, `SELECT ${MEMBER_COLUMNS} FROM members WHERE id = ?`, [id]);
@@ -174,14 +186,24 @@ export async function updateMember(db: D1Database, id: MemberId, patch: MemberPa
   await run(db, `UPDATE members SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
 }
 
-/** A sign-in on the member's own phone clears a PIN lock (domain.md › Who may do what). */
-export async function recordSignIn(db: D1Database, id: MemberId, now: string, personal: boolean): Promise<void> {
+/**
+ * A sign-in on the member's own phone clears a PIN lock (domain.md › Who may do what). A Google sign-in brings their
+ * profile photo, which replaces the one stored; a sign-in without one (an email code) keeps it.
+ */
+export async function recordSignIn(
+  db: D1Database,
+  id: MemberId,
+  now: string,
+  personal: boolean,
+  avatarUrl?: string,
+): Promise<void> {
   await run(
     db,
     personal
-      ? `UPDATE members SET last_sign_in_at = ?, pin_failures = 0, pin_locked = 0, pin_retry_at = NULL WHERE id = ?`
-      : `UPDATE members SET last_sign_in_at = ? WHERE id = ?`,
-    [now, id],
+      ? `UPDATE members SET last_sign_in_at = ?, avatar_url = coalesce(?, avatar_url), pin_failures = 0, pin_locked = 0,
+           pin_retry_at = NULL WHERE id = ?`
+      : `UPDATE members SET last_sign_in_at = ?, avatar_url = coalesce(?, avatar_url) WHERE id = ?`,
+    [now, orNull(avatarUrl), id],
   );
 }
 

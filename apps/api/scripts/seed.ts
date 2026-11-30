@@ -16,7 +16,7 @@ import { z } from 'zod';
 /** What the seed endpoint answers (src/seed/run.ts), as far as this script reads it. */
 const SeedResult = z.looseObject({
   apiClient: z.looseObject({ id: z.string(), secretKey: z.string().optional(), proofKey: z.string().optional() }),
-  webhook: z.looseObject({ id: z.string(), secret: z.string().optional() }),
+  webhook: z.looseObject({ id: z.string(), secret: z.string().optional() }).optional(),
   events: z.array(z.looseObject({ name: z.string(), id: z.string() })),
 });
 
@@ -98,12 +98,16 @@ function readHandoff(target: string): z.output<typeof Handoff> | undefined {
  */
 function merge(previous: z.output<typeof Handoff> | undefined, result: z.output<typeof SeedResult>) {
   const sameClient = previous?.apiClient.id === result.apiClient.id;
-  const sameEndpoint = sameClient && previous.webhook?.id === result.webhook.id;
+  const sameEndpoint = sameClient && result.webhook !== undefined && previous.webhook?.id === result.webhook.id;
+  const { webhook: _previousWebhook, ...previousRest } = previous ?? {};
   return {
-    ...previous,
+    ...previousRest,
     ...result,
     apiClient: { ...(sameClient ? previous.apiClient : {}), ...result.apiClient },
-    webhook: { ...(sameEndpoint ? previous.webhook : {}), ...result.webhook },
+    // Locally there's no webhook endpoint (quina's URL is its production cloud), so none in the file either.
+    ...(result.webhook === undefined
+      ? {}
+      : { webhook: { ...(sameEndpoint ? previous.webhook : {}), ...result.webhook } }),
   };
 }
 
@@ -130,12 +134,12 @@ try {
   const fresh = [
     ...(result.apiClient.secretKey === undefined ? [] : ['secret key']),
     ...(result.apiClient.proofKey === undefined ? [] : ['proof key']),
-    ...(result.webhook.secret === undefined ? [] : ['webhook signing secret']),
+    ...(result.webhook?.secret === undefined ? [] : ['webhook signing secret']),
   ];
   if (fresh.length > 0) say(`New: ${fresh.join(', ')}`);
   const missing = [
     ...(handoff.apiClient.proofKey === undefined ? ['proof key'] : []),
-    ...(handoff.webhook.secret === undefined ? ['webhook signing secret'] : []),
+    ...(environment !== 'local' && handoff.webhook?.secret === undefined ? ['webhook signing secret'] : []),
   ];
   if (missing.length > 0) say(`Not in the file: ${missing.join(', ')}. Run again with --rotate-quina-secrets.`);
   say(`quina's ids and keys: ${target}`);

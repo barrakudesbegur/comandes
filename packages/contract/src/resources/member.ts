@@ -92,6 +92,13 @@ export const RefreshInput = component(
   { strategy: 'input' },
 );
 
+/** A member's photo, from their last Google sign-in. */
+const AvatarUrl = z.url({ protocol: /^https$/u }).meta({
+  description:
+    'The member’s Google profile photo (https, a Google photo host), from their last Google sign-in. Left out for ' +
+    'members who sign in with an email code.',
+});
+
 export const MemberProfile = component(
   'MemberProfile',
   z.object({
@@ -104,6 +111,7 @@ export const MemberProfile = component(
     status: MemberStatus,
     hasPin: z.boolean(),
     pinLocked: z.boolean().meta({ description: 'After five wrong PINs, until they sign in again on their own phone.' }),
+    avatarUrl: AvatarUrl.exactOptional(),
   }),
   { description: 'A member, as they see themselves.' },
 );
@@ -298,6 +306,7 @@ export const Member = component(
     pinLocked: z.boolean(),
     createdAt: Timestamp,
     lastSeenAt: Timestamp.exactOptional(),
+    avatarUrl: AvatarUrl.exactOptional(),
   }),
 );
 
@@ -327,7 +336,14 @@ export const MemberInput = component(
 
 export const RosterMember = component(
   'RosterMember',
-  z.object({ id: MemberId, shortName: z.string(), name: z.string(), manager: z.boolean(), hasPin: z.boolean() }),
+  z.object({
+    id: MemberId,
+    shortName: z.string(),
+    name: z.string(),
+    manager: z.boolean(),
+    hasPin: z.boolean(),
+    avatarUrl: AvatarUrl.exactOptional(),
+  }),
   { description: 'A member who can work at the event, for a shared device’s name picker.' },
 );
 

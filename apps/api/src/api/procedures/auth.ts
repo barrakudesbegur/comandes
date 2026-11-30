@@ -118,7 +118,7 @@ async function memberForSignIn(
 /** Creates a personal device and its session for a member who just proved who they are. */
 export async function signIn(
   ctx: ApiContext,
-  identity: { readonly email: string; readonly name?: string },
+  identity: { readonly email: string; readonly name?: string; readonly avatarUrl?: string },
   deviceInput: z.output<typeof DeviceInput>,
   options: { readonly trustAnyEmail?: boolean; readonly admin?: boolean; readonly method: 'access' | 'devLogin' },
 ) {
@@ -142,7 +142,7 @@ export async function signIn(
   );
   const transport = transportFor(ctx);
   const tokens = await issueSession(db, ctx.config.sessionPepper, { device, memberId: member.id, transport }, ctx.now);
-  await recordSignIn(db, member.id, now, true);
+  await recordSignIn(db, member.id, now, true, identity.avatarUrl);
   await audit(
     db,
     {
@@ -155,7 +155,13 @@ export async function signIn(
     now,
   );
   if (transport === 'cookie') for (const cookie of sessionCookies(tokens)) ctx.resHeaders.append('set-cookie', cookie);
-  const signedIn = { ...member, pinFailures: 0, pinLocked: false, pinRetryAt: undefined };
+  const signedIn = {
+    ...member,
+    pinFailures: 0,
+    pinLocked: false,
+    pinRetryAt: undefined,
+    avatarUrl: identity.avatarUrl ?? member.avatarUrl,
+  };
   return sessionView(tokens, signedIn, device, transport);
 }
 

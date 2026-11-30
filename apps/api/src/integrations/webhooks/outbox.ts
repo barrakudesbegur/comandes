@@ -13,6 +13,7 @@ import {
 
 import { newId } from '../../auth/crypto.ts';
 import { listApiClients, listWebhookEndpoints } from '../../db/api-clients.ts';
+import type { Environment } from '../../env.ts';
 import type { AlarmHost } from '../../room/alarms.ts';
 import { docColumn } from '../../room/sql.ts';
 import type { RoomState } from '../../room/state.ts';
@@ -38,6 +39,9 @@ import { messageIdFor, webhookHeaders } from './signing.ts';
  * - a message an endpoint refuses (any other 4xx) is retried on its own with the same schedule (`webhook_retries`),
  *   and the endpoint carries on with the next one;
  * - a message older than 24 h is given up, and logged as failed.
+ *
+ * Locally (wrangler dev, the tests, load runs) a message goes only to this machine (`postsFrom`): an endpoint that
+ * points elsewhere is skipped, logged as failed and never retried, so local orders can't reach a real app's cloud.
  *
  * Every attempt is one row of the D1 delivery log («recent deliveries»), written in one batch per run.
  */
@@ -251,17 +255,42 @@ export type SendResult =
   /** The endpoint refused this message (a 4xx): retried on its own. */
   | { readonly kind: 'refused'; readonly status: number }
   /** The endpoint is down: it backs off as a whole. */
-  | { readonly kind: 'unavailable'; readonly status?: number };
+  | { readonly kind: 'unavailable'; readonly status?: number }
+  /** Not sent: a local run posts only to this machine. Never retried. */
+  | { readonly kind: 'skipped' };
 
 const ENDPOINT_DOWN_STATUSES = new Set([408, 425, 429]);
 
-/** Signs and POSTs one message. Redirects aren't followed: an endpoint must answer where it was registered. */
+/** The hosts a local run may post to: this machine. `URL.hostname` keeps an IPv6 address in brackets. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Whether this environment may post to `url`. Staging and production post anywhere (endpoints are HTTPS, checked
+ * when they're saved). A local run posts only to this machine: a seeded or copied endpoint may still name a real
+ * app's cloud (quina's is its production), and local orders, tests and load runs must never reach it.
+ */
+export function postsFrom(environment: Environment, url: string): boolean {
+  if (environment !== 'local') return true;
+  if (!URL.canParse(url)) return false;
+  const { hostname } = new URL(url);
+  return LOOPBACK_HOSTS.has(hostname) || hostname.endsWith('.localhost');
+}
+
+/**
+ * Signs and POSTs one message, unless this environment may not post there (`postsFrom`). Redirects aren't followed:
+ * an endpoint must answer where it was registered.
+ */
 export async function sendWebhook(
   subscription: Pick<Subscription, 'url' | 'secrets'>,
   messageId: string,
   body: string,
   nowMs: number,
+  environment: Environment,
 ): Promise<SendResult> {
+  if (!postsFrom(environment, subscription.url)) {
+    warnSkipped(subscription.url);
+    return { kind: 'skipped' };
+  }
   const headers = await webhookHeaders(subscription.secrets, messageId, Math.floor(nowMs / 1000), body);
   let response: Response;
   try {
@@ -282,6 +311,16 @@ export async function sendWebhook(
     return { kind: 'refused', status: response.status };
   }
   return { kind: 'unavailable', status: response.status };
+}
+
+/** The hosts already warned about in this isolate: one line each, not one per message of a load run. */
+const warnedHosts = new Set<string>();
+
+function warnSkipped(url: string): void {
+  const host = URL.canParse(url) ? new URL(url).host : url;
+  if (warnedHosts.has(host)) return;
+  warnedHosts.add(host);
+  console.warn(`Webhooks to ${host} skipped: a local run posts only to localhost`);
 }
 
 /** The webhook body for a log entry, checked against the contract. `undefined` if the entry has none, or it's bad. */
@@ -374,9 +413,15 @@ async function deliverEntries(
       delete cursor.failing;
       continue;
     }
-    const result = await sendWebhook(subscription, attempt.messageId, message.body, nowMs);
-    if (result.kind === 'delivered') {
-      deliveries.push(delivery(attempt, 'succeeded', nowMs, result.status));
+    const result = await sendWebhook(subscription, attempt.messageId, message.body, nowMs, host.config.environment);
+    if (result.kind === 'delivered' || result.kind === 'skipped') {
+      // Skipped is logged as failed: a «skipped» status would need a contract change and a D1 table rebuild, for a
+      // local-only case.
+      deliveries.push(
+        result.kind === 'delivered'
+          ? delivery(attempt, 'succeeded', nowMs, result.status)
+          : delivery(attempt, 'failed', nowMs),
+      );
       cursor.seq = entry.seq;
       delete cursor.failing;
       continue;
@@ -454,10 +499,14 @@ async function runRetries(
       seq: retry.seq,
       attempt: retry.attempts + 1,
     };
-    const result = await sendWebhook(subscription, attempt.messageId, message.body, nowMs);
-    if (result.kind === 'delivered') {
+    const result = await sendWebhook(subscription, attempt.messageId, message.body, nowMs, host.config.environment);
+    if (result.kind === 'delivered' || result.kind === 'skipped') {
       host.sql.exec('DELETE FROM webhook_retries WHERE message_id = ?', row.message_id);
-      deliveries.push(delivery(attempt, 'succeeded', nowMs, result.status));
+      deliveries.push(
+        result.kind === 'delivered'
+          ? delivery(attempt, 'succeeded', nowMs, result.status)
+          : delivery(attempt, 'failed', nowMs),
+      );
       continue;
     }
     const nextAt = nextWebhookAttemptAt(retry.firstAttemptAt, attempt.attempt);

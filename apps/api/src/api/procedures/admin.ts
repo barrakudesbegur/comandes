@@ -72,6 +72,7 @@ function memberView(member: MemberRecord) {
     pinLocked: member.pinLocked,
     createdAt: member.createdAt,
     ...(member.lastSignInAt === undefined ? {} : { lastSeenAt: member.lastSignInAt }),
+    ...(member.avatarUrl === undefined ? {} : { avatarUrl: member.avatarUrl }),
   };
 }
 

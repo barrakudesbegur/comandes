@@ -11,7 +11,7 @@ import { ACCESS_CLIENT_ID, ACCESS_ISSUER } from './helpers.ts';
 
 export interface FakeAccess {
   /** What the authorization step would return to the app: a code bound to this identity and PKCE verifier. */
-  authorize: (identity: { email: string; name?: string; nonce?: string }) => {
+  authorize: (identity: { email: string; name?: string; nonce?: string; picture?: unknown }) => {
     code: string;
     codeVerifier: string;
     redirectUri: string;
@@ -32,7 +32,10 @@ export const REDIRECT_URI = 'comandes://auth';
 export async function fakeAccess(): Promise<FakeAccess> {
   const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
   const jwk = { ...(await exportJWK(publicKey)), kid: 'test-key', alg: 'RS256', use: 'sig' };
-  const codes = new Map<string, { email: string; name?: string; nonce?: string; codeVerifier: string }>();
+  const codes = new Map<
+    string,
+    { email: string; name?: string; nonce?: string; picture?: unknown; codeVerifier: string }
+  >();
   let forced: string | undefined;
 
   const idToken: FakeAccess['idToken'] = async (claims, options = {}) =>
@@ -69,6 +72,8 @@ export async function fakeAccess(): Promise<FakeAccess> {
         email: grant.email,
         ...(grant.name === undefined ? {} : { name: grant.name }),
         ...(grant.nonce === undefined ? {} : { nonce: grant.nonce }),
+        // The Google profile photo, as the Access app's `picture` claim mapping passes it (docs/ops/infra.md).
+        ...(grant.picture === undefined ? {} : { picture: grant.picture }),
       }));
     forced = undefined;
     return Response.json({ id_token: token, access_token: 'unused', token_type: 'Bearer' });

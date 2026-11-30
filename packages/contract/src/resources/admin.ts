@@ -229,8 +229,8 @@ export const ApiClientScope = component(
   {
     description:
       'What a secret key may do. `menuEntries`: change these fields of the menu entries of these catalog products ' +
-      '(products, not entries, so the key keeps working at the next event). `orders`: read orders, to catch up on ' +
-      'missed webhooks.',
+      '(products, not entries, so the key keeps working at the next event). `orders`: read the orders placed through ' +
+      'this client (its `apiClientId`), to catch up on missed webhooks, which tell it about the same orders only.',
     examples: [
       { kind: 'menuEntries', productIds: ['prd_01mawhdag0yg00000000000001'], fields: ['prices', 'availability'] },
     ],

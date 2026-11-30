@@ -139,7 +139,7 @@ Know before you roll back:
 `apps/member-web/wrangler.jsonc` is an assets-only Worker: no script, `not_found_handling: single-page-application` (so `/auth?code=…` after sign-in loads the app), on its own hostname so member sessions never share an origin with customer pages.
 
 `scripts/deploy.ts` writes `dist/_headers` for the environment it deploys:
-- **CSP:** `default-src 'self'`; scripts only from the site; styles also inline (react-native-web and expo-font insert `<style>` elements); images also from the API origin (illustrations) and `data:`/`blob:`; `connect-src` only the site and that environment's API (`https://…` and `wss://…`); no objects, no `<base>`, no forms, no frames; `frame-ancestors 'none'`; `upgrade-insecure-requests`.
+- **CSP:** `default-src 'self'`; scripts only from the site; styles also inline (react-native-web and expo-font insert `<style>` elements); images also from the API origin (illustrations), `data:`/`blob:`, and `https://*.googleusercontent.com` (members' Google profile photos); `connect-src` only the site and that environment's API (`https://…` and `wss://…`); no objects, no `<base>`, no forms, no frames; `frame-ancestors 'none'`; `upgrade-insecure-requests`.
 - **HSTS** for two years, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, a `Permissions-Policy` that turns off the camera, microphone, location, payment and device APIs, and `X-Robots-Tag: noindex`.
 - **Long caching** for `/_expo/static/*` and `/assets/*` (their names carry a hash).
 - **No `Cross-Origin-Opener-Policy`:** sign-in opens Access in a popup, and COOP would cut the popup off from the page that opened it.

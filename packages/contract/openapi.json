@@ -471,7 +471,7 @@
         "discriminator": {
           "propertyName": "kind"
         },
-        "description": "What a secret key may do. `menuEntries`: change these fields of the menu entries of these catalog products (products, not entries, so the key keeps working at the next event). `orders`: read orders, to catch up on missed webhooks.",
+        "description": "What a secret key may do. `menuEntries`: change these fields of the menu entries of these catalog products (products, not entries, so the key keeps working at the next event). `orders`: read the orders placed through this client (its `apiClientId`), to catch up on missed webhooks, which tell it about the same orders only.",
         "examples": [
           {
             "kind": "menuEntries",
@@ -2837,6 +2837,11 @@
           },
           "lastSeenAt": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "avatarUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "The member’s Google profile photo (https, a Google photo host), from their last Google sign-in. Left out for members who sign in with an email code."
           }
         },
         "required": ["id", "email", "name", "shortName", "kind", "admin", "status", "hasPin", "pinLocked", "createdAt"]
@@ -2930,6 +2935,11 @@
           "pinLocked": {
             "type": "boolean",
             "description": "After five wrong PINs, until they sign in again on their own phone."
+          },
+          "avatarUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "The member’s Google profile photo (https, a Google photo host), from their last Google sign-in. Left out for members who sign in with an email code."
           }
         },
         "required": ["id", "email", "name", "shortName", "kind", "admin", "status", "hasPin", "pinLocked"],
@@ -6635,6 +6645,11 @@
           },
           "hasPin": {
             "type": "boolean"
+          },
+          "avatarUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "The member’s Google profile photo (https, a Google photo host), from their last Google sign-in. Left out for members who sign in with an email code."
           }
         },
         "required": ["id", "shortName", "name", "manager", "hasPin"],
@@ -15691,7 +15706,7 @@
       "get": {
         "operationId": "listOrders",
         "summary": "List orders",
-        "description": "- **A customer token:** that customer’s orders, newest first.\n- **A member session:** the event’s orders, filtered. Orders awaiting payment are never listed to members.\n- **A secret key** (scope `orders`): with `updatedSince`, the orders changed since then, oldest change first, to catch up on missed webhooks.\n\n**Auth:** a client key and a customer token, or a member session, or a secret key.",
+        "description": "- **A customer token:** that customer’s orders, newest first.\n- **A member session:** the event’s orders, filtered. Orders awaiting payment are never listed to members.\n- **A secret key** (scope `orders`): the orders placed through its own API client; with `updatedSince`, those changed since then, oldest change first, to catch up on missed webhooks.\n\n**Auth:** a client key and a customer token, or a member session, or a secret key.",
         "tags": ["Orders"],
         "parameters": [
           {
@@ -15905,7 +15920,7 @@
       "get": {
         "operationId": "getOrder",
         "summary": "Get an order",
-        "description": "One order with its lines, payments and refunds; members also get its history. A customer token only reaches its own orders; a secret key (scope `orders`) any, as a fallback when a webhook was missed.\n\n**Auth:** a client key and a customer token, or a member session, or a secret key.",
+        "description": "One order with its lines, payments and refunds; members also get its history. A customer token only reaches its own orders; a secret key (scope `orders`) only the orders placed through its own API client, as a fallback when a webhook was missed; any other order is `notFound`.\n\n**Auth:** a client key and a customer token, or a member session, or a secret key.",
         "tags": ["Orders"],
         "parameters": [
           {

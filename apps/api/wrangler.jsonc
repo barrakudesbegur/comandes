@@ -56,12 +56,14 @@
     ],
   },
 
-  // The static customer app. Only /v1/* runs the Worker first; every other path is a file, or the SPA's index.html.
+  // The static customer app. /v1/* runs the Worker first (the API), and so does /assets/*: a hashed file that isn't
+  // there must be a 404 nothing caches, not the SPA's index.html under the immutable header (src/http/assets.ts).
+  // Every other path is a file, or the SPA's index.html.
   "assets": {
     "directory": "../customer/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/v1/*"],
+    "run_worker_first": ["/v1/*", "/assets/*"],
   },
 
   "durable_objects": {
@@ -100,7 +102,10 @@
       "vars": {
         "ENVIRONMENT": "staging",
         "PUBLIC_ORIGIN": "https://comandes-staging.barrakudesbegur.org",
-        "MEMBER_WEB_ORIGINS": "https://equip-comandes-staging.barrakudesbegur.org,http://localhost:8081",
+        // Only the staging member web. Not a local Expo web (http://localhost:8081): the session cookie is
+        // SameSite=Strict on the API's host, so a page on localhost never sends it and can't keep a session here
+        // anyway. Run a local member web against `wrangler dev` instead.
+        "MEMBER_WEB_ORIGINS": "https://equip-comandes-staging.barrakudesbegur.org",
         "TAP_TO_PAY_PLATFORMS": "",
       },
       // Staging's Zero Trust list Worker has no token, so it never edits the real list: each call is a logged no-op

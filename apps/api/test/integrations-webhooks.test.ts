@@ -12,6 +12,7 @@ import {
   MAX_MESSAGE_AGE_MS,
   pendingRetries,
   runWebhooks,
+  sendWebhook,
   type Subscription,
   wants,
   webhookBody,
@@ -130,7 +131,7 @@ describe('which entries an endpoint hears about', () => {
   it('its own app’s orders, the menu entries its scopes name, and the event’s own changes', () => {
     const event = eventIdOf('evt_01jfaaaaaaaaaaaaaaaaaaaaaa');
     const product = 'prd_01jfaaaaaaaaaaaaaaaaaaaaaa';
-    const quina = subscription('https://hooks.test/quina', {
+    const quina = subscription('https://localhost/hooks/quina', {
       types: new Set(['order.placed', 'menu.entry_updated', 'event.updated']),
       scopes: [
         {
@@ -178,8 +179,8 @@ describe('which entries an endpoint hears about', () => {
 describe('the webhook outbox', () => {
   it('delivers the log in seq order, signed, and writes its state once', async () => {
     const eventId = await eventWithWebhooks();
-    const sub = subscription('https://hooks.test/in-order');
-    const captured = stubFetch('https://hooks.test/', () => new Response(null, { status: 204 }));
+    const sub = subscription('https://localhost/hooks/in-order');
+    const captured = stubFetch('https://localhost/hooks/', () => new Response(null, { status: 204 }));
     await inRoom(eventId, async (host) => {
       const now = Date.now();
       host.sql.resetCounters();
@@ -224,10 +225,10 @@ describe('the webhook outbox', () => {
 
   it('backs off an endpoint that’s down, without holding back the others, then catches up in order', async () => {
     const eventId = await eventWithWebhooks();
-    const down = subscription('https://hooks.test/down');
-    const healthy = subscription('https://hooks.test/healthy');
+    const down = subscription('https://localhost/hooks/down');
+    const healthy = subscription('https://localhost/hooks/healthy');
     let downAnswers = 503;
-    const captured = stubFetch('https://hooks.test/', (request) =>
+    const captured = stubFetch('https://localhost/hooks/', (request) =>
       request.url.endsWith('/down') ? new Response(null, { status: downAnswers }) : new Response(null, { status: 200 }),
     );
     const toDown = () => captured.filter((request) => request.url.endsWith('/down'));
@@ -286,10 +287,10 @@ describe('the webhook outbox', () => {
 
   it('retries a refused message on its own, and carries on with the next ones', async () => {
     const eventId = await eventWithWebhooks();
-    const sub = subscription('https://hooks.test/picky');
+    const sub = subscription('https://localhost/hooks/picky');
     let refuse = true;
     let first: string | undefined;
-    const captured = stubFetch('https://hooks.test/', (request) => {
+    const captured = stubFetch('https://localhost/hooks/', (request) => {
       first ??= headerOf(request, 'webhook-id');
       return new Response(null, { status: refuse && headerOf(request, 'webhook-id') === first ? 422 : 200 });
     });
@@ -312,8 +313,8 @@ describe('the webhook outbox', () => {
 
   it('gives up a message older than 24 h', async () => {
     const eventId = await eventWithWebhooks();
-    const sub = subscription('https://hooks.test/late');
-    const captured = stubFetch('https://hooks.test/', () => new Response(null, { status: 200 }));
+    const sub = subscription('https://localhost/hooks/late');
+    const captured = stubFetch('https://localhost/hooks/', () => new Response(null, { status: 200 }));
     await inRoom(eventId, async (host) => {
       await runWebhooks(host, Date.now() + MAX_MESSAGE_AGE_MS + 60_000, { subscriptions: [sub] });
       expect(captured).toHaveLength(0);
@@ -323,9 +324,9 @@ describe('the webhook outbox', () => {
 
   it('signs with both secrets while one rotates, and sends only the types an endpoint asked for', async () => {
     const eventId = await eventWithWebhooks();
-    const rotating = subscription('https://hooks.test/rotating', { secrets: [SECRET, OLD_SECRET] });
-    const menuOnly = subscription('https://hooks.test/menu', { types: new Set(['menu.entry_updated']) });
-    const captured = stubFetch('https://hooks.test/', () => new Response(null, { status: 200 }));
+    const rotating = subscription('https://localhost/hooks/rotating', { secrets: [SECRET, OLD_SECRET] });
+    const menuOnly = subscription('https://localhost/hooks/menu', { types: new Set(['menu.entry_updated']) });
+    const captured = stubFetch('https://localhost/hooks/', () => new Response(null, { status: 200 }));
     await inRoom(eventId, async (host) => {
       await runWebhooks(host, Date.now(), { subscriptions: [rotating, menuOnly] });
     });
@@ -336,12 +337,73 @@ describe('the webhook outbox', () => {
 
   it('starts a new endpoint at its creation, not at the event’s beginning', async () => {
     const eventId = await eventWithWebhooks();
-    const late = subscription('https://hooks.test/new', { createdAtMs: Date.now() + 1000 });
-    const captured = stubFetch('https://hooks.test/', () => new Response(null, { status: 200 }));
+    const late = subscription('https://localhost/hooks/new', { createdAtMs: Date.now() + 1000 });
+    const captured = stubFetch('https://localhost/hooks/', () => new Response(null, { status: 200 }));
     await inRoom(eventId, async (host) => {
       await runWebhooks(host, Date.now() + 2000, { subscriptions: [late] });
     });
     expect(captured).toHaveLength(0);
+  });
+
+  it('locally posts only to this machine: another host is skipped, logged as failed, and never retried', async () => {
+    const eventId = await eventWithWebhooks();
+    const remote = subscription('https://quina.example.org/hooks/comandes');
+    const loopback = subscription('https://127.0.0.1/hooks/comandes');
+    // Every HTTPS request is caught: nothing leaves the test, whatever the outbox does. quina refuses everything.
+    const captured = stubFetch('https://', (request) =>
+      request.url.startsWith('https://127.0.0.1/')
+        ? new Response(null, { status: 200 })
+        : new Response(null, { status: 422 }),
+    );
+    const hosts = () => captured.map((request) => new URL(request.url).hostname);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await inRoom(eventId, async (host) => {
+      expect(host.config.environment).toBe('local');
+      await runWebhooks(host, Date.now(), { subscriptions: [remote, loopback] });
+      flushOutbox(host.room);
+      expect(hosts()).toEqual(['127.0.0.1', '127.0.0.1', '127.0.0.1']);
+      // The remote endpoint moved on as if delivered, with no back-off and no retry rows.
+      expect(outboxDocOf(host).endpoints[remote.id]).toEqual({ seq: host.room.lastSeq });
+      expect(pendingRetries(host)).toEqual([]);
+    });
+    const skipped = await deliveriesOf(remote.id);
+    expect(skipped.map((row) => [row['attempt'], row['status'], row['response_status']])).toEqual([
+      [1, 'failed', null],
+      [1, 'failed', null],
+      [1, 'failed', null],
+    ]);
+    expect(await sendWebhook({ url: remote.url, secrets: [SECRET] }, 'msg_1', '{}', Date.now(), 'local')).toEqual({
+      kind: 'skipped',
+    });
+    expect(hosts()).toHaveLength(3);
+
+    // Elsewhere the same host is posted to: refused, its messages wait to be retried. Then a local run (a copied
+    // database) drops those retries without posting.
+    const elsewhere = subscription('https://quina.example.org/hooks/comandes');
+    const start = Date.now();
+    await inRoom(
+      eventId,
+      async (host) => {
+        await runWebhooks(host, start, { subscriptions: [elsewhere] });
+        flushOutbox(host.room);
+        expect(pendingRetries(host)).toHaveLength(3);
+      },
+      { environment: 'staging' },
+    );
+    expect(hosts().slice(3)).toEqual(['quina.example.org', 'quina.example.org', 'quina.example.org']);
+    await inRoom(eventId, async (host) => {
+      await runWebhooks(host, start + (WEBHOOK_RETRY_DELAYS_MS[0] ?? 0), { subscriptions: [elsewhere] });
+      expect(pendingRetries(host)).toEqual([]);
+    });
+    expect(hosts()).toHaveLength(6);
+    expect((await deliveriesOf(elsewhere.id)).map((row) => [row['attempt'], row['status']])).toEqual([
+      [1, 'pending'],
+      [1, 'pending'],
+      [1, 'pending'],
+      [2, 'failed'],
+      [2, 'failed'],
+      [2, 'failed'],
+    ]);
   });
 
   it('never sends a webhook that doesn’t match the contract', () => {
@@ -384,7 +446,7 @@ describe('«Send test» and «recent deliveries»', () => {
     const created = await call(`/api-clients/${clientId}/webhook-endpoints`, {
       method: 'POST',
       headers: { ...admin.auth, 'idempotency-key': idempotencyKey() },
-      json: { url: 'https://hooks.test/quina', eventTypes: ['order.ready'], enabled: false },
+      json: { url: 'https://localhost/hooks/quina', eventTypes: ['order.ready'], enabled: false },
     });
     expectStatus(created, 201);
     const endpoint = text(created.body, 'endpoint', 'id');
@@ -395,7 +457,7 @@ describe('«Send test» and «recent deliveries»', () => {
       .first('secret');
     expect(String(stored)).toMatch(/^v1\./u);
     expect(String(stored)).not.toContain(secret.slice('whsec_'.length));
-    const captured = stubFetch('https://hooks.test/', () => new Response(null, { status: 200 }));
+    const captured = stubFetch('https://localhost/hooks/', () => new Response(null, { status: 200 }));
 
     const sent = await call(`/api-clients/${clientId}/webhook-endpoints/${endpoint}/test`, {
       method: 'POST',

@@ -21,7 +21,10 @@ export type ApiClientScope =
       readonly fields: readonly MenuEntryScopeField[];
       readonly eventIds?: readonly EventId[];
     }
-  /** Read orders (one by id, and the changes since a time), to catch up on missed webhooks. */
+  /**
+   * Read the orders placed through this same client (one by id, and the changes since a time), to catch up on missed
+   * webhooks, which tell it about the same orders only. Never the bar's, the customer app's or another app's.
+   */
   | { readonly kind: 'orders'; readonly eventIds?: readonly EventId[] };
 
 function coversEvent(scope: { readonly eventIds?: readonly EventId[] }, eventId: EventId): boolean {

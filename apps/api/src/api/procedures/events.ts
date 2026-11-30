@@ -18,6 +18,7 @@ import {
   updateEvent,
 } from '../../db/events.ts';
 import {
+  avatarColumn,
   endInvitation,
   getMembers,
   grantManager,
@@ -406,6 +407,7 @@ const RosterRow = z.object({
   permanent_access: bool,
   has_pin: bool,
   invited: bool,
+  avatar_url: avatarColumn,
 });
 
 /**
@@ -422,7 +424,7 @@ export const getRoster = os.events.getRoster.handler(async ({ context: ctx, inpu
   const rows = await all(
     ctx.env.DB,
     RosterRow,
-    `SELECT m.id, m.short_name, m.name, m.kind, m.admin, m.permanent_access, (m.pin_hash IS NOT NULL) AS has_pin,
+    `SELECT m.id, m.short_name, m.name, m.kind, m.admin, m.permanent_access, (m.pin_hash IS NOT NULL) AS has_pin, m.avatar_url,
        EXISTS (SELECT 1 FROM invitations i WHERE i.member_id = m.id AND i.status = 'accepted'
          AND (i.permanent = 1 OR EXISTS (SELECT 1 FROM invitation_events e WHERE e.invitation_id = i.id AND e.event_id = ?))) AS invited
      FROM members m WHERE m.status = 'active' ORDER BY m.short_name`,
@@ -438,6 +440,7 @@ export const getRoster = os.events.getRoster.handler(async ({ context: ctx, inpu
       // Whether they can approve a manager's action here with their PIN: an admin can at every event.
       manager: row.admin || managers.has(row.id),
       hasPin: row.has_pin,
+      ...(row.avatar_url === undefined ? {} : { avatarUrl: row.avatar_url }),
     }));
   return { members };
 });

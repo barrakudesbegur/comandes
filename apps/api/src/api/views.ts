@@ -30,6 +30,7 @@ export function memberProfile(member: MemberRecord): z.output<typeof MemberProfi
     status: member.status,
     hasPin: member.pinHash !== undefined,
     pinLocked: member.pinLocked,
+    ...opt('avatarUrl', member.avatarUrl),
   };
 }
 

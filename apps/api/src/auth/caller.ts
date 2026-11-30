@@ -21,7 +21,7 @@ import {
   getApiClient,
 } from '../db/api-clients.ts';
 import { type DeviceRecord, type SessionRecord, touchSession } from '../db/devices.ts';
-import type { MemberRecord } from '../db/members.ts';
+import { avatarColumn, type MemberRecord } from '../db/members.ts';
 import { bool, first, nullableText } from '../db/sql.ts';
 import type { Config } from '../env.ts';
 import { ApiProblem } from '../http/problem.ts';
@@ -105,6 +105,7 @@ const SessionJoinRow = z
     m_created_at: z.string(),
     m_updated_at: z.string(),
     m_last_sign_in_at: nullableText,
+    m_avatar_url: avatarColumn,
   })
   .transform((row) => {
     const session: SessionRecord = {
@@ -150,6 +151,7 @@ const SessionJoinRow = z
       createdAt: row.m_created_at,
       updatedAt: row.m_updated_at,
       lastSignInAt: row.m_last_sign_in_at,
+      avatarUrl: row.m_avatar_url,
     };
     return { session, device, account };
   });
@@ -165,7 +167,7 @@ const SESSION_JOIN = `
     m.id AS m_id, m.email AS m_email, m.name AS m_name, m.short_name AS m_short_name, m.kind AS m_kind, m.admin AS m_admin,
     m.status AS m_status, m.permanent_access AS m_permanent_access, m.pin_hash AS m_pin_hash, m.pin_failures AS m_pin_failures,
     m.pin_locked AS m_pin_locked, m.pin_retry_at AS m_pin_retry_at, m.created_at AS m_created_at, m.updated_at AS m_updated_at,
-    m.last_sign_in_at AS m_last_sign_in_at
+    m.last_sign_in_at AS m_last_sign_in_at, m.avatar_url AS m_avatar_url
   FROM sessions s
   JOIN devices d ON d.id = s.device_id
   JOIN members m ON m.id = coalesce(s.member_id, d.enrolled_by)`;

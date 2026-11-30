@@ -18,8 +18,10 @@ import { byKey } from './util.ts';
 
 /**
  * Reading orders. A customer token reaches its own orders; a member the event's (never one still waiting for its
- * payment); a secret key with the `orders` scope every order, and with `updatedSince` the ones changed since then,
- * oldest change first, to catch up on missed webhooks. Served from memory.
+ * payment); a secret key with the `orders` scope the orders placed through its own API client (`apiClientId`), the
+ * same ones its webhooks tell it about (integrations/webhooks/outbox.ts › `wants`), and with `updatedSince` the ones
+ * changed since then, oldest change first, to catch up on missed webhooks. So quina's server never reads the bar's or
+ * the customer app's orders. Served from memory.
  */
 
 const ListInput = z.object({
@@ -45,6 +47,11 @@ function requireOrdersScope(ctx: QueryContext): void {
   if (ctx.caller.kind === 'secret' && !mayReadOrders(ctx.caller.scopes, ctx.room.eventId)) {
     throw new ApiProblem('forbidden', { action: 'order.read' }, 'This key has no `orders` scope for this event.');
   }
+}
+
+/** A secret key reads only the orders placed through its own API client, like its webhooks. */
+function placedThrough(doc: OrderDoc, apiClientId: string): boolean {
+  return doc.apiClientId === apiClientId;
 }
 
 function matches(doc: OrderDoc, input: ListInput, me: string | undefined): boolean {
@@ -93,7 +100,8 @@ export const list = defineQuery({
       }
       case 'secret': {
         requireOrdersScope(ctx);
-        const changed = all.filter((doc) => matches(doc, input, undefined));
+        const { apiClientId } = ctx.caller;
+        const changed = all.filter((doc) => placedThrough(doc, apiClientId) && matches(doc, input, undefined));
         const { page, ...rest } = paginate(changed, changeKey, input, false);
         return { items: page.map((doc) => orderView(doc, 'customer')), ...rest };
       }
@@ -123,7 +131,8 @@ export const get = defineQuery({
       }
       case 'secret':
         requireOrdersScope(ctx);
-        if (doc === undefined) throw new ApiProblem('notFound');
+        // Another app's order, or the bar's, is no business of this key: the same answer as an order that isn't there.
+        if (doc === undefined || !placedThrough(doc, ctx.caller.apiClientId)) throw new ApiProblem('notFound');
         return orderView(doc, 'customer');
       default:
         if (doc?.placedAt === undefined) throw new ApiProblem('notFound');

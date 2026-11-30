@@ -1,6 +1,8 @@
 {
-  // comandes-equip: the member app's web build (Expo's `expo export --platform web`), served by an assets-only Worker
-  // with no script, on its own hostname so member sessions never share an origin with customer pages.
+  // comandes-equip: the member app's web build (Expo's `expo export --platform web`), served as static assets on its
+  // own hostname so member sessions never share an origin with customer pages. A small script (apps/api/src/
+  // member-web.ts, typechecked and tested with the API) runs only for the hashed paths, so a bundle name that isn't
+  // there is a 404 nothing caches, not index.html under the immutable header (docs/ops/deploy.md › Hashed assets).
   //
   // Deploy it with `npm run deploy:member-web:staging` or `npm run deploy:member-web:production` (scripts/deploy.ts).
   // The script exports the app into ./dist against that environment's API and writes ./dist/_headers there, with
@@ -10,15 +12,20 @@
   // The top level is never deployed for real (it has no route); `staging` and `production` are the two Workers.
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "comandes-equip-local",
+  "main": "../api/src/member-web.ts",
   "compatibility_date": "2026-11-30",
   "workers_dev": false,
   "preview_urls": false,
 
-  // An unknown path gets index.html, so Expo Router's routes (`/auth` after sign-in, for one) load the app.
+  // An unknown path gets index.html, so Expo Router's routes (`/auth` after sign-in, for one) load the app. The hashed
+  // paths (the ones scripts/deploy.ts marks immutable) run the script first; everything else never does, and keeps
+  // the `_headers` that scripts/deploy.ts writes.
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/_expo/static/*", "/assets/*"],
   },
 
   "env": {

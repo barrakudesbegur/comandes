@@ -213,9 +213,18 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
       ? await issueProofKey(db, config.sessionPepper, client.id)
       : undefined;
   // Its webhook endpoint: one at quina's URL, kept as it is once made; its signing secret only rotated when asked.
-  let endpoint = (await listWebhookEndpoints(db, client.id)).find((candidate) => candidate.url === QUINA_WEBHOOK.url);
+  // Never locally: quina's URL is its production cloud, and local order traffic (tests, load runs) must not reach it.
+  const local = config.environment === 'local';
+  let endpoint = local
+    ? undefined
+    : (await listWebhookEndpoints(db, client.id)).find((candidate) => candidate.url === QUINA_WEBHOOK.url);
   let signingSecret: string | undefined;
-  if (endpoint === undefined) {
+  if (local) {
+    await db
+      .prepare('DELETE FROM webhook_endpoints WHERE api_client_id = ? AND url = ?')
+      .bind(client.id, QUINA_WEBHOOK.url)
+      .run();
+  } else if (endpoint === undefined) {
     ({ endpoint, signingSecret } = await createWebhookEndpointWithSecret(
       db,
       config.sessionPepper,
@@ -377,12 +386,16 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
       ...(proofKey === undefined ? {} : { proofKey }),
       scopes: client.scopes,
     },
-    webhook: {
-      id: endpoint.id,
-      url: endpoint.url,
-      types: endpoint.eventTypes,
-      ...(signingSecret === undefined ? {} : { secret: signingSecret }),
-    },
+    ...(endpoint === undefined
+      ? {}
+      : {
+          webhook: {
+            id: endpoint.id,
+            url: endpoint.url,
+            types: endpoint.eventTypes,
+            ...(signingSecret === undefined ? {} : { secret: signingSecret }),
+          },
+        }),
     events,
   };
 }
