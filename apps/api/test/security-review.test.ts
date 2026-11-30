@@ -16,7 +16,7 @@ import { customerHeaders, customerOrder, fakeStripe, line, openNight, PICKUP } f
 
 describe('security review', () => {
   // S1 · docs/security-review.md: the PIN lockout can be raced past.
-  it.fails('S1: counts every wrong PIN when they arrive at once, and locks at five', async () => {
+  it('S1: counts every wrong PIN when they arrive at once, and locks at five', async () => {
     const manager = await devLogin(`${unique('race')}@barrakudesbegur.org`);
     await setPin(manager, '4826');
     const insider = await devLogin(`${unique('insider')}@barrakudesbegur.org`);
@@ -29,9 +29,18 @@ describe('security review', () => {
     const guesses = Array.from({ length: 20 }, (_, index) => String(1000 + index).padStart(4, '0'));
     const results = await Promise.all(guesses.map(approve));
     const checked = results.filter((result) => field(result.body, 'code') === 'pinIncorrect').length;
-    // Five wrong PINs lock it: at most four can come back as merely incorrect.
+    // Five wrong PINs lock it: at most four can come back as merely incorrect. (The fix claims each attempt in D1
+    // first, so only one of a burst is checked at all; the rest wait, unchecked.)
     expect(checked).toBeLessThanOrEqual(4);
-    await env.DB.prepare('UPDATE members SET pin_retry_at = NULL WHERE id = ?').bind(manager.id).run();
+    expect(results.filter((result) => result.status === 429)).toHaveLength(guesses.length - checked);
+    const clearWait = () =>
+      env.DB.prepare('UPDATE members SET pin_retry_at = NULL WHERE id = ?').bind(manager.id).run();
+    // However the rest arrive, the fifth wrong PIN in a row locks it.
+    for (let tried = checked; tried < 5; tried += 1) {
+      await clearWait();
+      await approve(String(2000 + tried));
+    }
+    await clearWait();
     expect(field((await approve('4826')).body, 'code')).toBe('pinLocked');
   });
 

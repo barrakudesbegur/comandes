@@ -7,6 +7,8 @@
  * - `subscribeEvents()`: the SSE streams, with reconnect and catch-up by `seq`.
  * - `connectMemberSocket()`: the member WebSocket, with resume, gap detection and an online signal.
  * - `verifyWebhook()`: Standard Webhooks verification for receivers.
+ * - `verifyCustomerProof()`: for an API client's server, whether a phone's `customerId` and `customerProof` go
+ *   together, checked with the client's `cpr_…` proof key. The phone never has to send its customer token.
  *
  * What the API sends is checked against the contract leniently by default, so a newer API doesn't break apps already
  * installed: see validation.ts, and `Lenient` for how that shows in the types. The contract's schemas and the
@@ -16,6 +18,7 @@ import type { InferContractRouterInputs } from '@orpc/contract';
 
 import type {
   Contract,
+  CustomerIdentity as CustomerIdentitySchema,
   IssuedCustomer as IssuedCustomerSchema,
   Menu as MenuSchema,
   MenuEntry as MenuEntrySchema,
@@ -109,6 +112,11 @@ export {
 // The contract: what the client needs anyway. Its schemas and the domain's rules are in @comandes/client/contract. --
 
 export { contract, PROBLEM_TYPE_BASE, problemType } from '@comandes/contract';
+/**
+ * Customer proofs (contract › customer-proof.ts): `verifyCustomerProof(proofKey, eventId, customerId, proof)` checks
+ * one in constant time (WebCrypto's HMAC verify); `customerProof()` makes one, as the API does.
+ */
+export { customerProof, verifyCustomerProof } from '@comandes/contract';
 export type { Contract } from '@comandes/contract';
 
 // What the API returns, as the client returns it: enums and unions widened (`Lenient`, validation.ts) -------------
@@ -122,6 +130,7 @@ export type Order = Lenient<typeof OrderSchema>;
 export type OrderSummary = Lenient<typeof OrderSummarySchema>;
 export type OrderCreated = Lenient<typeof OrderCreatedSchema>;
 export type IssuedCustomer = Lenient<typeof IssuedCustomerSchema>;
+export type CustomerIdentity = Lenient<typeof CustomerIdentitySchema>;
 export type OnlinePayment = Lenient<typeof OnlinePaymentSchema>;
 export type PublicEvent = Lenient<typeof PublicEventSchema>;
 export type Menu = Lenient<typeof MenuSchema>;

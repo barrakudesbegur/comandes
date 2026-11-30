@@ -13,7 +13,12 @@ export const CUSTOMER_TOKEN = 'ct_0123456789abcdefghjkmnpqrstvwxyz';
 export const STREAM_TICKET = 'stk_0123456789abcdefghjkmnpqrstvwxyz';
 export const AT = EXAMPLE_TIME;
 
-export const issuedCustomer = IssuedCustomer.parse({ customerId: exampleId('customer'), token: CUSTOMER_TOKEN });
+export const issuedCustomer = IssuedCustomer.parse({
+  customerId: exampleId('customer'),
+  token: CUSTOMER_TOKEN,
+  // The contract's first test vector: this customer at exampleId('event'), signed with cpr_0123…xyz.
+  customerProof: 'JQQzlrCbqG426jfYIugCbXZ80UmNcHx2SxZ6pcDbIx8',
+});
 
 export const order = Order.parse({
   id: exampleId('order'),
