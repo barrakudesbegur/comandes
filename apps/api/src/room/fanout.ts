@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { CustomerId, DeviceId, MemberId } from '@comandes/domain';
+import type { CustomerId, DeviceId, MemberId, OrderId } from '@comandes/domain';
 
 import type { EventLog } from './log.ts';
 import type { LogEntry } from './types.ts';
@@ -11,7 +11,8 @@ import type { LogEntry } from './types.ts';
  *   tablets stay connected. `ping` → `pong` is answered by the runtime without waking the room. Each socket's
  *   attachment keeps the last seq it got, for `prevSeq`. Nothing about who is connected is ever written to storage
  *   (no presence rows).
- * - **Customers and other apps:** SSE. A subscriber gets the public stream, or one customer's orders; reconnecting
+ * - **Customers and other apps:** SSE. A subscriber gets the public stream, one customer's orders, or the one order
+ *   a pay token reaches; reconnecting
  *   with `Last-Event-ID` (or `?lastEventId=`) sends what it missed from the log. A comment every 20 s keeps proxies
  *   from closing it. SSE responses keep the room awake while open, which is fine: a room with customers watching is
  *   an event in progress.
@@ -68,7 +69,11 @@ export function sendToMembers(sockets: readonly WebSocket[], entries: readonly L
 
 // SSE ----------------------------------------------------------------------------------------------------------------
 
-export type SseAudience = { readonly kind: 'public' } | { readonly kind: 'customer'; readonly customerId: CustomerId };
+/** Who a stream is for: anyone (the public stream), one customer's orders, or one order (a pay token's). */
+export type SseAudience =
+  | { readonly kind: 'public' }
+  | { readonly kind: 'customer'; readonly customerId: CustomerId }
+  | { readonly kind: 'order'; readonly orderId: OrderId };
 
 interface SseSubscriber {
   readonly audience: SseAudience;
@@ -86,8 +91,11 @@ export function sseDataFor(audience: SseAudience, entry: LogEntry): unknown {
   if (audience.kind === 'public') {
     return entry.public === undefined ? undefined : { ...entry.public, seq: entry.seq, at: entry.at };
   }
-  if (entry.customer?.customerId !== audience.customerId) return undefined;
-  return { ...entry.customer.message, seq: entry.seq, at: entry.at };
+  const { customer } = entry;
+  if (customer === undefined) return undefined;
+  const mine =
+    audience.kind === 'customer' ? customer.customerId === audience.customerId : customer.orderId === audience.orderId;
+  return mine ? { ...customer.message, seq: entry.seq, at: entry.at } : undefined;
 }
 
 export class SseHub {

@@ -15,9 +15,12 @@
  *   payloads (`WebhookPayload`, Standard Webhooks).
  * - Problems: `PROBLEMS` (status, title, extension members per code), `problemType()` and `toProblemBody()` for the
  *   Worker's error encoder.
+ * - Customer proofs: `customerProof()` and `verifyCustomerProof()`, so an API client's server can tell which customer
+ *   a phone is without its customer token.
  */
 export * from './base.ts';
 export * from './contract.ts';
+export * from './customer-proof.ts';
 export * from './http.ts';
 export * from './primitives.ts';
 export * from './problems.ts';

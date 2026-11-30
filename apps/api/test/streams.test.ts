@@ -1,11 +1,23 @@
 import { evictDurableObject } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { parseId } from '@comandes/domain';
 
+import { setPaymentsGatewayForTests } from '../src/features/payments/gateway.ts';
 import { roomFor } from '../src/room/stub.ts';
-import { admin, call, createEvent, expectStatus, fillOrganization, type Member, ORIGIN, text } from './helpers.ts';
+import {
+  admin,
+  call,
+  createEvent,
+  expectStatus,
+  fillOrganization,
+  idempotencyKey,
+  type Member,
+  ORIGIN,
+  text,
+} from './helpers.ts';
+import { fakeStripe, line, memberOrder, openNight, PICKUP, stripeSucceeded, TO_TABLE } from './order-fixtures.ts';
 
 /** Reads server-sent events off a response, one block at a time. */
 class SseReader {
@@ -195,5 +207,88 @@ describe('the public SSE stream', () => {
     expect(response.status).toBe(101);
     response.webSocket?.accept();
     response.webSocket?.close(1000, 'bye');
+  });
+});
+
+describe('a pay token’s stream', () => {
+  afterEach(() => {
+    setPaymentsGatewayForTests(null);
+  });
+
+  function openPayStream(eventId: string, init: RequestInit = {}, query = ''): Promise<Response> {
+    return exports.default.fetch(new Request(`${ORIGIN}/v1/events/${eventId}/customers/me/stream${query}`, init));
+  }
+
+  it('streams just its one order, so the pay page sees «Pagat» live, and catches up after a drop', async () => {
+    fakeStripe();
+    const night = await openNight();
+    const { owner, eventId } = night;
+    const placed = await memberOrder(owner, eventId, { lines: [line(night.aigua, 2)], handover: TO_TABLE });
+    const orderId = text(placed.body, 'order', 'id');
+    const link = await call(`/events/${eventId}/orders/${orderId}/pay-link`, { method: 'POST', headers: owner.auth });
+    expectStatus(link, 201);
+    const payToken = text(link.body, 'payToken');
+    const auth = { origin: ORIGIN, authorization: `Bearer ${payToken}` };
+
+    const opened = await openPayStream(eventId, { headers: auth });
+    expect(opened.status).toBe(200);
+    expect(opened.headers.get('content-type')).toContain('text/event-stream');
+    const reader = new SseReader(opened);
+    const snapshot = await reader.next();
+    expect(snapshot.data).toMatchObject({ type: 'snapshot', orders: [{ id: orderId, paymentState: 'unpaid' }] });
+    expect(snapshot.data['orders']).toHaveLength(1);
+
+    // Another order's changes never reach it.
+    expectStatus(await memberOrder(owner, eventId, { lines: [line(night.cervesa)], handover: PICKUP }), 201);
+    const intent = await call(`/events/${eventId}/pay/${payToken}/online-payment`, {
+      method: 'POST',
+      headers: { 'idempotency-key': idempotencyKey() },
+    });
+    expectStatus(intent, 200);
+    await stripeSucceeded(eventId, 'pi_test_1', 300);
+    const paid = await reader.next();
+    expect(paid.data).toMatchObject({ type: 'order.payment_updated', order: { id: orderId, paymentState: 'paid' } });
+    await reader.close();
+
+    // Reconnecting with Last-Event-ID sends only what it missed, still only this order.
+    const resumed = await openPayStream(eventId, { headers: { ...auth, 'last-event-id': String(snapshot.id) } });
+    const caughtUp = new SseReader(resumed);
+    const missed = await caughtUp.next();
+    expect(missed.id).toBe(paid.id);
+    expect(missed.data).toMatchObject({ type: 'order.payment_updated', order: { id: orderId } });
+    await caughtUp.close();
+  });
+
+  it('opens with a `customerOrders` ticket too, and not with an unknown token', async () => {
+    fakeStripe();
+    const night = await openNight();
+    const { owner, eventId } = night;
+    const placed = await memberOrder(owner, eventId, { lines: [line(night.aigua)], handover: PICKUP });
+    const orderId = text(placed.body, 'order', 'id');
+    const link = await call(`/events/${eventId}/orders/${orderId}/pay-link`, { method: 'POST', headers: owner.auth });
+    const payToken = text(link.body, 'payToken');
+    const issued = await call('/stream-tickets', {
+      method: 'POST',
+      headers: { origin: ORIGIN, authorization: `Bearer ${payToken}` },
+      json: { eventId, stream: 'customerOrders' },
+    });
+    expectStatus(issued, 201);
+    const viaTicket = await openPayStream(eventId, {}, `?ticket=${text(issued.body, 'ticket')}`);
+    expect(viaTicket.status).toBe(200);
+    const reader = new SseReader(viaTicket);
+    expect((await reader.next()).data).toMatchObject({ type: 'snapshot', orders: [{ id: orderId }] });
+    await reader.close();
+
+    // A pay token gets no other kind of ticket.
+    const live = await call('/stream-tickets', {
+      method: 'POST',
+      headers: { origin: ORIGIN, authorization: `Bearer ${payToken}` },
+      json: { eventId, stream: 'live' },
+    });
+    expectStatus(live, 403);
+    const unknown = await openPayStream(eventId, {
+      headers: { origin: ORIGIN, authorization: `Bearer ptk_${'a'.repeat(32)}` },
+    });
+    expect(unknown.status).toBe(401);
   });
 });

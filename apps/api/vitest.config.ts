@@ -1,16 +1,19 @@
+import { join } from 'node:path';
+
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { defineProject } from 'vitest/config';
 
 // The Worker and EventRoom, tested inside workerd with the real wrangler.jsonc (top level: local bindings). The
 // secrets are test values set here, so the tests never read .dev.vars. D1 migrations are applied by test/setup.ts.
+// Paths are from this file, so the tests run the same from apps/api and from the repo root.
 const TEST_ACCESS_ISSUER = 'https://access.test/cdn-cgi/access/sso/oidc/test-client';
 
 export default defineProject(async () => {
-  const migrations = await readD1Migrations('./migrations');
+  const migrations = await readD1Migrations(join(import.meta.dirname, 'migrations'));
   return {
     plugins: [
       cloudflareTest({
-        wrangler: { configPath: './wrangler.jsonc' },
+        wrangler: { configPath: join(import.meta.dirname, 'wrangler.jsonc') },
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,

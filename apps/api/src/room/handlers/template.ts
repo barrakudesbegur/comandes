@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
-import { Category, MenuEntry, Station, VenueMap } from '@comandes/contract';
+import { Category, MenuEntry, VenueMap } from '@comandes/contract';
 
 import { defineCommand, defineQuery } from '../framework.ts';
 import { docColumn } from '../sql.ts';
+import { StoredStation } from '../state.ts';
 import { eventView, menuView } from '../views.ts';
 
 /**
@@ -13,7 +14,7 @@ import { eventView, menuView } from '../views.ts';
  */
 
 export const Template = z.object({
-  stations: z.array(Station).exactOptional(),
+  stations: z.array(StoredStation).exactOptional(),
   categories: z.array(Category).exactOptional(),
   entries: z.array(MenuEntry).exactOptional(),
   venueMap: VenueMap.exactOptional(),

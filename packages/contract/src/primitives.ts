@@ -184,6 +184,12 @@ export const RefreshToken = tokenSchema(
   'RefreshToken',
   'A member session’s refresh token (`rtk_…`). Rotates on every use.',
 );
+export const ProofKey = tokenSchema(
+  'proofKey',
+  'ProofKey',
+  'An API client’s proof key (`cpr_…`): the HMAC key of `customerProof`, for checking which customer a phone is ' +
+    'without its customer token. Servers only. Shown once, on create and when rotated.',
+);
 
 export const Cents = component(
   'Cents',

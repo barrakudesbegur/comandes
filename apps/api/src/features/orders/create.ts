@@ -13,8 +13,10 @@ import {
   type OrderChannel,
   type OrderId,
   type PaymentId,
+  parseId,
   type PricedOrder,
   priceOrder,
+  type StationId,
   STRIPE_MINIMUM_CENTS,
   ZERO_CENTS,
 } from '@comandes/domain';
@@ -46,7 +48,11 @@ import { opt } from './util.ts';
  * - customers: the event open, ordering not paused, not blocked, and an order paid at handover within the unpaid
  *   limits (domain › checkCustomerOrder); prices always computed here, against the `expectedTotalCents` the app
  *   showed (`priceChanged`, `soldOut`, `optionSoldOut`, `unavailable`);
- * - stock reserved all or nothing, the number from the domain's allocator, the station tickets;
+ * - stock reserved all or nothing, the number from the domain's allocator, the station tickets: those of stations
+ *   that prepare nothing (`prepares: false`, such as «Cartrons») start ready;
+ * - on the spot (members only): lines at the placing shared device's own station are done at once, and so is the
+ *   order when nothing else is left (handed over). Otherwise it's placed with no number and waits for its other
+ *   stations' tickets, and is handed over by itself when the last one is ready (domain › Handover per kind);
  * - `payNow`: a PaymentIntent for the total, created in `prepare` (Stripe is the network), the order awaiting payment
  *   with no number until Stripe's webhook says it succeeded (`payments.stripeIntentUpdated`).
  *
@@ -178,6 +184,21 @@ function plan(
   return { priced: priced.value, handover: resolveHandover(room, input.handover) };
 }
 
+/** The stations whose tickets start ready: those that prepare nothing. */
+function nonPreparingStations(room: RoomState): StationId[] {
+  return [...room.stations().values()].filter((station) => !station.prepares).map((station) => station.id);
+}
+
+/**
+ * On the spot, the stations whose lines are done as the order is placed: the placing shared device's own station (a
+ * «Venda» on the bar's tablet). A personal phone has none, so every station with lines waits.
+ */
+function stationsDoneAtOnce(caller: RoomCaller): StationId[] {
+  if (caller.kind !== 'member' || caller.device.kind !== 'shared' || caller.device.stationId === undefined) return [];
+  const stationId = parseId('station', caller.device.stationId);
+  return stationId === undefined ? [] : [stationId];
+}
+
 function existingCustomer(room: RoomState, caller: RoomCaller): CustomerDoc | undefined {
   return caller.kind === 'customer' ? customerByTokenHash(room.sql, caller.tokenHash) : undefined;
 }
@@ -259,6 +280,8 @@ export const create = defineCommand({
       ...opt('paymentChoice', channel === 'customer' ? input.paymentChoice : undefined),
       lines,
       now: ctx.now,
+      nonPreparingStations: nonPreparingStations(ctx.room),
+      ...(handover.kind === 'onTheSpot' ? { stationsDoneAtOnce: stationsDoneAtOnce(caller) } : {}),
     });
     if (!created.ok) throw fromDomainProblem(created.error);
     takeStock(ctx, priced.stock);

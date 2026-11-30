@@ -30,8 +30,10 @@ import { customerTexts, type Destination, memberTexts, type PushText } from './t
  * changes carry `stockAudit` (./stock.ts).
  *
  * Members (Expo Push, `MemberPushData`):
- * - `order.placed` → the devices of the order's stations (the bar view), but not the one that placed it;
+ * - `order.placed` → the devices of the stations still preparing it (the bar view), but not the one that placed it.
+ *   That leaves out stations that prepare nothing, and an order on the spot that was handed over at once;
  * - `order.ready`, for a delivery → the members assigned to its table, or everyone on the floor when nobody is;
+ *   on the spot → the member who placed it, who is waiting at the bar (it's handed over by itself);
  * - `order.taken` → the same members, but the one who took it, as a silent push so the app clears its notice;
  * - stock down to 5, or sold out → the event's managers.
  * Customers (Web Push, the customer app's service worker): ready, on its way («De camí»), cancelled or rejected.
@@ -70,7 +72,7 @@ const PushOrder = z.object({
   status: OrderStatus,
   customerId: CustomerId.optional(),
   handover: Handover,
-  tickets: z.array(z.object({ stationId: StationId })).default([]),
+  tickets: z.array(z.object({ stationId: StationId, status: z.enum(['preparing', 'ready']).optional() })).default([]),
   placedBy: z.object({ memberId: MemberId, deviceId: DeviceId }).optional(),
   taken: z.object({ memberId: MemberId }).optional(),
   cancellation: z.object({ kind: z.enum(['cancelled', 'rejected']), reason: z.string().optional() }).optional(),
@@ -88,6 +90,7 @@ const EntryMessage = z.object({
 });
 
 function destinationOf(order: PushOrder): Destination {
+  if (order.handover.kind === 'onTheSpot') return { kind: 'onTheSpot' };
   if (order.handover.kind !== 'delivery') return { kind: 'pickup' };
   const { destination } = order.handover;
   return destination.kind === 'table'
@@ -108,8 +111,8 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
   const base = { eventId: context.eventId, orderId: order.id };
   switch (entry.type) {
     case 'order.placed': {
-      if (order.handover.kind === 'onTheSpot') return [];
-      const stationIds = [...new Set(order.tickets.map((ticket) => ticket.stationId))];
+      const preparing = order.tickets.filter((ticket) => ticket.status !== 'ready');
+      const stationIds = [...new Set(preparing.map((ticket) => ticket.stationId))];
       if (stationIds.length === 0) return [];
       return [
         {
@@ -125,6 +128,17 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
       ];
     }
     case 'order.ready':
+      if (order.handover.kind === 'onTheSpot') {
+        if (order.placedBy === undefined) return [];
+        return [
+          {
+            kind: 'member',
+            target: { kind: 'members', memberIds: [order.placedBy.memberId] },
+            data: { kind: 'order.ready', ...base },
+            text: memberTexts.onTheSpotReady(),
+          },
+        ];
+      }
       if (order.handover.kind !== 'delivery') return [];
       return [
         {

@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
 import { callRoom } from '../src/room/stub.ts';
-import { creating, eventIdOf, lastLogEntries, managerCaller, person } from './event-fixtures.ts';
+import { eventIdOf, lastLogEntries, managerCaller, person, sharedDevice } from './event-fixtures.ts';
 import { call, expectStatus, field, idempotencyKey, text } from './helpers.ts';
 import {
   customerHeaders,
@@ -96,8 +96,9 @@ describe('orders', () => {
       numbers.push(field(result.body, 'order', 'number'));
     }
     expect(numbers).toEqual([1, 2, 3]);
+    // On the spot from a phone, it waits at the bar, still with no number.
     const spot = await memberOrder(owner, eventId, { lines: [line(night.aigua)], handover: ON_THE_SPOT });
-    expect(field(spot.body, 'order')).toMatchObject({ status: 'handedOver' });
+    expect(field(spot.body, 'order')).toMatchObject({ status: 'placed' });
     expect(field(spot.body, 'order')).not.toHaveProperty('number');
   });
 
@@ -381,9 +382,11 @@ describe('orders', () => {
   it('places a member order with a custom amount and a give-away', async () => {
     const night = await openNight();
     const { owner, eventId } = night;
+    // From the bar's tablet: the bar's own lines are done at once, so the order is handed over there and then.
+    const tablet = await sharedDevice(owner, eventId, night.stationId);
     const placed = await call(`/events/${eventId}/orders`, {
       method: 'POST',
-      headers: creating(owner),
+      headers: { ...tablet, 'comandes-acting-member': owner.id, 'idempotency-key': idempotencyKey() },
       json: {
         lines: [
           { kind: 'customAmount', description: 'Samarreta', amountCents: 1500 },

@@ -135,6 +135,7 @@ describe('openapi.json', () => {
         'GET /events/{eventId}/menu',
         'GET /events/{eventId}/tables',
         'POST /events/{eventId}/customers',
+        'GET /events/{eventId}/customers/me',
         'POST /events/{eventId}/orders',
         'GET /events/{eventId}/orders',
         'GET /events/{eventId}/orders/{orderId}',

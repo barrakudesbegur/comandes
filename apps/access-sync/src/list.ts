@@ -83,7 +83,11 @@ export async function editList(
   op: 'add' | 'remove',
   email: string,
 ): Promise<ListResult> {
-  if (config === undefined) return { ok: false, reason: 'disabled' };
+  if (config === undefined) {
+    // Staging's Worker has no token on purpose: a safe no-op, logged so the dashboard shows why nothing changed.
+    console.warn(`comandes-access-sync is switched off: nothing to ${op} (no Zero Trust token or list)`);
+    return { ok: false, reason: 'disabled' };
+  }
   const value = normalizeEmail(email);
   if (value === undefined) return { ok: false, reason: 'invalidEmail' };
   const body = op === 'add' ? { append: [{ value, description: 'comandes' }] } : { remove: [value] };

@@ -28,6 +28,7 @@ import {
   getEventBySlug,
   getPayLink,
   getMenu,
+  getMyCustomer,
   getOrder,
   health,
   listOrders,
@@ -95,6 +96,7 @@ export const contract = {
   },
   customers: {
     create: createCustomer,
+    getMe: getMyCustomer,
     list: events.listCustomers,
     block: events.blockCustomer,
     unblock: events.unblockCustomer,

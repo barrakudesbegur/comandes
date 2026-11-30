@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { defineProject } from 'vitest/config';
 
@@ -6,7 +8,8 @@ import { defineProject } from 'vitest/config';
 export default defineProject({
   plugins: [
     cloudflareTest({
-      wrangler: { configPath: './wrangler.jsonc' },
+      // From this file, so the tests run the same from apps/access-sync and from the repo root.
+      wrangler: { configPath: join(import.meta.dirname, 'wrangler.jsonc') },
       miniflare: {
         bindings: {
           ENVIRONMENT: 'local',

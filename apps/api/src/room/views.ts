@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
 import type { Event, EventState, Menu, Order, PublicEvent, ReadyBoard } from '@comandes/contract';
-import type { CustomerId } from '@comandes/domain';
+import { type CustomerId, defaultTableLinkTemplate } from '@comandes/domain';
 
 import type { Config } from '../env.ts';
 import type { RoomState } from './state.ts';
@@ -28,12 +28,15 @@ export interface OrderViews {
   customerOrders: (room: RoomState, customerId: CustomerId) => readonly OrderView[];
   /** The pickup numbers ready and still being prepared: the public stream's snapshot. */
   readyBoard: (room: RoomState) => ReadyBoardView;
+  /** The order a pay token reaches while it's valid, as customers see it: a pay token's stream. */
+  payLinkOrder: (room: RoomState, tokenHash: string, nowMs: number) => OrderView | undefined;
 }
 
 export const orderViews: OrderViews = {
   openOrders: () => [],
   customerOrders: () => [],
   readyBoard: () => ({ ready: [], preparing: [] }),
+  payLinkOrder: () => undefined,
 };
 
 function byOrderThenName(
@@ -78,6 +81,7 @@ export function eventView(room: RoomState, config: Config): EventView {
   const organization = room.meta('organization');
   return {
     ...room.event,
+    tableLinkTemplate: room.event.tableLinkTemplate ?? defaultTableLinkTemplate(config.publicOrigin),
     status: room.status,
     customerOrdering: room.customerOrdering,
     ...(organization === undefined ? {} : { seller: organization }),
@@ -90,6 +94,7 @@ export function eventView(room: RoomState, config: Config): EventView {
 export function publicEventView(room: RoomState, config: Config): PublicEventView {
   const {
     venueAddress: _venueAddress,
+    tableLinkTemplate: _tableLinkTemplate,
     customerRateLimits: _customerRateLimits,
     managerIds: _managerIds,
     sheetUrl: _sheetUrl,

@@ -16,6 +16,7 @@ import {
   OptionGroupId,
   OptionId,
   ProductId,
+  ProofKey,
   PublishableKey,
   PurchasePriceId,
   RequestId,
@@ -275,6 +276,11 @@ export const ApiClientWithSecret = component(
   z.object({
     client: ApiClient,
     secretKey: SecretKey.exactOptional().meta({ description: 'Shown this once. Store it as the server’s secret.' }),
+    proofKey: ProofKey.exactOptional().meta({
+      description:
+        'Shown this once: on create, and when `proof` is rotated. Store it as the server’s secret, and check ' +
+        '`customerProof` with it (`verifyCustomerProof`).',
+    }),
   }),
 );
 
@@ -282,9 +288,13 @@ export const RotateKeysInput = component(
   'RotateKeysInput',
   z.object({
     keys: z
-      .array(z.enum(['publishable', 'secret']))
+      .array(z.enum(['publishable', 'secret', 'proof']))
       .min(1)
-      .meta({ description: 'Which to replace. The old ones stop working at once.' }),
+      .meta({
+        description:
+          'Which to replace. The old ones stop working at once; a new proof key also changes every customer’s ' +
+          '`customerProof`.',
+      }),
   }),
   { strategy: 'input' },
 );

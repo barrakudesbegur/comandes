@@ -5,7 +5,7 @@ import type { MemberId } from '@comandes/domain';
 
 import type { IssuedTokens, Transport } from '../auth/sessions.ts';
 import type { DeviceRecord } from '../db/devices.ts';
-import { DEFAULT_NOTICES, type EventRecord } from '../db/events.ts';
+import { DEFAULT_NOTICES, type EventRecord, tableLinkTemplateOf } from '../db/events.ts';
 import type { MemberRecord } from '../db/members.ts';
 import type { OrganizationRecord } from '../db/organization.ts';
 import type { Config } from '../env.ts';
@@ -82,7 +82,11 @@ export function organizationView(organization: OrganizationRecord) {
 }
 
 /** The registry document an event's room keeps (everything but the status and customer ordering, which it owns). */
-export function eventDoc(event: EventRecord, managerIds: readonly MemberId[]): EventDoc {
+export function eventDoc(
+  event: EventRecord,
+  managerIds: readonly MemberId[],
+  config: Pick<Config, 'publicOrigin'>,
+): EventDoc & { readonly tableLinkTemplate: string } {
   return {
     id: event.id,
     slug: event.slug,
@@ -95,6 +99,7 @@ export function eventDoc(event: EventRecord, managerIds: readonly MemberId[]): E
     unpaidOrderLimits: event.settings.unpaidOrderLimits,
     notices: event.settings.notices ?? DEFAULT_NOTICES,
     ...opt('venueAddress', event.venueAddress),
+    tableLinkTemplate: tableLinkTemplateOf(event.settings, config.publicOrigin),
     customerRateLimits: event.settings.customerRateLimits,
     managerIds: [...managerIds],
     ...opt('sheetUrl', event.sheetUrl),
@@ -114,7 +119,7 @@ export function eventFromRecord(
   config: Config,
 ): z.output<typeof Event> {
   return {
-    ...eventDoc(event, managerIds),
+    ...eventDoc(event, managerIds, config),
     status: event.status,
     customerOrdering: event.settings.customerOrdering,
     ...(organization === undefined ? {} : { seller: organizationView(organization) }),

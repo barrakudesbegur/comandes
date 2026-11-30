@@ -2,7 +2,11 @@ import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 
 import { Event, exampleId, MemberSocketMessage, Order as OrderSchema } from '@comandes/contract';
-import { DEFAULT_CUSTOMER_RATE_LIMITS, DEFAULT_UNPAID_ORDER_LIMITS } from '@comandes/domain';
+import {
+  DEFAULT_TABLE_LINK_TEMPLATE,
+  DEFAULT_CUSTOMER_RATE_LIMITS,
+  DEFAULT_UNPAID_ORDER_LIMITS,
+} from '@comandes/domain';
 
 import { keys } from '../src/api/keys.ts';
 import { applyLiveMessage, readCursor, upsertOrder } from '../src/api/live-apply.ts';
@@ -15,6 +19,7 @@ const event = Event.parse({
   id: eventId,
   slug: 'quina-2026',
   name: 'Quina Musical 2026',
+  tableLinkTemplate: DEFAULT_TABLE_LINK_TEMPLATE,
   status: 'open',
   timeZone: 'Europe/Madrid',
   currency: 'eur',

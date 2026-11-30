@@ -489,6 +489,10 @@
           "secretKey": {
             "$ref": "#/components/schemas/SecretKey",
             "description": "Shown this once. Store it as the server’s secret."
+          },
+          "proofKey": {
+            "$ref": "#/components/schemas/ProofKey",
+            "description": "Shown this once: on create, and when `proof` is rotated. Store it as the server’s secret, and check `customerProof` with it (`verifyCustomerProof`)."
           }
         },
         "required": ["client"]
@@ -1399,6 +1403,19 @@
         "description": "A customer: a prefixed ULID (`cus_…`). Treat it as opaque.",
         "examples": ["cus_01mawhdag12000000000000001"]
       },
+      "CustomerIdentity": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "$ref": "#/components/schemas/CustomerId"
+          },
+          "customerProof": {
+            "$ref": "#/components/schemas/CustomerProof"
+          }
+        },
+        "required": ["customerId", "customerProof"],
+        "description": "Who this customer is, with the proof for the calling app’s server."
+      },
       "CustomerOrdering": {
         "type": "object",
         "properties": {
@@ -1412,6 +1429,12 @@
           }
         },
         "required": ["paused"]
+      },
+      "CustomerProof": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$",
+        "description": "Proves which customer this is to the API client’s own server, without its customer token: `base64url(HMAC-SHA256(proofKey, \"${eventId}.${customerId}\"))`, with no padding, where `proofKey` is the `cpr_…` key of the API client that made the request (its UTF-8 bytes, prefix included). Check it with `verifyCustomerProof` from @comandes/client. Never expires.",
+        "examples": ["JQQzlrCbqG426jfYIugCbXZ80UmNcHx2SxZ6pcDbIx8"]
       },
       "CustomerRateLimits": {
         "type": "object",
@@ -2598,10 +2621,13 @@
           },
           "token": {
             "$ref": "#/components/schemas/CustomerToken"
+          },
+          "customerProof": {
+            "$ref": "#/components/schemas/CustomerProof"
           }
         },
-        "required": ["customerId", "token"],
-        "description": "A new customer. Keep the token on the phone: it’s the only way back to these orders."
+        "required": ["customerId", "token", "customerProof"],
+        "description": "A new customer. Keep the token on the phone: it’s the only way back to these orders. Send `customerId` and `customerProof`, never the token, to your own server."
       },
       "Landmark": {
         "type": "object",
@@ -5681,6 +5707,11 @@
         },
         "description": "Archive or unarchive a product, or move it to another category."
       },
+      "ProofKey": {
+        "type": "string",
+        "pattern": "^cpr_[0-9a-hjkmnp-tv-z]{32}$",
+        "description": "An API client’s proof key (`cpr_…`): the HMAC key of `customerProof`, for checking which customer a phone is without its customer token. Servers only. Shown once, on create and when rotated."
+      },
       "PublicEvent": {
         "type": "object",
         "properties": {
@@ -6615,10 +6646,10 @@
             "type": "array",
             "minItems": 1,
             "items": {
-              "enum": ["publishable", "secret"],
+              "enum": ["publishable", "secret", "proof"],
               "type": "string"
             },
-            "description": "Which to replace. The old ones stop working at once."
+            "description": "Which to replace. The old ones stop working at once; a new proof key also changes every customer’s `customerProof`."
           }
         },
         "required": ["keys"]
@@ -14689,6 +14720,112 @@
           }
         ],
         "x-comandes-access": "manager"
+      }
+    },
+    "/events/{eventId}/customers/me": {
+      "get": {
+        "operationId": "getMyCustomer",
+        "summary": "Get this customer’s id and proof",
+        "description": "The customer this token belongs to, with its `customerProof` for the calling app: what a phone sends its own server, instead of the token. For a phone that lost the proof it got when the customer was issued, or after the app’s proof key was rotated.\n\n**Auth:** a client key and a customer token.",
+        "tags": ["Customers"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerIdentity"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "clientKey": [],
+            "customerToken": []
+          }
+        ],
+        "x-comandes-quina": true
       }
     },
     "/events/{eventId}/customers/{customerId}/block": {
@@ -23979,7 +24116,7 @@
       "post": {
         "operationId": "createApiClient",
         "summary": "Add an API client",
-        "description": "Returns its publishable key, and its secret key this once.\n\n**Who:** Admins only.\n\n**Auth:** a member session.",
+        "description": "Returns its publishable key, and its secret key and proof key this once.\n\n**Who:** Admins only.\n\n**Auth:** a member session.",
         "tags": ["API clients"],
         "parameters": [
           {
@@ -24450,7 +24587,7 @@
       "post": {
         "operationId": "rotateApiClientKeys",
         "summary": "Replace an API client’s keys",
-        "description": "The old keys stop working at once. A new secret key is returned this once.\n\n**Who:** Admins only.\n\n**Auth:** a member session.",
+        "description": "The old keys stop working at once. A new secret key or proof key is returned this once. A new proof key changes every customer’s `customerProof`: phones get the new one from `GET /events/{eventId}/customers/me`.\n\n**Who:** Admins only.\n\n**Auth:** a member session.",
         "tags": ["API clients"],
         "parameters": [
           {

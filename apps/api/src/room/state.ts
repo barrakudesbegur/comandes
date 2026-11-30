@@ -20,7 +20,10 @@ import { docColumn, type RoomSql } from './sql.ts';
  * inside the command's transaction: a failed command throws, SQLite rolls back, and the room drops its caches.
  */
 
-/** The event's registry document, as the Worker keeps it in step from D1 (everything but what the room owns). */
+/**
+ * The event's registry document, as the Worker keeps it in step from D1 (everything but what the room owns). A room
+ * configured before `tableLinkTemplate` existed has none until the Worker syncs it again: views fill in the default.
+ */
 export const EventDoc = Event.omit({
   status: true,
   customerOrdering: true,
@@ -28,11 +31,16 @@ export const EventDoc = Event.omit({
   seller: true,
   stripe: true,
   webPush: true,
-});
+}).extend({ tableLinkTemplate: Event.shape.tableLinkTemplate.exactOptional() });
 export type EventDoc = z.output<typeof EventDoc>;
 export type CategoryDoc = z.output<typeof Category>;
 export type MenuEntryDoc = z.output<typeof MenuEntry>;
-export type StationDoc = z.output<typeof Station>;
+/**
+ * A station as the room stores it. `prepares` came later: a station stored before it prepares, as every station did
+ * then.
+ */
+export const StoredStation = Station.extend({ prepares: z.boolean().default(true) });
+export type StationDoc = z.output<typeof StoredStation>;
 export type OrganizationDoc = z.output<typeof Organization>;
 export type CustomerOrderingState = z.output<typeof CustomerOrdering>;
 
@@ -209,7 +217,7 @@ export class RoomState {
 
   stations(): Map<StationId, StationDoc> {
     if (this.#stations === undefined) {
-      const rows = this.sql.all(z.object({ doc: docColumn(Station) }), 'SELECT doc FROM stations');
+      const rows = this.sql.all(z.object({ doc: docColumn(StoredStation) }), 'SELECT doc FROM stations');
       this.#stations = new Map(rows.map((row) => [row.doc.id, row.doc]));
     }
     return this.#stations;

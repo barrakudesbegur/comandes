@@ -10,6 +10,7 @@ export interface PushText {
 
 export type Destination =
   | { readonly kind: 'pickup' }
+  | { readonly kind: 'onTheSpot' }
   | { readonly kind: 'table'; readonly label: string }
   | { readonly kind: 'place'; readonly place: string };
 
@@ -21,6 +22,8 @@ function destinationText(destination: Destination): string {
   switch (destination.kind) {
     case 'pickup':
       return 'Per recollir';
+    case 'onTheSpot':
+      return 'Ara · Ho esperen a la barra';
     case 'table':
       return `Per portar a ${destination.label}`;
     case 'place':
@@ -44,6 +47,8 @@ export const memberTexts = {
           ? `Porta-la: ${destination.place}`
           : 'A punt per recollir',
   }),
+  /** To the member who placed an order on the spot and is waiting for it at the bar. */
+  onTheSpotReady: (): PushText => ({ title: 'Ja està llesta', body: 'La comanda que esperes és a punt.' }),
   stockLow: (name: string, remaining: number | undefined): PushText => ({
     title: `Queden poques: ${name}`,
     body: remaining === undefined ? 'N’hi ha poques.' : `En queden ${String(remaining)}.`,

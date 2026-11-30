@@ -457,6 +457,54 @@ describe('Stripe Terminal', () => {
     expect(form(captured[1]?.body ?? '')).toEqual({ location: 'tml_FDOt2wlRZEdpd7' });
   });
 
+  it('moves the event’s Location when the venue address changes, and refuses an address Stripe can’t take', async () => {
+    const owner = await person({ admin: true });
+    const event = await createEvent(owner, 'Assaig');
+    const patch = (body: Record<string, unknown>) =>
+      callApp(`/events/${event.id}`, {
+        method: 'PATCH',
+        headers: { ...owner.auth, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    expectStatus(await patch({ venueAddress: 'Plaça de la Vila, 1, 17255 Begur' }), 200);
+    const location = { id: 'tml_FDOt2wlRZEdpd7', object: 'terminal.location', display_name: 'Assaig', metadata: {} };
+    const captured = stubStripe(() => Response.json(location));
+    expectStatus(await callApp(`/events/${event.id}/terminal?platform=android`, { headers: owner.auth }), 200);
+    expect(captured).toHaveLength(1);
+
+    const moved = await patch({ venueAddress: 'Passeig Marítim, 3, 17255 Begur, Girona' });
+    expectStatus(moved, 200);
+    expect(field(moved.body, 'venueAddress')).toBe('Passeig Marítim, 3, 17255 Begur, Girona');
+    expect(captured.map((request) => `${request.method} ${request.url}`)).toEqual([
+      'POST https://api.stripe.com/v1/terminal/locations',
+      'POST https://api.stripe.com/v1/terminal/locations/tml_FDOt2wlRZEdpd7',
+    ]);
+    expect(form(captured[1]?.body ?? '')).toEqual({
+      display_name: 'Assaig',
+      'address[line1]': 'Passeig Marítim, 3',
+      'address[city]': 'Begur',
+      'address[postal_code]': '17255',
+      'address[state]': 'Girona',
+      'address[country]': 'ES',
+    });
+    expect(captured[1]?.headers.get('idempotency-key')).toMatch(/^comandes:location-update:/u);
+
+    // The same address again, or another setting, leaves Stripe alone; a new name renames the Location.
+    expectStatus(await patch({ venueAddress: 'Passeig Marítim, 3, 17255 Begur, Girona' }), 200);
+    expectStatus(await patch({ unpaidOrderLimits: { maxOpenOrders: 1, maxTotalCents: 3000 } }), 200);
+    expect(captured).toHaveLength(2);
+    expectStatus(await patch({ name: 'Quina Musical' }), 200);
+    expect(form(captured[2]?.body ?? '')).toEqual({ display_name: 'Quina Musical' });
+
+    // An address with no postal code can't move the Location: refused, and nothing is saved.
+    const refused = await patch({ venueAddress: 'A la plaça' });
+    expect(refused.status).toBe(400);
+    expect(field(refused.body, 'code')).toBe('validation');
+    expect(captured).toHaveLength(3);
+    const kept = await callApp(`/events/${event.id}/settings`, { headers: owner.auth });
+    expect(field(kept.body, 'venueAddress')).toBe('Passeig Marítim, 3, 17255 Begur, Girona');
+  });
+
   it('says why Tap to Pay is off', async () => {
     const owner = await person({ admin: true });
     const event = await createEvent(owner, 'Sense adreça');

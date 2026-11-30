@@ -8,7 +8,7 @@ import {
   RosterMember as RosterMemberSchema,
   Station as StationSchema,
 } from '@comandes/contract';
-import type { EventId, MemberId, StationId } from '@comandes/domain';
+import { DEFAULT_TABLE_LINK_TEMPLATE, type EventId, type MemberId, type StationId } from '@comandes/domain';
 
 import type { Event, Menu, Order } from '@/api';
 
@@ -91,6 +91,7 @@ export function demoEvent(now: number, paused = false): Event {
   return EventSchema.parse({
     id: DEMO_EVENT_ID,
     slug: 'quina-2026',
+    tableLinkTemplate: DEFAULT_TABLE_LINK_TEMPLATE,
     name: 'Quina Musical 2026',
     status: 'open',
     timeZone: 'Europe/Madrid',

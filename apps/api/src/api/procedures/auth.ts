@@ -4,10 +4,11 @@ import type { DeviceInput } from '@comandes/contract';
 import { type EventId, isToken, type MemberId } from '@comandes/domain';
 
 import { exchangeAccessCode } from '../../auth/access.ts';
-import { sessionByHash, sessionUsable } from '../../auth/caller.ts';
+import { type SessionLookup, sessionByHash, sessionUsable } from '../../auth/caller.ts';
 import { hashToken, token } from '../../auth/crypto.ts';
 import {
   clearedCookies,
+  type IssuedTokens,
   issueSession,
   readCookie,
   REFRESH_COOKIE,
@@ -26,6 +27,7 @@ import {
   type StreamKind,
 } from '../../db/devices.ts';
 import { getEvent, listEvents } from '../../db/events.ts';
+import { isRemembered, remember } from '../../db/idempotency.ts';
 import {
   acceptInvitations,
   createMember,
@@ -191,6 +193,17 @@ export const createSession = os.auth.createSession.handler(async ({ context: ctx
   return signIn(ctx, identity, body.device, { method: 'access' });
 });
 
+/** How long a refresh retried with the same `Idempotency-Key` still counts as that same refresh, past the grace. */
+export const REFRESH_RETRY_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * `POST /auth/refresh`: rotates the session's tokens. A retry after a lost response must never end the session:
+ * - the same refresh token again, within 60 s of its rotation (`REFRESH_REUSE_GRACE_MS`), rotates again;
+ * - so does the same request again with the same `Idempotency-Key`, for 10 minutes: the client's retries (up to four
+ *   attempts of 20 s) can outlast the grace. The key is remembered without the tokens, which are never stored;
+ * - two refreshes racing with one token: the loser is the winner's retry, and rotates again.
+ * Any other reuse of a rotated refresh token means it was copied, and ends the session.
+ */
 export const refresh = os.auth.refresh.handler(async ({ context: ctx, input }) => {
   const db = ctx.env.DB;
   const fromCookie =
@@ -203,73 +216,86 @@ export const refresh = os.auth.refresh.handler(async ({ context: ctx, input }) =
   }
   const hash = await hashToken(ctx.config.sessionPepper, presented);
   const now = nowIso(ctx);
-  const lookup = await sessionByHash(db, 'refresh_hash', hash);
-  if (lookup === undefined) {
-    // A refresh token that already rotated away: within the grace period a lost response; after it, a copy.
-    const reused = await sessionByPreviousRefreshHash(db, hash);
-    if (reused !== undefined && reused.revokedAt === undefined) {
-      const rotatedAt = reused.rotatedAt === undefined ? 0 : Date.parse(reused.rotatedAt);
-      if (ctx.now.getTime() - rotatedAt <= REFRESH_REUSE_GRACE_MS) {
-        // A retry whose first response was lost: rotate again, so the client gets tokens it can use.
-        const current = await sessionByHash(db, 'id', reused.id);
-        if (current !== undefined && sessionUsable(current, now, 'refresh')) {
-          const tokens = await rerotateTokens(
-            db,
-            ctx.config.sessionPepper,
-            {
-              session: current.session,
-              previousRefreshHash: hash,
-              ...(current.device.expiresAt === undefined ? {} : { deviceExpiresAt: current.device.expiresAt }),
-            },
-            ctx.now,
-          );
-          if (tokens !== undefined) {
-            if (current.session.transport === 'cookie') {
-              for (const cookie of sessionCookies(tokens)) ctx.resHeaders.append('set-cookie', cookie);
-            }
-            return sessionView(tokens, current.account, current.device, current.session.transport);
-          }
-        }
-      } else {
-        await revokeSession(db, reused.id, 'refreshReused', now);
-        ctx.waitUntil(disconnectEverywhere(ctx.env, { sessionId: reused.id }));
-        await audit(
-          db,
-          {
-            action: 'session.signedOut',
-            outcome: 'denied',
-            actor:
-              reused.memberId === undefined
-                ? { kind: 'system' }
-                : { kind: 'member', memberId: reused.memberId, identification: 'session' },
-            deviceId: reused.deviceId,
-            requestId: ctx.requestId,
-            reason: 'refreshTokenReused',
-          },
-          now,
-        );
-      }
+  const keyHeader = ctx.request.headers.get('idempotency-key') ?? undefined;
+  const remembered = (sessionId: string) =>
+    keyHeader === undefined ? undefined : { scope: `refresh:${sessionId}`, header: keyHeader, requestHash: hash };
+  const respond = (tokens: Omit<IssuedTokens, 'session'>, found: SessionLookup) => {
+    if (found.session.transport === 'cookie') {
+      for (const cookie of sessionCookies(tokens)) ctx.resHeaders.append('set-cookie', cookie);
     }
-    throw new ApiProblem('unauthorized', {}, 'This refresh token was already used. Sign in again.');
+    return sessionView(tokens, found.account, found.device, found.session.transport);
+  };
+
+  const lookup = await sessionByHash(db, 'refresh_hash', hash);
+  if (lookup !== undefined) {
+    if (!sessionUsable(lookup, now, 'refresh')) {
+      throw new ApiProblem('unauthorized', {}, 'The session has ended. Sign in again.');
+    }
+    const tokens = await rotateTokens(
+      db,
+      ctx.config.sessionPepper,
+      {
+        session: lookup.session,
+        oldRefreshHash: hash,
+        ...(lookup.device.expiresAt === undefined ? {} : { deviceExpiresAt: lookup.device.expiresAt }),
+      },
+      ctx.now,
+    );
+    if (tokens !== undefined) {
+      const request = remembered(lookup.session.id);
+      if (request !== undefined) {
+        await remember(db, request, new Date(ctx.now.getTime() + REFRESH_RETRY_WINDOW_MS).toISOString(), now);
+      }
+      return respond(tokens, lookup);
+    }
+    // Another refresh with this token rotated it a moment ago: this one is its twin, a retry (below).
   }
-  if (!sessionUsable(lookup, now, 'refresh')) {
-    throw new ApiProblem('unauthorized', {}, 'The session has ended. Sign in again.');
+
+  // A refresh token that already rotated away: a retry after a lost response, or a copy.
+  const reused = await sessionByPreviousRefreshHash(db, hash);
+  if (reused !== undefined && reused.revokedAt === undefined) {
+    const rotatedAt = reused.rotatedAt === undefined ? 0 : Date.parse(reused.rotatedAt);
+    const request = remembered(reused.id);
+    const retry =
+      ctx.now.getTime() - rotatedAt <= REFRESH_REUSE_GRACE_MS ||
+      (request !== undefined && (await isRemembered(db, request, now)));
+    if (retry) {
+      // Rotate again, so the client gets tokens it can use. The lost response's tokens stop working.
+      const current = await sessionByHash(db, 'id', reused.id);
+      if (current !== undefined && sessionUsable(current, now, 'refresh')) {
+        const tokens = await rerotateTokens(
+          db,
+          ctx.config.sessionPepper,
+          {
+            session: current.session,
+            previousRefreshHash: hash,
+            ...(current.device.expiresAt === undefined ? {} : { deviceExpiresAt: current.device.expiresAt }),
+          },
+          ctx.now,
+        );
+        if (tokens !== undefined) return respond(tokens, current);
+      }
+    } else {
+      await revokeSession(db, reused.id, 'refreshReused', now);
+      ctx.waitUntil(disconnectEverywhere(ctx.env, { sessionId: reused.id }));
+      await audit(
+        db,
+        {
+          action: 'session.signedOut',
+          outcome: 'denied',
+          actor:
+            reused.memberId === undefined
+              ? { kind: 'system' }
+              : { kind: 'member', memberId: reused.memberId, identification: 'session' },
+          deviceId: reused.deviceId,
+          requestId: ctx.requestId,
+          reason: 'refreshTokenReused',
+        },
+        now,
+      );
+    }
   }
-  const tokens = await rotateTokens(
-    db,
-    ctx.config.sessionPepper,
-    {
-      session: lookup.session,
-      oldRefreshHash: hash,
-      ...(lookup.device.expiresAt === undefined ? {} : { deviceExpiresAt: lookup.device.expiresAt }),
-    },
-    ctx.now,
-  );
-  if (tokens === undefined) throw new ApiProblem('unauthorized', {}, 'This refresh token was already used.');
-  if (lookup.session.transport === 'cookie') {
-    for (const cookie of sessionCookies(tokens)) ctx.resHeaders.append('set-cookie', cookie);
-  }
-  return sessionView(tokens, lookup.account, lookup.device, lookup.session.transport);
+  throw new ApiProblem('unauthorized', {}, 'This refresh token was already used. Sign in again.');
 });
 
 export const logout = os.auth.logout.handler(async ({ context: ctx }) => {

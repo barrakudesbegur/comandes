@@ -8,6 +8,7 @@ import type {
   Identification,
   MemberAccess,
   MemberId,
+  OrderId,
   RequestId,
   WebhookEventType,
 } from '@comandes/domain';
@@ -73,7 +74,8 @@ export type LogActor =
  * - `members`: the member WebSocket message, without `seq`, `prevSeq` and `at` (`MemberSocketMessage`).
  * - `public`: the public SSE stream's event, without `seq` and `at` (`PublicStreamEvent`). Only for what customers
  *   may see.
- * - `customer`: one customer's SSE stream (`CustomerStreamEvent`), and which customer.
+ * - `customer`: the order's customer-facing stream event (`CustomerStreamEvent`): for its customer's stream, when it
+ *   has one, and for the stream a pay token opens on that one order.
  * - `webhook`: the webhook it becomes (`WebhookPayload`'s `type` and `data`), for endpoints that asked for it.
  * - `audit`: what the audit log shows for it.
  */
@@ -86,7 +88,9 @@ export interface LogEntry {
   readonly members?: { readonly type: string } & Record<string, unknown>;
   readonly public?: { readonly type: string } & Record<string, unknown>;
   readonly customer?: {
-    readonly customerId: CustomerId;
+    readonly customerId?: CustomerId;
+    /** Left out only on entries logged before pay-token streams. */
+    readonly orderId?: OrderId;
     readonly message: { readonly type: string } & Record<string, unknown>;
   };
   readonly webhook?: { readonly type: WebhookEventType; readonly data: Record<string, unknown> };

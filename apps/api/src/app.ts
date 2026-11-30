@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import { DeviceInput, toProblemBody } from '@comandes/contract';
 import openapi from '@comandes/contract/openapi.json' with { type: 'json' };
-import type { RequestId } from '@comandes/domain';
+import { parseId, type RequestId } from '@comandes/domain';
 
 import type { ApiContext } from './api/context.ts';
 import { signIn } from './api/procedures/auth.ts';
@@ -22,6 +22,7 @@ import { ApiProblem, internalProblem, PROBLEM_CONTENT_TYPE, problemResponse, toA
 import { limit } from './http/rate-limit.ts';
 import { applySecurityHeaders, DOCS_CSP, requestIdFor } from './http/security.ts';
 import { integrationRoutes } from './integrations/routes.ts';
+import { roomFor } from './room/stub.ts';
 import { runSeed, SeedInput } from './seed/run.ts';
 
 /**
@@ -69,7 +70,11 @@ export function openApiHandler<T extends Context_>(procedures: AnyRouter): OpenA
 
 const handler = openApiHandler<ApiContext>(router);
 
-const AUTH_PATHS = new Set(['/v1/auth/session', '/v1/auth/refresh', '/v1/auth/dev-session']);
+/**
+ * Sign-in and refresh, limited per IP by RL_AUTH. Not the dev login: it exists only with ENVIRONMENT=local (dev and
+ * the tests, where every request comes from one IP and every test signs in).
+ */
+const AUTH_PATHS = new Set(['/v1/auth/session', '/v1/auth/refresh']);
 
 export const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -208,6 +213,14 @@ app.post('/v1/internal/seed', async (c) => {
     throw new ApiProblem('validation', { issues: [{ path: ['files'], message: 'Not a map of files' }] });
   }
   return c.json(await runSeed(c.env, c.get('config'), parsed.data, c.get('requestId')));
+});
+
+/** Local only: an event room's rows written since it woke, in total and per command (load/, the load test). */
+app.get('/v1/internal/rooms/:eventId/stats', async (c) => {
+  if (c.get('config').environment !== 'local') throw new ApiProblem('notFound');
+  const eventId = parseId('event', c.req.param('eventId'));
+  if (eventId === undefined) throw new ApiProblem('notFound');
+  return c.json(await roomFor(c.env, eventId).stats());
 });
 
 // Files and live channels -------------------------------------------------------------------------------------------

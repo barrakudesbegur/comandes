@@ -241,6 +241,11 @@ export const TOKEN_PREFIXES = {
   access: 'mat',
   /** A member session's refresh token. Rotates on every use. */
   refresh: 'rtk',
+  /**
+   * An API client's proof key: signs `customerProof`, so the client's server can tell which customer a phone is
+   * without ever seeing its customer token. Shown once, on create and on rotating it.
+   */
+  proofKey: 'cpr',
 } as const;
 
 export type TokenKind = keyof typeof TOKEN_PREFIXES;
@@ -253,6 +258,7 @@ export type PayToken = Token<'pay'>;
 export type StreamTicket = Token<'streamTicket'>;
 export type AccessToken = Token<'access'>;
 export type RefreshToken = Token<'refresh'>;
+export type ProofKey = Token<'proofKey'>;
 
 /** 20 random bytes: 160 bits, above the 128 the spec asks for, and exactly 32 base32 characters. */
 export const TOKEN_BYTES = 20;

@@ -7,7 +7,7 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 ## How to set them
 
 - The API is two Workers, one per environment: `--env staging` (`comandes-staging`, Stripe test mode) and `--env production` (`comandes`, Stripe live mode). Each needs every API secret, with its own value unless the entry says otherwise.
-- The Zero Trust token, its two ids and `ACCESS_TEAM_DOMAIN` go only to `comandes-access-sync` ([below](#the-zero-trust-list-worker-comandes-access-sync)), never to the API Workers.
+- The Zero Trust token and its two ids go only to `comandes-access-sync` ([below](#the-zero-trust-list-worker-comandes-access-sync)), never to the API Workers.
 - Run the commands from the repo root. `--cwd apps/api` points wrangler at the API's config.
 - **Deploys don't check secrets:** `secrets.required` is only at the top level of `wrangler.jsonc`. The API parses its env with Zod (`src/env.ts`): `SESSION_PEPPER` and `PIN_PEPPER` must be there, and any other secret that's missing or `disabled` switches its integration off. If the Worker doesn't exist yet, the first `secret put` asks whether to create it: answer yes, or deploy first.
 - Some values don't exist yet (the Stripe keys, the Google key, the drive, the template, the Expo token). Until then the lead sets the word `disabled`.
@@ -37,16 +37,17 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 | `EXPO_ACCESS_TOKEN` | Expo Push with enhanced security | **user** | `disabled` |
 | `SEED_TOKEN` | lets `npm run seed:staging` load the test data | **lead** (generated). **Staging only, never production** | set |
 
-The main Worker doesn't read `ACCESS_TEAM_DOMAIN` or any `ZERO_TRUST_*`: those belong to `comandes-access-sync`.
+The main Worker doesn't read any `ZERO_TRUST_*`: those belong to `comandes-access-sync`.
 
-**The Zero Trust list Worker** (`comandes-access-sync`, production only):
+**The Zero Trust list Worker** (`comandes-access-sync` for production; `comandes-access-sync-staging` gets none, so it stays off):
 
 | Secret | What | Who sets it |
 |---|---|---|
 | `ZERO_TRUST_API_TOKEN` | edits the `comandes-external` list | **user** |
 | `ZERO_TRUST_ACCOUNT_ID` | the Cloudflare account id, for the list API | **lead** |
 | `ZERO_TRUST_LIST_ID` | the `comandes-external` list | **lead** (known value) |
-| `ACCESS_TEAM_DOMAIN` | the Access team URL | **lead** (known value) |
+
+Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Worker, delete it ([below](#check-and-clean-up-the-api-workers)).
 
 ## Each secret
 
@@ -60,7 +61,7 @@ The main Worker doesn't read `ACCESS_TEAM_DOMAIN` or any `ZERO_TRUST_*`: those b
   ! openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put SESSION_PEPPER --env production --cwd apps/api
   ! openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put PIN_PEPPER --env production --cwd apps/api
   ```
-- `SESSION_SIGNING_KEY`, in this file's first version, is gone: `SESSION_PEPPER` replaced it. `ACCESS_TEAM_DOMAIN` belongs to `comandes-access-sync`. If either was set on an API Worker, delete it there (`npx wrangler secret delete <NAME> --env <env> --cwd apps/api`).
+- `SESSION_SIGNING_KEY`, in this file's first version, is gone: `SESSION_PEPPER` replaced it. `ACCESS_TEAM_DOMAIN` isn't used by any Worker. If either was set on an API Worker, delete it there (`npx wrangler secret delete <NAME> --env <env> --cwd apps/api`).
 
 ### `SEED_TOKEN`
 - **What:** the bearer token of `POST /v1/internal/seed`, which `npm run seed:staging -w @comandes/api` calls to load the test data. At least 32 characters; 48 random bytes, base64.
@@ -146,8 +147,8 @@ The main Worker doesn't read `ACCESS_TEAM_DOMAIN` or any `ZERO_TRUST_*`: those b
   ```
 
 ### `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`
-- **What:** comandes' Web Push key pair for the customer app. The public key is base64url (87 characters); the private key is a JWK JSON string, the format `@pushforge/builder` wants for `privateJWK`. A different pair per environment. **Keep production's stable:** a new pair makes every customer's existing push subscription stop working.
-- **Lead sets them** (the keys go from a temporary file straight into wrangler; the file is deleted). Pin the generator to the version in `apps/api`'s `package.json` if it differs from 2.0.5:
+- **What:** comandes' Web Push key pair for the customer app. The public key is base64url (87 characters); the private key is a JWK JSON string. A different pair per environment. **Keep production's stable:** a new pair makes every customer's existing push subscription stop working.
+- **Lead sets them** (the keys go from a temporary file straight into wrangler; the file is deleted). The API signs and encrypts on its own (`src/integrations/push/web-push.ts`) and doesn't depend on `@pushforge/builder`; its CLI, pinned here, only makes the pair in the formats the API reads:
   ```sh
   ! F=$(mktemp) && npx --yes @pushforge/builder@2.0.5 vapid > "$F" && \
     awk '/^Public Key:/{getline; print; exit}' "$F" | tr -d '\n' | npx wrangler secret put VAPID_PUBLIC_KEY --env staging --cwd apps/api && \
@@ -208,9 +209,9 @@ A Cloudflare token can't be limited to one Zero Trust list: the list endpoint ne
 - is called only through the production API's service binding `ACCESS_SYNC` (entrypoint `AccessSync`, in `apps/api/wrangler.jsonc`);
 - offers only "add this email to `comandes-external`" and "remove it".
 
-W3 writes it in `apps/access-sync`. **Production only:** staging has no binding, so staging never edits the real list. If staging needs invitations one day, make a `comandes-external-staging` list (as a third Allow policy on the Access app) and a `comandes-access-sync-staging` Worker with its own token.
+It's in `apps/access-sync`. **Staging never edits the real list:** staging's API binds `ACCESS_SYNC` to `comandes-access-sync-staging`, which has **no secrets**, so every call is a logged no-op («switched off») and invitations on staging don't reach Access. If staging needs real invitations one day, make a `comandes-external-staging` list (as a third Allow policy on the Access app) and give `comandes-access-sync-staging` its own token.
 
-Deploy the Worker before setting its secrets, and before the production API (a binding to a missing Worker fails the deploy): `npx wrangler deploy --env production --cwd apps/access-sync`. The commands below name the Worker with `--name`, so they don't depend on its config; `--env production --cwd apps/access-sync` does the same once that config exists.
+Deploy each Worker before the API environment that binds it (a binding to a missing Worker fails the deploy): `npm run deploy:staging -w @comandes/access-sync`, `npm run deploy:production -w @comandes/access-sync`. Set the secrets after the first deploy. The commands below name the Worker with `--name`, so they don't depend on its config.
 
 ### `ZERO_TRUST_API_TOKEN`
 - **What:** a Cloudflare API token that lets `comandes-access-sync` add and remove addresses in `comandes-external` (`PATCH /accounts/{account_id}/gateway/lists/{list_id}` with `append` and `remove`).
@@ -242,19 +243,13 @@ Deploy the Worker before setting its secrets, and before the production API (a b
   ! printf %s a19172ac-fea3-46f2-a561-9e96501fe82e | npx wrangler secret put ZERO_TRUST_LIST_ID --name comandes-access-sync
   ```
 
-### `ACCESS_TEAM_DOMAIN`
-- **What:** `https://barrakudesbegur.cloudflareaccess.com`, the Access team. Not really secret.
-- **Lead sets it:**
-  ```sh
-  ! printf %s https://barrakudesbegur.cloudflareaccess.com | npx wrangler secret put ACCESS_TEAM_DOMAIN --name comandes-access-sync
-  ```
-
 ### Check, and clean up the API Workers
 ```sh
-npx wrangler secret list --name comandes-access-sync          # the four names
+npx wrangler secret list --name comandes-access-sync          # the three ZERO_TRUST_* names
+npx wrangler secret list --name comandes-access-sync-staging  # none
 npx wrangler secret list --env production --cwd apps/api      # no ZERO_TRUST_* here
 ```
-If an earlier version of this file was followed and `ZERO_TRUST_*` or `ACCESS_TEAM_DOMAIN` were put on an API Worker, delete them there (each delete is a new version, so not while an event is open):
+If an earlier version of this file was followed and `ZERO_TRUST_*` or `ACCESS_TEAM_DOMAIN` were put on an API Worker, delete them there, and `ACCESS_TEAM_DOMAIN` from `comandes-access-sync` too (`npx wrangler secret delete ACCESS_TEAM_DOMAIN --name comandes-access-sync`). Each delete is a new version, so not while an event is open:
 ```sh
 npx wrangler secret delete ZERO_TRUST_API_TOKEN --env production --cwd apps/api
 npx wrangler secret delete ZERO_TRUST_ACCOUNT_ID --env production --cwd apps/api

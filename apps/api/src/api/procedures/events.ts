@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { MemberId as MemberIdSchema } from '@comandes/contract';
-import { canWorkAt, type EventId, type MemberId } from '@comandes/domain';
+import { canWorkAt, defaultTableLinkTemplate, type EventId, type MemberId } from '@comandes/domain';
 
 import { newId } from '../../auth/crypto.ts';
 import { audit } from '../../db/audit.ts';
@@ -14,6 +14,7 @@ import {
   getEventBySlug,
   insertEvent,
   listEvents,
+  tableLinkTemplateOf,
   updateEvent,
 } from '../../db/events.ts';
 import {
@@ -30,6 +31,7 @@ import { getOrganization } from '../../db/organization.ts';
 import { all, bool } from '../../db/sql.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { accessList } from '../../integrations/access-sync.ts';
+import { moveLocation } from '../../integrations/stripe/terminal.ts';
 import type { Template } from '../../room/handlers/template.ts';
 import { callRoom, queryRoom } from '../../room/stub.ts';
 import {
@@ -66,7 +68,7 @@ export async function syncRoom(ctx: ApiContext, event: EventRecord) {
     'event.configure',
     {
       eventId: event.id,
-      event: eventDoc(event, managers),
+      event: eventDoc(event, managers, ctx.config),
       ...(organization === undefined ? {} : { organization: organizationView(organization) }),
     },
     { caller: { kind: 'system' }, requestId: ctx.requestId },
@@ -98,14 +100,26 @@ async function mirror(
   );
 }
 
-export const get = os.events.get.handler(async ({ context: ctx, input }) => {
-  return queryRoom(ctx.env, input.params.eventId, 'event.getPublic', {}, await roomCaller(ctx, input.params.eventId));
-});
+/**
+ * The VAPID key goes only to apps that use comandes' own Web Push: today only our customer app (the first-party
+ * `customer-web` client, same origin). Third-party apps such as quina's push through their own cloud, and can't
+ * subscribe here (`featureDisabled`), so the key would only mislead them.
+ */
+async function publicEvent(ctx: ApiContext, eventId: EventId) {
+  const view = await queryRoom(ctx.env, eventId, 'event.getPublic', {}, await roomCaller(ctx, eventId));
+  const { webPush: _webPush, ...rest } = view;
+  const { webPush } = ctx.config;
+  return ctx.caller.client?.usesComandesPush === true && webPush !== undefined
+    ? { ...rest, webPush: { vapidPublicKey: webPush.publicKey } }
+    : rest;
+}
+
+export const get = os.events.get.handler(({ context: ctx, input }) => publicEvent(ctx, input.params.eventId));
 
 export const getBySlug = os.events.getBySlug.handler(async ({ context: ctx, input }) => {
   const event = await getEventBySlug(ctx.env.DB, input.params.slug);
   if (event === undefined) throw new ApiProblem('notFound');
-  return queryRoom(ctx.env, event.id, 'event.getPublic', {}, await roomCaller(ctx, event.id));
+  return publicEvent(ctx, event.id);
 });
 
 export const list = os.events.list.handler(async ({ context: ctx, input }) => {
@@ -141,7 +155,7 @@ export const create = os.events.create.handler(async ({ context: ctx, input }) =
       if ((await getEventBySlug(ctx.env.DB, body.slug)) !== undefined) {
         throw new ApiProblem('conflict', {}, 'Another event has that slug.');
       }
-      const defaults = defaultSettings();
+      const defaults = defaultSettings(ctx.config.publicOrigin);
       const event = await insertEvent(
         ctx.env.DB,
         {
@@ -156,6 +170,7 @@ export const create = os.events.create.handler(async ({ context: ctx, input }) =
             unpaidOrderLimits: body.unpaidOrderLimits ?? defaults.unpaidOrderLimits,
             customerRateLimits: body.customerRateLimits ?? defaults.customerRateLimits,
             customerOrdering: defaults.customerOrdering,
+            tableLinkTemplate: body.tableLinkTemplate ?? defaultTableLinkTemplate(ctx.config.publicOrigin),
             ...(body.notices === undefined ? {} : { notices: body.notices }),
           },
           createdBy: who.actor.member.id,
@@ -195,11 +210,20 @@ export const update = os.events.update.handler(async ({ context: ctx, input }) =
       const other = await getEventBySlug(ctx.env.DB, body.slug);
       if (other !== undefined) throw new ApiProblem('conflict', {}, 'Another event has that slug.');
     }
+    // Stripe first: an address it can't take is refused before anything is saved.
+    await moveLocation(ctx.config, event, {
+      ...(body.venueAddress === undefined ? {} : { venueAddress: body.venueAddress }),
+      ...(body.name === undefined ? {} : { name: body.name }),
+    });
     const settings: EventSettings = {
       ...event.settings,
       ...(body.unpaidOrderLimits === undefined ? {} : { unpaidOrderLimits: body.unpaidOrderLimits }),
       ...(body.customerRateLimits === undefined ? {} : { customerRateLimits: body.customerRateLimits }),
       ...(body.notices === undefined ? {} : { notices: body.notices }),
+      // `null` goes back to this environment's default, stored filled in like any other.
+      ...(body.tableLinkTemplate === undefined
+        ? {}
+        : { tableLinkTemplate: body.tableLinkTemplate ?? defaultTableLinkTemplate(ctx.config.publicOrigin) }),
     };
     await updateEvent(
       ctx.env.DB,
@@ -242,14 +266,23 @@ export const copyFrom = os.events.copyFrom.handler(async ({ context: ctx, input 
   const parts = new Set(input.body.parts ?? COPY_PARTS_DEFAULT);
   const who = await authorizeMember(ctx, 'event.copyFrom', { eventId });
   if (sourceEventId === eventId) throw new ApiProblem('conflict', {}, 'An event can’t copy itself.');
-  await requireEvent(ctx, sourceEventId);
+  const sourceEvent = await requireEvent(ctx, sourceEventId);
   const source = await queryRoom(ctx.env, sourceEventId, 'template.export', {}, { kind: 'system' });
   const template = remapTemplate(source, parts, nowIso(ctx));
   await callRoom(ctx.env, eventId, 'template.import', template, {
     caller: { kind: 'system' },
     requestId: ctx.requestId,
   });
-  await updateEvent(ctx.env.DB, eventId, {}, nowIso(ctx));
+  if (parts.has('venueMap')) {
+    // The printed QR codes name the table ids and follow the link template: both come along.
+    const target = await requireEvent(ctx, eventId);
+    const settings = {
+      ...target.settings,
+      tableLinkTemplate: tableLinkTemplateOf(sourceEvent.settings, ctx.config.publicOrigin),
+    };
+    await updateEvent(ctx.env.DB, eventId, { settings }, nowIso(ctx));
+    await syncRoom(ctx, await requireEvent(ctx, eventId));
+  }
   await audit(
     ctx.env.DB,
     {

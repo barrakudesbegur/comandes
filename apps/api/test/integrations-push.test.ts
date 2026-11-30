@@ -16,7 +16,18 @@ import { stockAudit, stockNotifications } from '../src/integrations/push/stock.t
 import { base64urlDecode, base64urlEncode, encryptPayload, sendWebPush } from '../src/integrations/push/web-push.ts';
 import type { LogEntry } from '../src/room/types.ts';
 import { eventIdOf, person } from './event-fixtures.ts';
-import { call, createEvent, devLogin, expectStatus, field, fillOrganization, ORIGIN, text, unique } from './helpers.ts';
+import {
+  call,
+  createEvent,
+  devLogin,
+  expectStatus,
+  field,
+  fillOrganization,
+  idempotencyKey,
+  ORIGIN,
+  text,
+  unique,
+} from './helpers.ts';
 import { appendEntries, type Captured, inRoom, stubFetch } from './integrations-host.ts';
 import {
   customerOrder,
@@ -24,6 +35,7 @@ import {
   line,
   memberOrder,
   openNight,
+  ON_THE_SPOT,
   orderAction,
   PICKUP,
   TO_TABLE,
@@ -117,8 +129,61 @@ describe('which pushes an entry makes', () => {
         text: { title: 'Comanda 12', body: 'Per portar a 🌵' },
       },
     ]);
-    // An order on the spot was handed over at the counter: nobody needs telling.
-    expect(memberJobs(planPushes(entry('order.placed', { handover: { kind: 'onTheSpot' } }), context))).toEqual([]);
+    // An order on the spot that was handed over at the counter: nobody needs telling.
+    const handedOver = entry('order.placed', {
+      status: 'handedOver',
+      handover: { kind: 'onTheSpot' },
+      tickets: [{ stationId: STATION, status: 'ready', lineIds: [] }],
+    });
+    expect(memberJobs(planPushes(handedOver, context))).toEqual([]);
+  });
+
+  it('only the stations still preparing it: not one that prepares nothing, nor the placing tablet’s own', () => {
+    const kitchen = 'sta_01jfcccccccccccccccccccccc';
+    const jobs = planPushes(
+      entry('order.placed', {
+        number: undefined,
+        channel: 'member',
+        customerId: undefined,
+        handover: { kind: 'onTheSpot' },
+        placedBy: { memberId: MEMBER, deviceId: DEVICE },
+        tickets: [
+          { stationId: STATION, status: 'ready', lineIds: [] },
+          { stationId: kitchen, status: 'preparing', lineIds: [] },
+        ],
+      }),
+      context,
+    );
+    expect(memberJobs(jobs)).toEqual([
+      {
+        kind: 'member',
+        target: { kind: 'stations', stationIds: [kitchen], exceptDeviceId: DEVICE },
+        data: { kind: 'order.placed', eventId: EVENT, orderId: ORDER },
+        text: { title: 'Comanda nova', body: 'Ara · Ho esperen a la barra' },
+      },
+    ]);
+  });
+
+  it('an order on the spot that waited: «ready» goes to the member who placed it, waiting at the bar', () => {
+    const jobs = planPushes(
+      entry('order.ready', {
+        number: undefined,
+        status: 'handedOver',
+        channel: 'member',
+        customerId: undefined,
+        handover: { kind: 'onTheSpot' },
+        placedBy: { memberId: MEMBER, deviceId: DEVICE },
+      }),
+      context,
+    );
+    expect(memberJobs(jobs)).toEqual([
+      {
+        kind: 'member',
+        target: { kind: 'members', memberIds: [MEMBER] },
+        data: { kind: 'order.ready', eventId: EVENT, orderId: ORDER },
+        text: { title: 'Ja està llesta', body: 'La comanda que esperes és a punt.' },
+      },
+    ]);
   });
 
   it('a ready delivery: its table’s members, or everyone on the floor; the customer hears too', () => {
@@ -424,6 +489,41 @@ describe('Web Push', () => {
     expect(await sendWebPush(vapid.config, { endpoint: 'https://push.test/abc', keys: ua.keys }, payload)).toBe('gone');
   });
 
+  it('hands the VAPID key only to our own customer app, not to other apps or members', async () => {
+    const owner = await person({ admin: true });
+    const event = await createEvent(owner);
+    const vapid = (await vapidConfig()).config;
+    const vapidEnv = {
+      ...env,
+      VAPID_PUBLIC_KEY: vapid.publicKey,
+      VAPID_PRIVATE_KEY: vapid.privateKey,
+      VAPID_SUBJECT: vapid.subject,
+    };
+    const quina = await call('/api-clients', {
+      method: 'POST',
+      headers: { ...owner.auth, 'idempotency-key': idempotencyKey() },
+      json: { name: unique('quina'), allowedOrigins: ['https://quina.example.org'], scopes: [{ kind: 'orders' }] },
+    });
+    expectStatus(quina, 201);
+    const read = async (path: string, headers: Record<string, string>) => {
+      const ctx = createExecutionContext();
+      const response = await app.fetch(new Request(`${ORIGIN}/v1${path}`, { headers }), vapidEnv, ctx);
+      await waitOnExecutionContext(ctx);
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const ours = await read(`/events/${event.id}`, { origin: ORIGIN });
+    expect(ours).toMatchObject({ webPush: { vapidPublicKey: vapid.publicKey } });
+    expect(await read(`/events/by-slug/${event.slug}`, { origin: ORIGIN })).toHaveProperty('webPush');
+    const theirs = await read(`/events/${event.id}`, {
+      origin: 'https://quina.example.org',
+      'comandes-client': text(quina.body, 'client', 'publishableKey'),
+    });
+    expect(theirs).not.toHaveProperty('webPush');
+    expect(theirs).toHaveProperty('name');
+    expect(await read(`/events/${event.id}`, owner.auth)).not.toHaveProperty('webPush');
+  });
+
   it('saves a customer’s subscription once per endpoint, and is off without VAPID or for apps without comandes’ push', async () => {
     const owner = await person({ admin: true });
     await fillOrganization(owner);
@@ -521,6 +621,35 @@ describe('the push outbox', () => {
     // Exactly once, even as the alarm runs again.
     await new Promise((resolve) => setTimeout(resolve, 700));
     expect(toRunner().filter((candidate) => candidate.data['kind'] === 'order.ready')).toHaveLength(1);
+  });
+
+  it('tells the member waiting at the bar that their order on the spot is ready, from W2a’s real entries', async () => {
+    const night = await openNight();
+    const pau = await devLogin(`${unique('pau')}@barrakudesbegur.org`);
+    await registerToken(pau, 'ExponentPushToken[pau-phone]');
+    const captured = stubFetch('https://exp.host/', () => Response.json({ data: [{ status: 'ok', id: 'ticket-2' }] }));
+    const placed = await memberOrder(pau, night.eventId, { lines: [line(night.aigua)], handover: ON_THE_SPOT });
+    expectStatus(placed, 201);
+    const orderId = text(placed.body, 'order', 'id');
+    expectStatus(await orderAction(night.owner, night.eventId, orderId, `tickets/${night.stationId}/ready`), 200);
+
+    const toPau = () =>
+      captured.flatMap((request) =>
+        z
+          .array(z.object({ to: z.string(), title: z.string().optional(), data: z.record(z.string(), z.unknown()) }))
+          .parse(JSON.parse(request.body))
+          .filter((message) => message.to === 'ExponentPushToken[pau-phone]'),
+      );
+    await vi.waitFor(
+      () => {
+        expect(toPau().map((message) => message.data['kind'])).toContain('order.ready');
+      },
+      { timeout: 5000, interval: 100 },
+    );
+    expect(toPau().find((message) => message.data['kind'] === 'order.ready')).toMatchObject({
+      title: 'Ja està llesta',
+      data: { orderId },
+    });
   });
 
   it('pushes stock news to the event’s managers, and never history or stale news', async () => {

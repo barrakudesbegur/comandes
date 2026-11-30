@@ -98,6 +98,9 @@
         "MEMBER_WEB_ORIGINS": "https://equip-comandes-staging.barrakudesbegur.org,http://localhost:8081",
         "TAP_TO_PAY_PLATFORMS": "",
       },
+      // Staging's Zero Trust list Worker has no token, so it never edits the real list: each call is a logged no-op
+      // (docs/ops/secrets.md › comandes-access-sync). Deploy it before this environment.
+      "services": [{ "binding": "ACCESS_SYNC", "service": "comandes-access-sync-staging", "entrypoint": "AccessSync" }],
       "durable_objects": {
         "bindings": [{ "name": "EVENT_ROOM", "class_name": "EventRoom" }],
       },
@@ -129,8 +132,8 @@
         "MEMBER_WEB_ORIGINS": "https://equip-comandes.barrakudesbegur.org",
         "TAP_TO_PAY_PLATFORMS": "",
       },
-      // The Zero Trust list Worker (apps/access-sync, W3). Staging gets its binding once that Worker is deployed:
-      // a binding to a missing Worker fails the deploy.
+      // The Zero Trust list Worker (apps/access-sync). Deploy it before this environment: a binding to a missing
+      // Worker fails the deploy.
       "services": [{ "binding": "ACCESS_SYNC", "service": "comandes-access-sync", "entrypoint": "AccessSync" }],
       "durable_objects": {
         "bindings": [{ "name": "EVENT_ROOM", "class_name": "EventRoom" }],

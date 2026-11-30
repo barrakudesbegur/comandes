@@ -11,6 +11,8 @@ export type SqlParam = string | number | null;
 export class RoomSql {
   #written = 0;
   #read = 0;
+  #totalWritten = 0;
+  #totalRead = 0;
 
   readonly #sql: SqlStorage;
 
@@ -20,6 +22,11 @@ export class RoomSql {
 
   get rowsWritten(): number {
     return this.#written;
+  }
+
+  /** Since this object was created, never reset: the local-only stats endpoint, for the load test (load/). */
+  get totals(): { readonly rowsWritten: number; readonly rowsRead: number } {
+    return { rowsWritten: this.#totalWritten, rowsRead: this.#totalRead };
   }
 
   get rowsRead(): number {
@@ -37,6 +44,8 @@ export class RoomSql {
     const rows = cursor.toArray();
     this.#written += cursor.rowsWritten;
     this.#read += cursor.rowsRead;
+    this.#totalWritten += cursor.rowsWritten;
+    this.#totalRead += cursor.rowsRead;
     return rows;
   }
 

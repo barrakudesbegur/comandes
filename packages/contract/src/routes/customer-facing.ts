@@ -5,7 +5,7 @@ import { operation } from '../base.ts';
 import { idempotencyHeaders, IfMatch, memberHeaders, pageQuery, page } from '../http.ts';
 import { EventId, PayToken, PushSubscriptionId, StationId, StreamTicket, TableId, Timestamp } from '../primitives.ts';
 import { CustomerStreamEvent, PublicStreamEvent } from '../realtime/streams.ts';
-import { PushSubscription, PushSubscriptionInput } from '../resources/customer.ts';
+import { CustomerIdentity, PushSubscription, PushSubscriptionInput } from '../resources/customer.ts';
 import { PublicEvent, Slug } from '../resources/event.ts';
 import { Menu, MenuEntry, MenuEntryPatch } from '../resources/menu.ts';
 import {
@@ -120,6 +120,23 @@ export const createCustomer = operation({
     }),
   )
   .output(IssuedCustomer);
+
+export const getMyCustomer = operation({
+  method: 'GET',
+  path: '/events/{eventId}/customers/me',
+  operationId: 'getMyCustomer',
+  summary: 'Get this customer’s id and proof',
+  description:
+    'The customer this token belongs to, with its `customerProof` for the calling app: what a phone sends its own ' +
+    'server, instead of the token. For a phone that lost the proof it got when the customer was issued, or after ' +
+    'the app’s proof key was rotated.',
+  tag: 'Customers',
+  auth: ['customer'],
+  quina: true,
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(CustomerIdentity);
 
 export const createOrder = operation({
   method: 'POST',

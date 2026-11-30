@@ -12,7 +12,8 @@ import { opt } from './util.ts';
  * Committing a change to an order: one row (the whole aggregate), and one log entry per thing that happened, each
  * rendered for its audiences (domain › ENTRY_AUDIENCES):
  * - members: `order.upserted` with the order as it is now and the `change` (bar sounds and pushes key off its type);
- * - the order's customer: their stream's event (the webhook names, plus `order.created`);
+ * - the order's customer: their stream's event (the webhook names, plus `order.created`), also kept for an order
+ *   with no customer, for a pay token's stream of that one order;
  * - the public stream: the ready board, for pickups with a number;
  * - webhooks: `{ type, data: { order: OrderSummary } }`;
  * - the audit log: on the first entry, the action, the target and a minimal before and after.
@@ -105,7 +106,8 @@ export function commitOrder(ctx: CommandContext<unknown>, change: OrderChange): 
   // An order paid now is invisible to members until it's paid; one that expires or is cancelled before stays so.
   const hidden = doc.placedAt === undefined;
   const memberOrder = hidden ? undefined : orderView(doc, 'member');
-  const customerOrder = doc.customerId === undefined ? undefined : orderView(doc, 'customer');
+  // Customer-facing too when it has no customer: a pay token streams this one order (a member's pay QR).
+  const customerOrder = orderView(doc, 'customer');
   const summary = orderSummary(doc);
   for (const [index, type] of types.entries()) {
     const audience = ENTRY_AUDIENCES[type];
@@ -116,8 +118,14 @@ export function commitOrder(ctx: CommandContext<unknown>, change: OrderChange): 
       ...(audience.members && memberOrder !== undefined
         ? { members: { type: 'order.upserted', order: memberOrder, change: ctx.change(type) } }
         : {}),
-      ...(audience.customer && doc.customerId !== undefined && customerOrder !== undefined && customerType !== undefined
-        ? { customer: { customerId: doc.customerId, message: { type: customerType, order: customerOrder } } }
+      ...(audience.customer && customerType !== undefined
+        ? {
+            customer: {
+              ...opt('customerId', doc.customerId),
+              orderId: doc.id,
+              message: { type: customerType, order: customerOrder },
+            },
+          }
         : {}),
       ...(audience.public && publicKind !== undefined && doc.handover.kind === 'pickup' && doc.number !== undefined
         ? {

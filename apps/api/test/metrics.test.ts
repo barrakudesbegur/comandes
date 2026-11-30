@@ -109,6 +109,12 @@ describe('live metrics', () => {
       json: { method: 'cash', amountCents: 600, tenderedCents: 1000 },
     });
     expectStatus(paid, 201);
+    // Placed on the spot from a phone, it waited at the station: once it's ready, it's handed over by itself.
+    const ready = await call(`/events/${event.id}/orders/${orderId}/tickets/${stationId}/ready`, {
+      method: 'POST',
+      headers: owner.auth,
+    });
+    expect(field(ready.body, 'status')).toBe('handedOver');
 
     const metrics = await call(`/events/${event.id}/metrics`, { headers: owner.auth });
     expect(metrics.body).toMatchObject({

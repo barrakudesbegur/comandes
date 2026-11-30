@@ -305,7 +305,7 @@ export const createApiClient = admin({
   path: '/api-clients',
   operationId: 'createApiClient',
   summary: 'Add an API client',
-  description: 'Returns its publishable key, and its secret key this once.',
+  description: 'Returns its publishable key, and its secret key and proof key this once.',
   tag: 'API clients',
   successStatus: 201,
   problems: [...ADMIN_PROBLEMS, 'idempotencyKeyMissing', 'idempotencyKeyReused', 'idempotencyKeyInUse'],
@@ -341,7 +341,9 @@ export const rotateApiClientKeys = admin({
   path: '/api-clients/{clientId}/rotate-keys',
   operationId: 'rotateApiClientKeys',
   summary: 'Replace an API client’s keys',
-  description: 'The old keys stop working at once. A new secret key is returned this once.',
+  description:
+    'The old keys stop working at once. A new secret key or proof key is returned this once. A new proof key changes ' +
+    'every customer’s `customerProof`: phones get the new one from `GET /events/{eventId}/customers/me`.',
   tag: 'API clients',
   problems: ADMIN_PROBLEMS,
 })

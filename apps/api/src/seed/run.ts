@@ -45,7 +45,7 @@ function parsed<K extends 'category' | 'product' | 'event'>(kind: K, value: stri
   return id;
 }
 
-async function syncRoom(env: Env, event: EventRecord, requestId: RequestId): Promise<void> {
+async function syncRoom(env: Env, config: Config, event: EventRecord, requestId: RequestId): Promise<void> {
   const [managers, organization] = await Promise.all([managerIds(env.DB, event.id), getOrganization(env.DB)]);
   await callRoom(
     env,
@@ -53,7 +53,7 @@ async function syncRoom(env: Env, event: EventRecord, requestId: RequestId): Pro
     'event.configure',
     {
       eventId: event.id,
-      event: eventDoc(event, managers),
+      event: eventDoc(event, managers, config),
       ...(organization === undefined ? {} : { organization: organizationView(organization) }),
     },
     { caller: { kind: 'system' }, requestId },
@@ -235,12 +235,12 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
           name: seed.name,
           startsAt: seed.startsAt,
           venueAddress: FAKE_ORGANIZATION.address,
-          settings: defaultSettings(),
+          settings: defaultSettings(config.publicOrigin),
         },
         now,
       ));
     const eventId: EventId = event.id;
-    await syncRoom(env, event, requestId);
+    await syncRoom(env, config, event, requestId);
     const template = await queryRoom(env, eventId, 'template.export', {}, { kind: 'system' });
     if ((template.entries ?? []).length === 0) {
       const stationId = newId('station');

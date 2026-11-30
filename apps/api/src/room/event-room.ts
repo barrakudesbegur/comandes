@@ -45,6 +45,7 @@ export const SUBJECT_HEADER = 'x-comandes-subject';
 export const StreamSubject = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('member'), memberId: z.string(), sessionId: z.string(), deviceId: z.string() }),
   z.object({ kind: z.literal('customer'), tokenHash: z.string() }),
+  z.object({ kind: z.literal('pay'), tokenHash: z.string() }),
   z.object({ kind: z.literal('public') }),
 ]);
 export type StreamSubject = z.output<typeof StreamSubject>;
@@ -56,6 +57,9 @@ export class EventRoom extends DurableObject<Env> {
   readonly #idempotency: RoomIdempotency;
   readonly #sse = new SseHub();
   #alarmAt: number | undefined | null = null;
+  /** Local only (`stats()`): each command's calls and rows written since this object was created. */
+  readonly #rowsByCommand = new Map<string, { calls: number; rowsWritten: number }>();
+  readonly #createdAt = new Date().toISOString();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -126,6 +130,7 @@ export class EventRoom extends DurableObject<Env> {
       let output: unknown;
       let approvalUsed = false;
       let entries: readonly LogEntry[] = [];
+      const writtenBefore = this.#sql.totals.rowsWritten;
       try {
         this.ctx.storage.transactionSync(() => {
           const access = checkAccess(spec.access, envelope.caller, input, this.#state);
@@ -141,6 +146,12 @@ export class EventRoom extends DurableObject<Env> {
         this.#log.discard();
         this.#state.reload();
         throw error;
+      }
+      if (this.env.ENVIRONMENT === 'local') {
+        const counted = this.#rowsByCommand.get(envelope.command) ?? { calls: 0, rowsWritten: 0 };
+        counted.calls += 1;
+        counted.rowsWritten += this.#sql.totals.rowsWritten - writtenBefore;
+        this.#rowsByCommand.set(envelope.command, counted);
       }
       this.#fanOut(entries);
       await this.#scheduleAlarm();
@@ -175,6 +186,21 @@ export class EventRoom extends DurableObject<Env> {
     } catch (error) {
       return this.#failure(error);
     }
+  }
+
+  /**
+   * Local only (`GET /v1/internal/rooms/{eventId}/stats`, for the load test in load/): the rows this object wrote and
+   * read since it was created, in total and per command. The total also holds what no command wrote (alarms' own
+   * rows, the schema on first load).
+   */
+  stats(): {
+    readonly since: string;
+    readonly rowsWritten: number;
+    readonly rowsRead: number;
+    readonly commands: Readonly<Record<string, { readonly calls: number; readonly rowsWritten: number }>>;
+  } {
+    if (this.env.ENVIRONMENT !== 'local') throw new Error('Room stats are local only');
+    return { since: this.#createdAt, ...this.#sql.totals, commands: Object.fromEntries(this.#rowsByCommand) };
   }
 
   /** Closes the live sockets of a session or a device that just ended (instant revocation). */
@@ -317,6 +343,24 @@ export class EventRoom extends DurableObject<Env> {
           }),
         });
       case '/stream/customer': {
+        if (subject.data.kind === 'pay') {
+          // A pay token streams just its one order, while the token is valid (the pay page's «Pagat»).
+          const order = orderViews.payLinkOrder(this.#state, subject.data.tokenHash, Date.now());
+          if (order === undefined) return new Response(null, { status: 401 });
+          return this.#sse.open({
+            audience: { kind: 'order', orderId: order.id },
+            lastEventId,
+            log: this.#log,
+            lastSeq: this.#state.lastSeq,
+            signal: request.signal,
+            snapshot: () => ({
+              type: 'snapshot',
+              seq: Math.max(this.#state.lastSeq, 1),
+              at: new Date().toISOString(),
+              orders: [order],
+            }),
+          });
+        }
         if (subject.data.kind !== 'customer') return new Response(null, { status: 403 });
         const customerId = customerIdByTokenHash(this.#sql, subject.data.tokenHash);
         if (customerId === undefined) return new Response(null, { status: 401 });

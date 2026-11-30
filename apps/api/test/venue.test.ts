@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { callRoom } from '../src/room/stub.ts';
 import { CUSTOMER_APP, eventIdOf, lastLogEntries, managerCaller, person } from './event-fixtures.ts';
-import { call, createEvent, expectStatus, field } from './helpers.ts';
+import { call, createEvent, expectStatus, field, ORIGIN } from './helpers.ts';
 
 function table(id: string, label: string, extra: Record<string, unknown> = {}) {
   return { id, label, shape: 'round', x: 10, y: 10, width: 8, height: 8, rotation: 0, ...extra };
@@ -126,6 +126,57 @@ describe('the venue map', () => {
     // The copy is a new version: an editor holding the old empty map can't overwrite it.
     const stale = await putMap(next.id, owner.auth, '1', venueMap([]));
     expectStatus(stale, 412);
+  });
+
+  it('keeps each event’s table link template: the default filled in, its own, and copied with the map', async () => {
+    const owner = await person({ admin: true });
+    const event = await createEvent(owner);
+    const settings = async (id: string) => {
+      const result = await call(`/events/${id}/settings`, { headers: owner.auth });
+      expectStatus(result, 200);
+      return field(result.body, 'tableLinkTemplate');
+    };
+    // Left out: this environment's customer app, stored filled in.
+    expect(await settings(event.id)).toBe(`${ORIGIN}/{eventSlug}/t/{tableId}`);
+    const stored = await env.DB.prepare('SELECT settings FROM events WHERE id = ?').bind(event.id).first('settings');
+    expect(JSON.parse(String(stored))).toMatchObject({ tableLinkTemplate: `${ORIGIN}/{eventSlug}/t/{tableId}` });
+
+    const quina = 'https://quina.barrakudesbegur.org/?taula={tableId}';
+    const set = await call(`/events/${event.id}`, {
+      method: 'PATCH',
+      headers: owner.auth,
+      json: { tableLinkTemplate: quina },
+    });
+    expectStatus(set, 200);
+    expect(field(set.body, 'tableLinkTemplate')).toBe(quina);
+    const wrong = await call(`/events/${event.id}`, {
+      method: 'PATCH',
+      headers: owner.auth,
+      json: { tableLinkTemplate: 'https://quina.barrakudesbegur.org/?taula=1' },
+    });
+    expectStatus(wrong, 400);
+    // It isn't public: customer apps build no table links.
+    const shown = await call(`/events/${event.id}`, { headers: CUSTOMER_APP });
+    expect(shown.body).not.toHaveProperty('tableLinkTemplate');
+
+    // Copying the venue map brings the template, so printed QR codes keep working.
+    const next = await createEvent(owner, 'Assaig');
+    const copied = await call(`/events/${next.id}/copy-from`, {
+      method: 'POST',
+      headers: owner.auth,
+      json: { sourceEventId: event.id, parts: ['venueMap'] },
+    });
+    expectStatus(copied, 200);
+    expect(field(copied.body, 'tableLinkTemplate')).toBe(quina);
+    expect(await settings(next.id)).toBe(quina);
+
+    // `null` goes back to the default.
+    const reset = await call(`/events/${event.id}`, {
+      method: 'PATCH',
+      headers: owner.auth,
+      json: { tableLinkTemplate: null },
+    });
+    expect(field(reset.body, 'tableLinkTemplate')).toBe(`${ORIGIN}/{eventSlug}/t/{tableId}`);
   });
 
   it('is a manager’s to change; any member may read it', async () => {

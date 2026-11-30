@@ -78,3 +78,38 @@ export async function idempotent<T>(db: D1Database, request: IdempotencyRequest,
     throw error;
   }
 }
+
+/**
+ * Remembers a request by its key without keeping its output, for work whose output must never be stored (a session
+ * refresh's tokens). A retry with the same key for the same request is then recognised by `isRemembered`.
+ */
+export async function remember(
+  db: D1Database,
+  request: { readonly scope: string; readonly header: string; readonly requestHash: string },
+  expiresAt: string,
+  now: string,
+): Promise<void> {
+  await run(
+    db,
+    `INSERT INTO idempotency_keys (scope, key, request_hash, status, created_at, expires_at)
+     VALUES (?, ?, ?, 'done', ?, ?)
+     ON CONFLICT (scope, key) DO UPDATE SET request_hash = excluded.request_hash, status = 'done', response = NULL,
+       created_at = excluded.created_at, expires_at = excluded.expires_at`,
+    [request.scope, idempotencyKeyValue(request.header), request.requestHash, now, expiresAt],
+  );
+}
+
+/** Whether this key was remembered for this same request, and hasn't expired. */
+export async function isRemembered(
+  db: D1Database,
+  request: { readonly scope: string; readonly header: string; readonly requestHash: string },
+  now: string,
+): Promise<boolean> {
+  const row = await first(
+    db,
+    z.object({ request_hash: z.string() }),
+    'SELECT request_hash FROM idempotency_keys WHERE scope = ? AND key = ? AND expires_at > ?',
+    [request.scope, idempotencyKeyValue(request.header), now],
+  );
+  return row?.request_hash === request.requestHash;
+}

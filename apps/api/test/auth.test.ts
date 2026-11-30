@@ -136,6 +136,51 @@ describe('sessions', () => {
     expect((await call('/me', { headers: { authorization: `Bearer ${newAccess}` } })).status).toBe(401);
   });
 
+  it('survive a refresh retried with the same Idempotency-Key, even after the grace period', async () => {
+    const member = await devLogin(`${unique('k')}@barrakudesbegur.org`);
+    const key = idempotencyKey();
+    const refresh = (headers: Record<string, string>) =>
+      call('/auth/refresh', { method: 'POST', headers, json: { refreshToken: member.refreshToken } });
+    const first = await refresh({ 'idempotency-key': key });
+    expect(first.status).toBe(200);
+    // Its response was lost, and the client's retries (four attempts of up to 20 s) outlasted the 60 s grace.
+    await env.DB.prepare(`UPDATE sessions SET rotated_at = '2026-01-01T00:00:00.000Z' WHERE device_id = ?`)
+      .bind(member.deviceId)
+      .run();
+    const retried = await refresh({ 'idempotency-key': key });
+    expectStatus(retried, 200);
+    const retriedAccess = { authorization: `Bearer ${text(retried.body, 'accessToken')}` };
+    expectStatus(await call('/me', { headers: retriedAccess }), 200);
+    // And again: still the same request.
+    const again = await refresh({ 'idempotency-key': key });
+    expectStatus(again, 200);
+    const access = { authorization: `Bearer ${text(again.body, 'accessToken')}` };
+    expectStatus(await call('/me', { headers: access }), 200);
+    // The same old token with another key, or none, isn't a retry: it was copied, and that ends the session.
+    expectStatus(await refresh({ 'idempotency-key': idempotencyKey() }), 401);
+    expectStatus(await call('/me', { headers: access }), 401);
+  });
+
+  it('survive two refreshes racing with one token', async () => {
+    const member = await devLogin(`${unique('q')}@barrakudesbegur.org`);
+    const refresh = () =>
+      call('/auth/refresh', {
+        method: 'POST',
+        headers: { 'idempotency-key': idempotencyKey() },
+        json: { refreshToken: member.refreshToken },
+      });
+    const [first, second] = await Promise.all([refresh(), refresh()]);
+    expectStatus(first, 200);
+    expectStatus(second, 200);
+    const works = await Promise.all(
+      [first, second].map(
+        async (result) =>
+          (await call('/me', { headers: { authorization: `Bearer ${text(result.body, 'accessToken')}` } })).status,
+      ),
+    );
+    expect(works).toContain(200);
+  });
+
   it('end at logout, and when an admin disables the member', async () => {
     const member = await devLogin(`${unique('t')}@barrakudesbegur.org`);
     expectStatus(await call('/auth/logout', { method: 'POST', headers: member.auth }), 204);

@@ -46,6 +46,7 @@ export const SECRET_FIELD_NAMES: ReadonlySet<string> = new Set([
   'refreshToken',
   'accessToken',
   'signingSecret',
+  'proofKey',
   'password',
   'idToken',
 ]);

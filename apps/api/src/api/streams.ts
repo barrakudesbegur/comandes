@@ -15,7 +15,8 @@ import { roomFor } from '../room/stub.ts';
  * The live channels, served straight from the event's room (not through oRPC, so the room's streaming response and
  * its WebSocket pass through untouched):
  * - `GET /v1/events/{eventId}/stream`: the public SSE stream. Anyone may listen.
- * - `GET /v1/events/{eventId}/customers/me/stream`: a customer's SSE stream (customer token, or `?ticket=`).
+ * - `GET /v1/events/{eventId}/customers/me/stream`: a customer's SSE stream (customer token, or `?ticket=`), or a
+ *   pay token's, with just its one order.
  * - `GET /v1/events/{eventId}/live`: the member WebSocket (session, or `?ticket=`).
  * `Last-Event-ID` or `?lastEventId=` resumes from a seq.
  */
@@ -77,16 +78,17 @@ export async function openStream(
     case 'public':
       return forward(env, eventId, request, '/stream/public', { kind: 'public' }, false);
     case 'customer': {
+      // A customer token streams that customer's orders; a pay token just its one order.
       const fromTicket = await ticketSubject(env.DB, config, url, eventId, 'customerOrders');
-      const tokenHash =
-        fromTicket?.kind === 'customer'
-          ? fromTicket.tokenHash
-          : caller.credential.kind === 'customer'
-            ? caller.credential.tokenHash
-            : undefined;
-      // A pay token's stream (one order's) is W2's: `customerOrders` tickets of kind `pay` aren't served yet.
-      if (tokenHash === undefined) throw new ApiProblem('unauthorized', {}, 'A customer token or a ticket is needed.');
-      return forward(env, eventId, request, '/stream/customer', { kind: 'customer', tokenHash }, false);
+      const { credential } = caller;
+      let subject: StreamSubject | undefined;
+      if (fromTicket?.kind === 'customer' || fromTicket?.kind === 'pay') subject = fromTicket;
+      else if (credential.kind === 'customer') subject = { kind: 'customer', tokenHash: credential.tokenHash };
+      else if (credential.kind === 'pay') subject = { kind: 'pay', tokenHash: credential.tokenHash };
+      if (subject === undefined) {
+        throw new ApiProblem('unauthorized', {}, 'A customer token, a pay token or a ticket is needed.');
+      }
+      return forward(env, eventId, request, '/stream/customer', subject, false);
     }
     case 'live': {
       if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {

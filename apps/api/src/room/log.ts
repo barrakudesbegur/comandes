@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { ApiClientId, CustomerId, DeviceId, MemberId, RequestId as RequestIdSchema } from '@comandes/contract';
+import { ApiClientId, CustomerId, DeviceId, MemberId, OrderId, RequestId as RequestIdSchema } from '@comandes/contract';
 import { EVENT_LOG_ENTRY_TYPES, IDENTIFICATIONS, type RequestId, WEBHOOK_EVENT_TYPES } from '@comandes/domain';
 
 import { docColumn, type RoomSql } from './sql.ts';
@@ -36,7 +36,9 @@ export const LogEntrySchema: z.ZodType<LogEntry> = z.object({
   requestId: RequestIdSchema.exactOptional(),
   members: Message.exactOptional(),
   public: Message.exactOptional(),
-  customer: z.object({ customerId: CustomerId, message: Message }).exactOptional(),
+  customer: z
+    .object({ customerId: CustomerId.exactOptional(), orderId: OrderId.exactOptional(), message: Message })
+    .exactOptional(),
   webhook: z.object({ type: z.enum(WEBHOOK_EVENT_TYPES), data: z.record(z.string(), z.unknown()) }).exactOptional(),
   audit: z
     .object({

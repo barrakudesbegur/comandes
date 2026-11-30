@@ -5,12 +5,14 @@ import {
   CustomerRateLimits,
   EventId as EventIdSchema,
   EventNotices,
+  TableLinkTemplate,
   UnpaidOrderLimits,
   VatRate,
 } from '@comandes/contract';
 import {
   DEFAULT_CUSTOMER_RATE_LIMITS,
   DEFAULT_UNPAID_ORDER_LIMITS,
+  defaultTableLinkTemplate,
   DEFAULT_VAT_RATE,
   EVENT_STATUSES,
   type EventId,
@@ -27,8 +29,15 @@ export const EventSettings = z.object({
   customerRateLimits: CustomerRateLimits,
   notices: EventNotices.exactOptional(),
   customerOrdering: CustomerOrdering,
+  /** Stored filled in, so printed QR codes never move if the origin changes. Absent only on events made before it. */
+  tableLinkTemplate: TableLinkTemplate.exactOptional(),
 });
 export type EventSettings = z.output<typeof EventSettings>;
+
+/** The link template an event's table QR codes use: its own, or this environment's customer app's. */
+export function tableLinkTemplateOf(settings: EventSettings, publicOrigin: string): string {
+  return settings.tableLinkTemplate ?? defaultTableLinkTemplate(publicOrigin);
+}
 
 export const DEFAULT_NOTICES: z.output<typeof EventNotices> = {
   ageRestriction: 'No venem alcohol a menors de 18 anys.',
@@ -36,11 +45,12 @@ export const DEFAULT_NOTICES: z.output<typeof EventNotices> = {
   notAnInvoice: 'Això no és una factura.',
 };
 
-export function defaultSettings(): EventSettings {
+export function defaultSettings(publicOrigin: string): EventSettings {
   return {
     unpaidOrderLimits: DEFAULT_UNPAID_ORDER_LIMITS,
     customerRateLimits: DEFAULT_CUSTOMER_RATE_LIMITS,
     customerOrdering: { paused: false },
+    tableLinkTemplate: defaultTableLinkTemplate(publicOrigin),
   };
 }
 

@@ -46,6 +46,7 @@ import {
   Version,
 } from '../primitives.ts';
 import { component } from '../registry.ts';
+import { CustomerProof } from './customer.ts';
 import { Illustration } from './menu.ts';
 import { OnlinePayment, OrderMoney, Payment, PaymentState, Refund } from './payment.ts';
 
@@ -357,9 +358,15 @@ export const OrderCreateInput = component(
   },
 );
 
-export const IssuedCustomer = component('IssuedCustomer', z.object({ customerId: CustomerId, token: CustomerToken }), {
-  description: 'A new customer. Keep the token on the phone: it’s the only way back to these orders.',
-});
+export const IssuedCustomer = component(
+  'IssuedCustomer',
+  z.object({ customerId: CustomerId, token: CustomerToken, customerProof: CustomerProof }),
+  {
+    description:
+      'A new customer. Keep the token on the phone: it’s the only way back to these orders. Send `customerId` and ' +
+      '`customerProof`, never the token, to your own server.',
+  },
+);
 
 export const OrderCreated = component(
   'OrderCreated',

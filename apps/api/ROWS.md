@@ -29,7 +29,7 @@ An order is ONE row with its lines, station tickets, payments and refunds embedd
 
 | Command | Rows written | Notes |
 |---|---|---|
-| `orders.create` (member, no limited entry) | 3 ✓ | order + log + idempotency (required). On the spot too: created handed over in the same row |
+| `orders.create` (member, no limited entry) | 3 ✓ | order + log + idempotency (required). On the spot too: handed over at once, or placed to wait for its other stations; the «ready» that hands it over is still 2 or 3 |
 | `orders.create` with limited entries | 3 + 1 per limited entry ✓ | each entry whose `remaining` moved |
 | `orders.create` by a customer's first order (client key) | 4 ✓ | + the new customer |
 | `orders.markTicketReady` / `undoTicketReady` | 2, 3 with an Idempotency-Key ✓ | order + log; marking a ready ticket again: 0 ✓ |

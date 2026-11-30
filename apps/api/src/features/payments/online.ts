@@ -15,9 +15,10 @@ import { ApiProblem } from '../../http/problem.ts';
 import { type CommandContext, defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
 import { customerByTokenHash, requireCustomer } from '../../room/handlers/customers.ts';
 import type { RoomState } from '../../room/state.ts';
+import { orderViews } from '../../room/views.ts';
 import { targetOrder } from '../orders/commands.ts';
 import { commitOrder } from '../orders/emit.ts';
-import { decisionMoney, findOrder, type OrderDoc, type PaymentDoc } from '../orders/store.ts';
+import { decisionMoney, findOrder, type OrderDoc, orderView, type PaymentDoc } from '../orders/store.ts';
 import { ms, opt } from '../orders/util.ts';
 import { paymentsGateway } from './gateway.ts';
 
@@ -170,16 +171,30 @@ export const createOnline = defineCommand({
 
 const PayTokenRow = z.object({ order_id: OrderIdSchema, expires_at: z.string() });
 
+/** The order a pay token reaches while it's valid, or `undefined`. */
+function validPayLink(
+  room: RoomState,
+  tokenHash: string,
+  nowMs: number,
+): { doc: OrderDoc; expiresAt: string } | undefined {
+  const row = room.sql.one(PayTokenRow, 'SELECT order_id, expires_at FROM pay_tokens WHERE token_hash = ?', tokenHash);
+  if (row === undefined || ms(row.expires_at) <= nowMs) return undefined;
+  const doc = findOrder(room, row.order_id);
+  return doc === undefined ? undefined : { doc, expiresAt: row.expires_at };
+}
+
 /** The order a pay token reaches, while it's valid. */
 function payLinkOrder(room: RoomState, tokenHash: string, nowMs: number): { doc: OrderDoc; expiresAt: string } {
-  const row = room.sql.one(PayTokenRow, 'SELECT order_id, expires_at FROM pay_tokens WHERE token_hash = ?', tokenHash);
-  if (row === undefined || ms(row.expires_at) <= nowMs) {
-    throw new ApiProblem('notFound', {}, 'This pay link has expired.');
-  }
-  const doc = findOrder(room, row.order_id);
-  if (doc === undefined) throw new ApiProblem('notFound');
-  return { doc, expiresAt: row.expires_at };
+  const link = validPayLink(room, tokenHash, nowMs);
+  if (link === undefined) throw new ApiProblem('notFound', {}, 'This pay link has expired.');
+  return link;
 }
+
+// The pay page's stream (`GET …/customers/me/stream` with the pay token): just this order, as its customer sees it.
+orderViews.payLinkOrder = (room, tokenHash, nowMs) => {
+  const link = validPayLink(room, tokenHash, nowMs);
+  return link === undefined ? undefined : orderView(link.doc, 'customer');
+};
 
 /** «QR per pagar»: a pay token for what the order still owes. */
 export const createPayLink = defineCommand({

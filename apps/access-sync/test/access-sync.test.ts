@@ -65,7 +65,11 @@ describe('the access-sync Worker', () => {
 
   it('is off when a secret is missing or `disabled`', async () => {
     expect(listConfig({ ZERO_TRUST_API_TOKEN: 'disabled' })).toBeUndefined();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     expect(await editList(undefined, 'add', 'a@example.org')).toEqual({ ok: false, reason: 'disabled' });
+    // A no-op, logged without the address.
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('switched off'));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('a@example.org');
     expect(normalizeEmail('A@B.ORG')).toBe('a@b.org');
   });
 });
