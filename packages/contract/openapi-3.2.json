@@ -15216,7 +15216,7 @@
       "post": {
         "operationId": "createOrder",
         "summary": "Place an order",
-        "description": "A customer order (client key, plus the customer token if the phone has one) or a member order (member session).\n\n- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm `payment.clientSecret` with Stripe.js. It gets its number once the payment succeeds, and expires after 15 minutes without one. With `atHandover` it must fit the event’s unpaid limits.\n- **Members:** also `onTheSpot` (created handed over), custom amounts and give-aways.\n\nThe server always computes the price. If it differs from `expectedTotalCents` the order is refused with `priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a client key and a customer token, or a client key, or a member session.",
+        "description": "A customer order (client key, plus the customer token if the phone has one) or a member order (member session).\n\n- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm `payment.clientSecret` with Stripe.js. It gets its number once the payment succeeds, and expires after 15 minutes without one. A `payNow` total under Stripe’s minimum (0,50 €) is refused with `amountTooLow`: offer `atHandover` instead. With `atHandover` it must fit the event’s unpaid limits.\n- **Members:** also `onTheSpot` (created handed over), custom amounts and give-aways.\n\nThe server always computes the price. If it differs from `expectedTotalCents` the order is refused with `priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a client key and a customer token, or a client key, or a member session.",
         "tags": ["Orders"],
         "parameters": [
           {
@@ -15392,7 +15392,7 @@
             }
           },
           "422": {
-            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request. `invalidSelection`: That pick doesn’t fit the menu entry. `unknownTable`: No such table at this event",
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request. `invalidSelection`: That pick doesn’t fit the menu entry. `unknownTable`: No such table at this event. `amountTooLow`: Below the minimum for card payments",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15402,6 +15402,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/UnknownTableProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountTooLowProblem"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
@@ -17536,7 +17539,7 @@
       "post": {
         "operationId": "createPayLink",
         "summary": "Show a pay QR",
-        "description": "«QR per pagar»: a link for what the order still owes, paid on the customer’s phone. It expires after 15 minutes, and once that balance is paid.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "description": "«QR per pagar»: a link for what the order still owes, paid on the customer’s phone. It expires after 15 minutes, and once that balance is paid. A balance under Stripe’s minimum (0,50 €) is refused with `amountTooLow`.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Orders"],
         "parameters": [
           {
@@ -17656,6 +17659,16 @@
                   "discriminator": {
                     "propertyName": "code"
                   }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`amountTooLow`: Below the minimum for card payments",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmountTooLowProblem"
                 }
               }
             }

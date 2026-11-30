@@ -345,10 +345,10 @@ export const createPayLink = operation({
     'pay-link',
     'Show a pay QR',
     '«QR per pagar»: a link for what the order still owes, paid on the customer’s phone. It expires after 15 minutes, ' +
-      'and once that balance is paid.',
+      'and once that balance is paid. A balance under Stripe’s minimum (0,50 €) is refused with `amountTooLow`.',
   ),
   successStatus: 201,
-  problems: ['invalidTransition', 'eventNotOpen', 'featureDisabled'],
+  problems: ['invalidTransition', 'amountTooLow', 'eventNotOpen', 'featureDisabled'],
 })
   .input(z.object({ params: orderParams, headers }))
   .output(PayLinkIssued);

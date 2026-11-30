@@ -132,7 +132,8 @@ export const createOrder = operation({
     '- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, ' +
       'the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm ' +
       '`payment.clientSecret` with Stripe.js. It gets its number once the payment succeeds, and expires after 15 ' +
-      'minutes without one. With `atHandover` it must fit the event’s unpaid limits.',
+      'minutes without one. A `payNow` total under Stripe’s minimum (0,50 €) is refused with `amountTooLow`: offer ' +
+      '`atHandover` instead. With `atHandover` it must fit the event’s unpaid limits.',
     '- **Members:** also `onTheSpot` (created handed over), custom amounts and give-aways.',
     '',
     'The server always computes the price. If it differs from `expectedTotalCents` the order is refused with ' +
@@ -154,6 +155,7 @@ export const createOrder = operation({
     'priceChanged',
     'invalidSelection',
     'unknownTable',
+    'amountTooLow',
     'idempotencyKeyMissing',
     'idempotencyKeyReused',
     'idempotencyKeyInUse',
