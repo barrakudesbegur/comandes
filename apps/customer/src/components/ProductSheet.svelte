@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { backOut } from 'svelte/easing';
+  import { backOut, quadInOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
-  import { scale } from 'svelte/transition';
+  import { fade, scale } from 'svelte/transition';
 
   import { MAX_LINE_QUANTITY, MAX_NOTE_LENGTH, type OptionId, showsVariants, type VariantId } from '@comandes/domain';
 
@@ -66,6 +66,8 @@
   const reduced = $derived(prefersReducedMotion.current);
   // A tag that turns up while the sheet is open (the stream sold the last ones) pops in.
   const pop = $derived({ start: 0.6, duration: reduced ? 0 : 220, easing: backOut });
+  // A pick that changes the sticker crossfades the old one out and the new one in; an instant swap with reduced motion.
+  const swap = $derived({ duration: reduced ? 0 : 180, easing: quadInOut });
 
   // What sells out while picked is unpicked, and the sheet says so; the person picks again.
   $effect(() => {
@@ -172,7 +174,7 @@
       {/if}
     </span>
     {#key art}
-      <span class="art-wrap" in:scale={{ start: 0.6, duration: reduced ? 0 : 320, easing: backOut }}>
+      <span class="art-wrap" transition:fade={swap}>
         <Sticker src={art} size={180} eager />
       </span>
     {/key}
@@ -345,18 +347,19 @@
     font-weight: 700;
   }
 
+  /* A one-cell grid: while two stickers crossfade they sit on top of each other, the new one above. */
   .stage {
     position: relative;
-    display: flex;
+    display: grid;
     flex: none;
-    align-items: center;
-    justify-content: center;
+    place-items: center;
     height: 196px;
     border-radius: var(--radius-card);
   }
 
   .art-wrap {
     display: block;
+    grid-area: 1 / 1;
   }
 
   .tags {

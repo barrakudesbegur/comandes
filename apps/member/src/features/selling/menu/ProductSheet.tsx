@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import Animated, { FadeOut, ReduceMotion, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
 
 import {
   DEFAULT_VAT_RATE,
@@ -12,7 +12,7 @@ import {
   type VatRate,
 } from '@comandes/domain';
 
-import { springs, usePop, useShake } from '@/motion';
+import { usePop, useShake } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useTheme } from '@/theme';
 import { Button, Chip, Sheet, Stepper, Sticker, stickerSource, Text, TextField } from '@/ui';
@@ -36,11 +36,10 @@ import {
   type ProductPick,
 } from './product-pick.ts';
 
-const swapIn = ZoomIn.springify()
-  .duration(springs.bouncy.duration)
-  .dampingRatio(0.62)
-  .reduceMotion(ReduceMotion.System);
-const swapOut = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
+// A pick that changes the illustration crossfades the two stickers, stacked in one box: opacity only, no scale, so
+// nothing jumps. With reduced motion they swap at once.
+const swapIn = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
+const swapOut = FadeOut.duration(180).reduceMotion(ReduceMotion.System);
 
 const ART = 172;
 
@@ -59,7 +58,7 @@ export interface ProductSheetProps {
 /**
  * The product sheet (screens.md › Nova; Main mockup › PRODUCT SHEET): «Suggeriments», variant, option groups with
  * their min and max, quantity, and a note if the entry takes one. The illustration follows the most specific pick by
- * the domain's rule, and springs in when it changes (the Red Bull shows the cubata with its can). «Afegir» shows the
+ * the domain's rule, and crossfades when it changes (the Red Bull shows the cubata with its can). «Afegir» shows the
  * line's total.
  */
 export function ProductSheet({
