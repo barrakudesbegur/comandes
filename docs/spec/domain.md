@@ -174,7 +174,7 @@ Progress:
 stateDiagram-v2
   [*] --> awaitingPayment: customer, pay now
   [*] --> placed: customer pays at handover, or a member orders
-  [*] --> handedOver: on the spot
+  [*] --> handedOver: on the spot, nothing to prepare
   awaitingPayment --> placed: payment succeeded
   awaitingPayment --> expired: no payment within 15 min
   placed --> ready: every station ticket is ready
@@ -191,7 +191,10 @@ stateDiagram-v2
   - The order holds its stock but has no number yet, and members don't see it.
   - Once the payment succeeds, it becomes `placed` and gets its number.
 - **Handover per kind:**
-  - **On the spot** orders are created handed over.
+  - **On the spot** orders are handed over to the member who took them, with no number and never on the ready board.
+    - Lines that no station prepares (tokens, say), or that the placing device's own station prepares (a «Venda» on the bar's tablet), are done at once.
+    - If every line is done at once, the order is created handed over.
+    - Otherwise the order is `placed` and its other stations' tickets show in their queues as «Ara · Ho espera en <member>». When the last of them is ready, the order is handed over by itself, because the member is waiting at the bar, and their phone gets the ready push.
   - **Pickup:** the station taps "Collected".
   - **Delivery:** the member taps "Delivered", or a payment that settles an unpaid order at handover marks it delivered by itself.
 - **Taken** isn't a state. It's an optional mark on a ready delivery, for the customer's "on its way" and so other members know someone has it.

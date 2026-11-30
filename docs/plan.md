@@ -142,3 +142,46 @@ Agents add one line per decision the spec didn't settle: the date, the workstrea
 - 2026-11-30 · W2a · Cash refunds come out of the refunding device's box (the station's on a shared device, the member's own on a personal one); automatic ones out of the box the cash went into. A member's box is written on their first cash.
 - 2026-11-30 · W2a · A payment in Stripe's Terminal app matches the open (placed or ready) order whose number is the first whole number in its note, if that order still owes at least the amount; otherwise it waits as unmatched. A refund made in Stripe's dashboard is recorded as an amount off the order, reason `other`.
 - 2026-11-30 · W2a · An order paid now whose total is 0 is placed at once; one under Stripe's 0,50 € minimum is refused with `amountTooLow`. A pay QR's link is `/{slug}/pagar/{payToken}` and lasts 15 minutes.
+- 2026-11-30 · W8 · The bar view's masonry is drawn by the app (measured cards, absolutely placed, Reanimated layout transitions), not FlashList's masonry. A new ticket goes into the shortest column, and a ticket keeps its column afterwards: when an older one is marked «Llest», the cards under it slide up in their own column instead of the whole queue reshuffling, so the ticket a member is reading never jumps. A «Desfer» puts a ticket back in its old column. A station's queue is tens of tickets, so it isn't virtualized.
+- 2026-11-30 · W8 · The bar's ticket changes («Llest», «Desfer», «Recollida») are optimistic through intents rather than cache patches. While a change is pending, paused offline, or restored after a restart, the queue lays it over the open orders. A failure then drops the intent and has no snapshot to restore, so it can never wipe tickets the socket delivered in between.
+- 2026-11-30 · W8 · Each change from a shared device keeps its acting member in its persisted input and sends it as `Comandes-Acting-Member`. A «Llest» queued offline by Laia is still Laia's when it's sent, even if Pau picked his name in between.
+- 2026-11-30 · W8 · «Recollida» on the shelf is sent 5 s after the tap, so the toast's «Desfer» can still stop it: the API has no undo for a handover. «Llest» is sent at once (the ready board and pushes depend on it), and its «Desfer» is `undoTicketReady`.
+- 2026-11-30 · W8 · Struck-through lines are this device's own preparing help. They're kept in its storage per station and forgotten once the ticket leaves the queue; they aren't in the contract.
+- 2026-11-30 · W3 · Stripe goes through a small typed fetch client (`integrations/stripe/client.ts`) instead of stripe-node, which would ship its whole SDK in the Worker and doesn't validate responses. The client does form encoding, pins the API version (`2026-11-18.endive`, the installed `stripe` package's), passes the Idempotency-Key through and checks responses with Zod. stripe-node stays in the tests, as the reference for webhook signatures and the version.
+- 2026-11-30 · W3 · PaymentIntents:
+  - online ones are EUR, with automatic payment methods, `automatic_async` capture and no `setup_future_usage`; Tap to Pay ones are `card_present` with `automatic` capture;
+  - every one carries `comandes_event_id`, `comandes_order_id`, `comandes_payment_id` (refunds `comandes_refund_id`). An intent without them, such as quina's on the same account, is never ours.
+- 2026-11-30 · W3 · A payment taken in Stripe's Terminal app finds its event by its charge's `card_present.location`, which is the event's Location (D1 `events.stripe_location_id`).
+- 2026-11-30 · W3 · The Stripe webhook answers 200 once the room has the event, or the event isn't ours. It answers 500, so Stripe retries for 3 days, when the room or Stripe can't be reached or W2a's command isn't registered.
+- 2026-11-30 · W3 · The outbox state is one room meta row: each webhook endpoint's cursor and back-off, plus the push cursor.
+  - A run writes it at most once, and only when something went out. A hibernatable room is evicted 10 s after its last request, so cursors kept only in memory would resend often.
+  - A run waits 500 ms after a change, so a burst of commands is one run and one row.
+- 2026-11-30 · W3 · Webhook failures:
+  - an endpoint that's down (network, timeout, 5xx, 408, 425, 429) backs off as a whole, holding its next message, so an outage writes no row per message;
+  - a message refused with another 4xx is retried on its own in `webhook_retries`;
+  - a message older than 24 h is given up.
+
+  `webhook-id` is made from the event, the `seq` and the endpoint, so it's the same on every attempt. «Send test» isn't retried.
+- 2026-11-30 · W3 · The «recent deliveries» log is D1 `webhook_deliveries`: one row per attempt, written in one batch per run, kept 7 days, pruned hourly per endpoint by primary-key range.
+- 2026-11-30 · W3 · Web Push is RFC 8291 `aes128gcm` with VAPID (RFC 8292), on WebCrypto and jose, and matches the RFC's example byte for byte. `@pushforge/builder` 2.0.5 encrypts only with the older `aesgcm`, which Apple's push service refuses. The VAPID secrets keep pushforge's formats, so its CLI still makes them.
+- 2026-11-30 · W3 · Member pushes:
+  - `order.placed` goes to the shared devices of the order's stations, but not to the device that placed it, and not for orders on the spot;
+  - `order.ready` for a delivery goes to the members assigned to its table, or else to «the floor»: personal devices used in the last 12 h by members who can work at the event;
+  - `order.taken` goes to the same members, minus the taker, as a silent push;
+  - stock down to 5 or sold out goes to the event's managers, read from W2a's `stockAudit` on the entry.
+
+  An entry older than 2 minutes pushes nothing.
+- 2026-11-30 · W3 · Expo Push works without `EXPO_ACCESS_TOKEN`, which is sent when set (Enhanced Security). Receipts are checked 15 minutes later from memory; a room evicted meanwhile skips that clean-up of dead tokens.
+- 2026-11-30 · W3 · Sheets:
+  - the template copy, or a blank spreadsheet while there's no template, is made at an open event's first sync;
+  - the data tabs are listed in docs/ops/sheets-template.md, written as RAW values: euros as numbers, times as Europe/Madrid text;
+  - one sync runs at a time per room.
+
+  At close, the R2 archive (`report.json`, `report.csv`, `log.jsonl`) goes out even without Google. Archive and sheet are redone a minute after any later change.
+- 2026-11-30 · W3 · The per-line CSV uses semicolons, decimal commas, CRLF and a UTF-8 BOM, so Excel and LibreOffice in a Catalan locale open it with a double click. A cell starting with `=`, `+`, `-` or `@` gets an apostrophe.
+- 2026-11-30 · W3 · The Terminal Location is made the first time a member asks for the terminal or a connection token. It comes from the venue address (street, Spanish postal code, town, optional province), with an idempotency key made from the event and the address. Both need only `roster.read`, so Tap to Pay can be tried while the event is a draft.
+- 2026-11-30 · W3 · comandes-access-sync is reached only through the `ACCESS_SYNC` binding to its `AccessSync` entrypoint (`add`, `remove`). A missing value or `disabled` switches it off. Adding an address that's already there, or removing one that isn't, counts as done.
+- 2026-11-30 · lead · An on-the-spot order from a phone waits for the stations that prepare its lines. This follows the approved mockups: «Ara · Ho espera en Pau».
+  - Lines with no station, or prepared by the placing device's own station, are done at once.
+  - The order is handed over by itself when its last ticket is ready, and the member gets the ready push.
+  - Nothing new for the member to choose, and no contract field or status. domain.md › Handover per kind has the rule.
