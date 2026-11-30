@@ -139,7 +139,7 @@ export function PaymentPill({
   }
 }
 
-export type TagInk = 'default' | 'bad' | 'info' | 'warn' | 'card';
+export type TagInk = 'default' | 'bad' | 'info' | 'warn' | 'card' | 'ok';
 
 /**
  * A sticker label on a product card. It keeps the light theme's inks in dark too: the sticker itself stays light
@@ -163,6 +163,7 @@ export function Tag({
     info: light.colors.infoText,
     warn: light.colors.warnText,
     card: light.colors.count,
+    ok: light.colors.okText,
   };
   const degrees = tilt === 'none' ? 0 : theme.stickerTilt[tilt];
   return (

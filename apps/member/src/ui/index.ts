@@ -34,6 +34,7 @@ export { Sheet } from './Sheet.tsx';
 export { Skeleton, SkeletonCard } from './Skeleton.tsx';
 export { Stepper } from './Stepper.tsx';
 export { Sticker } from './Sticker.tsx';
+export { SwitchRow, SwitchTrack, type SwitchRowProps } from './Switch.tsx';
 export { SuccessCheck } from './SuccessCheck.tsx';
 export { TAB_BAR_CLEARANCE, TAB_BAR_HEIGHT, TabBar, type TabItem } from './TabBar.tsx';
 export { Text, type TextTone } from './Text.tsx';

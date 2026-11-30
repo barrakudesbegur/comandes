@@ -42,6 +42,7 @@ const glyphs = {
   back: { strokeWidth: 2.6, shapes: [path('M15 5.5L8.5 12l6.5 6.5')] },
   chevronRight: { strokeWidth: 2.6, shapes: [path('M9 6l6 6-6 6')] },
   chevronDown: { strokeWidth: 2.6, shapes: [path('M6 9l6 6 6-6')] },
+  chevronUp: { strokeWidth: 2.6, shapes: [path('M6 15l6-6 6 6')] },
   arrowRight: { strokeWidth: 2.6, shapes: [path('M5 12h13M13 6.5l5.5 5.5-5.5 5.5')] },
   check: { strokeWidth: 3, shapes: [path('M5 12.5l4.5 4.5L19 7.5')] },
   orders: {
@@ -102,6 +103,7 @@ const glyphs = {
   },
   lock: { strokeWidth: 2.4, shapes: [rect(5, 11, 14, 10, 2), path('M8 11V8a4 4 0 0 1 8 0v3')] },
   undo: { strokeWidth: 2.6, shapes: [path('M9 14L4 9l5-5'), path('M4 9h10a6 6 0 0 1 0 12h-3')] },
+  redo: { strokeWidth: 2.6, shapes: [path('M15 14l5-5-5-5'), path('M20 9H10a6 6 0 0 0 0 12h3')] },
   idCard: {
     strokeWidth: 2,
     shapes: [
@@ -136,6 +138,39 @@ const glyphs = {
     shapes: [path('M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4'), path('M10 16l-4-4 4-4M6 12h10')],
   },
   chart: { strokeWidth: 2.4, shapes: [path('M4 20V10M10 20V4M16 20v-7M21 20H3')] },
+  // W9: the manager tools and admin.
+  external: {
+    strokeWidth: 2.4,
+    shapes: [path('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')],
+  },
+  download: { strokeWidth: 2.4, shapes: [path('M12 4v11M7 10l5 5 5-5M5 20h14')] },
+  upload: { strokeWidth: 2.4, shapes: [path('M12 15V4M7 9l5-5 5 5M5 20h14')] },
+  trash: { strokeWidth: 2.2, shapes: [path('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13')] },
+  copy: { strokeWidth: 2.2, shapes: [rect(8, 8, 12, 12, 3), path('M16 4H7a3 3 0 0 0-3 3v9')] },
+  edit: { strokeWidth: 2.2, shapes: [path('M4 20h4L19 9l-4-4L4 16v4z'), path('M13.5 6.5l4 4')] },
+  refresh: {
+    strokeWidth: 2.2,
+    shapes: [path('M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5')],
+  },
+  rotateLeft: { strokeWidth: 2.4, shapes: [path('M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4')] },
+  rotateRight: { strokeWidth: 2.4, shapes: [path('M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4')] },
+  users: {
+    strokeWidth: 2.2,
+    shapes: [
+      circle(9, 8, 3.4),
+      path('M3 20a6 6 0 0 1 12 0'),
+      path('M16 4.6a3.4 3.4 0 0 1 0 6.8M18 14.2a6 6 0 0 1 3 5.8'),
+    ],
+  },
+  map: {
+    strokeWidth: 2.2,
+    shapes: [path('M9 4L3 6.5v13.5L9 17.5l6 2.5 6-2.5V4l-6 2.5L9 4z'), path('M9 4v13.5M15 6.5V20')],
+  },
+  station: {
+    strokeWidth: 2.2,
+    shapes: [path('M3 10h18M5 10v10M19 10v10M3 20h18'), path('M7 10V6.5a5 5 0 0 1 10 0V10')],
+  },
+  menu: { strokeWidth: 2.4, shapes: [path('M5 6h14M5 12h14M5 18h9')] },
   settings: {
     strokeWidth: 2.2,
     shapes: [

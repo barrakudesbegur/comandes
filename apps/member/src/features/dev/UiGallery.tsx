@@ -40,6 +40,7 @@ import {
   Stepper,
   Sticker,
   SuccessCheck,
+  SwitchRow,
   TabBar,
   Tag,
   Text,
@@ -144,6 +145,7 @@ function Column(): ReactNode {
   const [segment, setSegment] = useState<'a' | 'b' | 'c'>('a');
   const [chip, setChip] = useState(1);
   const [quantity, setQuantity] = useState(1);
+  const [visible, setVisible] = useState(true);
   const [search, setSearch] = useState('');
   const [sheet, setSheet] = useState(false);
   const [dialog, setDialog] = useState(false);
@@ -368,6 +370,18 @@ function Column(): ReactNode {
           ]}
         />
         <Stepper value={quantity} onChange={setQuantity} accessibilityLabel="Quantitat" />
+      </Section>
+
+      <Section title="SwitchRow (W9)">
+        <Card padding={16} style={{ paddingVertical: 4 }}>
+          <SwitchRow
+            label="Visible per als clients"
+            hint={visible ? 'El veuen a la seva app' : 'Ara només el veuen els membres'}
+            value={visible}
+            onChange={setVisible}
+            showWord
+          />
+        </Card>
       </Section>
 
       <Section title="ListRow, Divider">
