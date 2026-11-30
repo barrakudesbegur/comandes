@@ -183,6 +183,8 @@ stateDiagram-v2
   ready --> handedOver: collected, delivered, or charged at the table
   placed --> cancelled: customer (before ready), member, or bar rejection
   ready --> cancelled: manager only
+  placed --> cancelled: every line removed
+  ready --> cancelled: every line removed
   handedOver --> [*]
   cancelled --> [*]
   expired --> [*]

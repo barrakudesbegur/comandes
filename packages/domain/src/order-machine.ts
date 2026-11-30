@@ -10,6 +10,7 @@ import type { EventLogEntryType } from './event-log.ts';
 import type { ApiClientId, CustomerId, DeviceId, EventId, LineId, MemberId, OrderId, StationId } from './ids.ts';
 import { type Cents, cents, maxCents, ZERO_CENTS } from './money.ts';
 import {
+  activeLines,
   allTicketsReady,
   type GiveAway,
   type Handover,
@@ -43,6 +44,7 @@ import type { StockRequest } from './stock.ts';
  *   ready → handedOver        collected, delivered, or charged at the table
  *   placed → cancelled        the customer (before ready), a member (unpaid), or a bar rejection
  *   ready → cancelled         a manager only
+ *   placed/ready → cancelled  every line was removed (`allLinesRemoved`), whatever the handover
  *
  * Commands return the new order and the effects the caller must carry out (number, stock, refunds, log entries),
  * so the API's Durable Object applies them in the same step.
@@ -581,9 +583,32 @@ export function applyOrderCommand(
         kind: 'log',
         type: command.kind === 'removeLine' ? 'order.line_removed' : 'order.line_given_away',
       });
+      if (activeLines(updated).length === 0) return ok(cancelEmptyOrder(updated, context, effects));
       return ok(becomeReadyIfNothingToPrepare(updated, now, effects));
     }
   }
+}
+
+/**
+ * An order whose every line was removed has nothing left to prepare, hand over or pay for: it's cancelled
+ * (`allLinesRemoved`), whatever its handover. Its stock and money were already given back line by line; payments
+ * still pending are cancelled. Given-away lines still count as lines, so they keep an order alive.
+ */
+function cancelEmptyOrder(order: Order, context: CommandContext, effects: readonly OrderEffect[]): OrderTransition {
+  const { actor, now } = context;
+  return {
+    order: {
+      ...withoutExpiry(order),
+      status: 'cancelled',
+      closedAt: now,
+      cancellation: {
+        kind: 'allLinesRemoved',
+        by: actor.kind,
+        ...(actor.kind === 'member' ? { memberId: actor.memberId } : {}),
+      },
+    },
+    effects: [...effects, { kind: 'cancelPendingPayments' }, { kind: 'log', type: 'order.cancelled' }],
+  };
 }
 
 function setTicket(

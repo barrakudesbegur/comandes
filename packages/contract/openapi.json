@@ -960,9 +960,9 @@
         "type": "object",
         "properties": {
           "kind": {
-            "enum": ["cancelled", "rejected"],
+            "enum": ["cancelled", "rejected", "allLinesRemoved"],
             "type": "string",
-            "description": "`rejected`: cancelled by the bar, with a reason."
+            "description": "`cancelled`: by the customer or a member. `rejected`: by the bar, with a reason. `allLinesRemoved`: every line was removed (a failed ID check on an order of drinks, say), so nothing was left to hand over."
           },
           "by": {
             "enum": ["customer", "member", "system"],

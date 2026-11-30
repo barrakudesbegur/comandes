@@ -715,6 +715,68 @@ describe('removing and giving away lines', () => {
       error: { code: 'forbidden' },
     });
   });
+
+  it('cancels an order once every line is removed, whatever its handover', () => {
+    const cervesa = beer();
+    const slice = pizza();
+    const order = placeOrder([cervesa, slice], [line(cervesa), line(slice)]);
+    const [first, second] = order.lines;
+    if (first === undefined || second === undefined) throw new Error('lines');
+    const one = apply(order, { kind: 'removeLine', lineId: first.id, reason: 'cancelled' });
+    expect(one.status).toBe('placed');
+    const result = applyOrderCommand(one, { kind: 'removeLine', lineId: second.id, reason: 'other' }, context());
+    expect(result.ok && result.value.order).toMatchObject({
+      status: 'cancelled',
+      closedAt: LATER,
+      cancellation: { kind: 'allLinesRemoved', by: 'member', memberId: MEMBER },
+      version: order.version + 2,
+    });
+    expect(result.ok && result.value.effects).toEqual([
+      { kind: 'restoreStock', items: [{ menuEntryId: slice.id, quantity: 1 }] },
+      { kind: 'log', type: 'order.line_removed' },
+      { kind: 'cancelPendingPayments' },
+      { kind: 'log', type: 'order.cancelled' },
+    ]);
+
+    for (const handover of [{ kind: 'onTheSpot' }, { kind: 'pickup' }] as const) {
+      const single = placeOrder([cervesa], [line(cervesa)], { handover, stationsDoneAtOnce: [] });
+      const [only] = single.lines;
+      if (only === undefined) throw new Error('line');
+      const removed = apply(single, { kind: 'removeLine', lineId: only.id, reason: 'cancelled' });
+      expect(removed).toMatchObject({ status: 'cancelled', cancellation: { kind: 'allLinesRemoved' } });
+      expect(removed).not.toHaveProperty('handedOverAt');
+    }
+  });
+
+  it('refunds what was paid when the ID check empties the order', () => {
+    const cervesa = beer();
+    const order = apply(placeOrder([cervesa], [line(cervesa, 2)]), { kind: 'markTicketReady', stationId: BAR });
+    const [beerLine] = order.lines;
+    if (beerLine === undefined) throw new Error('line');
+    const paid = [payment(600, 'cash')];
+    const ctx = context(memberActor, paid);
+    const result = applyOrderCommand(order, { kind: 'removeLine', lineId: beerLine.id, reason: 'idCheckFailed' }, ctx);
+    expect(result.ok && result.value.order.status).toBe('cancelled');
+    expect(result.ok && result.value.effects).toContainEqual({
+      kind: 'refund',
+      amountCents: 600,
+      reason: 'idCheckFailed',
+      lineIds: [beerLine.id],
+    });
+    if (!result.ok) return;
+    expect(orderMoney(result.value.order, paid, []).dueCents).toBe(0);
+  });
+
+  it('keeps an order whose other lines were given away, since they still count', () => {
+    const cervesa = beer();
+    const order = placeOrder([cervesa], [line(cervesa), line(cervesa)]);
+    const [first, second] = order.lines;
+    if (first === undefined || second === undefined) throw new Error('lines');
+    const given = apply(order, { kind: 'giveAwayLine', lineId: first.id, reason: 'prize' });
+    const removed = apply(given, { kind: 'removeLine', lineId: second.id, reason: 'cancelled' });
+    expect(removed.status).toBe('placed');
+    expect(removed).not.toHaveProperty('cancellation');
+  });
 });
 
 describe('handing over on payment, and bar views', () => {

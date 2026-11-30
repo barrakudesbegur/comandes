@@ -108,8 +108,11 @@ export type LineRemovalReason = (typeof LINE_REMOVAL_REASONS)[number];
 export const TICKET_STATUSES = ['preparing', 'ready'] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
-/** A cancellation by the customer or a member, or a rejection: a cancellation by the bar, with a reason. */
-export const CANCELLATION_KINDS = ['cancelled', 'rejected'] as const;
+/**
+ * How an order was cancelled: by the customer or a member (`cancelled`); by the bar, with a reason (`rejected`); or
+ * because every one of its lines was removed (`allLinesRemoved`), such as all the drinks of a failed ID check.
+ */
+export const CANCELLATION_KINDS = ['cancelled', 'rejected', 'allLinesRemoved'] as const;
 export type CancellationKind = (typeof CANCELLATION_KINDS)[number];
 
 export const CANCELLED_BY = ['customer', 'member', 'system'] as const;

@@ -255,7 +255,11 @@ export const Taken = component('Taken', z.object({ memberId: MemberId, at: Times
 export const Cancellation = component(
   'Cancellation',
   z.object({
-    kind: z.enum(CANCELLATION_KINDS).meta({ description: '`rejected`: cancelled by the bar, with a reason.' }),
+    kind: z.enum(CANCELLATION_KINDS).meta({
+      description:
+        '`cancelled`: by the customer or a member. `rejected`: by the bar, with a reason. `allLinesRemoved`: every ' +
+        'line was removed (a failed ID check on an order of drinks, say), so nothing was left to hand over.',
+    }),
     by: z.enum(CANCELLED_BY),
     reason: z.string().exactOptional().meta({ description: 'Shown to the customer.' }),
     memberId: MemberId.exactOptional(),
