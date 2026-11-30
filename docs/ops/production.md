@@ -84,7 +84,7 @@ Then hand `.secrets/quina-production.json` to the quina session, as for staging.
 4. **The venue address** of both events (Administració › Esdeveniments › «Adreça del recinte»), with a street, a postal code and the town: Stripe's Terminal Location, which Tap to Pay needs, is made from it. quina-musical's notes give 2025's venue (a tent on Plaça Esteva i Cruañas, Begur) but nothing confirmed for 2026.
 5. **The venue map** in the map builder, for «Quina Musical» (then «Assaig» can copy it), and the table QRs printed from it.
 6. **VAT and stock**, and the start times (20:00 is a placeholder). The prices are the organizers' of 30 Nov; the cards' come from quina's cloud.
-7. **Members:** invite them, and make each event's managers.
+7. **Members:** invite them, and make each event's managers. The director is done: on 30 Nov she was written into D1 as a member (`barrakudes`, **not** an admin) and as a manager of both events, with audit entries by `system`, because no admin session was at hand. Her first Google sign-in finds that record. One leftover: each event's room still holds the `managerIds` it was configured with, so «Persones» lists no manager until the next `event.configure`; the first event edit (the venue address, the start times) brings it in line. Her PIN she sets herself, in «Jo».
 8. **Optional:** `EXPO_ACCESS_TOKEN`, once Enhanced Security is on in the Expo project.
 
 Each `secret put` and each deploy is a new version: none of it while an event is open (deploy.md › The guard).
