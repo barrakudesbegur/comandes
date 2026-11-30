@@ -125,6 +125,25 @@ describe('sessions', () => {
     expectStatus(await call('/me', { headers: { authorization: `Bearer ${newAccess}` } }), 401);
   });
 
+  it('refresh while the app still sends the expired access token, as it does on every call', async () => {
+    const member = await devLogin(`${unique('x')}@barrakudesbegur.org`);
+    await env.DB.prepare(`UPDATE sessions SET access_expires_at = '2026-01-01T00:00:00.000Z' WHERE device_id = ?`)
+      .bind(member.deviceId)
+      .run();
+    expectStatus(await call('/me', { headers: member.auth }), 401);
+    const refreshed = await call('/auth/refresh', {
+      method: 'POST',
+      headers: member.auth,
+      json: { refreshToken: member.refreshToken },
+    });
+    expectStatus(refreshed, 200);
+    const renewed = text(refreshed.body, 'accessToken');
+    expect(renewed).not.toBe(member.token);
+    expectStatus(await call('/me', { headers: { authorization: `Bearer ${renewed}` } }), 200);
+    // The sign-in settings don't refuse the old token either.
+    expectStatus(await call('/auth/config', { headers: member.auth }), 200);
+  });
+
   it('end at once when a refresh token is reused after the grace period (it was copied)', async () => {
     const member = await devLogin(`${unique('s')}@barrakudesbegur.org`);
     const refreshed = await call('/auth/refresh', { method: 'POST', json: { refreshToken: member.refreshToken } });
@@ -233,13 +252,31 @@ describe('sessions', () => {
       await call('/me/pin', { ...pin, headers: { cookie: session, origin: MEMBER_WEB_ORIGIN, 'comandes-csrf': '1' } }),
       204,
     );
-    // Refreshing from the cookie sets new cookies.
+    // Refreshing from the cookie sets new cookies. The browser sends both cookies (the access one's path covers
+    // /v1/auth), and by then the access token inside has expired: that doesn't refuse the refresh.
+    await env.DB.prepare(`UPDATE sessions SET access_expires_at = '2026-01-01T00:00:00.000Z' WHERE device_id = ?`)
+      .bind(text(result.body, 'device', 'id'))
+      .run();
+    const both = `${session}; ${refresh}`;
+    expectStatus(await call('/me', { headers: { cookie: both, origin: MEMBER_WEB_ORIGIN } }), 401);
+    // The refresh cookie needs the CSRF header too.
+    expectStatus(
+      await call('/auth/refresh', { method: 'POST', headers: { cookie: both, origin: MEMBER_WEB_ORIGIN } }),
+      403,
+    );
     const refreshed = await call('/auth/refresh', {
       method: 'POST',
-      headers: { cookie: refresh, origin: MEMBER_WEB_ORIGIN, 'comandes-csrf': '1' },
+      headers: { cookie: both, origin: MEMBER_WEB_ORIGIN, 'comandes-csrf': '1' },
     });
     expectStatus(refreshed, 200);
     expect(refreshed.headers.getSetCookie()).toHaveLength(2);
+    // Signing in again with a stale cookie still in the browser works too.
+    const again = await call('/auth/dev-session', {
+      method: 'POST',
+      headers: { cookie: both, origin: MEMBER_WEB_ORIGIN },
+      json: { email, device: { platform: 'web' } },
+    });
+    expectStatus(again, 201);
   });
 });
 
@@ -299,12 +336,14 @@ describe('PINs, shared devices and approvals', () => {
     // The manager's own session on that device ended.
     expectStatus(await call('/me', { headers: manager.auth }), 401);
 
-    // A shared device must name who acts.
-    expectStatus(await call(`/events/${event.id}/roster`, { headers: shared }), 403);
-    const roster = await call(`/events/${event.id}/roster`, {
-      headers: { ...shared, 'comandes-acting-member': tablet.id },
-    });
+    // A shared device reads the roster before anyone has picked a name: it's what the name picker shows.
+    const roster = await call(`/events/${event.id}/roster`, { headers: shared });
     expectStatus(roster, 200);
+    // Only its own event's.
+    const otherEvent = await createEvent(owner, 'Una altra');
+    expectStatus(await call(`/events/${otherEvent.id}/roster`, { headers: shared }), 403);
+    // Anything else must name who acts.
+    expectStatus(await call(`/events/${event.id}/stations`, { headers: shared }), 403);
     expect(field(roster.body, 'members')).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: manager.id, manager: true, hasPin: true }),

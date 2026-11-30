@@ -20,19 +20,20 @@ async function call<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+// These keys are shared with the manager tools and the orders screens, which keep the lists themselves (not the
+// response objects), so the cache holds one shape whichever screen fetched it first.
 export const stationsQuery = (eventId: EventId) =>
-  queryOptions<{ readonly items: readonly Station[] }, Error, readonly Station[]>({
+  queryOptions<readonly Station[]>({
     queryKey: keys.event.resource(eventId, 'stations'),
-    queryFn: () => call(() => api.stations.list({ params: { eventId } })),
-    select: (data) => data.items,
+    queryFn: () => call(async () => (await api.stations.list({ params: { eventId } })).items),
     staleTime: 5 * 60_000,
   });
 
 export const rosterQuery = (eventId: EventId) =>
-  queryOptions<{ readonly members: readonly RosterMember[] }, Error, readonly RosterMember[]>({
+  queryOptions<readonly RosterMember[]>({
     queryKey: keys.event.roster(eventId),
-    queryFn: () => call(() => api.events.getRoster({ params: { eventId } })),
-    select: (data) =>
-      [...data.members].sort((a, b) => a.shortName.localeCompare(b.shortName, 'ca', { sensitivity: 'base' })),
+    queryFn: () => call(async () => (await api.events.getRoster({ params: { eventId } })).members),
+    select: (members) =>
+      [...members].sort((a, b) => a.shortName.localeCompare(b.shortName, 'ca', { sensitivity: 'base' })),
     staleTime: 60_000,
   });

@@ -13,7 +13,9 @@ import {
   reconnectLive,
   useOptimisticMutation,
   useUnreadableOrders,
+  type Order,
 } from '@/api';
+import { ChargeSheet } from '@/features/selling';
 import { haptics } from '@/platform/haptics';
 import { sounds } from '@/platform/sounds';
 import { t } from '@/strings';
@@ -91,6 +93,8 @@ export function BarView(): ReactNode {
   // Changes held back for a few seconds so «Desfer» can stop them: the API has no way back from a handover.
   const [collecting, setCollecting] = useState<ReadonlySet<OrderId>>(() => new Set());
   const [finishing, setFinishing] = useState<ReadonlySet<string>>(() => new Set());
+  // A pickup the customer pays at the bar: charged first, then handed over.
+  const [charging, setCharging] = useState<{ readonly order: Order; readonly item: ShelfItem } | undefined>();
 
   const event = useQuery(eventQuery(eventId));
   const orders = useQuery(openOrdersQuery(eventId));
@@ -200,7 +204,19 @@ export function BarView(): ReactNode {
     });
   };
 
+  // «Recollida» on a pickup that still owes (the customer chose to pay at the bar) charges it first: the charge sheet
+  // opens, and the order is handed over once nothing is left to pay. Handing it over unpaid would lose that money.
   const onCollect = (item: ShelfItem): void => {
+    const order = effective.find((candidate) => candidate.id === item.orderId);
+    if (item.handover.kind === 'pickup' && item.owedCents > 0 && order !== undefined) {
+      haptics.selection();
+      setCharging({ order, item });
+      return;
+    }
+    collect(item);
+  };
+
+  const collect = (item: ShelfItem): void => {
     haptics.success();
     // Handed over after a moment, so «Desfer» can still stop it: the API has no way back from a handover.
     setCollecting((current) => new Set(current).add(item.orderId));
@@ -462,6 +478,19 @@ export function BarView(): ReactNode {
           station={station?.name ?? tb.title}
           shared={shared}
           actingMember={acting}
+        />
+      )}
+      {charging === undefined ? null : (
+        <ChargeSheet
+          open
+          order={charging.order}
+          {...(actor.actingMember === undefined ? {} : { actingMember: actor.actingMember })}
+          onClose={() => {
+            setCharging(undefined);
+          }}
+          onCharged={(result) => {
+            if (result.settled) collect(charging.item);
+          }}
         />
       )}
     </View>

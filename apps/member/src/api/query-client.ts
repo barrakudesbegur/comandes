@@ -120,7 +120,7 @@ const persister = createAsyncStoragePersister({
 });
 
 /** A new app version drops the old cache, whose shapes may have changed. */
-const buster = `${Constants.expoConfig?.version ?? '0'}+1`;
+const buster = `${Constants.expoConfig?.version ?? '0'}+2`;
 
 export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
   persister,

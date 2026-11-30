@@ -23,8 +23,8 @@ function seed(fake: FakeBar): void {
   queryClient.setQueryData(keys.orders.open(DEMO_EVENT_ID), fake.orders());
   queryClient.setQueryData(keys.event.detail(DEMO_EVENT_ID), fake.event());
   queryClient.setQueryData(keys.event.menu(DEMO_EVENT_ID), demoMenu(now));
-  queryClient.setQueryData(stationsQuery(DEMO_EVENT_ID).queryKey, { items: demoStations(now - 86_400_000) });
-  queryClient.setQueryData(rosterQuery(DEMO_EVENT_ID).queryKey, { members: demoRoster() });
+  queryClient.setQueryData(stationsQuery(DEMO_EVENT_ID).queryKey, demoStations(now - 86_400_000));
+  queryClient.setQueryData(rosterQuery(DEMO_EVENT_ID).queryKey, demoRoster());
 }
 
 export function DemoBar(): ReactNode {

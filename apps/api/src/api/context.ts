@@ -184,14 +184,16 @@ export interface AuthorizedMember {
 /**
  * Authorizes a member action that the Worker carries out itself (D1: members, the catalog, events, API clients),
  * with the domain's `authorize()`. Event-scoped work in a room is authorized by the room instead (`roomCaller`).
- * Denials are audited; an approval that was needed is used up.
+ * Denials are audited; an approval that was needed is used up. `requireActing: false` lets a shared device act as
+ * its own account when it names no member (only for what a tablet needs before anyone has picked a name).
  */
 export async function authorizeMember(
   ctx: ApiContext,
   action: Action,
   options: { readonly eventId?: EventId; readonly targetId?: string } = {},
+  actorOptions: { readonly requireActing?: boolean } = {},
 ): Promise<AuthorizedMember> {
-  const actor = await requireMember(ctx);
+  const actor = await requireMember(ctx, actorOptions);
   const access = await memberAccess(ctx.env.DB, actor.member);
   let event: EventRecord | undefined;
   if (options.eventId !== undefined) {

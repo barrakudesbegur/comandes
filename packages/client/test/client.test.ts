@@ -509,7 +509,7 @@ describe('call options', () => {
     await expect(client.system.health()).resolves.toBeDefined();
   });
 
-  it('sends the shared device’s acting member on unsafe calls only', async () => {
+  it('sends the shared device’s acting member on every call, reads included', async () => {
     const { requests, record } = recorder();
     server.use(
       http.get(`${BASE}/health`, ({ request }) => {
@@ -524,7 +524,7 @@ describe('call options', () => {
     const client = createComandesClient({ baseUrl: BASE, actingMember: () => exampleId('member') });
     await client.system.health();
     await client.customers.create({ params: { eventId: EVENT_ID } });
-    expect(requests[0]?.headers.has('comandes-acting-member')).toBe(false);
+    expect(requests[0]?.headers.get('comandes-acting-member')).toBe(exampleId('member'));
     expect(requests[1]?.headers.get('comandes-acting-member')).toBe(exampleId('member'));
   });
 });

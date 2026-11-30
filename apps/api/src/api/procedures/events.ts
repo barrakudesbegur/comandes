@@ -408,10 +408,17 @@ const RosterRow = z.object({
   invited: bool,
 });
 
-/** Everyone who can work at the event, for a shared device's name picker. */
+/**
+ * Everyone who can work at the event, for a shared device's name picker and its «Qui ho aprova?». A shared device
+ * reads it before anyone has picked a name, so it needn't name one (it reads as its own account), but only for its
+ * own event.
+ */
 export const getRoster = os.events.getRoster.handler(async ({ context: ctx, input }) => {
   const { eventId } = input.params;
-  await authorizeMember(ctx, 'roster.read', { eventId });
+  const { actor } = await authorizeMember(ctx, 'roster.read', { eventId }, { requireActing: false });
+  if (actor.shared && actor.device.eventId !== eventId) {
+    throw new ApiProblem('forbidden', {}, 'This shared device belongs to another event.');
+  }
   const rows = await all(
     ctx.env.DB,
     RosterRow,

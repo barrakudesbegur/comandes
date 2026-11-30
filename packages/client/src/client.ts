@@ -178,7 +178,11 @@ export interface ComandesClientOptions {
    * passes `import.meta.env.DEV`.
    */
   readonly devWarnings?: boolean;
-  /** Shared devices: the member picked on the name picker, sent with every unsafe call that has none of its own. */
+  /**
+   * Shared devices: the member picked on the name picker, sent with every call that has none of its own. The API
+   * needs it on reads too (a shared device's request must name who acts), except the roster, which a tablet reads
+   * before anyone has picked a name.
+   */
   readonly actingMember?: () => `mem_${string}` | undefined;
   /** Makes idempotency keys. Default: `crypto.randomUUID()`. */
   readonly newIdempotencyKey?: () => string;
@@ -304,7 +308,7 @@ export function createComandesClient(options: ComandesClientOptions): ComandesCl
     }
     if (unsafe) headers['idempotency-key'] = idempotencyKeyHeader(callOptions.idempotencyKey ?? makeKey());
     if (callOptions.ifMatch !== undefined) headers['if-match'] = ifMatch(callOptions.ifMatch);
-    const actingMember = callOptions.actingMember ?? (unsafe ? options.actingMember?.() : undefined);
+    const actingMember = callOptions.actingMember ?? options.actingMember?.();
     if (actingMember !== undefined) headers['comandes-acting-member'] = actingMember;
     if (callOptions.approval !== undefined) headers['comandes-approval'] = callOptions.approval;
     const fullInput = { ...base, headers };
