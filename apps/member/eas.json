@@ -68,6 +68,10 @@
         "APP_VARIANT": "production",
         "APPLE_ACCOUNT": "personal"
       }
+    },
+    "production-personal-adhoc": {
+      "extends": "production-personal",
+      "distribution": "internal"
     }
   },
   "submit": {
