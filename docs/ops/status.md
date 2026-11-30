@@ -29,6 +29,15 @@ Still to check:
 - **The director's manager role** was written straight into D1, and each event's room caches the manager list. Edit both production events once in the app (save the venue address or a start time) to re-sync them, then check that she has manager rights there. The venue address was written the same way, so check it too.
 - **docs/ops/infra.md** may still say Tap to Pay is off in the Workers. Fix that line.
 
+## First tasks for the next session (asked by the user)
+
+1. **Set everything up for iPhone users.** Today iOS is TestFlight-only («Comandes Barrakudes (prova)», App Store Connect id 6841015174, personal Apple team), and 18 members have pending team invitations (`~/.config/comandes/invite-testers.mjs`).
+   - The user wants **one link to share in the group chat**: a TestFlight **public link**, which needs an external testing group and one Beta App Review. Apple asks for a review contact (name, email and **phone**, from the user) and sign-in details. Answer them like Play: sign-in required, no credentials given; Play approved it that way.
+   - Once the link works, withdraw the 18 team invitations, so members aren't on the personal Apple team.
+   - Decide whether iPhones use «prova» (staging) or need a production iOS build. The production iOS app waits for the Barrakudes organization Apple account, so until then a production-pointing TestFlight build may be the practical choice for the rehearsal and the night: check `production-personal` in eas.json.
+   - Check that the CI's prova workflow submits iOS builds to TestFlight; its App Store Connect key is on EAS.
+2. **A member picker for adding people to events.** Adding people is inconvenient today. The app already knows everyone who has signed in (D1 `members`: name, email, Google photo), so wherever a person is added (event managers in «Persones», assigned tables, invitations, the admin's «Membres»), offer a searchable picker of known members, with photos and names, plus a fallback to type an email for someone new. Domain and contract first, then the API (a member search or list endpoint, manager or admin only), then the member app. Short Catalan, optimistic.
+
 ## Next
 
 1. Re-sync both production events (above), and add TestFlight testers as they accept (below).
