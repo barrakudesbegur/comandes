@@ -40,3 +40,10 @@ Several agents were writing when the session ended. Run `git status`, read each 
 - Apple's organization account, then the Tap to Pay entitlement for iPhone.
 - The organizers' answers: Red Bull alone at 2,00 € but +1,00 € in a combinat? Vermut? Any more spirits? The Nutella bikini at 3,50 €?
 - Real prices confirmed, the venue map drawn, and the members invited.
+
+## What quina needs from comandes
+
+quina's ordering app is live in production, switched off until an event is linked in quina's Admin. It was verified on staging's «prova»: pay at handover, card 4242 with 3-D Secure, refunds, and the quick picks. Both environments' keys are set on quina's cloud. Tell the quina session (`Quina app support comandes`):
+1. when production card payments are on, meaning the live Stripe keys and the live `pmc_`, before 22 Dec;
+2. before adding any enum value or union member in quina's subset (`x-comandes-quina` operations), as agreed;
+3. when production's «Assaig» and «Quina Musical» are opened. quina links them from Admin, after re-reading `.secrets/quina-production.json` for the ids.
