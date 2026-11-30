@@ -1,12 +1,16 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { type Snippet, untrack } from 'svelte';
   import { backOut, cubicIn } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, fly } from 'svelte/transition';
 
+  import { layers } from '../lib/toasts.svelte.ts';
+  import Toasts from './Toasts.svelte';
+
   /**
    * A bottom sheet on a modal <dialog>: the browser traps focus, makes the page behind inert and closes it on Esc.
-   * The dialog itself is the scrim (no ::backdrop), so it fades with the sheet.
+   * The dialog itself is the scrim (no ::backdrop), so it fades with the sheet. Focus goes back to what opened it,
+   * and toasts show inside it while it's open (the page behind is inert and under the top layer).
    */
   interface Props {
     label: string;
@@ -19,7 +23,22 @@
   const reduced = $derived(prefersReducedMotion.current);
 
   $effect(() => {
-    dialog?.showModal();
+    if (dialog === undefined) return;
+    const opened = dialog;
+    // Untracked: the count is read and written here, and that mustn't re-run (and so close and reopen) the sheet.
+    const opener = untrack(() => {
+      const focused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+      opened.showModal();
+      layers.sheets += 1;
+      return focused;
+    });
+    return () => {
+      untrack(() => {
+        layers.sheets -= 1;
+      });
+      if (opened.open) opened.close();
+      if (opener?.isConnected === true) opener.focus({ preventScroll: true });
+    };
   });
 </script>
 
@@ -43,6 +62,7 @@
     <span class="grab" aria-hidden="true"></span>
     {@render children()}
   </div>
+  <Toasts layer="sheet" />
 </dialog>
 
 <style>

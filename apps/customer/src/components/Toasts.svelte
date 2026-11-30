@@ -2,21 +2,43 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fly } from 'svelte/transition';
 
-  import { toasts } from '../lib/toasts.svelte.ts';
+  import { announcer, layers, type ToastTone, toasts } from '../lib/toasts.svelte.ts';
+
+  interface Props {
+    /** `sheet` inside an open sheet's dialog; the page's own instance steps aside while a sheet is open. */
+    layer?: 'page' | 'sheet';
+  }
+
+  const { layer = 'page' }: Props = $props();
+  const active = $derived(layer === 'sheet' || layers.sheets === 0);
+
+  // Two live regions that are always there (a region added together with its text is often not read): errors
+  // interrupt, the rest wait their turn.
+  const regions: { role: 'status' | 'alert'; tones: readonly ToastTone[] }[] = [
+    { role: 'status', tones: ['neutral', 'success'] },
+    { role: 'alert', tones: ['error'] },
+  ];
 </script>
 
-<div class="toasts" role="status" aria-live="polite">
-  {#each toasts.list as item (item.id)}
-    <div
-      class="toast"
-      class:error={item.tone === 'error'}
-      class:success={item.tone === 'success'}
-      transition:fly={{ y: 24, duration: prefersReducedMotion.current ? 0 : 220 }}
-    >
-      {item.message}
-    </div>
-  {/each}
-</div>
+{#if active}
+  <div class="toasts">
+    {#each regions as region (region.role)}
+      <div class="region" role={region.role}>
+        {#each toasts.list.filter((item) => region.tones.includes(item.tone)) as item (item.id)}
+          <div
+            class="toast"
+            class:error={item.tone === 'error'}
+            class:success={item.tone === 'success'}
+            transition:fly={{ y: 24, duration: prefersReducedMotion.current ? 0 : 220 }}
+          >
+            {item.message}
+          </div>
+        {/each}
+      </div>
+    {/each}
+  </div>
+  <div class="visually-hidden" role="status">{announcer.message}</div>
+{/if}
 
 <style>
   .toasts {
@@ -26,9 +48,16 @@
     left: 0;
     z-index: 50;
     display: flex;
-    justify-content: center;
+    flex-direction: column;
+    align-items: center;
     padding: 0 var(--gutter);
     pointer-events: none;
+  }
+
+  .region {
+    display: flex;
+    justify-content: center;
+    width: 100%;
   }
 
   .toast {
@@ -39,7 +68,7 @@
     background: var(--text);
     box-shadow: var(--shadow);
     color: var(--bg);
-    font-size: 15px;
+    font-size: 0.9375rem;
     font-weight: 800;
     line-height: 1.3;
   }

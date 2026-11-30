@@ -25,18 +25,24 @@
   });
 </script>
 
-{#if !online || reconnecting}
-  <div class="offline" role="status" transition:slide={{ duration: prefersReducedMotion.current ? 0 : 200 }}>
-    <Icon name="offline" size={18} />
-    {online ? 'Reconnectant…' : 'Sense connexió. Ho tornarem a provar sols.'}
-  </div>
-{/if}
+<!-- The live region is always there, so the banner's text is read when it appears. -->
+<div class="region" role="status">
+  {#if !online || reconnecting}
+    <div class="offline" transition:slide={{ duration: prefersReducedMotion.current ? 0 : 200 }}>
+      <Icon name="offline" size={18} />
+      {online ? 'Reconnectant…' : 'Sense connexió. Ho tornarem a provar.'}
+    </div>
+  {/if}
+</div>
 
 <style>
-  .offline {
+  .region {
     position: sticky;
     top: 0;
     z-index: 40;
+  }
+
+  .offline {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -44,7 +50,7 @@
     padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
     background: var(--text);
     color: var(--bg);
-    font-size: 14px;
+    font-size: 0.875rem;
     font-weight: 800;
   }
 </style>

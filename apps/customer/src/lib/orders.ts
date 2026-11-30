@@ -94,10 +94,10 @@ function paymentTag(order: Order): OrderView['payment'] {
     case 'partlyPaid':
       return { label: 'Pagada en part', tone: 'warn' };
     case 'nothingDue':
-      return { label: 'Sense cost', tone: 'neutral' };
+      return { label: 'Res a pagar', tone: 'neutral' };
     case 'unpaid':
       return order.status === 'cancelled' || order.status === 'expired'
-        ? { label: 'Sense cost', tone: 'neutral' }
+        ? { label: 'Res a pagar', tone: 'neutral' }
         : { label: 'Per pagar', tone: 'warn' };
   }
 }

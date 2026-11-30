@@ -35,7 +35,7 @@ test('orders from the table, pays at handover, and follows it live to the table'
   await expect(page.getByText(/sense dret de desistiment/u)).toBeVisible();
   await page.getByText("Pagar quan m'ho portin").click();
   await page.getByPlaceholder('El teu nom').fill('Laia');
-  await page.getByRole('button', { name: 'Demanar · pagaré en rebre-ho' }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar .* després$/u }).click();
 
   await expect(page).toHaveURL(/\/comanda\/ord_/u);
   const orderId = orderIdFrom(page);
@@ -60,7 +60,7 @@ test('pays now on the phone and celebrates', async ({ page }) => {
   await fillCart(page);
   await page.getByText('Recollir a la barra').click();
   await page.getByRole('button', { name: /Apple Pay · 10,00/u }).click();
-  await expect(page.getByText('Pagada!')).toBeVisible();
+  await expect(page.getByText('Pagada!', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/comanda\/ord_/u);
   await expect(page.getByText(/Et cridarem pel \d+/u)).toBeVisible();
   await expect(page.getByText('Pagada', { exact: true })).toBeVisible();
@@ -69,7 +69,7 @@ test('pays now on the phone and celebrates', async ({ page }) => {
 test('cancels an order before it is ready', async ({ page }) => {
   await fillCart(page);
   await page.getByText("Pagar quan m'ho portin").click();
-  await page.getByRole('button', { name: 'Demanar · pagaré en rebre-ho' }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar .* després$/u }).click();
   await expect(page).toHaveURL(/\/comanda\/ord_/u);
   await page.getByRole('button', { name: 'Cancel·lar la comanda' }).click();
   await expect(page.getByText('No has de pagar res.')).toBeVisible();

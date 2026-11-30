@@ -103,7 +103,7 @@
     align-items: center;
     gap: 10px;
     color: var(--text-2);
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 800;
   }
 
@@ -131,6 +131,6 @@
   }
 
   .tiny {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 </style>

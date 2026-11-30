@@ -3,6 +3,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, scale } from 'svelte/transition';
 
+  import { announce } from '../lib/toasts.svelte.ts';
   import Icon from './Icon.svelte';
 
   /** The moment after paying: a check that springs in with a burst of confetti, then gets out of the way. */
@@ -13,10 +14,14 @@
 
   const { title, detail }: Props = $props();
   const reduced = $derived(prefersReducedMotion.current);
+  // An overlay added with its text isn't read reliably as a live region: the page's announcer says it instead.
+  $effect(() => {
+    announce(detail === undefined ? title : `${title} ${detail}`);
+  });
   const bits = ['drink', 'beer', 'mix', 'food', 'card', 'drink', 'beer', 'mix', 'food', 'card', 'mix', 'beer'];
 </script>
 
-<div class="success" role="status" transition:fade|global={{ duration: reduced ? 0 : 200 }}>
+<div class="success" aria-hidden="true" transition:fade|global={{ duration: reduced ? 0 : 200 }}>
   <div class="burst" aria-hidden="true">
     {#each bits as tone, i (i)}
       <span class="bit" style:--a="{(360 / bits.length) * i}deg" style:background="var(--cat-{tone})"></span>
@@ -57,7 +62,7 @@
   }
 
   .title {
-    font-size: 32px;
+    font-size: 2rem;
     font-weight: 800;
   }
 

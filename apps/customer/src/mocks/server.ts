@@ -39,6 +39,13 @@ type Listener<E> = (event: E) => void;
 
 const ids = createIdFactory({ now: () => Date.now(), randomBytes: (n) => crypto.getRandomValues(new Uint8Array(n)) });
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+
+/** The mock signs nothing: a customer proof only has to look like one (32 random bytes, base64url, no padding). */
+const fakeCustomerProof = (): string =>
+  btoa(String.fromCharCode(...random(32)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/u, '');
 const now = () => new Date().toISOString();
 
 const STORAGE_KEY = 'comandes-mock';
@@ -262,7 +269,7 @@ export class MockServer {
     if (customer === undefined) {
       customer = { id: ids('customer'), token: newToken('customer', random) };
       this.state.customers.push(customer);
-      issued = { customerId: customer.id, token: customer.token };
+      issued = { customerId: customer.id, token: customer.token, customerProof: fakeCustomerProof() };
     }
     const customerId = customer.id;
 

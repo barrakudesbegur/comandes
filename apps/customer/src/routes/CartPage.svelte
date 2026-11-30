@@ -18,13 +18,13 @@
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
-  import { eur } from '../lib/format.ts';
+  import { eur, onlyLeft } from '../lib/format.ts';
   import { illustrationUrl } from '../lib/illustration.ts';
   import { openUnpaidBalances, pickDetail } from '../lib/orders.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
   import { readItem, writeItem } from '../lib/storage.ts';
-  import { toast } from '../lib/toasts.svelte.ts';
+  import { announce, toast } from '../lib/toasts.svelte.ts';
 
   const event = $derived(session.event);
   const slug = $derived(session.slug ?? '');
@@ -41,6 +41,9 @@
   let busy = $state(false);
   let tablesOpen = $state(false);
   let payer: { pay: () => Promise<void> } | undefined = $state();
+  let placeInput: HTMLInputElement | undefined = $state();
+  let orderButton: HTMLButtonElement | undefined = $state();
+  let missingPlace = $state(false);
 
   // A table chosen in the sheet makes it the destination.
   $effect(() => {
@@ -165,7 +168,11 @@
     if (busy) return;
     if (!canOrder) {
       haptics.warning();
-      if (!destinationReady) toast("Digues on ets perquè t'ho portem");
+      if (!destinationReady) {
+        toast("Digues on ets perquè t'ho portem");
+        missingPlace = true;
+        placeInput?.focus();
+      }
       return;
     }
     if (payment === 'payNow') {
@@ -197,13 +204,19 @@
   }
 
   function change(key: string, delta: number, menuEntryId: string): void {
+    const last = delta < 0 && cart.lines.find((line) => line.key === key)?.quantity === 1;
     const result = cart.change(key, delta, session.entry(menuEntryId));
     if (!result.ok) {
       haptics.warning();
-      toast(`Només en queden ${String(result.room)} més`);
+      toast(`${onlyLeft(result.room)} més`);
       return;
     }
     haptics.tick();
+    if (last) {
+      // The line and its buttons are gone: say so, and keep the focus on the page.
+      announce(`Tret de la cistella: ${session.entry(menuEntryId)?.name ?? 'un producte'}`);
+      document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
+    }
   }
 
   function problemText(code: string | undefined): string {
@@ -222,17 +235,20 @@
   const orderLabel = $derived.by(() => {
     if (!session.orderingOpen || payment === undefined) return 'Ara no es pot demanar';
     if (busy) return 'Enviant…';
-    return payment === 'payNow' ? `Demanar i pagar ${eur(priced.totalCents)}` : 'Demanar · pagaré en rebre-ho';
+    return payment === 'payNow'
+      ? `Demanar i pagar ${eur(priced.totalCents)}`
+      : `Demanar i pagar ${eur(priced.totalCents)} després`;
   });
 </script>
 
-<main class="page">
+<!-- While the card is being confirmed, the overlay is all there is: the page behind can't be reached. -->
+<main class="page" inert={busy && payment === 'payNow'}>
   <header class="topbar">
     <a class="chip back" href={paths.menu(slug)} data-direction="back">
       <Icon name="back" size={18} />
       Menú
     </a>
-    <h1 class="topbar-title">La cistella</h1>
+    <h1 class="topbar-title" tabindex="-1">La cistella</h1>
     <span class="pill table-pill">{tableLabel === undefined ? 'Sense taula' : `Taula ${tableLabel}`}</span>
   </header>
 
@@ -282,7 +298,7 @@
             >
               <Icon name="minus" size={18} stroke={2.8} />
             </button>
-            <span class="qty disp">{item.line.quantity}</span>
+            <span class="qty disp" aria-live="polite">{item.line.quantity}</span>
             <button
               type="button"
               class="chip chip-icon"
@@ -365,10 +381,13 @@
                 class="field"
                 maxlength="80"
                 placeholder="Al costat de l'escenari, amb samarreta groga…"
+                aria-required="true"
+                aria-invalid={missingPlace && placeText === ''}
+                bind:this={placeInput}
                 bind:value={place}
               />
             </label>
-            <button type="button" class="chip" onclick={() => (tablesOpen = true)}>Triar la taula</button>
+            <button type="button" class="chip" onclick={() => (tablesOpen = true)}>Triar taula</button>
           {/if}
         </div>
       {/if}
@@ -444,7 +463,12 @@
             haptics.error();
             toast(message, 'error');
           }}
-          onBusy={(value: boolean) => (busy = value)}
+          onBusy={(value: boolean) => {
+            busy = value;
+            if (value) announce('Confirmant el pagament…');
+            // The page was inert while paying, so the focus fell off it: back to the order button.
+            else if (document.activeElement === document.body) orderButton?.focus();
+          }}
           sellerName={event.seller?.name ?? event.name}
         />
       </div>
@@ -454,14 +478,20 @@
       <SaleTerms {event} totalCents={priced.totalCents} {vatCents} />
     {/if}
 
-    <button type="button" class="btn btn-primary order" aria-disabled={!canOrder || busy} onclick={() => void order()}>
+    <button
+      type="button"
+      class="btn btn-primary order"
+      aria-disabled={!canOrder || busy}
+      bind:this={orderButton}
+      onclick={() => void order()}
+    >
       {orderLabel}
     </button>
   {/if}
 </main>
 
 {#if busy && payment === 'payNow'}
-  <div class="placing" role="status" transition:fade={{ duration: reduced ? 0 : 150 }}>
+  <div class="placing" transition:fade={{ duration: reduced ? 0 : 150 }}>
     <span class="placing-icon"><Icon name="card" size={50} stroke={2} /></span>
     <span class="disp placing-title">Confirmant el pagament…</span>
     <span class="sub">{eur(priced.totalCents)}</span>
@@ -481,8 +511,8 @@
     padding: 6px 12px;
     background: var(--cat-beer);
     color: var(--text);
-    font-size: 14px;
-    line-height: 18px;
+    font-size: 0.875rem;
+    line-height: 1.125rem;
   }
 
   .empty {
@@ -495,7 +525,7 @@
   }
 
   .empty h2 {
-    font-size: 26px;
+    font-size: 1.625rem;
     font-weight: 800;
   }
 
@@ -524,13 +554,13 @@
   }
 
   .name {
-    font-size: 17px;
+    font-size: 1.0625rem;
     font-weight: 700;
     line-height: 1.15;
   }
 
   .price {
-    font-size: 15px;
+    font-size: 0.9375rem;
     font-weight: 700;
   }
 
@@ -554,7 +584,7 @@
 
   .qty {
     min-width: 26px;
-    font-size: 20px;
+    font-size: 1.25rem;
     font-weight: 800;
     text-align: center;
   }
@@ -574,17 +604,17 @@
   }
 
   .stack strong {
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 800;
   }
 
   .total-label {
-    font-size: 19px;
+    font-size: 1.1875rem;
     font-weight: 700;
   }
 
   .total {
-    font-size: 32px;
+    font-size: 2rem;
     font-weight: 800;
   }
 
@@ -620,9 +650,13 @@
     gap: 8px;
   }
 
+  /* These chips say more than a word, so they wrap instead of running off a narrow or zoomed screen. */
   .row-wrap .chip,
   .where > .chip {
-    font-size: 14px;
+    padding-block: 8px;
+    font-size: 0.875rem;
+    text-align: center;
+    white-space: normal;
   }
 
   .soft {
@@ -631,12 +665,12 @@
   }
 
   .tiny {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .order {
     min-height: 60px;
-    font-size: 18px;
+    font-size: 1.125rem;
   }
 
   .placing {
@@ -667,7 +701,7 @@
   }
 
   .placing-title {
-    font-size: 30px;
+    font-size: 1.875rem;
     font-weight: 800;
     line-height: 1.1;
   }

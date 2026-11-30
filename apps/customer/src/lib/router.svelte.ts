@@ -27,6 +27,18 @@ function isHistoryState(value: unknown): value is HistoryState {
   );
 }
 
+/**
+ * After a page change the link that was tapped is gone, so focus moves to the new page's heading: a screen reader
+ * then reads where you are, and the keyboard carries on from the top of the page.
+ */
+function focusHeading(): void {
+  // The last one: a page leaving with an outro (the cart bar's) is still in the DOM, before the new page.
+  const heading = [...document.querySelectorAll('main h1')].at(-1);
+  if (!(heading instanceof HTMLElement)) return;
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+}
+
 /** Scroll positions by history entry. Plain data, not reactive state. */
 const scrolls: Record<string, number> = {};
 
@@ -99,6 +111,7 @@ class Router {
       this.search = new URLSearchParams(location.search);
       flushSync();
       window.scrollTo({ top: scrollTo, behavior: 'instant' });
+      if (!sameScreen) focusHeading();
     };
     const animate = !sameScreen && !prefersReducedMotion.current && typeof document.startViewTransition === 'function';
     if (!animate) {

@@ -117,7 +117,7 @@
         <span class="num disp">…</span>
         <span class="stack grow">
           <strong>Enviant…</strong>
-          <span class="sub">Sense connexió. L'enviarem sola quan tornis a tenir cobertura.</span>
+          <span class="sub">Sense connexió. L'enviarem quan tornis a tenir cobertura.</span>
         </span>
       </div>
     {/each}
@@ -182,7 +182,7 @@
   }
 
   h1 {
-    font-size: 44px;
+    font-size: 2.75rem;
     font-weight: 800;
     letter-spacing: -0.015em;
     line-height: 0.98;
@@ -243,8 +243,8 @@
     align-self: flex-start;
     gap: 8px;
     padding: 6px 14px 6px 10px;
-    font-size: 14px;
-    line-height: 18px;
+    font-size: 0.875rem;
+    line-height: 1.125rem;
   }
 
   .dot {
@@ -264,13 +264,13 @@
   }
 
   .stack strong {
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 800;
     line-height: 1.25;
   }
 
   .small {
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 700;
   }
 
@@ -296,7 +296,7 @@
     padding: 0 18px 0 14px;
     border-radius: var(--radius-pill);
     background: var(--primary-soft);
-    font-size: 18px;
+    font-size: 1.125rem;
     font-weight: 700;
   }
 
@@ -322,7 +322,7 @@
       inset 0 0 0 3px var(--bad-text),
       var(--shadow-sm);
     color: var(--bad-text);
-    font-size: 20px;
+    font-size: 1.25rem;
     font-weight: 800;
     transform: rotate(-6deg);
   }
@@ -331,7 +331,7 @@
     justify-content: space-between;
     min-height: 60px;
     padding: 0 10px 0 24px;
-    font-size: 18px;
+    font-size: 1.125rem;
   }
 
   .mine {
@@ -341,7 +341,7 @@
   }
 
   h2 {
-    font-size: 22px;
+    font-size: 1.375rem;
     font-weight: 700;
     line-height: 1.2;
   }
@@ -366,13 +366,13 @@
 
   .num {
     min-width: 54px;
-    font-size: 40px;
+    font-size: 2.5rem;
     font-weight: 800;
     line-height: 1;
   }
 
   .past .num {
-    font-size: 34px;
+    font-size: 2.125rem;
   }
 
   .muted {
@@ -388,7 +388,7 @@
   }
 
   .tiny {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .legal {
@@ -396,7 +396,7 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 4px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 
   .legal a {

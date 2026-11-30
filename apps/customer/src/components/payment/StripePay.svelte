@@ -65,10 +65,27 @@
   let card: StripePaymentElement | undefined;
   const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 
+  /** `#rrggbb` colours mixed in sRGB, `weight` of the first (CSS `color-mix`, which Stripe's frames don't take). */
+  function mix(first: string, second: string, weight: number): string {
+    if (!/^#[\da-f]{6}$/iu.test(first) || !/^#[\da-f]{6}$/iu.test(second)) return first;
+    const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+    const a = channels(first);
+    const b = channels(second);
+    return `#${a
+      .map((value, i) =>
+        Math.round(value * weight + (b[i] ?? 0) * (1 - weight))
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')}`;
+  }
+
   /** Stripe's frames can't read our CSS, so the theme's tokens are read off the page and handed over. */
   function appearance(): Appearance {
     const css = getComputedStyle(document.documentElement);
     const token = (name: string) => css.getPropertyValue(name).trim();
+    // The same 3:1 edge as our own fields (app.css › .field).
+    const fieldBorder = mix(token('--text-3'), token('--line'), 0.75);
     const cardRadius = Number.parseFloat(token('--radius-card'));
     return {
       theme: darkQuery.matches ? 'night' : 'stripe',
@@ -87,10 +104,10 @@
         spacingUnit: '4px',
       },
       rules: {
-        '.Input': { border: `2px solid ${token('--line')}`, boxShadow: 'none' },
+        '.Input': { border: `2px solid ${fieldBorder}`, boxShadow: 'none' },
         '.Input:focus': { borderColor: token('--focus'), boxShadow: 'none' },
         '.Label': { fontWeight: '800' },
-        '.Tab': { border: `2px solid ${token('--line')}`, boxShadow: 'none' },
+        '.Tab': { border: `2px solid ${fieldBorder}`, boxShadow: 'none' },
       },
     };
   }
@@ -237,13 +254,14 @@
   });
 </script>
 
-<div class="pay" aria-busy={!loaded}>
-  <div bind:this={expressTarget} class="express"></div>
+<!-- Stripe titles its frames in English: the groups give each one a Catalan name. -->
+<div class="pay" role="group" aria-label="Pagament" aria-busy={!loaded}>
+  <div bind:this={expressTarget} class="express" role="group" aria-label="Apple Pay o Google Pay"></div>
   {#if walletsShown}
     <div class="or" aria-hidden="true" transition:slide><span></span>o amb targeta<span></span></div>
   {/if}
   <div class="card form">
-    <div bind:this={cardTarget}></div>
+    <div bind:this={cardTarget} role="group" aria-label="Targeta"></div>
     {#if !loaded && !failed}<span class="sub">Carregant el formulari de pagament…</span>{/if}
     {#if failed}<span class="sub bad">
         No s'ha pogut carregar el pagament. Revisa la connexió i torna-ho a provar.
@@ -269,7 +287,7 @@
     gap: 10px;
     padding: 2px 0;
     color: var(--text-2);
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 800;
   }
 
@@ -288,7 +306,7 @@
   }
 
   .tiny {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .bad {

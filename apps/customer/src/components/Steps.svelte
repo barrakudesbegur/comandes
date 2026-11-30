@@ -15,10 +15,12 @@
   <span class="track" aria-hidden="true"><span class="fill" style:width="{Math.round(progress * 100)}%"></span></span>
   {#each steps as step, i (step.label)}
     <li aria-current={step.state === 'current' ? 'step' : undefined}>
-      <span class="dot {step.state}">
+      <span class="dot {step.state}" aria-hidden="true">
         {#if step.state === 'done'}<Icon name="check" size={18} stroke={3.2} />{:else}{i + 1}{/if}
       </span>
-      <span class="label" class:on={step.state !== 'todo'}>{step.label}</span>
+      <span class="label" class:on={step.state !== 'todo'}>
+        {step.label}{#if step.state === 'done'}<span class="visually-hidden">: fet</span>{/if}
+      </span>
     </li>
   {/each}
 </ol>
@@ -66,7 +68,7 @@
     width: 38px;
     height: 38px;
     border-radius: 50%;
-    font-size: 15px;
+    font-size: 0.9375rem;
     font-weight: 800;
     transition:
       background 0.2s,
@@ -93,7 +95,7 @@
 
   .label {
     color: var(--text-3);
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 800;
     text-align: center;
   }

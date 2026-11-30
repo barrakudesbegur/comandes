@@ -9,9 +9,9 @@
   import { cart } from '../lib/cart.svelte.ts';
   import { roomFor, unitPrice } from '../lib/cart.ts';
   import { haptics } from '../lib/feedback.ts';
-  import { eur, eurDelta } from '../lib/format.ts';
+  import { eur, eurDelta, leftTitle, onlyLeft } from '../lib/format.ts';
   import { illustrationUrl } from '../lib/illustration.ts';
-  import { toast } from '../lib/toasts.svelte.ts';
+  import { announce, toast } from '../lib/toasts.svelte.ts';
   import { entryTone, toneVar } from '../lib/tone.ts';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
@@ -86,10 +86,11 @@
     const result = cart.add(entry, { menuEntryId: entry.id, variantId, optionIds, note }, quantity);
     if (!result.ok) {
       haptics.warning();
-      toast(result.room === 0 ? 'Ja tens a la cistella tots els que queden' : `Només en queden ${String(result.room)}`);
+      toast(result.room === 0 ? 'Ja tens a la cistella tots els que queden' : onlyLeft(result.room));
       return;
     }
     haptics.success();
+    announce(`Afegit a la cistella: ${quantity > 1 ? `${String(quantity)} × ` : ''}${entry.name}`);
     onclose();
   }
 </script>
@@ -108,7 +109,7 @@
   <div class="stage" style:background={toneVar(entryTone(entry, category))}>
     <span class="tags">
       {#if entry.alcohol}<span class="stk stk-bad big">+18</span>{/if}
-      {#if left !== undefined}<span class="stk stk-warn stk-b big">Queden {left}</span>{/if}
+      {#if left !== undefined}<span class="stk stk-warn stk-b big">{leftTitle(left)}</span>{/if}
     </span>
     {#key art}
       <span class="art-wrap" in:scale={{ start: 0.6, duration: reduced ? 0 : 320, easing: backOut }}>
@@ -202,7 +203,7 @@
         onclick={() => {
           if (quantity >= room) {
             haptics.warning();
-            toast(`Només en queden ${String(room)}`);
+            toast(onlyLeft(room));
             return;
           }
           quantity = Math.min(MAX_LINE_QUANTITY, quantity + 1);
@@ -235,13 +236,13 @@
   }
 
   h2 {
-    font-size: 30px;
+    font-size: 1.875rem;
     font-weight: 800;
     line-height: 1.05;
   }
 
   .unit {
-    font-size: 22px;
+    font-size: 1.375rem;
     font-weight: 700;
   }
 
@@ -272,15 +273,15 @@
 
   .big {
     padding: 5px 11px;
-    font-size: 13px;
-    line-height: 16px;
+    font-size: 0.8125rem;
+    line-height: 1rem;
   }
 
   .info {
     margin: 0;
     padding: 10px 14px;
     border-radius: var(--radius-field);
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 700;
     line-height: 1.38;
   }
@@ -308,7 +309,7 @@
   .opt-text {
     color: var(--text-2);
     font-family: var(--font-body);
-    font-size: 15px;
+    font-size: 0.9375rem;
     font-weight: 700;
   }
 
@@ -319,7 +320,7 @@
   }
 
   .delta {
-    font-size: 13px;
+    font-size: 0.8125rem;
     opacity: 0.85;
   }
 
@@ -355,7 +356,7 @@
 
   .qty {
     min-width: 30px;
-    font-size: 28px;
+    font-size: 1.75rem;
     font-weight: 800;
     text-align: center;
   }

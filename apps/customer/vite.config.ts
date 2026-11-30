@@ -111,6 +111,9 @@ function rootFiles(): Plugin {
   };
 }
 
+/** `wrangler dev` (apps/api), whose PUBLIC_ORIGIN this is. */
+const API_ORIGIN = 'http://localhost:8787';
+
 export default defineConfig(({ mode }) => ({
   // `vite --mode mock` runs against the msw mock (src/mocks) instead of the API. Only that mode serves msw's worker.
   plugins: [
@@ -123,8 +126,19 @@ export default defineConfig(({ mode }) => ({
   server: {
     port: 5173,
     strictPort: true,
-    // The API runs in `wrangler dev` (apps/api) on 8787; in production the same Worker serves both.
-    proxy: mode === 'mock' ? {} : { '/v1': 'http://localhost:8787' },
+    // The API runs in `wrangler dev` (apps/api) on 8787; in production the same Worker serves both. The proxy
+    // presents the page as the API's own origin, as production does: the API knows this app (the built-in
+    // `customer-web` client) only by a same-origin request, and a POST's Origin would otherwise be :5173.
+    proxy:
+      mode === 'mock'
+        ? {}
+        : {
+            '/v1': {
+              target: API_ORIGIN,
+              changeOrigin: true,
+              headers: { origin: API_ORIGIN },
+            },
+          },
   },
   build: {
     target: 'es2024',

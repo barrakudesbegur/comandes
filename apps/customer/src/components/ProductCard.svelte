@@ -2,7 +2,7 @@
   import { fromPriceCents, isOnSale } from '@comandes/domain';
 
   import type { Category, MenuEntry } from '../lib/api/index.ts';
-  import { eur } from '../lib/format.ts';
+  import { eur, left as leftText, leftTitle } from '../lib/format.ts';
   import { illustrationUrl } from '../lib/illustration.ts';
   import { entryTone, toneVar } from '../lib/tone.ts';
   import Icon from './Icon.svelte';
@@ -21,7 +21,7 @@
   const onSale = $derived(isOnSale(entry.availability));
   const soldOut = $derived(entry.availability.kind === 'soldOut');
   const unavailableReason = $derived(
-    entry.availability.kind === 'unavailable' ? (entry.availability.reason ?? 'Ara no') : undefined,
+    entry.availability.kind === 'unavailable' ? (entry.availability.reason ?? 'No disponible') : undefined,
   );
   const left = $derived(entry.availability.kind === 'limited' ? entry.availability.remaining : undefined);
   const price = $derived(fromPriceCents(entry) ?? 0);
@@ -34,10 +34,11 @@
     [
       entry.name,
       priceLabel,
-      entry.alcohol ? 'amb alcohol, +18' : undefined,
+      // "+18" is read out as "plus eighteen".
+      entry.alcohol ? "amb alcohol, només per a majors d'edat" : undefined,
       soldOut ? 'esgotat' : undefined,
       unavailableReason,
-      left === undefined ? undefined : `queden ${String(left)}`,
+      left === undefined ? undefined : leftText(left),
     ]
       .filter((part) => part !== undefined)
       .join(', '),
@@ -64,7 +65,7 @@
       {:else if unavailableReason !== undefined}
         <span class="stk stk-off stk-b">{unavailableReason}</span>
       {:else if left !== undefined}
-        <span class="stk stk-warn stk-b">Queden {left}</span>
+        <span class="stk stk-warn stk-b">{leftTitle(left)}</span>
       {/if}
     </span>
   {/if}
@@ -125,14 +126,18 @@
     gap: 6px;
   }
 
+  /* Two lines before it's cut, so long names and large text stay readable. */
   .name {
+    display: -webkit-box;
     overflow: hidden;
     font-family: var(--font-display);
-    font-size: 17px;
+    font-size: 1.0625rem;
     font-weight: 700;
-    line-height: 21px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.3125rem;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .muted {
@@ -143,9 +148,9 @@
     display: -webkit-box;
     overflow: hidden;
     color: var(--text-2);
-    font-size: 12.5px;
+    font-size: 0.7813rem;
     font-weight: 700;
-    line-height: 16px;
+    line-height: 1rem;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
@@ -162,9 +167,9 @@
 
   .price {
     font-family: var(--font-display);
-    font-size: 20px;
+    font-size: 1.25rem;
     font-weight: 800;
-    line-height: 24px;
+    line-height: 1.5rem;
     white-space: nowrap;
   }
 

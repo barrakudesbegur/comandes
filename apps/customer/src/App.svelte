@@ -7,6 +7,7 @@
   import { customer } from './lib/customer.svelte.ts';
   import { session } from './lib/event.svelte.ts';
   import { router } from './lib/router.svelte.ts';
+  import { announce } from './lib/toasts.svelte.ts';
   import CartPage from './routes/CartPage.svelte';
   import EventGate from './routes/EventGate.svelte';
   import Home from './routes/Home.svelte';
@@ -36,10 +37,58 @@
     });
   });
 
+  // Each page has its own title (WCAG 2.4.2), read first by screen readers and shown in the tab.
+  const pageTitle = $derived.by(() => {
+    const eventName = session.event?.name;
+    const page = ((): string | undefined => {
+      switch (route.name) {
+        case 'menu':
+          return 'Menú';
+        case 'cart':
+          return 'La cistella';
+        case 'order': {
+          const number = customer.order(route.orderId)?.number;
+          return number === undefined ? 'La teva comanda' : `Comanda ${String(number)}`;
+        }
+        case 'pay':
+          return 'Pagar';
+        case 'board':
+          return 'Llestes per recollir';
+        case 'legal':
+          return { 'qui-ven': 'Qui ven', privadesa: 'Privadesa', galetes: 'Galetes' }[route.page];
+        case 'notFound':
+          return 'No existeix';
+        default:
+          return undefined;
+      }
+    })();
+    return [page, eventName ?? 'comandes'].filter((part) => part !== undefined).join(' · ');
+  });
+
+  // The bar pausing or reopening customer orders shows as a banner; screen readers hear it as it happens.
+  const paused = $derived(session.event?.status === 'open' ? session.event.customerOrdering.paused : undefined);
+  let wasPaused: boolean | undefined;
+  $effect(() => {
+    const now = paused;
+    const message = session.event?.customerOrdering.message;
+    untrack(() => {
+      if (now !== undefined && wasPaused !== undefined && now !== wasPaused) {
+        announce(
+          now ? (message ?? 'La barra està plena, torna-ho a provar en uns minuts') : 'Ja es pot tornar a demanar',
+        );
+      }
+      wasPaused = now;
+    });
+  });
+
   const reconnecting = $derived(
     route.name !== 'board' && session.status === 'ready' && session.connection === 'retrying',
   );
 </script>
+
+<svelte:head>
+  <title>{pageTitle}</title>
+</svelte:head>
 
 {#if route.name !== 'board'}
   <OfflineBanner {reconnecting} />

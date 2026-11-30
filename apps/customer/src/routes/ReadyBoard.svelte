@@ -60,10 +60,6 @@
   });
 </script>
 
-<svelte:head>
-  <title>Llestes per recollir · {session.event?.name ?? 'comandes'}</title>
-</svelte:head>
-
 <div class="board" class:idle>
   <span
     class="bubble"
@@ -292,8 +288,10 @@
     font-size: min(28vw, 42vh);
   }
 
+  /* Nothing on the board is smaller than 2.08vw: 40 px on a 1080p TV, about 2.5 cm tall on a 55" screen, which
+     reads from 5 m. */
   .newest-foot {
-    font-size: 1.46vw;
+    font-size: 2.08vw;
     font-weight: 700;
   }
 
@@ -394,7 +392,7 @@
 
   .empty-sub {
     color: var(--text-2);
-    font-size: 1.875vw;
+    font-size: 2.08vw;
     font-weight: 700;
   }
 
@@ -414,7 +412,7 @@
 
   .prep-label {
     color: var(--text-2);
-    font-size: 1.875vw;
+    font-size: 2.08vw;
     font-weight: 800;
     white-space: nowrap;
   }
@@ -443,7 +441,7 @@
     border-radius: var(--radius-pill);
     background: var(--surface-2);
     color: var(--text);
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 800;
   }
 
@@ -458,7 +456,7 @@
     border-radius: var(--radius-pill);
     background: var(--text);
     color: var(--bg);
-    font-size: 14px;
+    font-size: 0.875rem;
     font-weight: 800;
   }
 

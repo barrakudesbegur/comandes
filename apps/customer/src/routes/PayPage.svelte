@@ -175,7 +175,7 @@
   }
 
   .center h2 {
-    font-size: 26px;
+    font-size: 1.625rem;
     font-weight: 800;
   }
 
@@ -189,13 +189,13 @@
   }
 
   .number {
-    font-size: 96px;
+    font-size: 6rem;
     font-weight: 800;
     line-height: 0.9;
   }
 
   .amount {
-    font-size: 52px;
+    font-size: 3.25rem;
     font-weight: 800;
     line-height: 1;
   }
@@ -224,13 +224,13 @@
   }
 
   .qty-name {
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 800;
   }
 
   .order {
     min-height: 60px;
-    font-size: 18px;
+    font-size: 1.125rem;
   }
 
   .note {
@@ -241,6 +241,6 @@
 
   .tiny {
     margin: 0;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, slide } from 'svelte/transition';
 
@@ -19,7 +20,7 @@
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
   import { readItem, writeItem } from '../lib/storage.ts';
-  import { toast } from '../lib/toasts.svelte.ts';
+  import { announce, toast } from '../lib/toasts.svelte.ts';
 
   interface Props {
     orderId: string;
@@ -77,6 +78,20 @@
     });
   });
 
+  // Screen readers hear each change of status (the big card changes on screen). Not on the first render.
+  let lastHeadline: string | undefined;
+  $effect(() => {
+    const current = view;
+    untrack(() => {
+      if (current === undefined || order === undefined) return;
+      if (lastHeadline !== undefined && current.headline !== lastHeadline) {
+        const number = order.number === undefined ? 'La comanda' : `Comanda ${String(order.number)}`;
+        announce(`${number}: ${current.headline}. ${current.detail}`);
+      }
+      lastHeadline = current.headline;
+    });
+  });
+
   // "Avisa'm": Web Push, where the browser can (Android, or an iPhone's Home Screen app).
   const support = pushSupport();
   const vapidKey = $derived(session.event?.webPush?.vapidPublicKey);
@@ -118,12 +133,27 @@
     if (hash !== undefined) history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`);
   }
 
-  // "Cancel·lar": optimistic, with a confirmation first.
+  // "Cancel·lar": optimistic, with a confirmation first. Focus moves into the question and back out of it.
   let asking = $state(false);
+  let backToCancel = false;
+  function keep(): void {
+    backToCancel = true;
+    asking = false;
+  }
+  const focusNow: Attachment<HTMLElement> = (node) => {
+    node.focus();
+  };
+  const focusIfBack: Attachment<HTMLElement> = (node) => {
+    if (!backToCancel) return;
+    backToCancel = false;
+    node.focus();
+  };
   async function cancel(): Promise<void> {
     if (order === undefined) return;
     asking = false;
     haptics.tick();
+    // The buttons go away with the question: the page's heading keeps the focus.
+    document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
     try {
       await customer.cancel(order);
       toast('Comanda cancel·lada');
@@ -146,7 +176,7 @@
       <Icon name="back" size={18} />
       Inici
     </a>
-    <h1 class="topbar-title small-title">La teva comanda</h1>
+    <h1 class="topbar-title small-title" tabindex="-1">La teva comanda</h1>
     <span class="spacer"></span>
   </header>
 
@@ -161,7 +191,7 @@
       <section class="card missing" aria-busy="true"><p class="sub">Carregant la comanda…</p></section>
     {/if}
   {:else}
-    <section class="card hero tone-{view.tone}" aria-live="polite">
+    <section class="card hero tone-{view.tone}">
       <span class="eyebrow">El teu número</span>
       <span
         class="number disp"
@@ -183,13 +213,8 @@
 
     {#if view.live}
       <div class="controls" transition:slide={{ duration: reduced ? 0 : 200 }}>
-        <button
-          type="button"
-          class="btn btn-row"
-          class:on={sound}
-          aria-pressed={sound}
-          onclick={() => void toggleSound()}
-        >
+        <!-- The label itself says the state ("So activat"), so no aria-pressed: a toggle's name mustn't change. -->
+        <button type="button" class="btn btn-row" class:on={sound} onclick={() => void toggleSound()}>
           <span class="row-ico"><Icon name="sound" size={24} stroke={2.2} /></span>
           <span class="stack">
             <span>{sound ? 'So activat' : 'Activa el so'}</span>
@@ -203,7 +228,7 @@
             type="button"
             class="btn btn-row"
             class:on={notify}
-            aria-pressed={notify}
+            aria-disabled={notify}
             onclick={() => void enableNotify()}
           >
             <span class="row-ico"><Icon name="bell" size={24} stroke={2.2} /></span>
@@ -240,9 +265,10 @@
       </div>
       {#each order.lines as line (line.id)}
         <div class="line" class:removed={line.removed !== undefined}>
-          <Sticker src={lineIllustrationUrl(line)} size={44} />
+          <Sticker src={lineIllustrationUrl(line)} size={44} dim={line.removed !== undefined} />
           <div class="what">
             <span class="qty-name">
+              {#if line.removed !== undefined}<span class="visually-hidden">Retirada:</span>{/if}
               {line.quantity} ×
               <span class="disp">{line.kind === 'menuEntry' ? line.productName : line.description}</span>
             </span>
@@ -263,19 +289,26 @@
         <div
           class="card confirm"
           role="alertdialog"
-          aria-label="Cancel·lar la comanda"
+          aria-labelledby="cancel-title"
+          aria-describedby="cancel-note"
+          tabindex="-1"
+          onkeydown={(event) => {
+            if (event.key === 'Escape') keep();
+          }}
           transition:slide={{ duration: reduced ? 0 : 180 }}
         >
-          <h2 class="h">Segur que la vols cancel·lar?</h2>
-          <span class="sub">{cancelNote}</span>
+          <h2 class="h" id="cancel-title">Segur que la vols cancel·lar?</h2>
+          <span class="sub" id="cancel-note">{cancelNote}</span>
           <div class="two">
-            <button type="button" class="btn" onclick={() => (asking = false)}>No, la vull</button>
+            <button type="button" class="btn" onclick={keep} {@attach focusNow}> No, la vull </button>
             <button type="button" class="btn btn-danger" onclick={() => void cancel()}>Sí, cancel·la-la</button>
           </div>
         </div>
       {:else}
         <div class="cancel">
-          <button type="button" class="btn btn-danger" onclick={() => (asking = true)}>Cancel·lar la comanda</button>
+          <button type="button" class="btn btn-danger" onclick={() => (asking = true)} {@attach focusIfBack}>
+            Cancel·lar la comanda
+          </button>
           <span class="sub tiny">Pots cancel·lar-la fins que estigui llesta.</span>
         </div>
       {/if}
@@ -300,7 +333,7 @@
   }
 
   .small-title {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
 
   .spacer {
@@ -317,7 +350,7 @@
   }
 
   .missing h2 {
-    font-size: 26px;
+    font-size: 1.625rem;
     font-weight: 800;
   }
 
@@ -338,7 +371,7 @@
   }
 
   .number {
-    font-size: 150px;
+    font-size: 9.375rem;
     font-weight: 800;
     letter-spacing: -0.03em;
     line-height: 0.9;
@@ -351,20 +384,20 @@
   }
 
   .name {
-    font-size: 15px;
+    font-size: 0.9375rem;
     font-weight: 800;
   }
 
   .headline {
     margin-top: 6px;
-    font-size: 30px;
+    font-size: 1.875rem;
     font-weight: 800;
     line-height: 1.05;
   }
 
   .detail {
     color: var(--text-2);
-    font-size: 15px;
+    font-size: 0.9375rem;
     font-weight: 700;
     line-height: 1.4;
     text-wrap: balance;
@@ -380,6 +413,12 @@
     background: var(--ok-bg);
   }
 
+  /* "T'avisarem": done, so not a control any more, but not greyed out either. */
+  .btn-row.on[aria-disabled='true'] {
+    color: var(--text);
+    cursor: default;
+  }
+
   .stack {
     display: flex;
     flex-direction: column;
@@ -392,7 +431,7 @@
     gap: 8px;
     margin: 0;
     padding: 14px 16px 14px 36px;
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
 
   .lines {
@@ -416,7 +455,7 @@
   }
 
   .removed {
-    opacity: 0.5;
+    color: var(--text-2);
     text-decoration: line-through;
   }
 
@@ -428,7 +467,7 @@
   }
 
   .qty-name {
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 800;
   }
 
@@ -437,7 +476,7 @@
   }
 
   .line-total {
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 700;
   }
 
@@ -449,12 +488,12 @@
   }
 
   .total-label {
-    font-size: 18px;
+    font-size: 1.125rem;
     font-weight: 700;
   }
 
   .total {
-    font-size: 26px;
+    font-size: 1.625rem;
     font-weight: 800;
   }
 
@@ -488,7 +527,7 @@
   }
 
   .tiny {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .center {

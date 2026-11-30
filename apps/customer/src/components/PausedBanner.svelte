@@ -34,13 +34,13 @@
   }
 
   .title {
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 800;
     line-height: 1.25;
   }
 
   .detail {
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 700;
     line-height: 1.38;
   }
@@ -51,6 +51,6 @@
   }
 
   .compact .title {
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 </style>

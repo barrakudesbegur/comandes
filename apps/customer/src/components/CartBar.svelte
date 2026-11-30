@@ -70,13 +70,13 @@
   }
 
   .title {
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 800;
     line-height: 1.2;
   }
 
   .count {
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 700;
     line-height: 1.2;
   }
@@ -88,7 +88,7 @@
   }
 
   .total {
-    font-size: 22px;
+    font-size: 1.375rem;
     font-weight: 800;
   }
 </style>

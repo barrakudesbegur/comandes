@@ -31,7 +31,7 @@
   }
 
   h1 {
-    font-size: 44px;
+    font-size: 2.75rem;
     font-weight: 800;
   }
 </style>

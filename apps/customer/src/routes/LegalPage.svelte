@@ -127,7 +127,7 @@
     flex-direction: column;
     gap: 12px;
     padding: 18px 18px 20px;
-    font-size: 15px;
+    font-size: 0.9375rem;
     line-height: 1.5;
   }
 
@@ -161,7 +161,7 @@
   }
 
   code {
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 
   .legal-nav {
@@ -169,7 +169,7 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 4px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 
   .legal-nav a {

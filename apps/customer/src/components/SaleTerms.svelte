@@ -45,12 +45,12 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 10px;
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 800;
   }
 
   .total .disp {
-    font-size: 18px;
+    font-size: 1.125rem;
   }
 
   .links {
@@ -63,6 +63,6 @@
     display: flex;
     align-items: center;
     min-height: var(--touch-target);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 </style>

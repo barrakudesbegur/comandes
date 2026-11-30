@@ -22,3 +22,19 @@ export function clock(iso: string): string {
 export function plural(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
+
+/** `queda 1`, `queden 3`: what's left of a limited entry. */
+export function left(count: number): string {
+  return count === 1 ? 'queda 1' : `queden ${String(count)}`;
+}
+
+/** The same, starting a sentence or a badge: `Queda 1`, `Queden 3`. */
+export function leftTitle(count: number): string {
+  const text = left(count);
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
+/** `Només en queda 1`, `Només en queden 3`. */
+export function onlyLeft(count: number): string {
+  return `Només en ${left(count)}`;
+}

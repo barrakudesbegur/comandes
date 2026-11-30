@@ -12,6 +12,7 @@
 
   const { onclose }: Props = $props();
   let query = $state('');
+  const title = session.tableId === undefined ? 'Triar taula' : 'Canviar taula';
   const tables = $derived(session.tables?.tables ?? []);
   const shown = $derived(
     query.trim() === ''
@@ -20,9 +21,9 @@
   );
 </script>
 
-<Sheet label="Canviar taula" {onclose}>
+<Sheet label={title} {onclose}>
   <div class="head">
-    <h2 class="disp">Canviar taula</h2>
+    <h2 class="disp">{title}</h2>
     <button type="button" class="chip chip-soft chip-icon" aria-label="Tancar" onclick={onclose}>
       <Icon name="close" size={18} />
     </button>
@@ -72,7 +73,7 @@
   }
 
   h2 {
-    font-size: 30px;
+    font-size: 1.875rem;
     font-weight: 800;
     line-height: 1.05;
   }
@@ -91,6 +92,6 @@
     min-width: 0;
     min-height: 48px;
     padding: 0;
-    font-size: 17px;
+    font-size: 1.0625rem;
   }
 </style>

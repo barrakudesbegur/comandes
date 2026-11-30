@@ -1,5 +1,5 @@
 import { ApiProblem, NetworkError } from './api/index.ts';
-import { eur } from './format.ts';
+import { eur, left } from './format.ts';
 
 /** A short Catalan line for anything that went wrong, for a toast. */
 export function errorMessage(
@@ -17,7 +17,7 @@ export function errorMessage(
     case 'soldOut': {
       const remaining = error.number('remaining') ?? 0;
       const what = name ?? 'Un producte';
-      return remaining > 0 ? `${what}: només en queden ${String(remaining)}` : `${what} s'ha esgotat`;
+      return remaining > 0 ? `${what}: només en ${left(remaining)}` : `${what} s'ha esgotat`;
     }
     case 'optionSoldOut':
       return `${name ?? 'Un producte'}: una opció s'ha esgotat`;
@@ -36,7 +36,7 @@ export function errorMessage(
     case 'invalidTransition':
       return 'Ara ja no es pot fer.';
     case 'cancelNeedsBar':
-      return 'Una part ja és pagada a la barra: per cancel·lar-la, demana-ho allà.';
+      return "Ja n'has pagat una part a la barra: per cancel·lar-la, demana-ho allà.";
     case 'versionConflict':
       return 'Ha canviat mentrestant. Torna-ho a provar.';
     case 'paymentProviderUnavailable':

@@ -72,7 +72,7 @@
     <PausedBanner message={session.event?.customerOrdering.message} compact />
   {/if}
 
-  <nav class="cats" aria-label="Categories">
+  <div class="cats" role="group" aria-label="Categories">
     {#each withEntries as category (category.id)}
       <button
         type="button"
@@ -86,7 +86,7 @@
         {category.name}
       </button>
     {/each}
-  </nav>
+  </div>
 
   {#if anyAlcohol}
     <p class="note">Les marcades amb <span class="stk stk-bad">+18</span> porten alcohol: no en venem a menors.</p>
@@ -132,15 +132,16 @@
     padding: 6px 12px;
     background: var(--cat-beer);
     color: var(--text);
-    font-size: 14px;
-    line-height: 18px;
+    font-size: 0.875rem;
+    line-height: 1.125rem;
   }
 
   .cats {
     display: flex;
     gap: 9px;
     margin: 0 calc(-1 * var(--gutter));
-    padding: 4px var(--gutter) 8px;
+    /* Room for the focus ring, which the scroller would clip. */
+    padding: 8px var(--gutter);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -154,7 +155,7 @@
     flex: none;
     align-items: center;
     gap: 8px;
-    height: 46px;
+    min-height: 46px;
     padding: 0 18px 0 7px;
     border: 0;
     border-radius: var(--radius-pill);
@@ -162,7 +163,7 @@
     box-shadow: var(--shadow-sm);
     color: var(--text);
     font-family: var(--font-display);
-    font-size: 15px;
+    font-size: 0.9375rem;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -174,9 +175,9 @@
   }
 
   .note {
-    margin: -6px 2px 0;
+    margin: -10px 2px 0;
     color: var(--text-2);
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 700;
     line-height: 1.5;
   }

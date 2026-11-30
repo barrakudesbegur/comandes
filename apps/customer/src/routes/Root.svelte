@@ -32,7 +32,7 @@
 
   h1 {
     color: var(--primary);
-    font-size: 44px;
+    font-size: 2.75rem;
     font-weight: 800;
   }
 
@@ -40,7 +40,7 @@
     max-width: 20rem;
     margin: 0;
     color: var(--text-2);
-    font-size: 17px;
+    font-size: 1.0625rem;
     font-weight: 700;
   }
 </style>

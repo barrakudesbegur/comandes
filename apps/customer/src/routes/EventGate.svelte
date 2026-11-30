@@ -21,8 +21,8 @@
 {:else if session.status === 'error'}
   <main class="page center">
     <Sticker src={PLACEHOLDER_ILLUSTRATION} size={120} eager />
-    <h1>No hi ha connexió</h1>
-    <p class="sub">Hi ha molta gent connectada. Torna-ho a provar.</p>
+    <h1>No s'ha pogut carregar</h1>
+    <p class="sub">Torna-ho a provar d'aquí a un moment.</p>
     <button
       type="button"
       class="btn btn-primary"
@@ -36,7 +36,7 @@
 {:else}
   <main class="page center" aria-busy="true">
     <span class="bounce"><Sticker src={PLACEHOLDER_ILLUSTRATION} size={120} eager /></span>
-    <p class="sub">Carregant el menú…</p>
+    <p class="sub" role="status">Carregant el menú…</p>
   </main>
 {/if}
 
@@ -48,7 +48,7 @@
   }
 
   h1 {
-    font-size: 30px;
+    font-size: 1.875rem;
     font-weight: 800;
   }
 

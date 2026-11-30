@@ -29,7 +29,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.4;
   overflow-x: clip;
@@ -54,6 +54,11 @@ img {
 :focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
+}
+
+/* Headings get focus after a page change (router.svelte.ts) so screen readers start there; they aren't controls. */
+h1[tabindex='-1']:focus {
+  outline: none;
 }
 
 a {
@@ -85,23 +90,23 @@ h3 {
 
 .eyebrow {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: 0.7813rem;
   font-weight: 800;
   letter-spacing: 0.08em;
-  line-height: 16px;
+  line-height: 1rem;
   text-transform: uppercase;
 }
 
 .sub {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 700;
   line-height: 1.38;
 }
 
 .h {
   font-family: var(--font-display);
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 700;
   line-height: 1.2;
 }
@@ -138,7 +143,7 @@ h3 {
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   color: var(--text);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 800;
   line-height: 1.2;
   text-decoration: none;
@@ -215,7 +220,7 @@ h3 {
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   color: var(--text);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 800;
   line-height: 1.1;
   text-decoration: none;
@@ -255,9 +260,9 @@ h3 {
   box-shadow: var(--shadow-sm);
   color: var(--text);
   font-family: var(--font-body);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
   font-weight: 800;
-  line-height: 14px;
+  line-height: 0.875rem;
   transform: rotate(-4deg);
   white-space: nowrap;
 }
@@ -298,9 +303,9 @@ h3 {
   gap: 6px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
-  font-size: 12.5px;
+  font-size: 0.7813rem;
   font-weight: 800;
-  line-height: 16px;
+  line-height: 1rem;
   white-space: nowrap;
 }
 
@@ -391,7 +396,7 @@ h3 {
   flex-direction: column;
   gap: 6px;
   color: var(--text);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 800;
 }
 
@@ -399,11 +404,12 @@ h3 {
   width: 100%;
   min-height: 52px;
   padding: 0 16px;
-  border: 2px solid var(--line);
+  /* --line alone is 1.3:1 on the surface; this mix of the theme's tokens gives the field's edge 3:1 (WCAG 1.4.11). */
+  border: 2px solid color-mix(in srgb, var(--text-3) 75%, var(--line));
   border-radius: var(--radius-field);
   background: var(--surface);
   color: var(--text);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 700;
 }
 
@@ -470,11 +476,11 @@ textarea.field {
 
 .topbar-title {
   min-width: 0;
-  overflow: hidden;
   font-family: var(--font-display);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 28px;
+  /* Wraps rather than cutting off: at 400 % zoom or with large text a title must stay whole (WCAG 1.4.10). */
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  font-size: 1.75rem;
   font-weight: 800;
   line-height: 1;
 }
@@ -530,8 +536,11 @@ textarea.field {
   *,
   *::before,
   *::after {
+    /* One iteration, or an infinite animation (the loading bounce, the paying pulse) would flicker at this speed. */
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 
   .btn:active {
