@@ -264,11 +264,19 @@ export const m = {
     madeManager: (name: string) => `${name} ara és responsable`,
     removedManager: (name: string) => `${name} ja no és responsable`,
     pickMember: 'Tria un membre',
+    needsInvite: 'Amb invitació',
+    addManagerInviteDetail: 'Tindrà accés a aquest esdeveniment i podrà canviar el menú, retornar diners i tancar-lo.',
+    invitedManagerLater: 'Invitació enviada. Quan entri, ja podrà ser responsable.',
     you: 'Tu',
     noPin: 'Sense PIN',
     invite: 'Convidar algú de fora',
     inviteLead:
       'Per a qui no té compte @barrakudesbegur.org. Podrà entrar amb el correu, només en aquest esdeveniment.',
+    inviteSomeone: 'Convidar algú',
+    hasAccess: 'Ja hi té accés',
+    knownInviteDetail: (event: string) => `Ja té compte: podrà treballar a ${event} ara mateix.`,
+    invitedKnown: (name: string) => `${name} ja hi té accés`,
+    barrakudesNoInvite: 'Els comptes @barrakudesbegur.org entren sense invitació.',
     email: 'Correu',
     emailPlaceholder: 'nom@exemple.com',
     nameOptional: 'Nom (opcional)',
@@ -298,6 +306,17 @@ export const m = {
     revokeDeviceDetail: "Se li acaba la sessió a l'instant.",
     revokedDevice: 'Dispositiu tret',
     expired: 'Caducat',
+  },
+
+  /** The member picker (people/MemberPicker.tsx): find someone comandes knows, or type a new email. */
+  picker: {
+    search: 'Nom o correu',
+    noOne: 'Ningú amb aquest nom.',
+    typeEmail: 'Algú nou? Escriu el seu correu.',
+    newPerson: 'Algú nou',
+    inviteEmail: (email: string) => `Convidar ${email}`,
+    more: (count: number) => `${String(count)} més. Escriu per afinar.`,
+    pickA11y: (name: string) => `Triar ${name}`,
   },
 
   cards: {
@@ -501,6 +520,18 @@ export const m = {
       n === 1 ? `Assignar 1 taula a ${name}?` : `Assignar ${String(n)} taules a ${name}?`,
     assignDetail: 'Li arribaran els avisos de les comandes llestes per a aquestes taules.',
     assignYes: 'Sí, assignar',
+    addPerson: 'Algú altre',
+    addPersonTitle: 'Afegir algú',
+    addPersonLead: 'Qui encara no pot treballar en aquest esdeveniment. Rebrà una invitació.',
+    inviteAsk: (name: string) => `Convidar ${name}?`,
+    inviteDetail: 'Podrà treballar en aquest esdeveniment ara mateix.',
+    inviteAndAssignDetail: (n: number) =>
+      n === 1
+        ? 'Podrà treballar en aquest esdeveniment i tindrà la taula triada.'
+        : `Podrà treballar en aquest esdeveniment i tindrà les ${String(n)} taules triades.`,
+    inviteYes: 'Sí, convidar',
+    invitedNow: (name: string) => `${name} ja hi pot treballar`,
+    invitedLater: 'Invitació enviada. Quan entri, li podràs assignar taules.',
     unassignAsk: (n: number) =>
       n === 1 ? 'Deixar 1 taula sense assignar?' : `Deixar ${String(n)} taules sense assignar?`,
     unassignDetail: 'Els avisos de les seves comandes aniran a tothom.',

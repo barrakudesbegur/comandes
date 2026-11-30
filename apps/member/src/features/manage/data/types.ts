@@ -11,6 +11,7 @@ import type {
   Customer as CustomerSchema,
   Device as DeviceSchema,
   Invitation as InvitationSchema,
+  KnownMember as KnownMemberSchema,
   Landmark as LandmarkSchema,
   Member as MemberSchema,
   Metrics as MetricsSchema,
@@ -42,6 +43,7 @@ export type CashBox = z.output<typeof CashBoxSchema>;
 export type Customer = z.output<typeof CustomerSchema>;
 export type Device = z.output<typeof DeviceSchema>;
 export type Invitation = z.output<typeof InvitationSchema>;
+export type KnownMember = z.output<typeof KnownMemberSchema>;
 export type Landmark = z.output<typeof LandmarkSchema>;
 export type Member = z.output<typeof MemberSchema>;
 export type Metrics = z.output<typeof MetricsSchema>;

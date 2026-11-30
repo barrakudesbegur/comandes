@@ -1439,6 +1439,33 @@ export const fakeBackend: Backend = {
           })),
       };
     },
+    listKnownMembers: async ({ params }) => {
+      await wait(120);
+      const target = room(params.eventId);
+      const invited = (member: Member): boolean =>
+        state().invitations.some(
+          (invitation) =>
+            invitation.memberId === member.id &&
+            invitation.status === 'accepted' &&
+            (invitation.access.kind === 'permanent' || invitation.access.eventIds.some((id) => id === params.eventId)),
+        );
+      return {
+        members: state()
+          .members.filter((member) => member.status === 'active')
+          .map((member) => ({
+            id: member.id,
+            email: member.email,
+            name: member.name,
+            shortName: member.shortName,
+            kind: member.kind,
+            admin: member.admin,
+            canWork: member.kind === 'barrakudes' || member.admin || invited(member),
+            manager: target.event.managerIds.includes(member.id),
+            ...(member.lastSeenAt === undefined ? {} : { lastSeenAt: member.lastSeenAt }),
+            ...(member.avatarUrl === undefined ? {} : { avatarUrl: member.avatarUrl }),
+          })),
+      };
+    },
     setCustomerOrdering: async ({ params, body }) => {
       await wait();
       return touchEvent(room(params.eventId), {
@@ -1954,13 +1981,18 @@ export const fakeBackend: Backend = {
         body.access.kind === 'permanent'
           ? { kind: 'permanent' }
           : { kind: 'events', eventIds: body.access.eventIds.filter((id): id is EventId => isId('event', id)) };
+      // As the API does: someone already known has nothing to accept.
+      const known = state().members.find(
+        (member) => member.status === 'active' && member.email.toLowerCase() === body.email.trim().toLowerCase(),
+      );
       const invitation: Invitation = {
         id: newId('invitation'),
-        email: body.email,
+        email: body.email.trim().toLowerCase(),
         invitedBy: memberId('julia'),
         access,
-        status: 'pending',
+        status: known === undefined ? 'pending' : 'accepted',
         createdAt: now(),
+        ...(known === undefined ? {} : { acceptedAt: now(), memberId: known.id }),
       };
       state().invitations.unshift(invitation);
       return invitation;

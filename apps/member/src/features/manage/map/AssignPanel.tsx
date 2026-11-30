@@ -7,7 +7,7 @@ import { boxShadow } from '@comandes/theme';
 
 import { listItem } from '@/motion';
 import { useTheme } from '@/theme';
-import { Avatar, Chip, Glyph, PressableScale, SearchField, Text } from '@/ui';
+import { Avatar, Button, Chip, Glyph, PressableScale, SearchField, Text } from '@/ui';
 
 import { InfoBox } from '../components.tsx';
 import type { RosterMember } from '../data/types.ts';
@@ -26,6 +26,8 @@ export interface AssignPanelProps {
   readonly blocked?: string;
   /** A member's colour pair, the same as their tables'. */
   readonly colorOf: (memberId: MemberId) => { readonly fill: string; readonly ink: string };
+  /** Opens the member picker, for someone who can't work at the event yet. */
+  readonly onAddPerson?: () => void;
 }
 
 /** The right panel in assign mode (MapBuilder.dc.html › Assign tables): what's picked, and who gets it. */
@@ -39,6 +41,7 @@ export function AssignPanel({
   onAssign,
   blocked,
   colorOf,
+  onAddPerson,
 }: AssignPanelProps): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
@@ -130,6 +133,15 @@ export function AssignPanel({
           );
         })}
       </View>
+      {onAddPerson === undefined ? null : (
+        <Button
+          label={m.map.addPerson}
+          icon="plus"
+          variant="soft"
+          style={{ alignSelf: 'flex-start' }}
+          onPress={onAddPerson}
+        />
+      )}
       <InfoBox
         title={unassigned.length > 0 ? m.map.unassigned(unassigned.join(', ')) : m.map.allAssigned}
         detail={unassigned.length > 0 ? m.map.unassignedNote : m.map.allAssignedNote}

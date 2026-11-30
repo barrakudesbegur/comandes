@@ -23,6 +23,7 @@ export * from './event.ts';
 export * from './event-log.ts';
 export * from './ids.ts';
 export * from './illustration.ts';
+export * from './member-search.ts';
 export * from './menu.ts';
 export * from './money.ts';
 export * from './order.ts';

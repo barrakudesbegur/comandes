@@ -65,6 +65,8 @@ export const ACTION_RULES = {
   'event.editSettings': { level: 'manager', eventStatuses: ANY },
   'manager.grant': { level: 'manager', eventStatuses: ANY },
   'manager.revoke': { level: 'manager', eventStatuses: ANY },
+  // Everyone comandes knows, to pick who to add: a manager, an invitation, someone's tables
+  'members.read': { level: 'manager', eventStatuses: ANY },
   'invitation.createForEvent': { level: 'manager', eventStatuses: PREPARING },
   'device.enrollShared': { level: 'manager', eventStatuses: PREPARING },
   'device.revoke': { level: 'manager', eventStatuses: ANY },

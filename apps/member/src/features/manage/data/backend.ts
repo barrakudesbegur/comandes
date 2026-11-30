@@ -28,6 +28,7 @@ export interface Backend {
     | 'putManager'
     | 'deleteManager'
     | 'getRoster'
+    | 'listKnownMembers'
     | 'setCustomerOrdering'
   >;
   readonly menu: Operations<

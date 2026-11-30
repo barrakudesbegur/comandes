@@ -5,7 +5,7 @@ import { idempotencyHeaders, memberHeaders, page, pageQuery } from '../http.ts';
 import { EventId, text } from '../primitives.ts';
 import { Customer } from '../resources/customer.ts';
 import { Event, EventInput, EventPatch, EventStatus } from '../resources/event.ts';
-import { RosterMember } from '../resources/member.ts';
+import { KnownMember, RosterMember } from '../resources/member.ts';
 import { customerParams, eventParams, managerParams } from './params.ts';
 
 /** Events, as members and admins manage them. Open, close, settings and managers also by the event’s managers. */
@@ -195,6 +195,22 @@ export const getRoster = operation({
 })
   .input(z.object({ params: eventParams }))
   .output(z.object({ members: z.array(RosterMember) }));
+
+export const listKnownMembers = operation({
+  method: 'GET',
+  path: '/events/{eventId}/known-members',
+  operationId: 'listKnownMembers',
+  summary: 'List the members comandes knows',
+  description:
+    'Every active member, with whether each can already work at this event and manages it: what the member ' +
+    'picker searches when a manager names a manager, invites someone or assigns tables. Disabled members are left out.',
+  tag: 'Members',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired'],
+})
+  .input(z.object({ params: eventParams, headers }))
+  .output(z.object({ members: z.array(KnownMember) }));
 
 export const listCustomers = operation({
   method: 'GET',

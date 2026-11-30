@@ -14,7 +14,7 @@ No secret, account id, NIF or person's name is written here.
 
 - **The tag ends in `-dirty`:** both run commit `981adcd` exactly, deployed with `--allow-dirty` because the tree also held other agents' uncommitted files that don't ship (a test, docs). The first deploy, at `e639098` plus then-uncommitted `apps/api` work, was replaced by it.
 - **D1** `comandes-production`: migrations 0001 to 0004 applied. **R2** `comandes-production-files`: the illustrations go in when the data is loaded (below).
-- **Vars:** `TAP_TO_PAY_PLATFORMS` is empty: Tap to Pay is off until Apple and Stripe approve.
+- **Vars:** `TAP_TO_PAY_PLATFORMS` is `android`: Tap to Pay on Android phones; iPhones wait for Apple's entitlement.
 - **Smoke test, 30 Nov:** `/v1/health` answers `{"status":"ok"}`; `/v1/openapi.json`, `/v1/docs`, the customer app and `/v1/auth/config` (the Access issuer and client id) answer 200; `/v1/events` without a session answers 401. The member web build loads its sign-in screen, with the CSP for production's API, HSTS and `X-Frame-Options: DENY`.
 
 ## What's set

@@ -21,7 +21,15 @@ import {
   type OrganizationInput,
   type WebhookEndpointInput,
 } from '@comandes/contract';
-import type { ApiClientId, CategoryId, EventId, MemberId, ProductId, WebhookEndpointId } from '@comandes/domain';
+import {
+  isId,
+  type ApiClientId,
+  type CategoryId,
+  type EventId,
+  type MemberId,
+  type ProductId,
+  type WebhookEndpointId,
+} from '@comandes/domain';
 
 import { defineMutation, keys, optimisticUpdate, type Category, type Event } from '@/api';
 import { backend } from '@/features/manage/data/backend';
@@ -96,7 +104,15 @@ export const createInvitation = defineMutation({
       list === undefined ? undefined : [invitation, ...list.filter((item) => item.id !== invitation.id)],
     );
   },
-  invalidate: () => [['admin', 'invitations']],
+  // The events it names: someone comandes already knows can work there at once (their picker and roster change).
+  invalidate: (input) => [
+    ['admin', 'invitations'],
+    ...(input.invitation.access.kind === 'events'
+      ? input.invitation.access.eventIds
+          .filter((eventId): eventId is EventId => isId('event', eventId))
+          .flatMap((eventId) => [w9Keys.knownMembers(eventId), w9Keys.roster(eventId)])
+      : [['event']]),
+  ],
 });
 
 // Catalog: categories ------------------------------------------------------------------------------------------------

@@ -7,15 +7,30 @@ import type { EventId } from '@comandes/domain';
 
 import { useOptimisticMutation } from '@/api';
 import { eventsQuery, invitationsQuery, membersQuery } from '@/features/manage/data/queries';
-import type { Invitation } from '@/features/manage/data/types';
+import type { Invitation, Member } from '@/features/manage/data/types';
 import { guardChange } from '@/features/manage/guard';
 import { revokeInvitation } from '@/features/manage/mutations';
+import { invitationEmailProblem, MemberSearch } from '@/features/manage/people/MemberPicker';
 import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useTheme } from '@/theme';
-import { Button, Card, Glyph, Pill, SegmentedControl, Sheet, Text, TextField, toast, type PillTone } from '@/ui';
+import {
+  Avatar,
+  Button,
+  Card,
+  Chip,
+  Glyph,
+  ListRow,
+  Pill,
+  SegmentedControl,
+  Sheet,
+  Text,
+  TextField,
+  toast,
+  type PillTone,
+} from '@/ui';
 
-import { EMAIL_PATTERN, shortDateTime } from './format.ts';
+import { shortDateTime } from './format.ts';
 import { createInvitation } from './mutations.ts';
 import { ChoiceChips, FieldGroup, Loaded, MultiChips } from './parts.tsx';
 import { AdminPage, useAdminWide } from './shell.tsx';
@@ -163,24 +178,38 @@ function InvitationCard({
   );
 }
 
+/** Who an invitation is for: someone comandes knows (from an earlier event), or a new address. */
+interface Invitee {
+  readonly email: string;
+  readonly member?: Member;
+}
+
 function InviteSheet({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }): ReactNode {
+  const { colors } = useTheme();
   const events = useQuery(eventsQuery()).data ?? [];
+  const members = useQuery(membersQuery()).data;
   const create = useOptimisticMutation(createInvitation);
-  const [email, setEmail] = useState('');
+  const [query, setQuery] = useState('');
+  const [invitee, setInvitee] = useState<Invitee | undefined>(undefined);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'events' | 'permanent'>('events');
   const [picked, setPicked] = useState<EventId[]>([]);
   const [tried, setTried] = useState(false);
   const pickable = events.filter((event) => event.status !== 'closed');
-  const emailOk = EMAIL_PATTERN.test(email.trim());
-  const valid = emailOk && (kind === 'permanent' || picked.length > 0);
+  const valid = invitee !== undefined && (kind === 'permanent' || picked.length > 0);
+  const choose = (next: Invitee | undefined): void => {
+    setInvitee(next);
+    setQuery('');
+    setName('');
+  };
 
   const submit = async (): Promise<void> => {
     setTried(true);
     if (!valid) return;
+    const email = invitee.email;
     const names = picked.map((id) => events.find((event) => event.id === id)?.name ?? id).join(', ');
     const guard = await guardChange({
-      title: a.invitations.sendAsk(email.trim()),
+      title: a.invitations.sendAsk(invitee.member?.shortName ?? email),
       message: kind === 'permanent' ? a.invitations.sendDetailPermanent : a.invitations.sendDetailEvents(names),
       confirmLabel: a.invitations.sendYes,
       action: 'invitation.createAny',
@@ -189,8 +218,8 @@ function InviteSheet({ open, onClose }: { readonly open: boolean; readonly onClo
     create.mutate(
       {
         invitation: {
-          email: email.trim(),
-          ...(name.trim() === '' ? {} : { name: name.trim() }),
+          email,
+          ...(invitee.member !== undefined || name.trim() === '' ? {} : { name: name.trim() }),
           access: kind === 'permanent' ? { kind: 'permanent' } : { kind: 'events', eventIds: picked },
         },
         ...guard,
@@ -198,9 +227,8 @@ function InviteSheet({ open, onClose }: { readonly open: boolean; readonly onClo
       {
         onSuccess: () => {
           haptics.success();
-          toast.show({ message: a.invitations.sent(email.trim()) });
-          setEmail('');
-          setName('');
+          toast.show({ message: a.invitations.sent(email) });
+          choose(undefined);
           setPicked([]);
           setTried(false);
           onClose();
@@ -226,17 +254,60 @@ function InviteSheet({ open, onClose }: { readonly open: boolean; readonly onClo
         />
       }
     >
-      <TextField
-        label={a.invitations.email}
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        keyboardType="email-address"
-        autoComplete="email"
-        placeholder="nom@exemple.com"
-        {...(tried && !emailOk ? { error: a.invitations.badEmail } : {})}
-      />
-      <TextField label={a.invitations.name} value={name} onChangeText={setName} />
+      <FieldGroup
+        label={a.invitations.who}
+        {...(tried && invitee === undefined ? { hint: a.invitations.pickSomeone } : {})}
+      >
+        {invitee === undefined ? (
+          <MemberSearch
+            members={members?.filter((member) => member.status === 'active')}
+            query={query}
+            onQueryChange={setQuery}
+            limit={5}
+            unavailable={(member) => (member.kind === 'barrakudes' ? a.invitations.noNeed : undefined)}
+            onPick={(member) => {
+              choose({ email: member.email, member });
+            }}
+            email={{
+              problem: invitationEmailProblem,
+              onPick: (email) => {
+                choose({ email });
+              },
+            }}
+          />
+        ) : (
+          <Card variant="well" padding={14} style={{ paddingVertical: 2 }}>
+            <ListRow
+              title={invitee.member?.shortName ?? invitee.email}
+              subtitle={invitee.member === undefined ? a.invitations.newPerson : invitee.email}
+              leading={
+                invitee.member === undefined ? (
+                  <Glyph name="mail" color={colors.primary} size={22} />
+                ) : (
+                  <Avatar
+                    name={invitee.member.shortName}
+                    seed={invitee.member.id}
+                    photo={invitee.member.avatarUrl}
+                    size={40}
+                  />
+                )
+              }
+              trailing={
+                <Chip
+                  variant="soft"
+                  label={a.invitations.change}
+                  onPress={() => {
+                    choose(undefined);
+                  }}
+                />
+              }
+            />
+          </Card>
+        )}
+      </FieldGroup>
+      {invitee !== undefined && invitee.member === undefined ? (
+        <TextField label={a.invitations.name} value={name} onChangeText={setName} maxLength={80} />
+      ) : null}
       <FieldGroup label={a.invitations.access}>
         <ChoiceChips
           value={kind}

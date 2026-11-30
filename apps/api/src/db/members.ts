@@ -6,6 +6,7 @@ import {
   MemberId as MemberIdSchema,
 } from '@comandes/contract';
 import {
+  BARRAKUDES_EMAIL_DOMAIN,
   type EventId,
   INVITATION_STATUSES,
   type InvitationId,
@@ -14,6 +15,8 @@ import {
   type MemberAccess,
   type MemberId,
   type MemberKind,
+  memberKindForEmail,
+  normalizeEmail,
 } from '@comandes/domain';
 
 import { newId } from '../auth/crypto.ts';
@@ -21,15 +24,9 @@ import { all, batch, bool, first, nullableText, orNull, placeholders, run, state
 
 /** Members, the managers of each event, and invitations (D1). */
 
-export const BARRAKUDES_DOMAIN = 'barrakudesbegur.org';
-
-export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-export function memberKindForEmail(email: string): MemberKind {
-  return normalizeEmail(email).endsWith(`@${BARRAKUDES_DOMAIN}`) ? 'barrakudes' : 'external';
-}
+// The rules live in the domain, where the member picker uses them too.
+export const BARRAKUDES_DOMAIN = BARRAKUDES_EMAIL_DOMAIN;
+export { memberKindForEmail, normalizeEmail };
 
 /**
  * `avatar_url` holds only vetted photo URLs (src/auth/access.ts), but it's cosmetic: a value that isn't an https URL
@@ -393,6 +390,10 @@ export async function createInvitation(
       statement(db, 'INSERT INTO invitation_events (invitation_id, event_id) VALUES (?, ?)', [id, eventId]),
     ),
   ]);
+  // Someone comandes already knows (an active member, from an earlier event) has nothing to accept: the member
+  // picker adds them, and they can work at the event at once, without signing in again.
+  const member = await getMemberByEmail(db, input.email);
+  if (member?.status === 'active') await acceptInvitations(db, [id], member.id, now);
   const invitation = await getInvitation(db, id);
   if (invitation === undefined) throw new Error('The invitation just created is missing');
   return invitation;

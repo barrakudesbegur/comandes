@@ -29,7 +29,7 @@ import {
   stillInvited,
 } from '../../db/members.ts';
 import { getOrganization } from '../../db/organization.ts';
-import { all, bool } from '../../db/sql.ts';
+import { all, bool, nullableText } from '../../db/sql.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { accessList } from '../../integrations/access-sync.ts';
 import { moveLocation } from '../../integrations/stripe/terminal.ts';
@@ -438,6 +438,55 @@ export const putManager = os.events.putManager.handler(({ context: ctx, input })
 export const deleteManager = os.events.deleteManager.handler(({ context: ctx, input }) =>
   changeManager(ctx, input.params.eventId, input.params.memberId, false),
 );
+
+const KnownMemberRow = z.object({
+  id: MemberIdSchema,
+  email: z.string(),
+  name: z.string(),
+  short_name: z.string(),
+  kind: z.enum(['barrakudes', 'external']),
+  admin: bool,
+  permanent_access: bool,
+  invited: bool,
+  last_sign_in_at: nullableText,
+  avatar_url: avatarColumn,
+});
+
+/**
+ * Everyone comandes knows (every active member), for the picker a manager adds people with: as a manager, with an
+ * invitation, or to tables. Each says whether they can already work here, by the same rule as the roster.
+ */
+export const listKnownMembers = os.events.listKnownMembers.handler(async ({ context: ctx, input }) => {
+  const { eventId } = input.params;
+  await authorizeMember(ctx, 'members.read', { eventId });
+  const [rows, managers] = await Promise.all([
+    all(
+      ctx.env.DB,
+      KnownMemberRow,
+      `SELECT m.id, m.email, m.name, m.short_name, m.kind, m.admin, m.permanent_access, m.last_sign_in_at, m.avatar_url,
+         EXISTS (SELECT 1 FROM invitations i WHERE i.member_id = m.id AND i.status = 'accepted'
+           AND (i.permanent = 1 OR EXISTS (SELECT 1 FROM invitation_events e WHERE e.invitation_id = i.id AND e.event_id = ?))) AS invited
+       FROM members m WHERE m.status = 'active' ORDER BY m.short_name`,
+      [eventId],
+    ),
+    managerIds(ctx.env.DB, eventId),
+  ]);
+  const named = new Set<string>(managers);
+  return {
+    members: rows.map((row) => ({
+      id: row.id,
+      email: row.email,
+      name: row.name,
+      shortName: row.short_name,
+      kind: row.kind,
+      admin: row.admin,
+      canWork: row.kind === 'barrakudes' || row.admin || row.permanent_access || row.invited,
+      manager: named.has(row.id),
+      ...(row.last_sign_in_at === undefined ? {} : { lastSeenAt: row.last_sign_in_at }),
+      ...(row.avatar_url === undefined ? {} : { avatarUrl: row.avatar_url }),
+    })),
+  };
+});
 
 const RosterRow = z.object({
   id: MemberIdSchema,

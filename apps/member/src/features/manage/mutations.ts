@@ -42,6 +42,7 @@ import type {
   Customer,
   Device,
   Invitation,
+  KnownMember,
   Station,
   UnmatchedPayment,
   VenueMap,
@@ -156,7 +157,7 @@ export const putManager = defineMutation({
   onSuccess: (client, event) => {
     writeEvent(client, event);
   },
-  invalidate: (input) => [w9Keys.roster(input.eventId)],
+  invalidate: (input) => [w9Keys.roster(input.eventId), w9Keys.knownMembers(input.eventId)],
 });
 
 export const deleteManager = defineMutation({
@@ -175,7 +176,7 @@ export const deleteManager = defineMutation({
   onSuccess: (client, event) => {
     writeEvent(client, event);
   },
-  invalidate: (input) => [w9Keys.roster(input.eventId)],
+  invalidate: (input) => [w9Keys.roster(input.eventId), w9Keys.knownMembers(input.eventId)],
 });
 
 // The menu ------------------------------------------------------------------------------------------------------------
@@ -386,12 +387,24 @@ export const inviteToEvent = defineMutation({
       },
       guarded(idempotencyKey, input),
     ),
+  // Someone the picker knows can work here at once (the API accepts their invitation straight away).
+  optimistic: (client, input) =>
+    optimisticUpdate<KnownMember[]>(client, w9Keys.knownMembers(input.eventId), (list) =>
+      list?.map((member) =>
+        member.email.toLowerCase() === input.email.trim().toLowerCase() ? { ...member, canWork: true } : member,
+      ),
+    ),
   onSuccess: (client, invitation, input) => {
     client.setQueryData<Invitation[]>(w9Keys.invitations(input.eventId), (list) =>
       list === undefined ? undefined : [invitation, ...list],
     );
   },
-  invalidate: (input) => [w9Keys.invitations(input.eventId), w9Keys.invitations()],
+  invalidate: (input) => [
+    w9Keys.invitations(input.eventId),
+    w9Keys.invitations(),
+    w9Keys.knownMembers(input.eventId),
+    w9Keys.roster(input.eventId),
+  ],
 });
 
 export const revokeInvitation = defineMutation({

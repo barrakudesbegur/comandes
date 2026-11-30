@@ -197,6 +197,7 @@
           "event.editSettings",
           "manager.grant",
           "manager.revoke",
+          "members.read",
           "invitation.createForEvent",
           "device.enrollShared",
           "device.revoke",
@@ -2863,6 +2864,49 @@
         },
         "required": ["customerId", "token", "customerProof"],
         "description": "A new customer. Keep the token on the phone: it’s the only way back to these orders. Send `customerId` and `customerProof`, never the token, to your own server."
+      },
+      "KnownMember": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MemberId"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shortName": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MemberKind"
+          },
+          "admin": {
+            "type": "boolean"
+          },
+          "canWork": {
+            "type": "boolean",
+            "description": "Whether they can already work at this event: a Barrakudes account, an admin, permanent access, or an accepted invitation that names it. An external member who can’t is added with an invitation."
+          },
+          "manager": {
+            "type": "boolean",
+            "description": "Named a manager of this event (admins are left out unless named)."
+          },
+          "lastSeenAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "Their last sign-in."
+          },
+          "avatarUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "The member’s Google profile photo (https, a Google photo host), from their last Google sign-in. Left out for members who sign in with an email code."
+          }
+        },
+        "required": ["id", "email", "name", "shortName", "kind", "admin", "canWork", "manager"],
+        "description": "A member comandes knows (they’ve signed in, or an admin added them), for the picker a manager adds people to an event with."
       },
       "Landmark": {
         "type": "object",
@@ -12875,6 +12919,157 @@
           }
         ],
         "x-comandes-access": "everyday"
+      }
+    },
+    "/events/{eventId}/known-members": {
+      "get": {
+        "operationId": "listKnownMembers",
+        "summary": "List the members comandes knows",
+        "description": "Every active member, with whether each can already work at this event and manages it: what the member picker searches when a manager names a manager, invites someone or assigns tables. Disabled members are left out.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "tags": ["Members"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "Comandes-Csrf",
+            "in": "header",
+            "schema": {
+              "const": "1"
+            },
+            "description": "Required when the session comes from the web cookie, against cross-site requests."
+          },
+          {
+            "name": "Comandes-Acting-Member",
+            "in": "header",
+            "schema": {
+              "$ref": "#/components/schemas/MemberId"
+            },
+            "description": "Shared devices only: the member chosen on the device’s name picker. Actions are done in their name, marked as not verified (`selected`) in the audit log."
+          },
+          {
+            "name": "Comandes-Approval",
+            "in": "header",
+            "schema": {
+              "$ref": "#/components/schemas/ApprovalToken"
+            },
+            "description": "A one-use approval from `POST /approvals`, for an action that needs a manager."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KnownMember"
+                      }
+                    }
+                  },
+                  "required": ["members"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed. `approvalRequired`: A manager’s approval is needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApprovalRequiredProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          }
+        ],
+        "x-comandes-access": "manager"
       }
     },
     "/events/{eventId}/menu": {

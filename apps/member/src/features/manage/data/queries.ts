@@ -22,6 +22,7 @@ import type {
   Customer,
   Device,
   Invitation,
+  KnownMember,
   Member,
   Metrics,
   Organization,
@@ -54,6 +55,7 @@ export const w9Keys = {
   unmatched: (eventId: EventId) => keys.event.resource(eventId, 'unmatchedPayments'),
   devices: (eventId: EventId) => keys.event.resource(eventId, 'devices'),
   roster: (eventId: EventId) => keys.event.roster(eventId),
+  knownMembers: (eventId: EventId) => ['event', eventId, 'known-members'] as const,
   customers: (eventId: EventId) => ['event', eventId, 'customers'] as const,
   metrics: (eventId: EventId) => ['event', eventId, 'metrics'] as const,
   report: (eventId: EventId) => ['event', eventId, 'report'] as const,
@@ -176,6 +178,14 @@ export const rosterQuery = (eventId: EventId) =>
   queryOptions<RosterMember[]>({
     queryKey: w9Keys.roster(eventId),
     queryFn: () => call(async () => (await backend.events.getRoster({ params: { eventId } })).members),
+    staleTime: 60_000,
+  });
+
+/** Everyone comandes knows, for the member picker (managers and admins only). */
+export const knownMembersQuery = (eventId: EventId) =>
+  queryOptions<KnownMember[]>({
+    queryKey: w9Keys.knownMembers(eventId),
+    queryFn: () => call(async () => (await backend.events.listKnownMembers({ params: { eventId } })).members),
     staleTime: 60_000,
   });
 

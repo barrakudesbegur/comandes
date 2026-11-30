@@ -152,15 +152,16 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
   - Add tables (label, round or rectangle, size, rotation), landmarks (label and icon) and areas (label and rectangle).
   - Drag to move, pinch to zoom, multi-select to align or duplicate.
   - "Copiar d'un altre esdeveniment".
-- **Assigned tables:** the map, where you select tables by tapping or dragging over them, then pick members. Each member's tables show in their colour.
-- **People:** the managers of this event; invite an external member (email, for this event); enroll this device as a shared device for a station.
+- **Assigned tables:** the map, where you select tables by tapping or dragging over them, then pick members. Each member's tables show in their colour. «Algú altre» opens the member picker for someone who can't work here yet: they're invited, then get the picked tables.
+- **People:** the managers of this event; invite an external member (for this event); enroll this device as a shared device for a station. Both «Fer responsable» and «Convidar algú» open the member picker.
+- **The member picker** (wherever a person is added: managers, invitations, assigned tables, the admin's members and invitations): everyone comandes knows, with their photo, name and email, searched by any part of the name or email, accents aside. Typing a whole email nobody has offers «Convidar …» for someone new. Picking an external member from an earlier event invites them, and they can work at once.
 - **Cash boxes:** for each box, its float, expected amount, counted amount and difference.
 - **Unmatched card payments:** payments taken in Stripe's own app; attach each one to an order.
 - **Customers:** block a customer from an order's detail.
 
 ## Admin (member app, or the web build on a laptop)
-- **Members:** the list, disabling a member, making a member an admin.
-- **Invitations:** invite to any event, or permanently.
+- **Members:** the list, disabling a member, making a member an admin. «Afegir un membre» searches first: picking someone already there shows them; a new @barrakudesbegur.org address goes on to the form.
+- **Invitations:** invite to any event, or permanently. «A qui?» is the member picker, inline.
 - **Catalog:** categories, products, variants, option groups and options, purchase-price history, archiving.
 - **Illustrations,** in the catalog: one for the product, each variant and each option, plus a list of combination illustrations ("Gin + Tònica"). A preview shows which one each pick would show.
 - **Events:** create one, copy from another, set the venue address.

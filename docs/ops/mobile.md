@@ -15,9 +15,9 @@ Run every `eas` command through the root script, which pins eas-cli and runs it 
 | `preview` | staging tests, 4–17 Dec | staging | `org.barrakudesbegur.comandes.preview`, the personal Apple account, **TestFlight** | APK from the EAS link, `….preview` | `preview` |
 | `preview-play` | staging from Play, for Tap to Pay on Android against Stripe test mode | staging | (not used) | AAB, `….preview`, the «Comandes prova» app, **Play internal testing** | `preview` |
 | `production` | the night, and the 22 Dec rehearsal | production | `org.barrakudesbegur.comandes`, the **organization** Apple account (once it exists), TestFlight | AAB, `org.barrakudesbegur.comandes`, **Play production** | `production` |
-| `production-personal` | iPhones on the night if the organization account isn't ready: production's API, name and icon in the personal account's TestFlight app (`APPLE_ACCOUNT=personal`), Tap to Pay off | production | `org.barrakudesbegur.comandes.preview`, the personal Apple account, TestFlight | (not used) | `production` |
+| `production-personal` | iPhones for the rehearsal and the night while the organization account doesn't exist: production's API, name and icon, in its own TestFlight app «Comandes Barrakudes» on the personal account (`APPLE_ACCOUNT=personal`), Tap to Pay off | production | `org.barrakudesbegur.comandes.personal`, the personal Apple account, TestFlight with the public link | (not used) | `production` |
 
-- **The temporary iOS id** `….preview` exists because a bundle id registered on the personal account can't move to the organization account later. The real id stays free for the organization.
+- **The temporary iOS ids** `….preview` and `….personal` exist because a bundle id registered on the personal account can't move to the organization account later. The real id stays free for the organization. Prova and production are two iPhone apps, as on Android, so a phone never mixes staging and production builds.
 - **Android** has no account problem, so production uses the real package from the start, through Play: Stripe's issue #1124 makes a Play-installed build the one to test Tap to Pay with.
 - **Versions:** `appVersionSource: remote`, so EAS keeps the build numbers and `autoIncrement` bumps them. The app's `version` stays in `app.config.ts`.
 - **Node:** every profile builds with Node 26.13.0 (the repo's `engines` refuses older ones).
@@ -47,7 +47,7 @@ Run every `eas` command through the root script, which pins eas-cli and runs it 
   | `preview` | Comandes prova | `org.barrakudesbegur.comandes.preview` | orange |
   | `production` | Comandes | `org.barrakudesbegur.comandes` | grape |
 
-  `APPLE_ACCOUNT=personal` (the `production-personal` profile) keeps production's name and icon, but uses `….preview` on iOS. The URL scheme is `comandes` for all of them, because `comandes://auth` is the redirect registered in Access. On Android, with two variants installed, sign-in may ask which app should open the link.
+  `APPLE_ACCOUNT=personal` (the `production-personal` profile) keeps production's name and icon, but uses `….personal` on iOS. The URL scheme is `comandes` for all of them, because `comandes://auth` is the redirect registered in Access. On Android, with two variants installed, sign-in may ask which app should open the link.
 - **Runtime version policy `fingerprint`**, `expo-updates` installed, and `apps/member/fingerprint.config.cjs`.
 - **Icons and splash** from `design/app-icon/` (README there). The iOS icon is an Icon Composer file per variant: Xcode makes the iOS 26 Liquid Glass icon and the iOS 18 light, dark and tinted ones from it.
 - **Tap to Pay switches** (W6): `TAP_TO_PAY_IOS=1`, `TAP_TO_PAY_ANDROID=1`, or `TAP_TO_PAY=1` for both. Set them in the EAS environments, never in `eas.json`.
@@ -128,6 +128,24 @@ Everything on the personal Apple team `QWUV9H4A3G` (individual):
 2. Once they've accepted: TestFlight › Internal Testing › «Membres Barrakudes» › Testers › **+**. TestFlight emails them; they install TestFlight on the iPhone, then the app.
 
 Both steps also work through the App Store Connect API with the same key (`POST /v1/userInvitations` with `roles: ["MARKETING"]`, `allAppsVisible: false`, `provisioningAllowed: false` and the app in `visibleApps`; then `POST /v1/betaTesters` with the group), from the gitignored `.secrets/testers.txt`.
+
+### 5b. Production on iPhones: «Comandes Barrakudes» and its public link (30 Nov, second session)
+Members install the production app from **one TestFlight public link**, shared in the group chat: https://testflight.apple.com/join/3SDTK6Nu. No Apple team invitation, no role: anyone with the link installs TestFlight, then the app, and signs in with their Barrakudes account like on Android.
+
+| What | Id |
+|---|---|
+| Bundle id `org.barrakudesbegur.comandes.personal` («Comandes Barrakudes», Push Notifications on), made through the App Store Connect API | `2QVY6PF2M5` |
+| App Store Connect app «Comandes Barrakudes», Catalan, SKU `comandes-personal`, full access (made in the website) | Apple ID `6841124800` (`ascAppId` in `eas.json` › `submit.production-personal`) |
+| App Store provisioning profile, with the same distribution certificate as prova | `S3P739FCNW`, expires 30 Nov 2027 |
+| EAS credentials: the app identifier, the push key `VDYG8U4D2F` and the API key for submissions `3JV8WF5B4S`, set through EAS's GraphQL API (the CLI asks interactively for a new bundle id) | iOS app credentials `9314f9ec-…` |
+| TestFlight internal group «Equip» (made by EAS as «Team (Expo)»): the account holder, every build | `ba9675e5-33e7-4cfa-a47b-1d94935cb2de` |
+| TestFlight **external** group «Membres Barrakudes», public link on, no tester limit | `dedd0612-60a6-40ed-b53f-6af13786ae11` |
+
+- **Test information** (TestFlight › Test Information, or `betaAppLocalizations`): a description in Catalan, Spanish and English («Només per a membres de l'associació…»), the association's public email for feedback (from `GET /v1/organization`), and the privacy policy `https://comandes.barrakudesbegur.org/privadesa`.
+- **Beta App Review details:** sign-in required, no demo account, and a note in English: an internal app for the members of the association, who sign in with their association Google account through Cloudflare Access, so there's no public sign-up or demo account; Tap to Pay isn't in this build. The contact is the account holder (name, email and phone: the user's, never in git).
+- **The first build** for the link must pass **Beta App Review** (usually within a day; Apple warns that 18–25 Dec is slower). Later builds of the same version usually go through without a new review, but each one must still be **added to the external group** (TestFlight › the build › Groups, or `POST /v1/betaGroups/{id}/relationships/builds`) and submitted (`POST /v1/betaAppReviewSubmissions`).
+- **New builds:** `set -a; source ~/.config/comandes/eas.env; set +a; npm run eas -- build --profile production-personal --platform ios --auto-submit --non-interactive`. The production workflow still sends only updates to these builds: phones get JavaScript changes at their next cold start, never while an event is open.
+- **The 18 team invitations** to prova (internal testing) are withdrawn once the link works, so members aren't users of the personal Apple team. Prova on iPhones stays for the account holder (internal testing).
 
 For `development` builds on an iPhone (ad hoc), register the phone first: `npm run eas -- device:create`, open the link on the phone, then build.
 
@@ -246,7 +264,7 @@ Both workflows decide the same way. The **fingerprint** of each platform ([Updat
 
 **One-time setup** (all on EAS, nothing in the repo):
 - **Done 30 Nov:** the GitHub repo linked, base directory `apps/member`; the Play key on EAS for both packages, and production rights for it on «Comandes Barrakudes» (step 7); `EXPO_PUBLIC_API_ORIGIN` in the `preview` and `production` environments (step 3).
-- **The user, still:** the App Store Connect API key on EAS for `….preview` (step 4 › 6). Until then the iOS submission fails; builds and updates don't need it.
+- **Done 30 Nov (second session):** the App Store Connect API key is on EAS for submissions to both `….preview` and `….personal`.
 
 ### How to ship
 - **A JavaScript fix** (screens, texts, logic, assets): merge to `main`. `prova.yml` sends it to the prova apps as an update within minutes. Check it on a prova phone (close the app fully and reopen it), then cut production, below. Nothing to build.

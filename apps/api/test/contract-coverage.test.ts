@@ -30,6 +30,7 @@ const PLATFORM: readonly string[] = [
     'putManager',
     'deleteManager',
     'getRoster',
+    'listKnownMembers',
   ].map((name) => `events.${name}`),
   'menu.get',
   ...['create', 'list', 'block', 'unblock'].map((name) => `customers.${name}`),

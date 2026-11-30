@@ -3,7 +3,6 @@ import { router } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { z } from 'zod';
 
 import type { EventId, MemberId } from '@comandes/domain';
 
@@ -12,39 +11,23 @@ import { useMe } from '@/auth/session';
 import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
-import {
-  Avatar,
-  Button,
-  Card,
-  Chip,
-  Divider,
-  ListRow,
-  Pill,
-  Screen,
-  SearchField,
-  Sheet,
-  Skeleton,
-  Text,
-  TextField,
-  toast,
-  type PillTone,
-} from '@/ui';
+import { Avatar, Button, Card, Chip, Divider, ListRow, Pill, Screen, Skeleton, Text, toast, type PillTone } from '@/ui';
 
 import { NotAllowed, SectionTitle } from '../components.tsx';
 import {
   eventDevicesQuery,
   eventSettingsQuery,
   invitationsQuery,
+  knownMembersQuery,
   rosterQuery,
   stationsQuery,
 } from '../data/queries.ts';
-import type { Invitation, RosterMember } from '../data/types.ts';
+import type { Invitation, KnownMember } from '../data/types.ts';
 import { when } from '../format.ts';
-import { guardChange, useManagerAccess } from '../guard.tsx';
+import { guardChange, useManagerAccess, type Guard } from '../guard.tsx';
 import { deleteManager, inviteToEvent, putManager, revokeDevice, revokeInvitation } from '../mutations.ts';
 import { m } from '../strings.ts';
-
-const Email = z.email();
+import { invitationEmailProblem, MemberPicker } from './MemberPicker.tsx';
 
 const invitationTone: Readonly<Record<Invitation['status'], PillTone>> = {
   pending: 'warn',
@@ -76,37 +59,83 @@ export function PeopleScreen(): ReactNode {
 function Managers({ eventId }: { readonly eventId: EventId }): ReactNode {
   const event = useQuery(eventSettingsQuery(eventId)).data;
   const roster = useQuery(rosterQuery(eventId)).data ?? [];
+  const known = useQuery(knownMembersQuery(eventId)).data;
   const { me } = useMe();
   const add = useOptimisticMutation(putManager);
   const remove = useOptimisticMutation(deleteManager);
+  const invite = useOptimisticMutation(inviteToEvent);
   const [picking, setPicking] = useState(false);
-  const [search, setSearch] = useState('');
-  const byId = new Map(roster.map((member) => [member.id, member]));
+  // The current managers' names and photos: the roster has whoever can work here, the known list everyone else.
+  const byId = new Map<MemberId, { readonly shortName: string; readonly name: string; readonly avatarUrl?: string }>([
+    ...(known ?? []).map((member) => [member.id, member] as const),
+    ...roster.map((member) => [member.id, member] as const),
+  ]);
+  const hasPin = new Map(roster.map((member) => [member.id, member.hasPin]));
   const managers = event?.managerIds ?? [];
-  const others = roster
-    .filter((member) => !managers.includes(member.id))
-    .filter((member) => {
-      const query = search.trim().toLocaleLowerCase('ca');
-      return query === '' || `${member.name} ${member.shortName}`.toLocaleLowerCase('ca').includes(query);
-    });
+  const candidates = known?.filter((member) => !managers.includes(member.id));
 
-  const make = async (member: RosterMember): Promise<void> => {
-    setPicking(false);
-    const guard = await guardChange({
-      title: m.people.addManagerAsk(member.shortName),
-      message: m.people.addManagerDetail,
-      confirmLabel: m.people.addManagerYes,
-      action: 'manager.grant',
-      eventId,
-      targetId: member.id,
-    });
-    if (guard === null) return;
+  const grant = (member: KnownMember, guard: Guard): void => {
     add.mutate(
       { eventId, memberId: member.id, ...guard },
       {
         onSuccess: () => {
           haptics.success();
           toast.show({ message: m.people.madeManager(member.shortName) });
+        },
+      },
+    );
+  };
+
+  /** Someone who can't work here yet (an external member from another event) is invited first, then named. */
+  const make = async (member: KnownMember): Promise<void> => {
+    const guard = await guardChange({
+      title: m.people.addManagerAsk(member.shortName),
+      message: member.canWork ? m.people.addManagerDetail : m.people.addManagerInviteDetail,
+      confirmLabel: m.people.addManagerYes,
+      ...(member.canWork
+        ? { action: 'manager.grant', eventId, targetId: member.id }
+        : { action: 'invitation.createForEvent', eventId }),
+    });
+    if (guard === null) return;
+    if (member.canWork) {
+      grant(member, guard);
+      return;
+    }
+    invite.mutate(
+      { eventId, email: member.email, ...guard },
+      {
+        onSuccess: () => {
+          // Already confirmed: on a shared device this only asks the PIN for the second action.
+          void guardChange({
+            title: m.people.addManagerAsk(member.shortName),
+            confirmed: true,
+            action: 'manager.grant',
+            eventId,
+            targetId: member.id,
+          }).then((second) => {
+            if (second !== null) grant(member, second);
+          });
+        },
+      },
+    );
+  };
+
+  /** Someone new can't be a manager before they sign in: they get an invitation now. */
+  const inviteNew = async (email: string): Promise<void> => {
+    const guard = await guardChange({
+      title: m.people.inviteAsk(email),
+      message: m.people.inviteDetail(event?.name ?? ''),
+      confirmLabel: m.people.sendInvite,
+      action: 'invitation.createForEvent',
+      eventId,
+    });
+    if (guard === null) return;
+    invite.mutate(
+      { eventId, email, ...guard },
+      {
+        onSuccess: () => {
+          haptics.success();
+          toast.show({ message: m.people.invitedManagerLater });
         },
       },
     );
@@ -141,6 +170,7 @@ function Managers({ eventId }: { readonly eventId: EventId }): ReactNode {
             const member = byId.get(id);
             const name = member?.shortName ?? '…';
             const self = me?.member.id === id;
+            const noPin = hasPin.get(id) === false;
             return (
               <Animated.View key={id} entering={listItem.entering} exiting={listItem.exiting} layout={listItem.layout}>
                 <ListRow
@@ -149,7 +179,7 @@ function Managers({ eventId }: { readonly eventId: EventId }): ReactNode {
                   leading={<Avatar name={name} seed={id} photo={member?.avatarUrl} size={40} />}
                   trailing={
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      {member !== undefined && !member.hasPin ? <Pill label={m.people.noPin} tone="warn" /> : null}
+                      {noPin ? <Pill label={m.people.noPin} tone="warn" /> : null}
                       {managers.length > 1 ? (
                         <Chip
                           variant="soft"
@@ -176,30 +206,24 @@ function Managers({ eventId }: { readonly eventId: EventId }): ReactNode {
           setPicking(true);
         }}
       />
-      <Sheet
+      <MemberPicker
         open={picking}
         onClose={() => {
           setPicking(false);
         }}
         title={m.people.pickMember}
-        snapPoints={[0.7]}
-      >
-        <SearchField value={search} onChangeText={setSearch} />
-        <Card variant="well" padding={14} style={{ paddingVertical: 2 }}>
-          {others.map((member, index) => (
-            <ListRow
-              key={member.id}
-              title={member.shortName}
-              subtitle={member.name}
-              leading={<Avatar name={member.shortName} seed={member.id} photo={member.avatarUrl} size={36} />}
-              divider={index < others.length - 1}
-              onPress={() => {
-                void make(member);
-              }}
-            />
-          ))}
-        </Card>
-      </Sheet>
+        members={candidates}
+        note={(member) => (member.canWork ? undefined : { label: m.people.needsInvite, tone: 'info' })}
+        onPick={(member) => {
+          void make(member);
+        }}
+        email={{
+          problem: invitationEmailProblem,
+          onPick: (email) => {
+            void inviteNew(email);
+          },
+        }}
+      />
     </>
   );
 }
@@ -207,19 +231,33 @@ function Managers({ eventId }: { readonly eventId: EventId }): ReactNode {
 function Invite({ eventId }: { readonly eventId: EventId }): ReactNode {
   const event = useQuery(eventSettingsQuery(eventId)).data;
   const invitations = useQuery(invitationsQuery(eventId));
+  const known = useQuery(knownMembersQuery(eventId)).data;
   const invite = useOptimisticMutation(inviteToEvent);
   const revoke = useOptimisticMutation(revokeInvitation);
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [picking, setPicking] = useState(false);
 
-  const send = async (): Promise<void> => {
-    const address = email.trim();
-    if (!Email.safeParse(address).success) {
-      setError(m.people.badEmail);
-      haptics.warning();
-      return;
-    }
+  /** Someone comandes knows (from an earlier event) can work here as soon as it's sent. */
+  const inviteKnown = async (member: KnownMember): Promise<void> => {
+    const guard = await guardChange({
+      title: m.people.inviteAsk(member.shortName),
+      message: m.people.knownInviteDetail(event?.name ?? ''),
+      confirmLabel: m.people.sendInvite,
+      action: 'invitation.createForEvent',
+      eventId,
+    });
+    if (guard === null) return;
+    invite.mutate(
+      { eventId, email: member.email, ...guard },
+      {
+        onSuccess: () => {
+          haptics.success();
+          toast.show({ message: m.people.invitedKnown(member.shortName) });
+        },
+      },
+    );
+  };
+
+  const inviteNew = async (address: string): Promise<void> => {
     const guard = await guardChange({
       title: m.people.inviteAsk(address),
       message: m.people.inviteDetail(event?.name ?? ''),
@@ -229,13 +267,11 @@ function Invite({ eventId }: { readonly eventId: EventId }): ReactNode {
     });
     if (guard === null) return;
     invite.mutate(
-      { eventId, email: address, name: name.trim(), ...guard },
+      { eventId, email: address, ...guard },
       {
         onSuccess: () => {
           haptics.success();
           toast.show({ message: m.people.invited(address) });
-          setEmail('');
-          setName('');
         },
       },
     );
@@ -264,32 +300,35 @@ function Invite({ eventId }: { readonly eventId: EventId }): ReactNode {
       <SectionTitle title={m.people.invite} />
       <Card padding={16} style={{ gap: 12 }}>
         <Text variant="sub">{m.people.inviteLead}</Text>
-        <TextField
-          label={m.people.email}
-          placeholder={m.people.emailPlaceholder}
-          value={email}
-          onChangeText={(text) => {
-            setEmail(text);
-            setError(undefined);
-          }}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete="email"
-          {...(error === undefined ? {} : { error })}
-        />
-        <TextField label={m.people.nameOptional} value={name} onChangeText={setName} maxLength={80} />
         <Button
-          label={m.people.sendInvite}
+          label={m.people.inviteSomeone}
           icon="mail"
           variant="primary"
-          disabled={email.trim() === ''}
           loading={invite.isPending}
           onPress={() => {
-            void send();
+            setPicking(true);
           }}
         />
       </Card>
+      <MemberPicker
+        open={picking}
+        onClose={() => {
+          setPicking(false);
+        }}
+        title={m.people.invite}
+        lead={m.people.inviteLead}
+        members={known}
+        unavailable={(member) => (member.canWork ? m.people.hasAccess : undefined)}
+        onPick={(member) => {
+          void inviteKnown(member);
+        }}
+        email={{
+          problem: invitationEmailProblem,
+          onPick: (address) => {
+            void inviteNew(address);
+          },
+        }}
+      />
       <SectionTitle title={m.people.invitations} />
       <Card padding={16} style={{ paddingVertical: 4 }}>
         {invitations.data === undefined ? (

@@ -45,6 +45,7 @@ export const PLATFORM_PROCEDURES = {
     putManager: events.putManager,
     deleteManager: events.deleteManager,
     getRoster: events.getRoster,
+    listKnownMembers: events.listKnownMembers,
   },
   menu: { get: customers.getMenu },
   customers: {

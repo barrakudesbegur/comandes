@@ -3,16 +3,35 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { memberKindForEmail } from '@comandes/domain';
+
 import { useOptimisticMutation } from '@/api';
 import { useMe } from '@/auth/session';
 import { membersQuery } from '@/features/manage/data/queries';
 import type { Member } from '@/features/manage/data/types';
 import { guardChange } from '@/features/manage/guard';
+import { MemberSearch } from '@/features/manage/people/MemberPicker';
 import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
-import { Avatar, Button, Card, Divider, Pill, SearchField, Sheet, SwitchRow, Text, TextField, toast } from '@/ui';
+import { useTheme } from '@/theme';
+import {
+  Avatar,
+  Button,
+  Card,
+  Chip,
+  Divider,
+  Glyph,
+  ListRow,
+  Pill,
+  SearchField,
+  Sheet,
+  SwitchRow,
+  Text,
+  TextField,
+  toast,
+} from '@/ui';
 
-import { shortDateTime, EMAIL_PATTERN } from './format.ts';
+import { shortDateTime } from './format.ts';
 import { createMember, updateMember } from './mutations.ts';
 import { Loaded } from './parts.tsx';
 import { AdminPage, useAdminWide } from './shell.tsx';
@@ -77,8 +96,15 @@ export function MembersScreen(): ReactNode {
       </Loaded>
       <AddMemberSheet
         open={adding}
+        members={query.data}
         onClose={() => {
           setAdding(false);
+        }}
+        onExisting={(member) => {
+          // Someone already here: show them in the list instead of adding them twice.
+          setAdding(false);
+          setSearch(member.email);
+          toast.show({ message: a.members.alreadyMember(member.shortName) });
         }}
       />
     </AdminPage>
@@ -186,29 +212,54 @@ function MemberCard({ member }: { readonly member: Member }): ReactNode {
   );
 }
 
-function AddMemberSheet({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }): ReactNode {
+function AddMemberSheet({
+  open,
+  members,
+  onClose,
+  onExisting,
+}: {
+  readonly open: boolean;
+  readonly members: readonly Member[] | undefined;
+  readonly onClose: () => void;
+  readonly onExisting: (member: Member) => void;
+}): ReactNode {
+  const { colors } = useTheme();
   const create = useOptimisticMutation(createMember);
+  const [query, setQuery] = useState('');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [shortName, setShortName] = useState('');
   const [admin, setAdmin] = useState(false);
   const [tried, setTried] = useState(false);
 
-  const emailOk = EMAIL_PATTERN.test(email.trim()) && email.trim().toLowerCase().endsWith('@barrakudesbegur.org');
-  const valid = emailOk && name.trim() !== '' && shortName.trim() !== '' && shortName.trim().length <= 16;
+  const valid = email !== '' && name.trim() !== '' && shortName.trim() !== '' && shortName.trim().length <= 16;
+  const choose = (address: string): void => {
+    setEmail(address);
+    setQuery('');
+    // A first guess at the name from the address («laia.font» → «Laia Font»); it can be changed.
+    if (address !== '' && name === '') {
+      const guess = (address.split('@')[0] ?? '')
+        .split(/[._-]+/u)
+        .filter((part) => part !== '')
+        .map((part) => part.charAt(0).toLocaleUpperCase('ca') + part.slice(1))
+        .join(' ');
+      setName(guess);
+      setShortName(guess.split(' ')[0]?.slice(0, 16) ?? '');
+    }
+  };
 
   const submit = async (): Promise<void> => {
     setTried(true);
     if (!valid) return;
     const guard = await guardChange({
-      title: a.members.addAsk(email.trim()),
+      title: a.members.addAsk(email),
       message: a.members.addDetail,
       confirmLabel: a.members.addYes,
       action: 'member.manage',
     });
     if (guard === null) return;
     create.mutate(
-      { member: { email: email.trim(), name: name.trim(), shortName: shortName.trim(), admin }, ...guard },
+      { member: { email, name: name.trim(), shortName: shortName.trim(), admin }, ...guard },
       {
         onSuccess: () => {
           haptics.success();
@@ -233,6 +284,7 @@ function AddMemberSheet({ open, onClose }: { readonly open: boolean; readonly on
         <Button
           label={a.add}
           variant="primary"
+          disabled={email === ''}
           loading={create.isPending}
           onPress={() => {
             void submit();
@@ -240,35 +292,65 @@ function AddMemberSheet({ open, onClose }: { readonly open: boolean; readonly on
         />
       }
     >
-      <Text variant="sub">{a.members.addLead}</Text>
-      <TextField
-        label={a.members.email}
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        keyboardType="email-address"
-        autoComplete="email"
-        placeholder="nom@barrakudesbegur.org"
-        {...(tried && !emailOk ? { error: a.members.badEmail } : {})}
-      />
-      <TextField
-        label={a.members.name}
-        value={name}
-        onChangeText={(text) => {
-          setName(text);
-          if (shortName === '' || name.startsWith(shortName)) setShortName(text.split(' ')[0]?.slice(0, 16) ?? '');
-        }}
-        {...(tried && name.trim() === '' ? { error: a.members.required } : {})}
-      />
-      <TextField
-        label={a.members.shortName}
-        value={shortName}
-        onChangeText={setShortName}
-        maxLength={16}
-        hint={a.members.shortNameHint}
-        {...(tried && shortName.trim() === '' ? { error: a.members.required } : {})}
-      />
-      <SwitchRow label={a.members.adminToggle} value={admin} onChange={setAdmin} />
+      {email === '' ? (
+        <>
+          <Text variant="sub">{a.members.findOrType}</Text>
+          <MemberSearch
+            members={members}
+            query={query}
+            onQueryChange={setQuery}
+            limit={5}
+            autoFocus
+            note={(member) => (member.status === 'disabled' ? { label: a.members.disabled, tone: 'bad' } : undefined)}
+            onPick={onExisting}
+            email={{
+              label: a.members.addEmail,
+              problem: (address) =>
+                memberKindForEmail(address) === 'external' ? a.members.externalUsesInvite : undefined,
+              onPick: choose,
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <Card variant="well" padding={14} style={{ paddingVertical: 2 }}>
+            <ListRow
+              title={email}
+              subtitle={a.members.newPerson}
+              leading={<Glyph name="mail" color={colors.primary} size={22} />}
+              trailing={
+                <Chip
+                  variant="soft"
+                  label={a.members.change}
+                  onPress={() => {
+                    setEmail('');
+                    setName('');
+                    setShortName('');
+                  }}
+                />
+              }
+            />
+          </Card>
+          <TextField
+            label={a.members.name}
+            value={name}
+            onChangeText={(text) => {
+              setName(text);
+              if (shortName === '' || name.startsWith(shortName)) setShortName(text.split(' ')[0]?.slice(0, 16) ?? '');
+            }}
+            {...(tried && name.trim() === '' ? { error: a.members.required } : {})}
+          />
+          <TextField
+            label={a.members.shortName}
+            value={shortName}
+            onChangeText={setShortName}
+            maxLength={16}
+            hint={a.members.shortNameHint}
+            {...(tried && shortName.trim() === '' ? { error: a.members.required } : {})}
+          />
+          <SwitchRow label={a.members.adminToggle} value={admin} onChange={setAdmin} />
+        </>
+      )}
     </Sheet>
   );
 }

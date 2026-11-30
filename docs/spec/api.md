@@ -107,6 +107,7 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 | `POST /events/{eventId}/shared-devices` (manager) | Enrolls the calling device as a shared device for a station, and returns its credential. |
 | `DELETE /devices/{deviceId}` (manager, admin) | Revokes a device. |
 | `GET /events/{eventId}/roster` | The members who can work at the event, for a shared device's name picker. |
+| `GET /events/{eventId}/known-members` | Every active member comandes knows, with whether each can already work at the event and manages it: the member picker's list. Managers of the event and admins. |
 | `POST /approvals` | Takes `{ memberId, pin, action, targetId }`. Returns a one-use approval token if that member may do that action. |
 | `POST /stream-tickets` | Returns a short-lived ticket for opening a stream. |
 

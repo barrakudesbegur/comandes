@@ -347,6 +347,31 @@ export const RosterMember = component(
   { description: 'A member who can work at the event, for a shared device’s name picker.' },
 );
 
+export const KnownMember = component(
+  'KnownMember',
+  z.object({
+    id: MemberId,
+    email: z.email(),
+    name: z.string(),
+    shortName: z.string(),
+    kind: MemberKind,
+    admin: z.boolean(),
+    canWork: z.boolean().meta({
+      description:
+        'Whether they can already work at this event: a Barrakudes account, an admin, permanent access, or an ' +
+        'accepted invitation that names it. An external member who can’t is added with an invitation.',
+    }),
+    manager: z.boolean().meta({ description: 'Named a manager of this event (admins are left out unless named).' }),
+    lastSeenAt: Timestamp.exactOptional().meta({ description: 'Their last sign-in.' }),
+    avatarUrl: AvatarUrl.exactOptional(),
+  }),
+  {
+    description:
+      'A member comandes knows (they’ve signed in, or an admin added them), for the picker a manager adds people ' +
+      'to an event with.',
+  },
+);
+
 export const InvitationAccess = component(
   'InvitationAccess',
   z.discriminatedUnion('kind', [

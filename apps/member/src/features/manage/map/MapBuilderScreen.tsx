@@ -30,10 +30,11 @@ import {
 } from '@/ui';
 
 import { NotAllowed } from '../components.tsx';
-import { assignmentsQuery, eventsQuery, rosterQuery, venueMapQuery } from '../data/queries.ts';
-import type { RosterMember } from '../data/types.ts';
+import { assignmentsQuery, eventsQuery, knownMembersQuery, rosterQuery, venueMapQuery } from '../data/queries.ts';
+import type { KnownMember, RosterMember } from '../data/types.ts';
 import { guardChange, useManagerAccess } from '../guard.tsx';
-import { putAssignment, saveVenueMap } from '../mutations.ts';
+import { inviteToEvent, putAssignment, saveVenueMap } from '../mutations.ts';
+import { invitationEmailProblem, MemberPicker } from '../people/MemberPicker.tsx';
 import { m } from '../strings.ts';
 import { AssignPanel } from './AssignPanel.tsx';
 import {
@@ -186,8 +187,12 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
   const [conflict, setConflict] = useState(false);
   const save = useOptimisticMutation(saveVenueMap);
   const assign = useOptimisticMutation(putAssignment);
+  const invite = useOptimisticMutation(inviteToEvent);
   const roster = useQuery(rosterQuery(eventId)).data ?? [];
   const assignments = useQuery(assignmentsQuery(eventId)).data;
+  const [addingPerson, setAddingPerson] = useState(false);
+  // Only when the picker opens: everyone comandes knows, for someone who isn't on the roster yet.
+  const known = useQuery({ ...knownMembersQuery(eventId), enabled: addingPerson }).data;
 
   const shownView = view ?? (canvas.width > 0 ? fitView(draft, canvas) : { scale: 1, x: 0, y: 0 });
   const centre = toMap(shownView, { x: canvas.width / 2, y: canvas.height / 2 });
@@ -425,7 +430,10 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
   };
 
   /** Gives the picked tables to one member: theirs grow, and the others lose them (one member per table). */
-  const assignTo = async (member: RosterMember): Promise<void> => {
+  const assignTo = async (
+    member: Pick<RosterMember, 'id' | 'shortName'>,
+    options: { readonly confirmed?: boolean } = {},
+  ): Promise<void> => {
     const tables = [...picked];
     if (tables.length === 0) return;
     const guard = await guardChange({
@@ -434,6 +442,7 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
       confirmLabel: m.map.assignYes,
       action: 'assignments.edit',
       eventId,
+      ...(options.confirmed === true ? { confirmed: true } : {}),
     });
     if (guard === null) return;
     const taken = new Set(tables);
@@ -463,6 +472,53 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
     );
     setPicked(new Set());
     toast.show({ message: m.map.assignedDone(tables.length, member.shortName) });
+  };
+
+  /** Someone known who can't work here yet: an invitation (it takes effect at once), then the picked tables. */
+  const inviteAndAssign = async (member: KnownMember): Promise<void> => {
+    const count = picked.size;
+    const guard = await guardChange({
+      title: m.map.inviteAsk(member.shortName),
+      message: count === 0 ? m.map.inviteDetail : m.map.inviteAndAssignDetail(count),
+      confirmLabel: m.map.inviteYes,
+      action: 'invitation.createForEvent',
+      eventId,
+    });
+    if (guard === null) return;
+    invite.mutate(
+      { eventId, email: member.email, ...guard },
+      {
+        onSuccess: () => {
+          if (count === 0) {
+            haptics.success();
+            toast.show({ message: m.map.invitedNow(member.shortName) });
+            return;
+          }
+          void assignTo(member, { confirmed: true });
+        },
+      },
+    );
+  };
+
+  /** Someone new gets an invitation; their tables wait until they've signed in. */
+  const inviteNew = async (email: string): Promise<void> => {
+    const guard = await guardChange({
+      title: m.map.inviteAsk(email),
+      message: m.map.inviteDetail,
+      confirmLabel: m.map.inviteYes,
+      action: 'invitation.createForEvent',
+      eventId,
+    });
+    if (guard === null) return;
+    invite.mutate(
+      { eventId, email, ...guard },
+      {
+        onSuccess: () => {
+          haptics.success();
+          toast.show({ message: m.map.invitedLater });
+        },
+      },
+    );
   };
 
   const unassign = async (): Promise<void> => {
@@ -679,6 +735,9 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
         }}
         {...(dirty ? { blocked: m.map.saveFirst } : {})}
         colorOf={colorOf}
+        onAddPerson={() => {
+          setAddingPerson(true);
+        }}
       />
     );
 
@@ -802,6 +861,24 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
           </Card>
         </View>
       )}
+      <MemberPicker
+        open={addingPerson}
+        onClose={() => {
+          setAddingPerson(false);
+        }}
+        title={m.map.addPersonTitle}
+        lead={m.map.addPersonLead}
+        members={known?.filter((member) => !member.canWork)}
+        onPick={(member) => {
+          void inviteAndAssign(member);
+        }}
+        email={{
+          problem: invitationEmailProblem,
+          onPick: (email) => {
+            void inviteNew(email);
+          },
+        }}
+      />
       <CopySheet
         eventId={eventId}
         open={copying}
