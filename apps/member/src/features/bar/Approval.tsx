@@ -28,8 +28,8 @@ import type { ApprovalIssued, RosterMember } from './types.ts';
  *     const approval = await requestApproval({ action: 'customerOrdering.pause', eventId, title: '…' });
  *     if (approval !== undefined) change.mutate({ …, approval: approval.approval });
  *
- * Mount `<ApprovalHost />` once (the bar view does). Other screens on a shared device can call `requestApproval` when
- * a change comes back with `approvalRequired`.
+ * `<ApprovalHost />` is mounted once, in the root layout (src/app/_layout.tsx), so any screen on a shared device can
+ * call `requestApproval` when a change comes back with `approvalRequired`.
  */
 export interface ApprovalPrompt {
   readonly action: Action;

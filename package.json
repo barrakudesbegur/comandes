@@ -24,7 +24,9 @@
     "deploy:member-web:production": "node scripts/deploy.ts member-web production",
     "deploy:guard": "node scripts/deploy.ts guard production",
     "deploy:dry-run": "node scripts/deploy.ts all production --dry-run",
-    "eas": "cd apps/member && npx --yes eas-cli@27.11.0"
+    "eas": "cd apps/member && npx --yes eas-cli@27.11.0",
+    "update:preview": "npm run eas -- update --channel preview --environment preview",
+    "update:production": "node scripts/deploy.ts guard production && npm run eas -- update --channel production --environment production"
   },
   "devDependencies": {
     "@eslint-react/eslint-plugin": "5.30.7",

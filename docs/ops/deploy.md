@@ -34,7 +34,7 @@ Use the root scripts, not `npm run deploy:* -w @comandes/api`: the API workspace
 - `npm run deploy:dry-run`: builds both, then `wrangler deploy --dry-run` for both Workers, with production's config. No guard, no migrations, no upload, no credentials. CI runs it.
 - `node scripts/deploy.ts all <env>`: both, the API first.
 
-Order on a release day: the API first (it may add what the web build calls), then the member web build. EAS updates for the phones come last (mobile.md).
+Order on a release day: the API first (it may add what the web build calls), then the member web build. EAS updates for the phones come last (mobile.md), and [never while an event is open](#phone-updates-never-while-an-event-is-open).
 
 ## Before the first deploy
 
@@ -79,6 +79,29 @@ Reading D1 with wrangler needs nothing but the credentials the deploy already ha
    COMANDES_DEPLOY_DURING_EVENT=<slug> npm run deploy:production
    ```
    The guard prints the slugs it found. Tell the bar and the managers first: the apps ride out the reconnect (ADR 0007), but for a few minutes some actions may fail and be retried.
+
+## Phone updates: never while an event is open
+
+**Hard rule: no EAS update goes to the `production` channel while an event is open.** That includes a one-line fix, a text change and `eas update:rollback`, which publishes too. The only exception is the emergency below.
+
+**Why.** The app never swaps code under a member's finger. It applies a downloaded update at the next cold start, or after 8 s without a touch on the event picker (`apps/member/src/platform/updates.ts`). So during an event an update lands at random:
+- each phone switches whenever it happens to restart;
+- for the rest of the night, members run two versions side by side;
+- a bad update hits at the worst moment, and the only fix is another update.
+
+**How it's enforced.** Publish to production only with:
+```sh
+npm run update:production -- --message "<what changed>"
+```
+- It runs the deploys' guard first (`node scripts/deploy.ts guard production`) and refuses while any event is open, or when it can't tell.
+- Never call `npm run eas -- update --channel production` directly.
+- `npm run update:preview -- --message "…"` publishes to the staging builds, with no guard.
+
+**Emergency.** As for deploys, a manager agrees first. Then:
+```sh
+COMANDES_DEPLOY_DURING_EVENT=<slug> npm run update:production -- --message "<what changed>"
+```
+Tell the members to close the app fully and reopen it. Until each one does, they keep running the old version.
 
 ## Rolling back
 

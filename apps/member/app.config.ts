@@ -1,29 +1,75 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
+import { z } from 'zod';
 
 import { dark, light } from '@comandes/theme';
 
 /**
  * The member app's Expo config (ADR 0006: one app for iOS, Android and the web).
  *
- * Build-time switches, read from the environment of `expo start`, `eas build` or the web export:
- * - `EAS_PROJECT_ID`: the EAS project, once it exists. It turns on push tokens and OTA updates. Until then the app
- *   builds and runs without them.
+ * Build-time switches, read from the environment of `expo start`, `eas build`, `eas update` or the web export, and
+ * checked here:
+ * - `APP_VARIANT`: `development`, `preview` or `production` (the default). Each is its own app on the phone, with its
+ *   own name, ids and icon ground, so the three can sit side by side: «comandes dev» (green), «comandes prova»
+ *   (orange) and «comandes» (grape). eas.json sets it per profile.
+ * - `APPLE_ACCOUNT=personal`: the iPhone build is signed by the personal Apple account, which can't hold the real
+ *   bundle id (a bundle id never moves between accounts). Production then uses `….preview` on iOS, keeping its name
+ *   and icon. The `production-personal` profile sets it (docs/ops/mobile.md).
+ * - `EAS_PROJECT_ID` overrides `EAS_PROJECT` below.
+ * - `GOOGLE_SERVICES_JSON`: Firebase's `google-services.json` for Android push (FCM), an EAS file variable
+ *   (docs/ops/mobile.md › 8). Without it, Android builds get no push.
  * - `TAP_TO_PAY_IOS=1`, `TAP_TO_PAY_ANDROID=1` (or `TAP_TO_PAY=1` for both): Tap to Pay in that platform's build. iOS
  *   adds the proximity-reader entitlement and the NFC text; Android the NFC permission; either adds Stripe Terminal's
  *   config plugin. Off by default: the personal Apple account can't sign the entitlement (docs/ops/mobile.md), so
  *   iPhone builds keep it off until the organization account has Apple's approval. Set them in the EAS environments.
  *   At runtime the app also asks the API whether Tap to Pay is enabled for this platform and version (W6).
  *
+ * Updates (EAS Update) use the `fingerprint` runtime version: an update reaches only the builds whose native side it
+ * matches. Anything that changes the native config must be read the same by the build and by `eas update`, so it
+ * lives in the EAS environments, never in eas.json's `env`. The variant's names, ids and icons don't count:
+ * fingerprint.config.cjs skips them, so `production-personal` builds take production's updates.
+ *
  * The Stripe Terminal SDK is linked into every native build (it's a dependency), so the location and Bluetooth usage
  * texts are always there: App Review rejects a binary that references those APIs without them.
  */
-const projectId = process.env.EAS_PROJECT_ID;
-const tapToPayBoth = process.env.TAP_TO_PAY === '1';
-const tapToPayIos = tapToPayBoth || process.env.TAP_TO_PAY_IOS === '1';
-const tapToPayAndroid = tapToPayBoth || process.env.TAP_TO_PAY_ANDROID === '1';
+
+/**
+ * The EAS project, once the user has run `eas init` (docs/ops/mobile.md › 2): its id and its owner (the
+ * organization's slug). Neither is secret: the id is in every update URL. Empty, the app builds and runs without push
+ * tokens or updates.
+ */
+const EAS_PROJECT = { id: '', owner: '' };
+
+const flag = z.enum(['', '0', '1']).optional();
+const Env = z.object({
+  APP_VARIANT: z.enum(['development', 'preview', 'production']).default('production'),
+  APPLE_ACCOUNT: z.enum(['organization', 'personal']).default('organization'),
+  EAS_PROJECT_ID: z.uuid().optional(),
+  GOOGLE_SERVICES_JSON: z.string().min(1).optional(),
+  TAP_TO_PAY: flag,
+  TAP_TO_PAY_IOS: flag,
+  TAP_TO_PAY_ANDROID: flag,
+});
+const env = Env.parse(process.env);
+
+const variant = env.APP_VARIANT;
+const projectId = env.EAS_PROJECT_ID ?? (EAS_PROJECT.id === '' ? undefined : EAS_PROJECT.id);
+const tapToPayIos = env.TAP_TO_PAY === '1' || env.TAP_TO_PAY_IOS === '1';
+const tapToPayAndroid = env.TAP_TO_PAY === '1' || env.TAP_TO_PAY_ANDROID === '1';
 const tapToPay = tapToPayIos || tapToPayAndroid;
 
-const BUNDLE_ID = 'org.barrakudesbegur.comandes';
+const VARIANTS = {
+  development: { name: 'comandes dev', id: 'org.barrakudesbegur.comandes.dev' },
+  preview: { name: 'comandes prova', id: 'org.barrakudesbegur.comandes.preview' },
+  production: { name: 'comandes', id: 'org.barrakudesbegur.comandes' },
+} as const;
+
+const { name } = VARIANTS[variant];
+const androidPackage = VARIANTS[variant].id;
+const iosBundleId =
+  variant === 'production' && env.APPLE_ACCOUNT === 'personal' ? VARIANTS.preview.id : VARIANTS[variant].id;
+
+// The icon, splash and web icons are drawn in design/app-icon (python3 design/app-icon/build.py).
+const ART = './assets/app-icon';
 
 const usage = {
   location: "La ubicació cal per cobrar amb targeta a l'esdeveniment.",
@@ -32,33 +78,41 @@ const usage = {
   nfc: 'El NFC serveix per cobrar amb Tap to Pay.',
 } as const;
 
-// Native splash screens, the Android icon's ground and the web manifest take plain colours: the theme's tokens.
+// Native splash screens and the web manifest take plain colours: the theme's tokens.
 const LIGHT_GROUND = light.colors.bg;
 const DARK_GROUND = dark.colors.bg;
 const GRAPE = light.colors.primary;
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: 'comandes',
+  name,
   slug: 'comandes',
+  ...(EAS_PROJECT.owner === '' ? {} : { owner: EAS_PROJECT.owner }),
   version: '0.1.0',
   orientation: 'default',
-  icon: './assets/images/icon.png',
+  icon: `${ART}/icon-${variant}.png`,
+  // One scheme for every variant: `comandes://auth` is the redirect registered in the Access app (docs/ops/infra.md).
   scheme: 'comandes',
   userInterfaceStyle: 'automatic',
-  ...(projectId === undefined
-    ? {}
-    : {
-        runtimeVersion: { policy: 'appVersion' },
-        updates: { url: `https://u.expo.dev/${projectId}` },
-      }),
+  runtimeVersion: { policy: 'fingerprint' },
+  updates: {
+    ...(projectId === undefined ? {} : { url: `https://u.expo.dev/${projectId}` }),
+    // Each cold start opens the update already on the phone at once and looks for a newer one in the background; a
+    // new one applies at the next cold start. src/platform/updates.ts also looks when the app comes back to the
+    // foreground, and applies it only on the event picker, when nobody's using the app.
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
+  },
   ios: {
-    icon: './assets/expo.icon',
-    bundleIdentifier: BUNDLE_ID,
+    // Icon Composer (iOS 26+): Xcode also makes the iOS 18 light, dark and tinted icons from it.
+    icon: `${ART}/ios-${variant}.icon`,
+    bundleIdentifier: iosBundleId,
     supportsTablet: true,
     // Tap to Pay's PIN entry needs iOS 16.4 (docs/ops/infra.md › Stripe Terminal); the SDK's pod wants 16.
     deploymentTarget: '16.4',
     infoPlist: {
+      // The app speaks Catalan, so the system's own texts in it (permission buttons, share sheets) do too.
+      CFBundleDevelopmentRegion: 'ca',
       NSLocationWhenInUseUsageDescription: usage.location,
       NSBluetoothAlwaysUsageDescription: usage.bluetooth,
       NSBluetoothPeripheralUsageDescription: usage.bluetooth,
@@ -69,20 +123,32 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ...(tapToPayIos ? { entitlements: { 'com.apple.developer.proximity-reader.payment.acceptance': true } } : {}),
   },
   android: {
-    package: BUNDLE_ID,
+    package: androidPackage,
+    ...(env.GOOGLE_SERVICES_JSON === undefined ? {} : { googleServicesFile: env.GOOGLE_SERVICES_JSON }),
     adaptiveIcon: {
-      backgroundColor: LIGHT_GROUND,
-      foregroundImage: './assets/images/android-icon-foreground.png',
-      backgroundImage: './assets/images/android-icon-background.png',
-      monochromeImage: './assets/images/android-icon-monochrome.png',
+      foregroundImage: `${ART}/android-foreground.png`,
+      backgroundImage: `${ART}/android-background-${variant}.png`,
+      monochromeImage: `${ART}/android-monochrome.png`,
     },
     predictiveBackGestureEnabled: false,
     permissions: tapToPayAndroid ? ['android.permission.NFC'] : [],
+    // Expo's template and some libraries ask for these; the app needs none of them. No files are read or written
+    // (storage), nothing draws over other apps, nothing records, and no notification is scheduled to survive a reboot.
+    blockedPermissions: [
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.SYSTEM_ALERT_WINDOW',
+      'android.permission.RECORD_AUDIO',
+      'android.permission.RECEIVE_BOOT_COMPLETED',
+    ],
   },
   web: {
     output: 'single',
-    favicon: './assets/images/favicon.png',
-    name: 'comandes',
+    lang: 'ca',
+    favicon: `${ART}/favicon.png`,
+    name,
+    shortName: name,
+    description: "Comandes i cobraments a l'esdeveniment, per a l'equip.",
     themeColor: GRAPE,
     backgroundColor: LIGHT_GROUND,
   },
@@ -92,17 +158,20 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-splash-screen',
       {
         backgroundColor: LIGHT_GROUND,
-        image: './assets/images/splash-icon.png',
-        imageWidth: 76,
-        dark: { backgroundColor: DARK_GROUND, image: './assets/images/splash-icon.png' },
+        image: `${ART}/splash.png`,
+        // The sticker sits inside the circle Android 12+ keeps (192 dp of a 288 dp splash icon).
+        imageWidth: 180,
+        dark: { backgroundColor: DARK_GROUND, image: `${ART}/splash.png` },
       },
     ],
+    'expo-updates',
     // Face ID isn't used (sessions aren't behind biometrics); `false` leaves its usage text out.
     ['expo-secure-store', { faceIDPermission: false }],
     ['expo-audio', { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false }],
     [
       'expo-notifications',
       {
+        icon: `${ART}/notification.png`,
         color: GRAPE,
         defaultChannel: 'orders',
         enableBackgroundRemoteNotifications: false,

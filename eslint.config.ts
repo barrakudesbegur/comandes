@@ -190,10 +190,15 @@ export default defineConfig(
     },
   })),
 
-  // JavaScript files (configs) aren't in a TypeScript project.
+  // JavaScript files (configs) aren't in a TypeScript project. `.cjs` is for configs loaded with `require` from an ESM
+  // package (apps/member/fingerprint.config.cjs).
   {
-    files: ['**/*.js'],
+    files: ['**/*.{js,cjs}'],
     extends: [tseslint.configs.disableTypeChecked],
+  },
+  {
+    files: ['**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs', globals: globals.node },
   },
 
   // The shared packages: no Node, DOM-only or platform APIs in their sources.

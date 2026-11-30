@@ -21,7 +21,7 @@ import { useTheme } from '@/theme';
 import { Banner, Bubbles, Button, confirm, EmptyState, entrySticker, toast } from '@/ui';
 
 import { ActingChip, NamePickerDialog, WhoIsUsing } from './ActingMember.tsx';
-import { ApprovalHost, requestApproval } from './Approval.tsx';
+import { requestApproval } from './Approval.tsx';
 import { useScreenAwake } from './awake.ts';
 import { BarHeader } from './BarHeader.tsx';
 import { useClockOnForeground, useNow } from './clock.ts';
@@ -464,7 +464,6 @@ export function BarView(): ReactNode {
           actingMember={acting}
         />
       )}
-      <ApprovalHost />
     </View>
   );
 }

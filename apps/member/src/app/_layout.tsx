@@ -10,11 +10,15 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ApiProvider } from '@/api';
 import { useAuthStatus } from '@/auth/session';
+import { ApprovalHost } from '@/features/bar/Approval';
 import { configureNotifications } from '@/platform/push';
+import { noteActivity, useOverTheAirUpdates } from '@/platform/updates';
 import { fontAssets, ThemeProvider, useTheme, type AppTheme } from '@/theme';
 import { DialogHost, ToastHost } from '@/ui';
 
 void SplashScreen.preventAutoHideAsync();
+// The native splash fades into the first screen (iOS; Android 12+ draws its own exit).
+SplashScreen.setOptions({ duration: 250, fade: true });
 configureNotifications();
 
 function navigationTheme(theme: AppTheme): Theme {
@@ -36,10 +40,14 @@ function navigationTheme(theme: AppTheme): Theme {
  * The navigation tree (ARCHITECTURE.md › Routes). Signed out, only `(auth)` exists; signed in, only `(app)`. When
  * the session ends (sign-out, or a refresh the API refuses), the guard takes the member back to sign-in by itself.
  * `/auth` (the OAuth redirect) and `/dev/ui` (the component gallery, dev builds only) are always reachable.
+ *
+ * The hosts sit above every screen: toasts, `confirm()` dialogs, and a manager's PIN approval (`requestApproval()`
+ * from the bar feature), which any screen on a shared device may need.
  */
 function Navigation(): ReactNode {
   const theme = useTheme();
   const status = useAuthStatus();
+  useOverTheAirUpdates();
   return (
     <NavigationThemeProvider value={navigationTheme(theme)}>
       <StatusBar style={theme.name === 'dark' ? 'light' : 'dark'} />
@@ -54,6 +62,7 @@ function Navigation(): ReactNode {
         <Stack.Screen name="auth" />
         <Stack.Screen name="dev/ui" />
       </Stack>
+      <ApprovalHost />
       <ToastHost />
       <DialogHost />
     </NavigationThemeProvider>
@@ -71,7 +80,7 @@ export default function RootLayout(): ReactNode {
   if (!ready) return null;
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1 }} onTouchStart={noteActivity}>
       <SafeAreaProvider>
         <ThemeProvider>
           <ApiProvider>

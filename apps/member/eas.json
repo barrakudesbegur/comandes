@@ -58,7 +58,8 @@
     "production-personal": {
       "extends": "production",
       "env": {
-        "APP_VARIANT": "preview"
+        "APP_VARIANT": "production",
+        "APPLE_ACCOUNT": "personal"
       }
     }
   },
