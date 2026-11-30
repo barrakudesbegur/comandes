@@ -51,7 +51,7 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 | Method and path | What it does |
 |---|---|
 | `GET /events/{eventId}` | The event's public info: name, whether it's open, whether customer ordering is paused, the unpaid-order limits, the seller's identity and notices (consumer law, 18+), and `stripe: { publishableKey }`. A test-mode environment hands out the test key, so clients follow it without separate configuration. |
-| `GET /events/{eventId}/menu` | Categories and customer-visible menu entries, with variants, option groups, prices, availability, sold-out options, the alcohol flag, whether notes are allowed, and the illustrations at every level (product, variant, option, combinations) as URLs. Clients pick which one to show with the rule in [domain.md](domain.md) › Catalog. |
+| `GET /events/{eventId}/menu` | Categories and customer-visible menu entries, with variants, option groups, prices, availability, sold-out options and variants (by hand, or because their stock item ran out) with «Queden N» (`remaining`) once 5 or fewer are left, the alcohol flag, whether notes are allowed, and the illustrations at every level (product, variant, option, combinations) as URLs. Clients pick which one to show with the rule in [domain.md](domain.md) › Catalog. |
 | `GET /events/{eventId}/tables` | Tables (`id`, `label`, `areaId`) and areas, for pickers and for showing the label of a saved table id. |
 | `POST /events/{eventId}/customers` | Creates a customer and returns `{ customerId, token }`. Clients may skip this, because the first order creates one. |
 | `POST /events/{eventId}/orders` | Places a customer order. Body: `lines[]` (`kind: 'menuEntry'`, `menuEntryId`, `variantId`, `optionIds[]`, `quantity`, `note?`), `handover` (`{kind:'pickup'}`, or `{kind:'delivery', destination:{kind:'table', tableId} | {kind:'place', place}}`), `paymentChoice` (`payNow` \| `atHandover`), `customerName?`, `expectedTotalCents`. Returns the order, plus the customer token if a customer was just created. With `payNow` it also returns `payment: { clientSecret, amountCents }` for Stripe.js. |
@@ -132,8 +132,9 @@ Products are archived, never deleted.
 
 | Method and path | What it does |
 |---|---|
-| `GET` · `POST /events/{eventId}/menu/entries` · `PATCH` · `DELETE …/{entryId}` | Menu entries: prices, availability, `remaining`, sold-out options, station, visibility, sort order. |
+| `GET` · `POST /events/{eventId}/menu/entries` · `PATCH` · `DELETE …/{entryId}` | Menu entries: prices, availability, `remaining`, sold-out options, stock links, station, visibility, sort order. |
 | `GET /events/{eventId}/menu/entries/{entryId}/price-history` | Every price change, with who made it and when. |
+| `GET` · `POST /events/{eventId}/stock-items` · `PATCH …/{stockItemId}` · `POST …/{stockItemId}/adjust` | Stock items: list, add, set the count or name (absolute, with `If-Match`), add or take (±, idempotent). Variants and options link to them with `stockLinks` on the entry's PATCH. |
 | `/events/{eventId}/stations` | Stations. |
 | `GET` · `PUT /events/{eventId}/venue-map` | The whole map document, saved with `If-Match`. |
 | `PUT /events/{eventId}/assignments` | `{ memberId, tableIds[] }`: replaces that member's assigned tables. |

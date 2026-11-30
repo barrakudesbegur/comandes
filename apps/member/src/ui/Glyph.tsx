@@ -62,6 +62,8 @@ const glyphs = {
   pickup: { strokeWidth: 2.4, shapes: [path('M5 8h14l-1.2 12H6.2L5 8z'), path('M9 8V6.5a3 3 0 0 1 6 0V8')] },
   onTheSpot: { strokeWidth: 2.4, shapes: [path('M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z')] },
   table: { strokeWidth: 2.4, shapes: [path('M3 9h18M6 9v10M18 9v10M9 14h6')] },
+  /** A box: stock («Estoc»). */
+  stock: { strokeWidth: 2.2, shapes: [path('M4 7.5L12 3.5l8 4v9l-8 4-8-4z'), path('M4 7.5l8 4 8-4M12 11.5v9')] },
   take: { strokeWidth: 2.4, shapes: [path('M4 10h16l-1.6 9.5H5.6L4 10z'), path('M8.5 10L12 4.5l3.5 5.5')] },
   tapToPay: {
     strokeWidth: 2.2,

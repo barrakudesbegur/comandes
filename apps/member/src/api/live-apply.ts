@@ -5,7 +5,7 @@ import { isId, OPEN_ORDER_STATUSES, type EventId } from '@comandes/domain';
 import { keys } from './keys.ts';
 import { forgetUnreadableOrder } from './outdated.ts';
 import type { StrictSocketMessage } from './strict.ts';
-import type { Event, Menu, MenuEntry, MemberSocketMessage, Order } from './types.ts';
+import type { Event, Menu, MenuEntry, MemberSocketMessage, Order, StockItem } from './types.ts';
 
 /**
  * How the member WebSocket's messages land in the query cache. Pure (no socket, no React Native), so it's unit
@@ -75,6 +75,39 @@ export function removeOrder(client: QueryClient, eventId: EventId, orderId: stri
   if (isId('order', orderId)) client.removeQueries({ queryKey: keys.orders.detail(eventId, orderId), exact: true });
 }
 
+/**
+ * Puts a stock item into the event's list (by name), unless the cache holds a newer version of it. An optimistic copy
+ * bumps `version` by one (features/manage/stock/model.ts), so a sale announced with that same version meanwhile
+ * doesn't undo a member's ± on screen: the change's own answer (`ties: 'replace'`) brings the count the server settled.
+ */
+export function upsertStockItem(
+  client: QueryClient,
+  eventId: EventId,
+  item: StockItem,
+  ties: 'keep' | 'replace' = 'keep',
+): void {
+  client.setQueryData<StockItem[]>(keys.event.stockItems(eventId), (items) => mergeStockItem(items, item, ties));
+}
+
+/** The list with `item` in it, sorted by name as the API sends it, unless the list has a newer version already. */
+export function mergeStockItem(
+  items: readonly StockItem[] | undefined,
+  item: StockItem,
+  ties: 'keep' | 'replace' = 'keep',
+): StockItem[] | undefined {
+  if (items === undefined) return undefined;
+  const current = items.find((candidate) => candidate.id === item.id);
+  if (
+    current !== undefined &&
+    (current.version > item.version || (ties === 'keep' && current.version === item.version))
+  ) {
+    return [...items];
+  }
+  const next = [...items.filter((candidate) => candidate.id !== item.id), item];
+  next.sort((a, b) => a.name.localeCompare(b.name, 'ca'));
+  return next;
+}
+
 /** A snapshot's parts, each one only when this version could read it. */
 export function applySnapshotParts(
   client: QueryClient,
@@ -84,10 +117,12 @@ export function applySnapshotParts(
     readonly event: Event | undefined;
     readonly menu: Menu | undefined;
     readonly orders: readonly Order[];
+    readonly stockItems?: readonly StockItem[] | undefined;
   },
 ): void {
   if (parts.event !== undefined) client.setQueryData(keys.event.detail(eventId), parts.event);
   if (parts.menu !== undefined) client.setQueryData(keys.event.menu(eventId), parts.menu);
+  if (parts.stockItems !== undefined) client.setQueryData(keys.event.stockItems(eventId), [...parts.stockItems]);
   client.setQueryData<Order[]>(keys.orders.open(eventId), parts.orders.filter(isOpenOrder));
   for (const order of parts.orders) {
     client.setQueryData(keys.orders.detail(eventId, order.id), order);
@@ -145,6 +180,9 @@ export function applyLiveMessage(
     case 'event.updated':
       client.setQueryData(keys.event.detail(eventId), message.event);
       break;
+    case 'stock_item.updated':
+      upsertStockItem(client, eventId, message.stockItem);
+      break;
     case 'changed':
       void client.invalidateQueries({ queryKey: keys.event.resource(eventId, message.resource) });
       break;
@@ -178,6 +216,7 @@ export function applySocketMessage(
       if (strict.seq !== undefined) writeCursor(client, eventId, strict.seq);
       if (strict.refetch === 'menu') void client.invalidateQueries({ queryKey: keys.event.menu(eventId) });
       if (strict.refetch === 'event') void client.invalidateQueries({ queryKey: keys.event.detail(eventId) });
+      if (strict.refetch === 'stockItems') void client.invalidateQueries({ queryKey: keys.event.stockItems(eventId) });
       return undefined;
   }
 }

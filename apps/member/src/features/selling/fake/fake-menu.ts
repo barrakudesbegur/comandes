@@ -2,6 +2,7 @@ import {
   cents,
   DEFAULT_VAT_RATE,
   encodeUlid,
+  suggestCombinations,
   ID_PREFIXES,
   normalizeTableId,
   parseId,
@@ -10,7 +11,7 @@ import {
   type TableId,
 } from '@comandes/domain';
 
-import type { Menu, MenuEntry, Tables } from '@/api/types';
+import type { Menu, MenuEntry, StockItem, Tables } from '@/api/types';
 
 /**
  * The Quina Musical's menu as the mockups show it (design/mockups/Main.dc.html), padded with the night's other
@@ -63,7 +64,13 @@ interface EntrySpec {
   readonly alcohol?: boolean;
   readonly art?: string;
   readonly description?: string;
-  readonly variants?: readonly { readonly name: string; readonly art?: string; readonly price?: number }[];
+  readonly variants?: readonly {
+    readonly name: string;
+    readonly art?: string;
+    readonly price?: number;
+    /** The shared stock item it takes from (`FAKE_STOCK`). */
+    readonly stock?: FakeStockKey;
+  }[];
   readonly group?: {
     readonly name: string;
     readonly min: number;
@@ -73,11 +80,48 @@ interface EntrySpec {
       readonly delta: number;
       readonly art?: string;
       readonly soldOut?: boolean;
+      readonly stock?: FakeStockKey;
     }[];
   };
-  readonly combinations?: readonly { readonly variant: string; readonly option: string; readonly art: string }[];
+  readonly combinations?: readonly {
+    readonly variant: string;
+    readonly option: string;
+    readonly art: string;
+    readonly name?: string;
+  }[];
   readonly availability?: MenuEntry['availability'];
   readonly allowNotes?: boolean;
+}
+
+/**
+ * The night's shared stock: the Coca-Cola cans, sold as Refresc · Coca-Cola and in a Combinat, and the last Nestea
+ * cans («Queden 3»). The fake room counts them down as it sells.
+ */
+const FAKE_STOCK = [
+  { key: 'cocaCola', name: 'Coca-Cola', remaining: 30, initial: 48 },
+  { key: 'nestea', name: 'Nestea', remaining: 3, initial: 24 },
+] as const;
+
+type FakeStockKey = (typeof FAKE_STOCK)[number]['key'];
+
+function stockItemIdOf(key: FakeStockKey) {
+  return fakeId('stockItem', FAKE_STOCK.findIndex((item) => item.key === key) + 1);
+}
+
+/** The fake's stock items, fresh each time. */
+export function fakeStockItems(): StockItem[] {
+  return FAKE_STOCK.map((item, index) => ({
+    id: fakeId('stockItem', index + 1),
+    name: item.name,
+    remaining: item.remaining,
+    initial: item.initial,
+    version: item.initial - item.remaining + 1,
+    updatedAt: UPDATED_AT,
+  }));
+}
+
+function stockLinkOf(key: FakeStockKey | undefined) {
+  return key === undefined ? {} : { stockLink: { stockItemId: stockItemIdOf(key), quantity: 1 } };
 }
 
 const BAR = fakeId('station', 1);
@@ -91,11 +135,11 @@ const ENTRIES: readonly EntrySpec[] = [
     price: 200,
     art: 'product-refresc',
     variants: [
-      { name: 'Coca-Cola', art: 'variant-refresc-coca-cola' },
+      { name: 'Coca-Cola', art: 'variant-refresc-coca-cola', stock: 'cocaCola' },
       { name: 'Coca-Cola Zero', art: 'variant-refresc-coca-cola-zero' },
       { name: 'Fanta taronja', art: 'variant-refresc-fanta-taronja' },
       { name: 'Fanta llimona', art: 'variant-refresc-fanta-llimona' },
-      { name: 'Nestea', art: 'variant-refresc-nestea' },
+      { name: 'Nestea', art: 'variant-refresc-nestea', stock: 'nestea' },
       { name: 'Aquarius', art: 'variant-refresc-aquarius' },
     ],
   },
@@ -145,13 +189,18 @@ const ENTRIES: readonly EntrySpec[] = [
       min: 1,
       max: 1,
       options: [
-        { name: 'Coca-Cola', delta: 0, art: 'option-combinat-coca-cola' },
+        { name: 'Coca-Cola', delta: 0, art: 'option-combinat-coca-cola', stock: 'cocaCola' },
         { name: 'Tònica', delta: 0, art: 'option-combinat-tonica' },
         { name: 'Llimona', delta: 0, art: 'option-combinat-llimona' },
         { name: 'Red Bull', delta: 100, art: 'option-combinat-red-bull' },
       ],
     },
-    combinations: [{ variant: 'Gin', option: 'Tònica', art: 'combination-combinat-gin-tonica' }],
+    combinations: [
+      { variant: 'Gin', option: 'Tònica', art: 'combination-combinat-gin-tonica', name: 'Gintònic' },
+      { variant: 'Rom', option: 'Coca-Cola', art: 'option-combinat-coca-cola', name: 'Roncola' },
+      { variant: 'Vodka', option: 'Llimona', art: 'option-combinat-llimona' },
+      { variant: 'Vodka', option: 'Red Bull', art: 'option-combinat-red-bull' },
+    ],
   },
   {
     name: 'Mojito',
@@ -267,6 +316,17 @@ const ENTRIES: readonly EntrySpec[] = [
   { name: 'Xapa', category: 'fitxes', price: 100 },
 ];
 
+/** The catalog's combinations as the server suggests them on a night with no orders yet (none: left out). */
+function withSuggestions(
+  entry: Pick<MenuEntry, 'variants' | 'optionGroups' | 'combinations'>,
+): Pick<MenuEntry, 'suggestions'> {
+  const suggestions = suggestCombinations(entry, []).map((suggestion) => ({
+    ...suggestion,
+    optionIds: [...suggestion.optionIds],
+  }));
+  return suggestions.length === 0 ? {} : { suggestions };
+}
+
 function build(): Menu {
   let counter = 0;
   const next = (): number => {
@@ -291,6 +351,7 @@ function build(): Menu {
       name: variant.name,
       priceCents: cents(variant.price ?? spec.price),
       ...(variant.art === undefined ? {} : { illustration: art(variant.art) }),
+      ...stockLinkOf('stock' in variant ? variant.stock : undefined),
     }));
     const group = spec.group;
     const optionGroups: MenuEntry['optionGroups'] =
@@ -308,6 +369,7 @@ function build(): Menu {
                 priceDeltaCents: cents(option.delta),
                 soldOut: option.soldOut === true,
                 ...(option.art === undefined ? {} : { illustration: art(option.art) }),
+                ...stockLinkOf(option.stock),
               })),
             },
           ];
@@ -321,6 +383,7 @@ function build(): Menu {
           variantId: variant.id,
           optionIds: [option.id],
           illustration: art(combination.art),
+          ...(combination.name === undefined ? {} : { name: combination.name }),
         },
       ];
     });
@@ -341,6 +404,7 @@ function build(): Menu {
       variants,
       optionGroups,
       combinations,
+      ...withSuggestions({ variants, optionGroups, combinations }),
       ...(spec.art === undefined ? {} : { illustration: art(spec.art) }),
       updatedAt: UPDATED_AT,
     };

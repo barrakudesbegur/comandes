@@ -9,6 +9,7 @@ import { remaining, remainingVerb } from '@/strings';
 
 import { cashStrings } from './cash/strings.ts';
 import { closeStrings } from './close/strings.ts';
+import { stockStrings } from './stock/strings.ts';
 
 function plural(n: number, one: string, many: string): string {
   return `${String(n)} ${n === 1 ? one : many}`;
@@ -18,6 +19,7 @@ export const m = {
   plural,
   cash: cashStrings,
   close: closeStrings,
+  stock: stockStrings,
 
   access: {
     title: 'Cal un responsable',
@@ -85,6 +87,7 @@ export const m = {
     cardsHint: (n: number) => (n === 0 ? 'Tots lligats a una comanda' : plural(n, 'per lligar', 'per lligar')),
     customers: 'Clients',
     customersHint: 'Bloquejar qui fa comandes de broma',
+    stock: 'Estoc',
     metrics: 'Xifres',
     admin: 'Administració',
   },

@@ -21,6 +21,8 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 MEMBER = os.path.join(ROOT, "apps", "member")
 ASSETS = os.path.join(MEMBER, "assets", "app-icon")
 PUBLIC = os.path.join(MEMBER, "public")
+# The customer app draws its own colour icons (apps/customer/scripts/icons.ts); only its monochrome ones come from here.
+CUSTOMER_PUBLIC = os.path.join(ROOT, "apps", "customer", "public")
 
 _spec = importlib.util.spec_from_file_location("ninos", os.path.join(HERE, "..", "illustrations", "build.py"))
 assert _spec is not None and _spec.loader is not None
@@ -125,13 +127,6 @@ def extent(pic):
     return ((w / 2) ** 2 + (h / 2) ** 2) ** 0.5 / h
 
 
-def boxed(pic, box):
-    """The height at which the silhouette fits a `box` square."""
-    x0, y0, x1, y1 = pic.bbox
-    w, h = x1 - x0 + 2 * n.RIM, y1 - y0 + 2 * n.RIM
-    return box * min(1.0, h / w)
-
-
 def doc(size, body, background=None, rounded=None):
     ground = ""
     if background is not None:
@@ -143,18 +138,93 @@ def doc(size, body, background=None, rounded=None):
     )
 
 
-def monochrome(pic, size, height):
-    """One colour: the silhouette filled, the ink lines cut out (Android themed icons, notifications)."""
-    inner = placed(pic, size, height)
-    inner = inner.replace('fill="#ffffff" stroke="#ffffff"', 'fill="#fff" stroke="#fff"')
-    # Ink becomes a hole; every fill becomes solid.
-    inner = re.sub(r'fill="#[0-9a-fA-F]{6}"', 'fill="#fff"', inner)
-    inner = re.sub(r'stroke="#17132b"', 'stroke="#000"', inner)
-    return doc(
-        size,
-        f'<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="{size}" height="{size}">\n{inner}</mask>\n'
-        f'<rect width="{size}" height="{size}" fill="#ffffff" mask="url(#m)"/>\n',
+# ---------------------------------------------------------------- the mark
+# The comanda in one colour, for everything that draws only a silhouette: Android's status bar and themed icon, iOS's
+# tinted icon, and the web's monochrome icon and notification badge. The status bar draws it 24 dp tall, where the
+# sticker's ink lines would be a pixel wide and blur away, so the mark is redrawn on a 24 dp grid (1 unit = 1 dp):
+# - the ticket stands upright (the sticker's tilt only blurs every edge at that size), 16 × 22, the top corners round;
+# - the gold header is a band, cut off by a gap;
+# - the ninos' eyes and the two order lines are holes (without the lines it reads as a ghost, with one as a mouth);
+# - the torn edge keeps its four teeth, sharp and 3.5 deep, so it reads as torn paper rather than a ghost's hem.
+# Every hole, gap and bar is 1.5 dp or more.
+MARK_BOX = (4.0, 1.0, 20.0, 23.0)  # left, top, right, tip
+MARK_CENTRE = (12.0, 12.0)
+
+
+def mark():
+    """The mark's shapes (parsed paths, 24 dp grid). Filled even-odd: the eyes and lines are holes in the body."""
+    left, top, right, tip = MARK_BOX
+    band, gap, valley, r = 5.0, 1.5, 19.5, 3.0
+    c = 0.552 * r
+    rounded_top = (
+        f"M {left} {top + r} C {left} {top + r - c} {left + r - c} {top} {left + r} {top} L {right - r} {top} "
+        f"C {right - r + c} {top} {right} {top + r - c} {right} {top + r}"
     )
+    # The torn edge, right to left: valleys at the ends, sharp teeth with a hint of roundness at the tips.
+    teeth, q = 4, 0.6
+    step = (right - left) / teeth
+    edge = ""
+    for i in range(teeth):
+        x0 = right - i * step
+        mid = x0 - step / 2
+        edge += (
+            f" L {mid + q * 0.6} {tip - q} C {mid + q * 0.25} {tip} {mid - q * 0.25} {tip} {mid - q * 0.6} {tip - q}"
+            f" L {x0 - step} {valley}"
+        )
+
+    def bar(x0, x1, y, h=1.5):
+        k = 0.552 * h / 2
+        a, b = y - h / 2, y + h / 2
+        return n.parse(
+            f"M {x0} {a} L {x1} {a} C {x1 + k} {a} {x1 + h / 2} {y - k} {x1 + h / 2} {y} "
+            f"C {x1 + h / 2} {y + k} {x1 + k} {b} {x1} {b} L {x0} {b} C {x0 - k} {b} {x0 - h / 2} {y + k} {x0 - h / 2} {y} "
+            f"C {x0 - h / 2} {y - k} {x0 - k} {a} {x0} {a} Z"
+        )
+
+    width = right - left
+    eyes = n.chain(n.T(-n.EYE_C[0], -n.EYE_C[1]), n.S(9 / 115), n.R(5), n.T(MARK_CENTRE[0] + 0.2, 9.9))
+    return [
+        n.parse(rounded_top + f" L {right} {band} L {left} {band} Z"),
+        n.parse(f"M {left} {band + gap} L {right} {band + gap} L {right} {valley}" + edge + " Z"),
+        n.tp(n.parse(n.EYE_D), eyes),
+        # The order lines end where the sticker's do.
+        bar(left + 0.22 * width, left + 0.80 * width, 14.25),
+        bar(left + 0.22 * width, left + 0.68 * width, 17.25),
+    ]
+
+
+def mark_reach():
+    """How far the mark reaches from its centre, in grid units (sampled along every curve)."""
+    far = 0.0
+    for p in mark():
+        cur = (0.0, 0.0)
+        for cmd, pts in p:
+            if cmd in ("M", "L"):
+                cur = pts[0]
+                samples = [cur]
+            elif cmd == "C":
+                p0, (p1, p2, p3) = cur, pts
+                samples = [
+                    tuple(
+                        (1 - t) ** 3 * p0[i] + 3 * (1 - t) ** 2 * t * p1[i] + 3 * (1 - t) * t * t * p2[i] + t**3 * p3[i]
+                        for i in (0, 1)
+                    )
+                    for t in (k / 20 for k in range(21))
+                ]
+                cur = p3
+            else:
+                samples = []
+            for x, y in samples:
+                far = max(far, ((x - MARK_CENTRE[0]) ** 2 + (y - MARK_CENTRE[1]) ** 2) ** 0.5)
+    return far
+
+
+def mark_svg(size, height, fill="#ffffff"):
+    """The mark, `height` tall (tip to top), centred in a `size` square, in one colour on clear."""
+    k = height / (MARK_BOX[3] - MARK_BOX[1])
+    m = n.chain(n.T(-MARK_CENTRE[0], -MARK_CENTRE[1]), n.S(k), n.T(size / 2, size / 2))
+    d = " ".join(n.dstr(n.tp(p, m)) for p in mark())
+    return doc(size, f'<path fill="{fill}" fill-rule="evenodd" d="{d}"/>\n')
 
 
 # ---------------------------------------------------------------- output
@@ -169,12 +239,17 @@ def render(svg_path, png_path, size):
     subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), svg_path, "-o", png_path], check=True)
 
 
-def icon_composer(variant, colours, layer_svg):
-    """An Icon Composer document (iOS 26+; Xcode makes the iOS 18 light, dark and tinted icons from it too)."""
+def icon_composer(variant, colours, layer_svg, mark_svg_path):
+    """An Icon Composer document (iOS 26+; Xcode makes the iOS 18 light, dark and tinted icons from it too).
+
+    The tinted appearance (Icon Composer's "mono", which the clear look uses too) shows the mark instead of the sticker:
+    tinted turns every layer into shades of one tint, and the sticker's ink, cream and gold become a muddle of greys,
+    worst on the dark ground. The mark is white, so it takes the full tint, like Android's themed icon."""
     folder = os.path.join(ASSETS, f"ios-{variant}.icon")
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(os.path.join(folder, "Assets"))
     shutil.copy(layer_svg, os.path.join(folder, "Assets", "sticker.svg"))
+    shutil.copy(mark_svg_path, os.path.join(folder, "Assets", "mark.svg"))
 
     def srgb(hex_):
         r, g, b = (int(hex_[i : i + 2], 16) / 255 for i in (1, 3, 5))
@@ -187,7 +262,20 @@ def icon_composer(variant, colours, layer_svg):
         ],
         "groups": [
             {
-                "layers": [{"image-name": "sticker.svg", "name": "sticker", "glass": False}],
+                "layers": [
+                    {
+                        "image-name": "sticker.svg",
+                        "name": "sticker",
+                        "glass": False,
+                        "hidden-specializations": [{"value": False}, {"appearance": "tinted", "value": True}],
+                    },
+                    {
+                        "image-name": "mark.svg",
+                        "name": "mark",
+                        "glass": False,
+                        "hidden-specializations": [{"value": True}, {"appearance": "tinted", "value": False}],
+                    },
+                ],
                 "shadow": {"kind": "neutral", "opacity": 0.5},
                 "translucency": {"enabled": False, "value": 0.5},
             }
@@ -256,6 +344,8 @@ def web_files():
             {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
             {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
             {"src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+            {"src": "/icons/monochrome-192.png", "sizes": "192x192", "type": "image/png", "purpose": "monochrome"},
+            {"src": "/icons/monochrome-512.png", "sizes": "512x512", "type": "image/png", "purpose": "monochrome"},
         ],
     }
     write(os.path.join(PUBLIC, "manifest.webmanifest"), json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
@@ -287,22 +377,36 @@ def main():
             1024,
         )
 
-    # The Icon Composer layer: the sticker on a transparent 1024 canvas, same size as the icon.
+    # The Icon Composer layers: the sticker on a transparent 1024 canvas, same size as the icon, and the mark (shown
+    # only in the tinted and clear appearances) a little smaller than the ticket inside the sticker's rim: a solid
+    # silhouette weighs more.
     write(os.path.join(HERE, "ios-layer.svg"), doc(1024, placed(pic, 1024, 776)))
+    write(os.path.join(HERE, "ios-mark.svg"), mark_svg(1024, 600))
     for variant, colours in VARIANTS.items():
-        icon_composer(variant, colours, os.path.join(HERE, "ios-layer.svg"))
+        icon_composer(variant, colours, os.path.join(HERE, "ios-layer.svg"), os.path.join(HERE, "ios-mark.svg"))
 
     # Android adaptive foreground and monochrome: everything inside the 66 dp safe circle of the 108 dp canvas.
     safe = 1024 * 66 / 108
     android_height = safe / (2 * reach)
     write(os.path.join(HERE, "android-foreground.svg"), doc(1024, placed(pic, 1024, android_height)))
     render(os.path.join(HERE, "android-foreground.svg"), os.path.join(ASSETS, "android-foreground.png"), 1024)
-    write(os.path.join(HERE, "android-monochrome.svg"), monochrome(pic, 1024, android_height))
+    # The themed icon is the mark, 48 dp tall: Android's minimum for the logo. A solid silhouette weighs more than the
+    # sticker, so it stays well inside the safe circle (asserted) rather than reaching it like the sticker does.
+    grid = MARK_BOX[3] - MARK_BOX[1]
+    themed = 1024 * 48 / 108
+    assert themed / grid * mark_reach() <= safe / 2
+    write(os.path.join(HERE, "android-monochrome.svg"), mark_svg(1024, themed))
     render(os.path.join(HERE, "android-monochrome.svg"), os.path.join(ASSETS, "android-monochrome.png"), 1024)
 
-    # Android's notification icon: white on transparent, filling most of its 24 dp box.
-    write(os.path.join(HERE, "notification.svg"), monochrome(pic, 96, boxed(pic, 90)))
+    # The status bar icon: the mark, white on clear, on its own 24 dp grid (1 dp of margin above and below). Android's
+    # notification icon (Expo makes the 24 to 96 px densities from the 96 px one), the Web Push badge Chrome shows in
+    # Android's status bar, and the web manifests' monochrome icons.
+    write(os.path.join(HERE, "notification.svg"), mark_svg(96, 96 * grid / 24))
     render(os.path.join(HERE, "notification.svg"), os.path.join(ASSETS, "notification.png"), 96)
+    for size in (192, 512):
+        render(os.path.join(HERE, "notification.svg"), os.path.join(PUBLIC, "icons", f"monochrome-{size}.png"), size)
+        render(os.path.join(HERE, "notification.svg"), os.path.join(CUSTOMER_PUBLIC, f"monochrome-{size}.png"), size)
+    render(os.path.join(HERE, "notification.svg"), os.path.join(CUSTOMER_PUBLIC, "badge-96.png"), 96)
 
     # The splash: the sticker alone, inside the circle Android 12+ keeps of the splash icon.
     write(os.path.join(HERE, "splash.svg"), doc(1024, placed(pic, 1024, 1000 / (2 * reach))))

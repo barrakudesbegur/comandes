@@ -1,11 +1,11 @@
 import type { z } from 'zod';
 
-import type { Event, EventState, Menu, Order, PublicEvent, ReadyBoard } from '@comandes/contract';
-import { type CustomerId, defaultTableLinkTemplate } from '@comandes/domain';
+import type { Event, EventState, Menu, MenuSuggestion, Order, PublicEvent, ReadyBoard } from '@comandes/contract';
+import { type CustomerId, defaultTableLinkTemplate, withStockAvailability } from '@comandes/domain';
 
 import type { Config } from '../env.ts';
 import { stripeBlock } from '../integrations/stripe/payments.ts';
-import type { RoomState } from './state.ts';
+import type { MenuEntryDoc, RoomState } from './state.ts';
 
 /**
  * What the room shows: the menu, the event, and the snapshots streams start with. Built from the room's memory.
@@ -40,6 +40,28 @@ export const orderViews: OrderViews = {
   payLinkOrder: () => undefined,
 };
 
+export type MenuSuggestionView = z.output<typeof MenuSuggestion>;
+
+/**
+ * What the menu adds to its stored entries when it's read. W2b's `features/menu/suggestions.ts` replaces it: the
+ * suggested combinations, from tonight's orders (never stored, never sent on their own).
+ */
+export const menuViews: {
+  suggestions: (room: RoomState, entry: MenuEntryDoc) => readonly MenuSuggestionView[];
+} = { suggestions: () => [] };
+
+/**
+ * A menu entry as it's shown and sent: the stored one with each linked variant and option's availability worked out
+ * from its stock item (`soldOut`, and «Queden N» as `remaining`), then its suggestions as they are now, which skip what
+ * that sold out.
+ */
+export function entryView(room: RoomState, entry: MenuEntryDoc): MenuEntryDoc {
+  const { suggestions: _stored, ...stored } = entry;
+  const shown = withStockAvailability(stored, (id) => room.stockItem(id));
+  const suggestions = menuViews.suggestions(room, shown);
+  return suggestions.length === 0 ? shown : { ...shown, suggestions: [...suggestions] };
+}
+
 function byOrderThenName(
   a: { readonly sortOrder: number; readonly name: string },
   b: { readonly sortOrder: number; readonly name: string },
@@ -51,7 +73,8 @@ function byOrderThenName(
 export function menuView(room: RoomState, audience: 'customer' | 'member'): MenuView {
   const entries = [...room.entries().values()]
     .filter((entry) => audience === 'member' || entry.customerVisible)
-    .sort(byOrderThenName);
+    .sort(byOrderThenName)
+    .map((entry) => entryView(room, entry));
   const used = new Set(entries.map((entry) => entry.categoryId));
   const categories = [...room.categories().values()].filter((category) => used.has(category.id)).sort(byOrderThenName);
   return { categories, entries, ...(room.lastSeq > 0 ? { seq: room.lastSeq } : {}) };

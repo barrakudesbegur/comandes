@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-import { CATEGORY_TONES, ILLUSTRATION_MEDIA_TYPES, MENU_ENTRY_SCOPE_FIELDS, SOLD_OUT_CAUSES } from '@comandes/domain';
+import {
+  CATEGORY_TONES,
+  ILLUSTRATION_MEDIA_TYPES,
+  LOW_STOCK_THRESHOLD,
+  MAX_STOCK_LINK_QUANTITY,
+  MENU_ENTRY_SCOPE_FIELDS,
+  SOLD_OUT_CAUSES,
+} from '@comandes/domain';
 
 import {
   ApiClientId,
@@ -17,6 +24,7 @@ import {
   ProductId,
   Seq,
   StationId,
+  StockItemId,
   text,
   Timestamp,
   Url,
@@ -24,6 +32,7 @@ import {
   VatRate,
 } from '../primitives.ts';
 import { component } from '../registry.ts';
+import { StockLink } from './stock.ts';
 
 export const Illustration = component(
   'Illustration',
@@ -85,6 +94,17 @@ export const AvailabilityInput = component(
   },
 );
 
+/** How many more of a variant or option can be ordered, sent only once few are left. */
+const remaining = z
+  .int()
+  .min(0)
+  .exactOptional()
+  .meta({
+    description:
+      `How many more can be ordered, from its stock item: sent only once ${String(LOW_STOCK_THRESHOLD)} or fewer ` +
+      'are left, to show «Queden N». 0 comes with `soldOut`.',
+  });
+
 export const MenuVariant = component(
   'MenuVariant',
   z.object({
@@ -92,6 +112,16 @@ export const MenuVariant = component(
     name: z.string(),
     priceCents: NonNegativeCents,
     illustration: Illustration.exactOptional(),
+    stockLink: StockLink.exactOptional(),
+    soldOut: z
+      .boolean()
+      .exactOptional()
+      .meta({
+        description:
+          'Sent for a variant linked to a counted stock item: `true` once it ran out («Esgotat»), and ordering it fails ' +
+          'with `soldOut`. Absent: on sale.',
+      }),
+    remaining,
   }),
   { description: 'One priced form of the product. A product with a single variant doesn’t show it.' },
 );
@@ -102,8 +132,20 @@ export const MenuOption = component(
     id: OptionId,
     name: z.string(),
     priceDeltaCents: Cents.meta({ description: 'Added to the variant’s price when picked. Can be negative.' }),
-    soldOut: z.boolean(),
+    soldOut: z.boolean().meta({
+      description: 'Sold out by hand, or its stock item ran out («Esgotat»). Picking it fails with `optionSoldOut`.',
+    }),
+    soldOutCause: z
+      .enum(SOLD_OUT_CAUSES)
+      .exactOptional()
+      .meta({
+        description:
+          'Sent when sold out. `manual`: set by hand (`soldOutOptionIds`), and it wins. `stock`: its stock item ran ' +
+          'out, and a cancelled order can bring it back.',
+      }),
     illustration: Illustration.exactOptional(),
+    stockLink: StockLink.exactOptional(),
+    remaining,
   }),
 );
 
@@ -126,8 +168,33 @@ export const MenuCombination = component(
     variantId: VariantId.exactOptional(),
     optionIds: z.array(OptionId),
     illustration: Illustration,
+    name: z.string().exactOptional().meta({ description: 'E.g. «Gintònic».' }),
   }),
-  { description: 'An illustration for a specific pick, e.g. Combinat · Gin + Tònica.' },
+  {
+    description:
+      'An illustration for a specific pick, e.g. Combinat · Ginebra + Tònica. One that makes a whole pick is also a ' +
+      'default suggestion.',
+  },
+);
+
+export const MenuSuggestion = component(
+  'MenuSuggestion',
+  z.object({
+    variantId: VariantId.exactOptional().meta({
+      description: 'Only for an entry with several variants; otherwise pick its only variant.',
+    }),
+    optionIds: z.array(OptionId).meta({ description: 'Every option to pick, at once.' }),
+    label: z.string().meta({ description: 'The combination’s name, or its picks’ names: «Ron + Coca-Cola».' }),
+    illustration: Illustration.exactOptional().meta({
+      description: 'What `resolveIllustration` shows for this pick (left out: the placeholder).',
+    }),
+  }),
+  {
+    description:
+      'A whole pick to offer in one tap, e.g. «Gintònic». Every option in it is on sale, and it satisfies every ' +
+      'option group’s minimum and maximum.',
+    examples: [{ optionIds: [exampleId('option', 1), exampleId('option', 2)], label: 'Gintònic' }],
+  },
 );
 
 export const MenuEntry = component(
@@ -148,6 +215,18 @@ export const MenuEntry = component(
     variants: z.array(MenuVariant).min(1),
     optionGroups: z.array(MenuOptionGroup),
     combinations: z.array(MenuCombination),
+    suggestions: z
+      .array(MenuSuggestion)
+      .max(4)
+      .exactOptional()
+      .meta({
+        description:
+          'Up to 4 whole picks to offer as one-tap chips, best first: the most ordered tonight (each in at least 3 ' +
+          'orders), then the catalog’s combinations in their order (`suggestCombinations` in @comandes/domain). Only ' +
+          'for entries whose pick takes two or more choices; left out otherwise. Worked out when the menu is read: a ' +
+          'change to the suggestions alone is never sent on a stream or as a webhook, so read the menu again to ' +
+          'refresh them. Advisory: a client may ignore it (quina’s too), and orders never refer to it.',
+      }),
     illustration: Illustration.exactOptional(),
     updatedAt: Timestamp,
   }),
@@ -200,16 +279,48 @@ export const MenuPricesInput = component(
   },
 );
 
+const linkFields = {
+  stockItemId: StockItemId.nullable().meta({ description: 'The stock item, or `null` to unlink it.' }),
+  quantity: z
+    .int()
+    .min(1)
+    .max(MAX_STOCK_LINK_QUANTITY)
+    .exactOptional()
+    .meta({ description: 'Units of the item each one takes. Defaults to 1.' }),
+};
+
+/** Absolute links: the listed variants and options get these; the rest keep theirs. */
+export const MenuStockLinksInput = component(
+  'MenuStockLinksInput',
+  z.object({
+    variants: z
+      .array(z.object({ variantId: VariantId, ...linkFields }))
+      .max(50)
+      .exactOptional(),
+    options: z
+      .array(z.object({ optionId: OptionId, ...linkFields }))
+      .max(200)
+      .exactOptional(),
+  }),
+  {
+    strategy: 'input',
+    description:
+      'Links variants and options to the event’s stock items (absolute: those left out keep theirs). Members only: ' +
+      'not a field a secret key’s scopes can allow.',
+    examples: [{ options: [{ optionId: exampleId('option'), stockItemId: exampleId('stockItem') }] }],
+  },
+);
+
 export const MenuEntryPatch = component(
   'MenuEntryPatch',
   z.object({
     prices: MenuPricesInput.exactOptional(),
     availability: AvailabilityInput.exactOptional(),
-    soldOutOptionIds: z
-      .array(OptionId)
-      .max(200)
-      .exactOptional()
-      .meta({ description: 'The options sold out now (absolute: options left out are on sale).' }),
+    soldOutOptionIds: z.array(OptionId).max(200).exactOptional().meta({
+      description:
+        'The options sold out by hand now (absolute: options left out are on sale, unless their stock item ran out).',
+    }),
+    stockLinks: MenuStockLinksInput.exactOptional(),
     stationId: StationId.exactOptional(),
     categoryId: CategoryId.exactOptional(),
     customerVisible: z.boolean().exactOptional(),

@@ -2,11 +2,15 @@ import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 
-import { verifyCustomerProof } from '@comandes/contract';
+import { Menu, ProductId as ProductIdSchema, verifyCustomerProof } from '@comandes/contract';
+import type { EventId } from '@comandes/domain';
 
 import { newId } from '../src/auth/crypto.ts';
+import { getProduct, type ProductView, saveProduct } from '../src/db/catalog.ts';
 import { config } from '../src/env.ts';
-import { QUINA_WEBHOOK } from '../src/seed/quina.ts';
+import { entryFromProduct } from '../src/room/menu-entries.ts';
+import { callRoom, queryRoom } from '../src/room/stub.ts';
+import { QUINA_WEBHOOK, SPIRITS } from '../src/seed/quina.ts';
 import { runSeed, SeedInput } from '../src/seed/run.ts';
 import { call, expectStatus, field, idempotencyKey, text } from './helpers.ts';
 import { stubFetch } from './integrations-host.ts';
@@ -26,6 +30,32 @@ function seed(json: Record<string, unknown>) {
 /** The seed as staging runs it: the same code and storage, with a staging config. */
 function seedStaging(input: z.input<typeof SeedInput>) {
   return runSeed(env, { ...config(env), environment: 'staging' }, SeedInput.parse(input), newId('request'));
+}
+
+/** The seed as a local run makes it, answered as it is (not as JSON). */
+function seedLocal() {
+  return runSeed(env, config(env), SeedInput.parse({}), newId('request'));
+}
+
+/** A catalog product by its name, as D1 keeps it (archived ones too). */
+async function productNamed(name: string): Promise<ProductView> {
+  const row = await env.DB.prepare('SELECT id FROM products WHERE name = ?').bind(name).first();
+  const id = ProductIdSchema.parse(field(row, 'id'));
+  const product = await getProduct(env.DB, id, config(env).publicOrigin);
+  if (product === undefined) throw new Error(`No product ${name}`);
+  return product;
+}
+
+/** An event's stations and menu entries, as its room keeps them. */
+async function room(eventId: EventId) {
+  const template = await queryRoom(env, eventId, 'template.export', {}, { kind: 'system' });
+  const entries = template.entries ?? [];
+  const entry = (productId: string) => {
+    const found = entries.find((candidate) => candidate.productId === productId);
+    if (found === undefined) throw new Error(`No entry for ${productId}`);
+    return found;
+  };
+  return { stations: template.stations ?? [], entries, entry };
 }
 
 /** What D1 keeps for quina's client and its endpoints. */
@@ -76,14 +106,40 @@ describe('the seed', () => {
       },
     });
     expectStatus(menu, 200);
-    const entries = field(menu.body, 'entries') as { name: string; variants: unknown[] }[]; // The contract's Menu.
+    const entries = Menu.parse(menu.body).entries;
     const cards = entries.filter((entry) => entry.name.startsWith('Cartró'));
     expect(cards.map((entry) => entry.variants.length)).toEqual([1, 1]);
-    expect(entries.find((entry) => entry.name === 'Combinat')).toMatchObject({
+    const combinat = entries.find((entry) => entry.name === 'Combinat');
+    expect(combinat).toMatchObject({
       alcohol: true,
-      optionGroups: [{ name: 'Amb què?', min: 1, max: 1 }],
-      combinations: [{ illustration: { mediaType: 'image/svg+xml' } }],
+      optionGroups: [
+        { name: 'Alcohol', min: 1, max: 1 },
+        { name: 'Amb què?', min: 1, max: 1 },
+      ],
     });
+    expect(combinat?.combinations.map((combination) => combination.name)).toEqual([
+      'Gintònic',
+      'Roncola',
+      'Vodka llimona',
+      'Whisky-cola',
+      'Vodka Red Bull',
+      'Jäger Red Bull',
+    ]);
+    expect(entries.map((entry) => entry.name)).not.toContain('Tall de pizza');
+    // One Nestea count and one Red Bull count, each shared by Refresc's variant and Combinat's mixer.
+    expect(field(first.body, 'stock')).toEqual([
+      { event: 'quina-prova', created: 2, linked: 2 },
+      { event: 'assaig', created: 2, linked: 2 },
+    ]);
+    const refresc = entries.find((entry) => entry.name === 'Refresc');
+    const mixers = combinat?.optionGroups.find((group) => group.name === 'Amb què?')?.options ?? [];
+    const linkOf = (items: readonly { readonly name: string; readonly stockLink?: unknown }[], name: string) =>
+      items.find((item) => item.name === name)?.stockLink;
+    const nestea = linkOf(refresc?.variants ?? [], 'Nestea');
+    expect(nestea).toMatchObject({ quantity: 1 });
+    expect(linkOf(mixers, 'Nestea')).toEqual(nestea);
+    expect(linkOf(mixers, 'Red Bull')).toEqual(linkOf(refresc?.variants ?? [], 'Red Bull'));
+    expect(linkOf(mixers, 'Red Bull')).not.toEqual(nestea);
     const illustration = await call('/illustrations/product-cervesa.svg');
     expectStatus(illustration, 200);
     expect(illustration.headers.get('content-type')).toBe('image/svg+xml');
@@ -93,6 +149,167 @@ describe('the seed', () => {
     expect(field(again.body, 'events', 0, 'id')).toBe(eventId);
     expect(field(again.body, 'apiClient', 'id')).toBe(field(first.body, 'apiClient', 'id'));
     expect(again.body).not.toHaveProperty('apiClient.secretKey');
+  });
+
+  it('brings what an older seed loaded in line with quina.ts, keeping ids, and then changes nothing', async () => {
+    const first = await seedLocal();
+    const eventId = first.events[0]?.id;
+    if (eventId === undefined) throw new Error('No event');
+    const now = new Date().toISOString();
+    const origin = config(env).publicOrigin;
+
+    // Back to the mockups' catalog: Combinat with a variant per spirit and «Llimona», «Fruits secs», a pizza.
+    const combinat = await productNamed('Combinat');
+    const ambQue = combinat.optionGroups.find((group) => group.name === 'Amb què?');
+    const mixer = (name: string) => {
+      const option = ambQue?.options.find((candidate) => candidate.name === name);
+      if (option === undefined) throw new Error(`No mixer ${name}`);
+      return option;
+    };
+    const [cocaCola, llimona, redBull] = [mixer('Coca-Cola'), mixer('Fanta Llimona'), mixer('Red Bull')];
+    await saveProduct(
+      env.DB,
+      {
+        name: 'Combinat',
+        categoryId: combinat.categoryId,
+        alcohol: true,
+        illustrationKey: 'product-combinat.svg',
+        variants: ['Gin', 'Rom', 'Vodka', 'Whisky'].map((name) => ({ name, defaultPriceCents: 500 })),
+        optionGroups: [
+          {
+            ...(ambQue === undefined ? {} : { id: ambQue.id }),
+            name: 'Amb què?',
+            min: 1,
+            max: 1,
+            options: [
+              { id: cocaCola.id, name: 'Coca-Cola', defaultPriceDeltaCents: 0 },
+              { id: llimona.id, name: 'Llimona', defaultPriceDeltaCents: 0 },
+              { id: redBull.id, name: 'Red Bull', defaultPriceDeltaCents: 100 },
+            ],
+          },
+        ],
+        combinations: [],
+      },
+      now,
+      combinat.id,
+    );
+    const nuts = await productNamed('Barreja de fruits secs');
+    await env.DB.prepare('UPDATE products SET name = ? WHERE id = ?').bind('Fruits secs', nuts.id).run();
+    const pizzaId = await saveProduct(
+      env.DB,
+      {
+        name: 'Tall de pizza',
+        categoryId: nuts.categoryId,
+        alcohol: false,
+        variants: [{ name: 'Tall de pizza', defaultPriceCents: 300 }],
+        optionGroups: [],
+        combinations: [],
+      },
+      now,
+    );
+
+    // And the menu as it was then: one station for everything, the old Combinat with Coca-Cola sold out, Refresc at
+    // 1,50, the pizza, Crispetes sold out, and the normal card at the price quina gave it.
+    const before = await room(eventId);
+    const barra = before.stations.find((station) => station.name === 'Barra');
+    if (barra === undefined) throw new Error('No Barra');
+    const oldCombinat = await getProduct(env.DB, combinat.id, origin);
+    const pizza = await getProduct(env.DB, pizzaId, origin);
+    if (oldCombinat === undefined || pizza === undefined) throw new Error('No products');
+    const combinatEntry = before.entry(combinat.id);
+    const oldEntry = entryFromProduct(oldCombinat, { id: combinatEntry.id, stationId: barra.id, sortOrder: 5, now });
+    const refresc = before.entry((await productNamed('Refresc')).id);
+    const crispetes = before.entry((await productNamed('Crispetes')).id);
+    const card = before.entry((await productNamed('Cartró normal')).id);
+    await callRoom(
+      env,
+      eventId,
+      'template.import',
+      {
+        entries: [
+          {
+            ...oldEntry,
+            optionGroups: oldEntry.optionGroups.map((group) => ({
+              ...group,
+              options: group.options.map((option) => ({ ...option, soldOut: option.id === cocaCola.id })),
+            })),
+          },
+          { ...refresc, variants: refresc.variants.map((variant) => ({ ...variant, priceCents: 150 })) },
+          { ...crispetes, availability: { kind: 'soldOut', cause: 'manual' } },
+          {
+            ...card,
+            stationId: barra.id,
+            variants: card.variants.map((variant) => ({ ...variant, priceCents: 1500 })),
+          },
+          entryFromProduct(pizza, { id: newId('menuEntry'), stationId: barra.id, sortOrder: 20, now }),
+        ],
+      },
+      { caller: { kind: 'system' } },
+    );
+
+    const again = await seedLocal();
+    expect(again.catalog).toMatchObject({ productsCreated: 0, productsUpdated: 2, productsArchived: 1 });
+    expect(again.menus[0]).toMatchObject({ added: 0, updated: 3, removed: 1 });
+
+    // The catalog: the same products, reshaped; «Llimona» kept its id as «Fanta Llimona»; the pizza archived.
+    const reshaped = await productNamed('Combinat');
+    expect(reshaped.id).toBe(combinat.id);
+    expect(reshaped.variants.map((variant) => variant.name)).toEqual(['Combinat']);
+    expect(reshaped.optionGroups.map((group) => group.name)).toEqual(['Alcohol', 'Amb què?']);
+    const spirits = SPIRITS.map((spirit) => spirit.name);
+    expect(reshaped.optionGroups[0]?.options.map((option) => option.name)).toEqual(spirits);
+    expect((await productNamed('Xarrup')).optionGroups[0]?.options.map((option) => option.name)).toEqual(spirits);
+    expect(reshaped.optionGroups[1]?.options.find((option) => option.name === 'Fanta Llimona')?.id).toBe(llimona.id);
+    expect(reshaped.combinations.map((combination) => combination.name)).toEqual([
+      'Gintònic',
+      'Roncola',
+      'Vodka llimona',
+      'Whisky-cola',
+      'Vodka Red Bull',
+      'Jäger Red Bull',
+    ]);
+    expect((await productNamed('Barreja de fruits secs')).id).toBe(nuts.id);
+    expect((await productNamed('Tall de pizza')).archived).toBe(true);
+
+    // The menu: the same entries, made again from the catalog, keeping what the night set; the pizza gone; the card
+    // at «Cartrons» at quina's price.
+    const after = await room(eventId);
+    const cartrons = after.stations.find((station) => station.name === 'Cartrons');
+    expect(cartrons?.prepares).toBe(false);
+    const combinatAfter = after.entry(combinat.id);
+    expect(combinatAfter.id).toBe(combinatEntry.id);
+    expect(combinatAfter.optionGroups.map((group) => group.name)).toEqual(['Alcohol', 'Amb què?']);
+    expect(combinatAfter.combinations).toHaveLength(6);
+    const soldOut = combinatAfter.optionGroups.flatMap((group) => group.options.filter((option) => option.soldOut));
+    expect(soldOut.map((option) => option.id)).toEqual([cocaCola.id]);
+    expect(after.entry(refresc.productId).variants.map((variant) => variant.priceCents)).toEqual(
+      Array.from({ length: 7 }, () => 200),
+    );
+    expect(after.entry(crispetes.productId).availability).toEqual({ kind: 'soldOut', cause: 'manual' });
+    expect(after.entry(card.productId)).toMatchObject({
+      id: card.id,
+      stationId: cartrons?.id,
+      variants: [{ priceCents: 1500 }],
+    });
+    expect(after.entries.some((entry) => entry.productId === pizzaId)).toBe(false);
+
+    // Once in line, a rerun changes nothing.
+    const third = await seedLocal();
+    expect(third.catalog).toEqual({
+      categoriesCreated: 0,
+      categoriesUpdated: 0,
+      productsCreated: 0,
+      productsUpdated: 0,
+      productsArchived: 0,
+    });
+    expect(third.menus).toEqual([
+      { event: 'quina-prova', added: 0, updated: 0, removed: 0 },
+      { event: 'assaig', added: 0, updated: 0, removed: 0 },
+    ]);
+    expect(third.stock).toEqual([
+      { event: 'quina-prova', created: 0, linked: 0 },
+      { event: 'assaig', created: 0, linked: 0 },
+    ]);
   });
 
   it('locally gives quina its proof key, sealed, rotated only when asked, and no webhook endpoint', async () => {

@@ -5,20 +5,25 @@ import {
   MAX_NOTE_LENGTH,
   multiplyCents,
   priceMenuEntryLine,
+  isSuggestionPicked,
   resolveIllustration,
   showsVariants,
+  wholePick,
   type Cents,
   type Illustration,
   type MenuEntry,
   type MenuOptionGroup,
   type OptionGroupId,
   type OptionId,
+  type Suggestion,
+  type SuggestionPick,
   type VariantId,
   type VatRate,
 } from '@comandes/domain';
 
 import { menuLineKey, type MenuCartLine } from '../cart/cart.ts';
 import { s } from '../strings.ts';
+import { pickShortage, shortageMessage } from './stock.ts';
 
 /**
  * The product sheet's state (screens.md › Nova › product sheet): a variant, the options per group with their min and
@@ -38,11 +43,12 @@ export function isRadio(group: Pick<MenuOptionGroup, 'min' | 'max'>): boolean {
 }
 
 /**
- * Where the sheet starts: the first variant, and for each «tria'n 1» group its first option on sale, so the
- * common case is one tap on «Afegir». Groups with several picks or none required start empty.
+ * Where the sheet starts: the first variant on sale (its stock item not run out), and for each «tria'n 1» group its
+ * first option on sale, so the common case is one tap on «Afegir». Groups with several picks or none required start
+ * empty.
  */
 export function initialPick(entry: MenuEntry): ProductPick {
-  const variantId = entry.variants[0]?.id;
+  const variantId = (entry.variants.find((variant) => variant.soldOut !== true) ?? entry.variants[0])?.id;
   if (variantId === undefined) throw new Error(`Menu entry ${entry.id} has no variant`);
   const optionIds: OptionId[] = [];
   for (const group of entry.optionGroups) {
@@ -56,6 +62,11 @@ export function initialPick(entry: MenuEntry): ProductPick {
 
 export function pickVariant(pick: ProductPick, variantId: VariantId): ProductPick {
   return { ...pick, variantId };
+}
+
+/** Whether a variant can be picked: one whose stock item ran out can't (the sheet plays the warning haptic). */
+export function variantOnSale(entry: MenuEntry, variantId: VariantId): boolean {
+  return entry.variants.find((variant) => variant.id === variantId)?.soldOut !== true;
 }
 
 export type ToggleResult =
@@ -91,6 +102,50 @@ export function toggleOption(
   const count = pick.optionIds.filter((id) => inGroup.has(id)).length;
   if (group.max !== undefined && count >= group.max) return { kind: 'atMax', max: group.max };
   return { kind: 'changed', pick: { ...pick, optionIds: [...pick.optionIds, optionId] } };
+}
+
+// Suggestions ------------------------------------------------------------------------------------------------------
+
+/**
+ * The «Suggeriments» chips: the server's suggestions (domain.md › Menu entry › Suggestions), best first, less any that
+ * stopped being a whole pick on sale since the menu was read (an option sold out over the socket).
+ */
+export function sheetSuggestions(entry: MenuEntry): readonly Suggestion<Illustration>[] {
+  return (entry.suggestions ?? []).filter((suggestion) => wholePick(entry, suggestion) !== undefined);
+}
+
+/** Whether what's picked now is this suggestion: its chip shows selected. */
+export function isPickedSuggestion(entry: MenuEntry, pick: ProductPick, suggestion: SuggestionPick): boolean {
+  return isSuggestionPicked(entry, suggestion, pick);
+}
+
+export interface SuggestionApplied {
+  readonly pick: ProductPick;
+  /** The variant and options it picked that weren't picked before: their chips pop. */
+  readonly newlyPicked: ReadonlySet<string>;
+}
+
+/**
+ * One tap on a suggestion picks all of it at once: its variant (when it names one) and exactly its options. The
+ * quantity and the note stay. Picking by hand afterwards works as always.
+ */
+export function applySuggestion(entry: MenuEntry, pick: ProductPick, suggestion: SuggestionPick): SuggestionApplied {
+  const variantId =
+    suggestion.variantId !== undefined && entry.variants.some((variant) => variant.id === suggestion.variantId)
+      ? suggestion.variantId
+      : pick.variantId;
+  const next: ProductPick = { ...pick, variantId, optionIds: [...suggestion.optionIds] };
+  const before = new Set<string>(pick.optionIds);
+  const newlyPicked = new Set<string>(next.optionIds.filter((id) => !before.has(id)));
+  if (variantId !== pick.variantId) newlyPicked.add(variantId);
+  return { pick: next, newlyPicked };
+}
+
+/** A product sheet opening on a menu older than this reads it again: suggestions only change when it's read. */
+export const SHEET_MENU_MAX_AGE_MS = 2 * 60_000;
+
+export function sheetMenuIsOld(updatedAtMs: number, nowMs: number): boolean {
+  return nowMs - updatedAtMs >= SHEET_MENU_MAX_AGE_MS;
 }
 
 export function setQuantity(pick: ProductPick, quantity: number): ProductPick {
@@ -170,6 +225,9 @@ export function checkPick(entry: MenuEntry, pick: ProductPick, defaultVatRate: V
   const price = variantPrice(entry, pick);
   const missing = missingGroups(entry, pick)[0];
   if (missing !== undefined) return { ok: false, message: s.product.missing(missing.name), price };
+  // Shared stock: «Ja no queda Nestea», or more than the 3 left.
+  const short = pickShortage(entry, pick);
+  if (short !== undefined) return { ok: false, message: shortageMessage(short), price };
   const note = pick.note.trim();
   const priced = priceMenuEntryLine(
     entry,

@@ -24,7 +24,7 @@ export { useCart, type Cart } from './cart/cart-store.ts';
 export { ChargeSheet, type ChargeResult, type ChargeSheetProps } from './charge/ChargeSheet.tsx';
 export type { ChargeMethod } from './charge/charge-machine.ts';
 export { newSale, type NewSaleInput, type Sale } from './charge/sale.ts';
-export { usePricedCart, usePricing } from './data/hooks.ts';
+export { usePricedCart, usePricing, useSheetEntry } from './data/hooks.ts';
 export { CustomAmountSheet, type CustomAmountSheetProps } from './menu/CustomAmountSheet.tsx';
 export { MenuGrid, type MenuGridProps } from './menu/MenuGrid.tsx';
 export { needsChoices } from './menu/menu-view.ts';

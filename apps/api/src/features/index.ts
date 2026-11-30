@@ -7,6 +7,7 @@ import { REPORT_QUERIES } from './metrics/reports.ts';
 import { ORDER_COMMANDS, ORDER_QUERIES } from './orders/index.ts';
 import { PAYMENT_COMMANDS, PAYMENT_QUERIES } from './payments/index.ts';
 import { STATION_COMMANDS, STATION_QUERIES } from './stations/stations.ts';
+import { STOCK_COMMANDS, STOCK_QUERIES } from './stock/items.ts';
 import { VENUE_COMMANDS, VENUE_QUERIES } from './venue/venue.ts';
 
 /**
@@ -26,6 +27,7 @@ export const FEATURE_COMMANDS = {
   ...CASH_COMMANDS,
   // W2b
   ...MENU_COMMANDS,
+  ...STOCK_COMMANDS,
   ...STATION_COMMANDS,
   ...VENUE_COMMANDS,
   ...CLOSE_COMMANDS,
@@ -38,6 +40,7 @@ export const FEATURE_QUERIES = {
   ...CASH_QUERIES,
   // W2b
   ...MENU_QUERIES,
+  ...STOCK_QUERIES,
   ...STATION_QUERIES,
   ...VENUE_QUERIES,
   ...REPORT_QUERIES,

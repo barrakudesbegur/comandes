@@ -300,6 +300,8 @@ export const copyFrom = os.events.copyFrom.handler(async ({ context: ctx, input 
 });
 
 /** A copy of a template with new station and entry ids (and new cash box ids), keeping table, area and landmark ids. */
+type StockLinkDoc = NonNullable<NonNullable<Template['entries']>[number]['variants'][number]['stockLink']>;
+
 export function remapTemplate(source: Template, parts: ReadonlySet<string>, now: string): Template {
   const stationIds = new Map((source.stations ?? []).map((station) => [station.id, newId('station')]));
   const stations = parts.has('stations')
@@ -310,11 +312,37 @@ export function remapTemplate(source: Template, parts: ReadonlySet<string>, now:
         createdAt: now,
       }))
     : undefined;
+  // Stock items come with the menu, with new ids and their first count to start from (the night's count is redone).
+  const stockItemIds = new Map((source.stockItems ?? []).map((item) => [item.id, newId('stockItem')]));
+  const stockItems = parts.has('menu')
+    ? (source.stockItems ?? []).flatMap((item) => {
+        const id = stockItemIds.get(item.id);
+        if (id === undefined) return [];
+        const { remaining: _remaining, ...rest } = item;
+        return [
+          {
+            ...rest,
+            id,
+            ...(item.initial === undefined ? {} : { remaining: item.initial }),
+            version: 1,
+            updatedAt: now,
+          },
+        ];
+      })
+    : undefined;
+  const relink = <T extends { readonly stockLink?: StockLinkDoc }>(item: T) => {
+    if (item.stockLink === undefined) return item;
+    const { stockLink, ...rest } = item;
+    const stockItemId = stockItemIds.get(stockLink.stockItemId);
+    return stockItemId === undefined ? rest : { ...rest, stockLink: { ...stockLink, stockItemId } };
+  };
   const entries = parts.has('menu')
     ? (source.entries ?? []).map((entry) => ({
         ...entry,
         id: newId('menuEntry'),
         stationId: stationIds.get(entry.stationId) ?? entry.stationId,
+        variants: entry.variants.map(relink),
+        optionGroups: entry.optionGroups.map((group) => ({ ...group, options: group.options.map(relink) })),
         updatedAt: now,
       }))
     : undefined;
@@ -322,6 +350,7 @@ export function remapTemplate(source: Template, parts: ReadonlySet<string>, now:
   return {
     ...(stations === undefined ? {} : { stations }),
     ...(entries === undefined ? {} : { entries, categories: source.categories ?? [] }),
+    ...(stockItems === undefined ? {} : { stockItems }),
     ...(venueMap === undefined ? {} : { venueMap }),
   };
 }

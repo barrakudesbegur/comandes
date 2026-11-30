@@ -19,6 +19,17 @@ What each EventRoom command writes to SQLite, counted with the cursors' own `row
 | `close.purgePushSubscriptions` (alarm, 24 h after the close) | 1 per subscription ✓ | once; no log row |
 | `reports.getMetrics`, `reports.get`, `reports.lines` (queries) | 0 | computed from W2a's in-memory orders and cash boxes: no rows read either, once the room has loaded them after waking |
 
+### Stock items
+
+| Command | Rows written | Notes |
+|---|---|---|
+| `stock.create` | 3 | item + log + idempotency (required) |
+| `stock.update` (count or name, absolute) | 2, or 0 for the same values | item + log |
+| `stock.adjust` (±) | 3 | item + log + idempotency (required); a replay: 0 |
+| `menu.updateEntry` with `stockLinks` | 2 | entry + log, like any other change to it |
+
+A stock change never rewrites the entries linked to the item: their `soldOut` and «Queden N» are worked out when shown. Customers get `menu.entry_updated` (in the same log row) only when what an entry shows changed: sold out, back, or its count once 5 or fewer are left.
+
 No precomputed counters: a counter row would cost a write on every order change, while adding up a night's ~400 orders in memory costs nothing.
 
 A night's estimate for W2b: the menu set up beforehand (~40 entries × 3), then quina's PATCHes during the event. With about 30 rounds × 2 card entries × (unavailable, then available at the new price) ≈ 120 PATCHes, that's about 300 rows. Repeats cost nothing.
@@ -31,13 +42,14 @@ An order is ONE row with its lines, station tickets, payments and refunds embedd
 |---|---|---|
 | `orders.create` (member, no limited entry) | 3 ✓ | order + log + idempotency (required). On the spot too: handed over at once, or placed to wait for its other stations; the «ready» that hands it over is still 2 or 3 |
 | `orders.create` with limited entries | 3 + 1 per limited entry ✓ | each entry whose `remaining` moved |
+| `orders.create` taking from stock items | 3 + 1 per stock item ✓ | one row per item however many lines took from it (a Refresc · Nestea and a Combinat with Nestea: 1); no entry row, since an entry's stock availability is worked out when shown |
 | `orders.create` by a customer's first order (client key) | 4 ✓ | + the new customer |
 | `orders.markTicketReady` / `undoTicketReady` | 2, 3 with an Idempotency-Key ✓ | order + log; marking a ready ticket again: 0 ✓ |
 | `orders.take` | 1 per order taken + log + idempotency: 3 for one ✓ | one log row for the whole «M'ho emporto» |
 | `orders.handOver` | 2, 3 with an Idempotency-Key ✓ | |
-| `orders.cancel` / `reject` | 2 (+1 per limited entry given back) | refunds and PaymentIntent cancels ride in the same order row |
-| `orders.removeLine` / `giveAwayLine` | 2 (+1 if a limited entry gets its stock back) | its refund too |
-| `orders.expire` (alarm) | 2 (+1 per limited entry) | |
+| `orders.cancel` / `reject` | 2 (+1 per limited entry and per stock item given back) | refunds and PaymentIntent cancels ride in the same order row |
+| `orders.removeLine` / `giveAwayLine` | 2 (+1 if a limited entry gets its stock back, +1 per stock item it took) | its refund too |
+| `orders.expire` (alarm) | 2 (+1 per limited entry and per stock item) | |
 | `payments.create` cash / external terminal / Tap to Pay | 3 ✓ | order + log + idempotency; a member's first cash adds their box: 4 ✓. A payment that settles a taken delivery hands it over in the same row ✓ |
 | `payments.createOnline`, `payments.payPayLink` | 3, or 0 when the pending PaymentIntent is reused | |
 | `payments.createPayLink` | 1 | the pay token row, no log |

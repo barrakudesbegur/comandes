@@ -1,5 +1,6 @@
 import {
   formatEur,
+  hasPickOnSale,
   isOnSale,
   showsVariants,
   type CategoryId,
@@ -139,8 +140,22 @@ export interface EntryCard {
 const MAX_TAG_LENGTH = 14;
 
 /**
+ * How many more of the entry can go in the cart now: a limited entry's count, or, for an entry with one variant, what
+ * its stock item allows once 5 or fewer are left (`remaining`). The cart's units of it are counted off.
+ */
+function leftOf(entry: MenuEntry, inCart: number): number | undefined {
+  const { availability } = entry;
+  const limited = availability.kind === 'limited' ? availability.remaining : undefined;
+  const single = entry.variants.length === 1 ? entry.variants[0] : undefined;
+  const stock = single?.soldOut === true ? 0 : single?.remaining;
+  const counts = [limited, stock].filter((count) => count !== undefined);
+  return counts.length === 0 ? undefined : Math.max(0, Math.min(...counts) - inCart);
+}
+
+/**
  * A card's look. `inCart` is how many of this entry the cart already holds, so a limited entry counts them off
- * («Queden 8» with 3 in the cart says «Queden 5», and at 0 it reads as sold out).
+ * («Queden 8» with 3 in the cart says «Queden 5», and at 0 it reads as sold out). An entry with no whole pick left on
+ * sale (every variant out of stock, or a group short of options) reads as sold out too.
  */
 export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[], inCart = 0): EntryCard {
   const index = categories.findIndex((category) => category.id === entry.categoryId);
@@ -148,9 +163,13 @@ export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[],
   const base = category === undefined ? 'drink' : categoryTone(category, index);
   const tone: CardTone = entry.alcohol && base === 'drink' ? 'beer' : base;
   const { availability } = entry;
-  const left = availability.kind === 'limited' ? Math.max(0, availability.remaining - inCart) : undefined;
+  const left = leftOf(entry, inCart);
   const state: CardState =
-    availability.kind === 'unavailable' ? 'unavailable' : !isOnSale(availability) || left === 0 ? 'soldOut' : 'onSale';
+    availability.kind === 'unavailable'
+      ? 'unavailable'
+      : !isOnSale(availability) || left === 0 || !hasPickOnSale(entry)
+        ? 'soldOut'
+        : 'onSale';
   const price = fromPrice(entry);
   const priceLabel = price === undefined ? '' : formatEur(price);
   const tags: CardTag[] = [];

@@ -7,6 +7,7 @@ import { getRandomBytes } from 'expo-crypto';
 
 import { EventPatch, Problem, problemType, VenueMapInput } from '@comandes/contract';
 import {
+  adjustedCount,
   cents,
   createIdFactory,
   DEFAULT_TABLE_LINK_TEMPLATE,
@@ -16,6 +17,7 @@ import {
   newToken,
   normalizeTableId,
   vatRate,
+  withStockAvailability,
   type ApiClientId,
   type AreaId,
   type CashBoxId,
@@ -26,12 +28,13 @@ import {
   type ProblemCode,
   type ProductId,
   type StationId,
+  type StockItemId,
   type TableId,
   type VariantId,
   type WebhookEndpointId,
 } from '@comandes/domain';
 
-import { ApiError, type Category, type Event, type MenuEntry, type Order } from '@/api';
+import { ApiError, type Category, type Event, type MenuEntry, type Order, type StockItem } from '@/api';
 
 import type { Backend } from './backend.ts';
 import type {
@@ -111,7 +114,9 @@ function memberId(key: string): MemberId {
 interface Room {
   event: Event;
   stations: Station[];
+  /** Stored: options' `soldOut` is the manual mark; `view` adds what the stock items show. */
   entries: MenuEntry[];
+  stockItems: StockItem[];
   priceHistory: PriceChange[];
   map: VenueMap;
   assignments: { memberId: MemberId; tableIds: TableId[] }[];
@@ -605,6 +610,7 @@ function seedRoom(event: Event): Room {
       entries[entries.indexOf(cartro)] = { ...cartro, variants: [{ ...variant, priceCents: cents(1200) }] };
     }
   }
+  const stockItems = draft ? [] : seedStockItems(entries);
   const priceHistory: PriceChange[] = entries.flatMap((entry) => {
     const variant = entry.variants[0];
     if (variant === undefined) return [];
@@ -657,6 +663,7 @@ function seedRoom(event: Event): Room {
     event,
     stations: [barra, cuina],
     entries,
+    stockItems,
     priceHistory,
     map: seedMap(),
     assignments: [],
@@ -729,6 +736,87 @@ function box(
     refundsCents: cents(refunds),
     expectedCents: cents((float ?? 0) + payments - refunds),
   };
+}
+
+/**
+ * The shared stock from the mockups: the Coca-Cola cans sold as Refresc · Coca-Cola and in a Combinat, the last
+ * Nestea, and no Red Bull left. Links the entries to them in place.
+ */
+function seedStockItems(entries: MenuEntry[]): StockItem[] {
+  const item = (name: string, remaining: number, initial: number): StockItem => ({
+    id: newId('stockItem'),
+    name,
+    remaining,
+    initial,
+    version: initial - remaining + 1,
+    updatedAt: ago(5),
+  });
+  const cocaCola = item('Coca-Cola', 30, 48);
+  const nestea = item('Nestea', 4, 24);
+  const redBull = item('Red Bull', 0, 12);
+  const link = (stockItemId: StockItemId) => ({ stockLink: { stockItemId, quantity: 1 } });
+  for (const [index, entry] of entries.entries()) {
+    if (entry.name === 'Refresc') {
+      entries[index] = {
+        ...entry,
+        variants: entry.variants.map((variant) =>
+          variant.name === 'Coca-Cola'
+            ? { ...variant, ...link(cocaCola.id) }
+            : variant.name === 'Nestea'
+              ? { ...variant, ...link(nestea.id) }
+              : variant,
+        ),
+      };
+    }
+    if (entry.name === 'Combinat') {
+      entries[index] = {
+        ...entry,
+        optionGroups: entry.optionGroups.map((group) => ({
+          ...group,
+          options: group.options.map((option) =>
+            option.name === 'Coca-Cola'
+              ? { ...option, ...link(cocaCola.id) }
+              : option.name === 'Red Bull'
+                ? { ...option, ...link(redBull.id) }
+                : option,
+          ),
+        })),
+      };
+    }
+  }
+  return [cocaCola, nestea, redBull];
+}
+
+/** An entry as the API shows it: with what its stock items say (`withStockAvailability`). */
+function view(target: Room, entry: MenuEntry): MenuEntry {
+  return withStockAvailability(entry, (id) => target.stockItems.find((item) => item.id === id));
+}
+
+function stockItem(target: Room, id: string): StockItem {
+  return find(target.stockItems, id);
+}
+
+function byName(items: readonly StockItem[]): StockItem[] {
+  return [...items].sort((a, b) => a.name.localeCompare(b.name, 'ca'));
+}
+
+function checkStockName(target: Room, name: string, except?: StockItemId): void {
+  const taken = target.stockItems.some(
+    (item) => item.id !== except && item.name.localeCompare(name, 'ca', { sensitivity: 'base' }) === 0,
+  );
+  if (taken) fail('conflict', 409, 'Another stock item has that name');
+}
+
+type StoredLink = NonNullable<MenuEntry['variants'][number]['stockLink']>;
+
+/** A link after a patch's row: kept when the patch doesn't name it, gone with `null`. */
+function linkAfter(
+  current: StoredLink | undefined,
+  row: { readonly stockItemId: string | null; readonly quantity?: number | undefined } | undefined,
+): StoredLink | undefined {
+  if (row === undefined) return current;
+  if (row.stockItemId === null || !isId('stockItem', row.stockItemId)) return undefined;
+  return { stockItemId: row.stockItemId, quantity: row.quantity ?? 1 };
 }
 
 function entryFromProduct(
@@ -1285,7 +1373,10 @@ export const fakeBackend: Backend = {
   menu: {
     listEntries: async ({ params }) => {
       await wait(150);
-      return { items: [...room(params.eventId).entries].sort((a, b) => a.sortOrder - b.sortOrder) };
+      const target = room(params.eventId);
+      return {
+        items: [...target.entries].sort((a, b) => a.sortOrder - b.sortOrder).map((entry) => view(target, entry)),
+      };
     },
     createEntry: async ({ params, body }) => {
       await wait();
@@ -1295,14 +1386,23 @@ export const fakeBackend: Backend = {
       const stationId = isId('station', body.stationId) ? body.stationId : notFound();
       const entry = entryFromProduct(product, product.categoryId, stationId, target.entries.length);
       target.entries.push(entry);
-      return entry;
+      return view(target, entry);
     },
     updateEntry: async ({ params, body }) => {
       await wait();
       const target = room(params.eventId);
       const entry = menuEntry(target, params.entryId);
       const changes: PriceChange[] = [];
-      const variants = entry.variants.map((variant) => {
+      for (const row of [...(body.stockLinks?.variants ?? []), ...(body.stockLinks?.options ?? [])]) {
+        if (row.stockItemId !== null) stockItem(target, row.stockItemId);
+      }
+      const variants = entry.variants.map((stored) => {
+        const { stockLink, ...rest } = stored;
+        const link = linkAfter(
+          stockLink,
+          body.stockLinks?.variants?.find((row) => row.variantId === stored.id),
+        );
+        const variant = link === undefined ? rest : { ...rest, stockLink: link };
         const price = body.prices?.variants?.find((row) => row.variantId === variant.id);
         if (price === undefined || price.priceCents === variant.priceCents) return variant;
         changes.push({
@@ -1318,7 +1418,13 @@ export const fakeBackend: Backend = {
       });
       const optionGroups = entry.optionGroups.map((group) => ({
         ...group,
-        options: group.options.map((option) => {
+        options: group.options.map((stored) => {
+          const { stockLink, ...rest } = stored;
+          const link = linkAfter(
+            stockLink,
+            body.stockLinks?.options?.find((row) => row.optionId === stored.id),
+          );
+          const option = link === undefined ? rest : { ...rest, stockLink: link };
           const price = body.prices?.options?.find((row) => row.optionId === option.id);
           const soldOut =
             body.soldOutOptionIds === undefined ? option.soldOut : body.soldOutOptionIds.includes(option.id);
@@ -1366,7 +1472,7 @@ export const fakeBackend: Backend = {
         updatedAt: now(),
       };
       target.priceHistory.unshift(...changes);
-      return replace(target.entries, next);
+      return view(target, replace(target.entries, next));
     },
     deleteEntry: async ({ params }) => {
       await wait();
@@ -1376,6 +1482,59 @@ export const fakeBackend: Backend = {
     listPriceHistory: async ({ params }) => {
       await wait(150);
       return { items: room(params.eventId).priceHistory.filter((change) => change.menuEntryId === params.entryId) };
+    },
+  },
+
+  stock: {
+    list: async ({ params }) => {
+      await wait(120);
+      return { items: byName(room(params.eventId).stockItems) };
+    },
+    create: async ({ params, body }) => {
+      await wait();
+      const target = room(params.eventId);
+      checkStockName(target, body.name);
+      const item: StockItem = {
+        id: newId('stockItem'),
+        name: body.name,
+        ...(body.remaining === undefined ? {} : { remaining: body.remaining, initial: body.remaining }),
+        version: 1,
+        updatedAt: now(),
+      };
+      target.stockItems.push(item);
+      return item;
+    },
+    update: async ({ params, body }, call) => {
+      await wait();
+      const target = room(params.eventId);
+      const item = stockItem(target, params.stockItemId);
+      const name = body.name ?? item.name;
+      const remaining = body.remaining === undefined ? item.remaining : (body.remaining ?? undefined);
+      if (name === item.name && remaining === item.remaining) return item;
+      const version = typeof call.ifMatch === 'number' ? call.ifMatch : call.ifMatch.version;
+      if (version !== item.version) {
+        fail('versionConflict', 412, 'Somebody changed it first', { currentVersion: item.version });
+      }
+      if (name !== item.name) checkStockName(target, name, item.id);
+      const { remaining: _remaining, ...rest } = item;
+      const next: StockItem = {
+        ...rest,
+        name,
+        ...(remaining === undefined ? {} : { remaining }),
+        ...(item.initial === undefined && remaining !== undefined ? { initial: remaining } : {}),
+        version: item.version + 1,
+        updatedAt: now(),
+      };
+      return replace(target.stockItems, next);
+    },
+    adjust: async ({ params, body }) => {
+      await wait();
+      const target = room(params.eventId);
+      const item = stockItem(target, params.stockItemId);
+      if (item.remaining === undefined) fail('conflict', 409, 'Not counted: set its count first');
+      const remaining = adjustedCount(item.remaining, body.delta);
+      if (remaining === item.remaining) return item;
+      return replace(target.stockItems, { ...item, remaining, version: item.version + 1, updatedAt: now() });
     },
   },
 

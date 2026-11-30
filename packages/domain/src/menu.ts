@@ -10,6 +10,8 @@ import type {
   VariantId,
 } from './ids.ts';
 import { type Cents, cents } from './money.ts';
+import type { StockLink } from './stock-items.ts';
+import type { Suggestion } from './suggestions.ts';
 import type { VatRate } from './vat.ts';
 
 /** An illustration file (SVG, PNG or WebP in R2), as a URL the apps can load. */
@@ -35,14 +37,27 @@ export interface MenuVariant {
   readonly name: string;
   readonly priceCents: Cents;
   readonly illustration?: Illustration;
+  /** Each one ordered takes stock from this item (`stock-items.ts`). */
+  readonly stockLink?: StockLink;
+  /** Shown only, worked out from its stock item (`withStockAvailability`): true when it ran out. */
+  readonly soldOut?: boolean;
+  /** Shown only: how many more can be ordered, once `LOW_STOCK_THRESHOLD` or fewer are left («Queden N»). */
+  readonly remaining?: number;
 }
 
 export interface MenuOption {
   readonly id: OptionId;
   readonly name: string;
   readonly priceDeltaCents: Cents;
+  /** Stored: sold out by hand. Shown: that, or its stock item ran out (`withStockAvailability`). */
   readonly soldOut: boolean;
+  /** Shown only, when sold out: `manual` (by hand, wins) or `stock` (its stock item ran out). */
+  readonly soldOutCause?: SoldOutCause;
   readonly illustration?: Illustration;
+  /** Each one ordered takes stock from this item (`stock-items.ts`). */
+  readonly stockLink?: StockLink;
+  /** Shown only: how many more can be ordered, once `LOW_STOCK_THRESHOLD` or fewer are left («Queden N»). */
+  readonly remaining?: number;
 }
 
 /** A choice offered with a product, with a minimum and maximum number of picks. No `max` means no limit. */
@@ -54,12 +69,17 @@ export interface MenuOptionGroup {
   readonly options: readonly MenuOption[];
 }
 
-/** A combination illustration: shown when its variant (if any) and all its options are among the picks. */
+/**
+ * A combination: its illustration shows when its variant (if any) and all its options are among the picks. One that
+ * makes a whole pick is also a default suggestion (see `suggestCombinations`), shown with its `name` if it has one.
+ */
 export interface MenuCombination {
   readonly id: CombinationId;
   readonly variantId?: VariantId;
   readonly optionIds: readonly OptionId[];
   readonly illustration: Illustration;
+  /** E.g. «Gintònic». */
+  readonly name?: string;
 }
 
 /** A product as offered on one event's menu, with its prices there. The shape the API's menu returns. */
@@ -79,6 +99,8 @@ export interface MenuEntry {
   readonly variants: readonly MenuVariant[];
   readonly optionGroups: readonly MenuOptionGroup[];
   readonly combinations: readonly MenuCombination[];
+  /** Up to 4 whole picks to offer in one tap, best first (`suggestCombinations`). Advisory. */
+  readonly suggestions?: readonly Suggestion<Illustration>[];
   readonly illustration?: Illustration;
 }
 

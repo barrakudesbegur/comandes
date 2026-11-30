@@ -21,6 +21,7 @@ import {
 } from '../resources/operations.ts';
 import { Order, RejectInput, RemoveLineInput, TakeInput, GiveAwayInput } from '../resources/order.ts';
 import { PaymentInput, PaymentResult, Refund, RefundInput } from '../resources/payment.ts';
+import { StockAdjustInput, StockItem, StockItemInput, StockItemPatch } from '../resources/stock.ts';
 import { AssignmentInput, Assignments, VenueMap, VenueMapInput } from '../resources/venue.ts';
 import {
   cashBoxParams,
@@ -29,6 +30,7 @@ import {
   lineParams,
   orderParams,
   stationParams,
+  stockItemParams,
   ticketParams,
   unmatchedParams,
 } from './params.ts';
@@ -40,6 +42,13 @@ const creating = z.object({ ...idempotencyHeaders, ...memberHeaders });
 const guarded = z.object({ 'if-match': IfMatch, ...memberHeaders });
 const optionallyGuarded = z.object({
   'if-match': IfMatch.exactOptional().meta({ description: 'Send it to refuse the change if the order changed since.' }),
+  ...memberHeaders,
+});
+const optionallyGuardedCreating = z.object({
+  'if-match': IfMatch.exactOptional().meta({
+    description: 'Send it to refuse the change if the item changed since (a sale included).',
+  }),
+  ...idempotencyHeaders,
   ...memberHeaders,
 });
 const IDEMPOTENCY = ['idempotencyKeyMissing', 'idempotencyKeyReused', 'idempotencyKeyInUse'] as const;
@@ -104,6 +113,71 @@ export const listPriceHistory = operation({
 })
   .input(z.object({ params: entryParams }))
   .output(z.object({ items: z.array(PriceChange) }));
+
+// Stock items ----------------------------------------------------------------------------------------------------------
+
+export const listStockItems = operation({
+  method: 'GET',
+  path: '/events/{eventId}/stock-items',
+  operationId: 'listStockItems',
+  summary: 'List the stock items',
+  description: 'Every stock item of the event, by name. The menu entries link to them from their variants and options.',
+  tag: 'Stock',
+  auth: ['member'],
+  access: 'everyday',
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(z.object({ items: z.array(StockItem) }));
+
+export const createStockItem = operation({
+  method: 'POST',
+  path: '/events/{eventId}/stock-items',
+  operationId: 'createStockItem',
+  summary: 'Add a stock item',
+  description: 'Link it to variants and options with `stockLinks` on `PATCH …/menu/entries/{entryId}`.',
+  tag: 'Stock',
+  auth: ['member'],
+  access: 'manager',
+  successStatus: 201,
+  problems: ['approvalRequired', 'conflict', ...IDEMPOTENCY],
+})
+  .input(z.object({ params: eventParams, headers: creating, body: StockItemInput }))
+  .output(StockItem);
+
+export const updateStockItem = operation({
+  method: 'PATCH',
+  path: '/events/{eventId}/stock-items/{stockItemId}',
+  operationId: 'updateStockItem',
+  summary: 'Set a stock item’s count or name',
+  description:
+    'Absolute values, such as the count after counting the cans. `If-Match` is the version it was counted against: ' +
+    'a sale meanwhile gets `versionConflict`, so look again and send the count again. Linked variants and options ' +
+    'sell out, or come back, at once.',
+  tag: 'Stock',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired', 'conflict', ...GUARD],
+})
+  .input(z.object({ params: stockItemParams, headers: guarded, body: StockItemPatch }))
+  .output(StockItem);
+
+export const adjustStockItem = operation({
+  method: 'POST',
+  path: '/events/{eventId}/stock-items/{stockItemId}/adjust',
+  operationId: 'adjustStockItem',
+  summary: 'Add to or take from a stock item',
+  description:
+    'Adds `delta` to the count (never below 0): a box arrived, a can broke. Sales don’t change what a ± means, so ' +
+    '`If-Match` is optional; each Idempotency-Key applies once. An item that isn’t counted gets `conflict`: set its ' +
+    'count first.',
+  tag: 'Stock',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired', 'conflict', ...GUARD, ...IDEMPOTENCY],
+})
+  .input(z.object({ params: stockItemParams, headers: optionallyGuardedCreating, body: StockAdjustInput }))
+  .output(StockItem);
 
 // Stations -------------------------------------------------------------------------------------------------------------
 

@@ -190,6 +190,7 @@ const CombinationRow = z.object({
   variant_id: VariantIdSchema.nullable().transform((value) => value ?? undefined),
   option_ids: json(z.array(OptionIdSchema)),
   illustration_key: z.string(),
+  name: nullableText,
 });
 
 const PurchasePriceRow = z
@@ -243,6 +244,7 @@ export interface ProductView {
     readonly variantId?: VariantId;
     readonly optionIds: OptionId[];
     readonly illustration: Illustration;
+    readonly name?: string;
   }[];
   readonly illustration?: Illustration;
   readonly purchasePriceCents?: number;
@@ -288,7 +290,7 @@ async function loadProducts(
       `SELECT * FROM option_groups WHERE product_id IN (${inList}) AND archived = 0 ORDER BY sort_order, id`,
       ids,
     ),
-    all(db, CombinationRow, `SELECT * FROM combinations WHERE product_id IN (${inList}) ORDER BY id`, ids),
+    all(db, CombinationRow, `SELECT * FROM combinations WHERE product_id IN (${inList}) ORDER BY sort_order, id`, ids),
     all(db, PurchasePriceRow, `SELECT * FROM purchase_prices WHERE product_id IN (${inList})`, ids),
   ]);
   const groupIds = groups.map((group) => group.id);
@@ -351,6 +353,7 @@ async function loadProducts(
               ...(combination.variant_id === undefined ? {} : { variantId: combination.variant_id }),
               optionIds: combination.option_ids,
               illustration,
+              ...(combination.name === undefined ? {} : { name: combination.name }),
             },
           ];
         }),
@@ -438,6 +441,7 @@ export interface ProductInput {
     readonly variantId?: VariantId;
     readonly optionIds: readonly OptionId[];
     readonly illustrationKey: string;
+    readonly name?: string;
   }[];
 }
 
@@ -556,11 +560,11 @@ export async function saveProduct(
       );
     }
   }
-  for (const combination of input.combinations) {
+  for (const [index, combination] of input.combinations.entries()) {
     statements.push(
       statement(
         db,
-        'INSERT INTO combinations (id, product_id, variant_id, option_ids, illustration_key, illustration_media_type) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO combinations (id, product_id, variant_id, option_ids, illustration_key, illustration_media_type, name, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         [
           combination.id ?? newId('combination'),
           id,
@@ -568,6 +572,8 @@ export async function saveProduct(
           JSON.stringify(combination.optionIds),
           combination.illustrationKey,
           'image/svg+xml',
+          orNull(combination.name),
+          index,
         ],
       ),
     );

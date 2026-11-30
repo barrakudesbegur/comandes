@@ -1,22 +1,24 @@
 import { z } from 'zod';
 
-import { Category, MenuEntry, VenueMap } from '@comandes/contract';
+import { Category, MenuEntry, StockItem, VenueMap } from '@comandes/contract';
 
 import { defineCommand, defineQuery } from '../framework.ts';
 import { docColumn } from '../sql.ts';
 import { StoredStation } from '../state.ts';
-import { eventView, menuView } from '../views.ts';
+import { entryView, eventView, menuView } from '../views.ts';
 
 /**
- * An event's template: its stations, the menu (categories and entries) and the venue map. Exported to copy an event
- * (`POST /events/{id}/copy-from`, which gives entries and stations new ids but keeps table ids, so printed QR codes
- * keep working) and imported by the copy and by the seed. Importing replaces what it names.
+ * An event's template: its stations, the menu (categories, entries and the stock items they're linked to) and the
+ * venue map. Exported to copy an event (`POST /events/{id}/copy-from`, which gives entries, stations and stock items
+ * new ids but keeps table ids, so printed QR codes keep working) and imported by the copy and by the seed. Importing
+ * replaces what it names; stock items come in before the entries that link to them.
  */
 
 export const Template = z.object({
   stations: z.array(StoredStation).exactOptional(),
   categories: z.array(Category).exactOptional(),
   entries: z.array(MenuEntry).exactOptional(),
+  stockItems: z.array(StockItem).exactOptional(),
   venueMap: VenueMap.exactOptional(),
 });
 export type Template = z.output<typeof Template>;
@@ -32,6 +34,7 @@ export const exportTemplate = defineQuery({
       stations: [...ctx.room.stations().values()],
       categories: [...ctx.room.categories().values()],
       entries: [...ctx.room.entries().values()],
+      stockItems: [...ctx.room.stockItems().values()],
       ...(venue === undefined ? {} : { venueMap: { ...venue.doc, version: venue.version } }),
     };
   },
@@ -50,13 +53,23 @@ export const importTemplate = defineCommand({
       });
     }
     for (const category of input.categories ?? []) ctx.room.putCategory(category);
+    for (const item of input.stockItems ?? []) {
+      const existed = ctx.room.stockItem(item.id) !== undefined;
+      ctx.room.putStockItem(item);
+      ctx.emit({
+        type: existed ? 'stock_item.updated' : 'stock_item.created',
+        members: { type: 'stock_item.updated', stockItem: item },
+        audit: { action: 'menu.edit', target: { kind: 'stockItem', id: item.id } },
+      });
+    }
     for (const entry of input.entries ?? []) {
       ctx.room.putEntry(entry);
+      const view = entryView(ctx.room, entry);
       ctx.emit({
         type: 'menu.entry_created',
-        members: { type: 'menu.entry_updated', entry },
-        ...(entry.customerVisible ? { public: { type: 'menu.entry_updated', entry } } : {}),
-        webhook: { type: 'menu.entry_updated', data: { entry } },
+        members: { type: 'menu.entry_updated', entry: view },
+        ...(entry.customerVisible ? { public: { type: 'menu.entry_updated', entry: view } } : {}),
+        webhook: { type: 'menu.entry_updated', data: { entry: view } },
         audit: { action: 'menu.edit', target: { kind: 'menuEntry', id: entry.id } },
       });
     }

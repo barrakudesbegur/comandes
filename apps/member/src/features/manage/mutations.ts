@@ -31,6 +31,7 @@ import {
   type Me,
   type Menu,
   type MenuEntry,
+  type StockItem,
 } from '@/api';
 
 import { backend } from './data/backend.ts';
@@ -190,7 +191,10 @@ export const updateMenuEntry = defineMutation({
     await client.cancelQueries({ queryKey: w9Keys.entries(input.eventId) });
     const snapshot = takeSnapshot(client, w9Keys.entries(input.eventId), keys.event.menu(input.eventId));
     const entry = client.getQueryData<MenuEntry[]>(w9Keys.entries(input.eventId))?.find((e) => e.id === input.entryId);
-    if (entry !== undefined) writeEntry(client, input.eventId, applyEntryPatch(entry, input.patch));
+    // With the stock items at hand, a new link shows what its item says at once («Esgotat», «Queden 3»).
+    const items = client.getQueryData<StockItem[]>(keys.event.stockItems(input.eventId));
+    const itemOf = items === undefined ? undefined : (id: StockItem['id']) => items.find((item) => item.id === id);
+    if (entry !== undefined) writeEntry(client, input.eventId, applyEntryPatch(entry, input.patch, itemOf));
     return snapshot;
   },
   onSuccess: (client, entry, input) => {

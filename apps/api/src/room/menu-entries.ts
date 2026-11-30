@@ -61,6 +61,7 @@ export function entryFromProduct(product: ProductView, options: EntryOptions): M
       ...(combination.variantId === undefined ? {} : { variantId: combination.variantId }),
       optionIds: [...combination.optionIds],
       illustration: combination.illustration,
+      ...(combination.name === undefined ? {} : { name: combination.name }),
     })),
     ...(product.illustration === undefined ? {} : { illustration: product.illustration }),
     updatedAt: options.now,

@@ -40,27 +40,38 @@ No secret, account id, NIF or person's name is written here.
 
 The API never makes an admin by itself: an `@barrakudesbegur.org` address becomes a member at its first sign-in, but not an admin, and only an admin can make another. So the first one is made once, in D1, by the loader below (`--make-first-admin`). Its one statement promotes the member who just signed in, only if they're an `@barrakudesbegur.org` member and nobody is an admin yet. After that, admins are made in the app (Administració › Membres).
 
-## Loading the data (the user, once)
+## Loading the data (the user)
 
-Not done on 30 Nov: Chrome's profile here has no `@barrakudesbegur.org` Google account, and signing in needs one. Everything else is ready. From the repo root, on the laptop where wrangler is logged in:
+The first load ran on 30 Nov with the mockups' menu (`.secrets/quina-production.json` is from it). The organizers' real menu (below) goes in by running it again. It needs an admin's sign-in, so the user runs it. From the repo root, on the laptop where wrangler is logged in:
 
 ```sh
-node apps/api/scripts/production-data.ts --make-first-admin
+npm run deploy:production   # first: the combination names need migration 0006 and the API that reads them
+node apps/api/scripts/production-data.ts
 ```
+
+Add `--make-first-admin` only if nobody is an admin yet.
 
 1. Port 8081 must be free (stop Expo's dev server first): the script listens on `http://localhost:8081/auth`, a redirect the Access app allows.
 2. It prints a link. Open it in the browser where your `@barrakudesbegur.org` Google account is signed in, and pick «Google · Compte personal Barrakudes». The page then says «Fet. Ja pots tancar la pestanya.»
 3. It loads, through the admin API with your session (ended at the end):
    - **the organization** from `.secrets/organization-production.json` (gitignored, mode 600, already there): the legal name the user gave, the NIF, and the address and contact email from barrakudesbegur.org's own page. The NIF is in that file only, never in git;
    - **the illustrations and icons** from `design/`;
-   - **the catalog:** `src/seed/quina.ts`'s six categories (tones and icons) and nineteen products (variants, options, the gin-tònica combination), at the mockups' prices;
+   - **the catalog:** `src/seed/quina.ts`'s six categories (tones and icons) and the organizers' fourteen products of 30 Nov: Aigua, Refresc (seven variants), Clara, Birra (Estrella, Daura), Combinat («Alcohol» and «Amb què?», Red Bull +1 €, six named combinations), Xarrup («Què?»: the same spirits as Combinat), Vi blanc, Patates xips (Ruedas, Caseras), Barreja de fruits secs, Crispetes, Palitos, fuet i formatge, Bikini (four variants), and the two cards. The mockups' extras (Free Damm, Tall de pizza, Cafè, Aigua amb gas, Cava, Entrepà de fuet, Gelat) are archived;
    - **two draft events:** «Assaig» (`assaig-2026`, 22 Dec) and «Quina Musical» (`quina-2026`, 27 Dec), both starting at 20:00 Begur time as a placeholder, each with the stations «Barra» (prepares) and «Cartrons» (doesn't), the fourteen menu entries (the two cards at «Cartrons»), and quina's table link `https://quina.barrakudesbegur.org/26/t/{tableId}`. No venue address and no venue map;
    - **quina's API client** (`cpk_`, a `csk_` scoped to «Cartró normal» and «Cartró especial», the `cpr_` proof key) and its **webhook endpoint** `https://quina.barrakudesbegur.org/hooks/comandes` with the seven event types. They go to `.secrets/quina-production.json` (mode 600), in the same shape as `quina-staging.json`, and never to the screen.
-4. It can run again: what exists (by name, slug or URL) is kept, edits included, and only what's missing is added. A rerun keeps the file's keys; `--rotate-quina-secrets` makes a new proof key and signing secret.
+4. It can run again, after any change to `src/seed/quina.ts`, and brings the catalog and both menus in line with it:
+   - Products, variants, option groups and options are found by name (or a `formerNames` one, so «Cervesa» becomes «Birra») and keep their ids. What differs is updated, what's missing is added, and the retired products are archived and taken off the menus.
+   - A menu entry whose prices or place differ is patched, and its price history records it. One whose product changed shape is taken off and added again: a new entry id, the same availability, and orders keep their snapshots.
+   - The two card entries are quina's: they're only moved to «Cartrons», never repriced.
+   - Events, stations, quina's client and its endpoint are kept (by slug, name or URL), and so are the file's keys. `--rotate-quina-secrets` makes a new proof key and signing secret.
+   - A rerun also undoes price changes made in the app to anything but the cards.
+   - It prints what it changed, for example `14 products (2 added, 7 updated, 7 archived)` and `14 menu entries (2 added, 2 updated, 7 made again, 2 removed)`.
 
-Tested on 30 Nov against a local Worker (`--origin http://localhost:<port> --dev-login <email>`, local only), twice: everything loaded, and the second run changed nothing and made no new secret.
+Tested on 30 Nov against local Workers (`--origin http://localhost:<port> --dev-login <email>`, local only, writing `.secrets/quina-local-production-data.json`):
+- a fresh state loaded by the previous version of the script, with a card repriced and Crispetes sold out, as quina and a manager would;
+- then this version, twice. The first run reshaped everything: the card kept quina's price and moved to «Cartrons», and Crispetes stayed sold out. The second run changed nothing.
 
-Then hand `.secrets/quina-production.json` to the quina session, as for staging.
+Then hand `.secrets/quina-production.json` to the quina session, as for staging. Its event ids and card entry ids don't change.
 
 ## What the user still has to do
 
@@ -72,7 +83,7 @@ Then hand `.secrets/quina-production.json` to the quina session, as for staging.
 3. **The Zero Trust token** on `comandes-access-sync` (secrets.md › `ZERO_TRUST_API_TOKEN`). Until then, external members can't sign in; `@barrakudesbegur.org` members can.
 4. **The venue address** of both events (Administració › Esdeveniments › «Adreça del recinte»), with a street, a postal code and the town: Stripe's Terminal Location, which Tap to Pay needs, is made from it. quina-musical's notes give 2025's venue (a tent on Plaça Esteva i Cruañas, Begur) but nothing confirmed for 2026.
 5. **The venue map** in the map builder, for «Quina Musical» (then «Assaig» can copy it), and the table QRs printed from it.
-6. **Real prices, VAT and stock**, and the start times (20:00 is a placeholder). The cards' prices come from quina's cloud.
+6. **VAT and stock**, and the start times (20:00 is a placeholder). The prices are the organizers' of 30 Nov; the cards' come from quina's cloud.
 7. **Members:** invite them, and make each event's managers.
 8. **Optional:** `EXPO_ACCESS_TOKEN`, once Enhanced Security is on in the Expo project.
 

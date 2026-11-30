@@ -46,6 +46,9 @@ function manifest(): string {
         { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
         { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
         { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        // The comanda mark, white on clear (design/app-icon/build.py): for places that draw a silhouette only.
+        { src: '/monochrome-192.png', sizes: '192x192', type: 'image/png', purpose: 'monochrome' },
+        { src: '/monochrome-512.png', sizes: '512x512', type: 'image/png', purpose: 'monochrome' },
       ],
     },
     null,

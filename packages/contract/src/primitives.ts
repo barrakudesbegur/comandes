@@ -71,6 +71,7 @@ const ID_DESCRIPTIONS: Readonly<Record<IdKind, string>> = {
   purchasePrice: 'A purchase-price history entry',
   pushSubscription: 'A Web Push subscription',
   request: 'A request, for support and the audit log',
+  stockItem: 'A stock item: one physical thing counted for the event, such as the Nestea cans',
 };
 
 function pascal(kind: string): string {
@@ -104,6 +105,7 @@ export const OptionGroupId = idSchema('optionGroup');
 export const CategoryId = idSchema('category');
 export const CombinationId = idSchema('combination');
 export const MenuEntryId = idSchema('menuEntry');
+export const StockItemId = idSchema('stockItem');
 export const StationId = idSchema('station');
 export const CashBoxId = idSchema('cashBox');
 export const DeviceId = idSchema('device');

@@ -99,7 +99,9 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: '/icon-192.png',
-      badge: '/icon-192.png',
+      // Android's status bar draws only the badge's alpha: a colour icon would be a white square. The comanda mark,
+      // white on clear, 96 px (design/app-icon/build.py).
+      badge: '/badge-96.png',
       data: { url: payload.url },
       ...(payload.tag === undefined ? {} : { tag: payload.tag }),
     }),

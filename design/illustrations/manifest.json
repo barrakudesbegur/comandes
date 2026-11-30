@@ -3,9 +3,30 @@
     "file": "combination-combinat-gin-tonica.svg",
     "asset": "/_blob/d65921a46f8dfffa96c5b4bb7775a733"
   },
+  "combination-combinat-jager-red-bull": {
+    "file": "combination-combinat-jager-red-bull.svg"
+  },
+  "combination-combinat-rom-coca-cola": {
+    "file": "combination-combinat-rom-coca-cola.svg"
+  },
+  "combination-combinat-vodka-fanta-llimona": {
+    "file": "combination-combinat-vodka-fanta-llimona.svg"
+  },
+  "combination-combinat-vodka-red-bull": {
+    "file": "combination-combinat-vodka-red-bull.svg"
+  },
+  "combination-combinat-whisky-coca-cola": {
+    "file": "combination-combinat-whisky-coca-cola.svg"
+  },
   "option-combinat-coca-cola": {
     "file": "option-combinat-coca-cola.svg",
     "asset": "/_blob/67255dc112d22348c199fd393c99d653"
+  },
+  "option-combinat-ginebra": {
+    "file": "option-combinat-ginebra.svg"
+  },
+  "option-combinat-jager": {
+    "file": "option-combinat-jager.svg"
   },
   "option-combinat-llimona": {
     "file": "option-combinat-llimona.svg",
@@ -15,9 +36,33 @@
     "file": "option-combinat-red-bull.svg",
     "asset": "/_blob/e06edea7b64a0f5d1e3b15fa2c04124f"
   },
+  "option-combinat-rom": {
+    "file": "option-combinat-rom.svg"
+  },
   "option-combinat-tonica": {
     "file": "option-combinat-tonica.svg",
     "asset": "/_blob/1537769b329cd7678a554c2e2f1e0b2c"
+  },
+  "option-combinat-vodka": {
+    "file": "option-combinat-vodka.svg"
+  },
+  "option-combinat-whisky": {
+    "file": "option-combinat-whisky.svg"
+  },
+  "option-xarrup-ginebra": {
+    "file": "option-xarrup-ginebra.svg"
+  },
+  "option-xarrup-jager": {
+    "file": "option-xarrup-jager.svg"
+  },
+  "option-xarrup-rom": {
+    "file": "option-xarrup-rom.svg"
+  },
+  "option-xarrup-vodka": {
+    "file": "option-xarrup-vodka.svg"
+  },
+  "option-xarrup-whisky": {
+    "file": "option-xarrup-whisky.svg"
   },
   "placeholder": {
     "file": "placeholder.svg",
@@ -26,6 +71,9 @@
   "product-aigua": {
     "file": "product-aigua.svg",
     "asset": "/_blob/225d542cfb84472ce696253f33963c3b"
+  },
+  "product-bikini": {
+    "file": "product-bikini.svg"
   },
   "product-cartro-especial": {
     "file": "product-cartro-especial.svg",
@@ -59,6 +107,9 @@
     "file": "product-fruits-secs.svg",
     "asset": "/_blob/dd1910f4be0a6e9ff0dbc70b37d3d8d8"
   },
+  "product-palitos-fuet-formatge": {
+    "file": "product-palitos-fuet-formatge.svg"
+  },
   "product-patates-xips": {
     "file": "product-patates-xips.svg",
     "asset": "/_blob/064e61e5854f3612e2533fb48be12430"
@@ -78,6 +129,24 @@
   "product-xarrup": {
     "file": "product-xarrup.svg",
     "asset": "/_blob/560cba3ded939f81b3c300b1fbee5c68"
+  },
+  "variant-bikini-formatge": {
+    "file": "variant-bikini-formatge.svg"
+  },
+  "variant-bikini-nutella": {
+    "file": "variant-bikini-nutella.svg"
+  },
+  "variant-bikini-pernil": {
+    "file": "variant-bikini-pernil.svg"
+  },
+  "variant-birra-daura": {
+    "file": "variant-birra-daura.svg"
+  },
+  "variant-birra-estrella": {
+    "file": "variant-birra-estrella.svg"
+  },
+  "variant-patates-xips-ruedas": {
+    "file": "variant-patates-xips-ruedas.svg"
   },
   "variant-pizza-formatges": {
     "file": "variant-pizza-formatges.svg",
@@ -110,5 +179,8 @@
   "variant-refresc-nestea": {
     "file": "variant-refresc-nestea.svg",
     "asset": "/_blob/1a8851820b0397aac91f7b5a5d68f3ae"
+  },
+  "variant-refresc-red-bull": {
+    "file": "variant-refresc-red-bull.svg"
   }
 }

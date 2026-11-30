@@ -6,6 +6,7 @@ import type * as C from '@comandes/contract';
 export type PublicEvent = z.output<typeof C.PublicEvent>;
 export type Menu = z.output<typeof C.Menu>;
 export type MenuEntry = z.output<typeof C.MenuEntry>;
+export type MenuSuggestion = z.output<typeof C.MenuSuggestion>;
 export type Category = z.output<typeof C.Category>;
 export type Illustration = z.output<typeof C.Illustration>;
 export type Tables = z.output<typeof C.Tables>;

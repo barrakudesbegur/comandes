@@ -37,6 +37,7 @@ import {
   issuePayLink,
   noteCardPaid,
   placeOrder,
+  saleProblemMessage,
   startCardPayment,
   takePayment,
   type ChargeTarget,
@@ -287,7 +288,11 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         return;
       }
       const message =
-        error instanceof TapError ? error.info.message : isApiError(error) ? errorMessage(error) : t.errors.generic;
+        error instanceof TapError
+          ? error.info.message
+          : isApiError(error)
+            ? (saleProblemMessage(error, pricing.menu) ?? errorMessage(error))
+            : t.errors.generic;
       dispatch({ type: 'tap', phase: 'failed', message });
     }
   };

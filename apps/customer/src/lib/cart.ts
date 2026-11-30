@@ -11,6 +11,7 @@ import {
   type MenuEntryLineSnapshot,
   type OptionId,
   priceMenuEntryLine,
+  showsVariants,
   sumCents,
   type VariantId,
   type VatRate,
@@ -19,6 +20,7 @@ import {
 } from '@comandes/domain';
 
 import type { MenuEntry, OrderCreateInput } from './api/index.ts';
+import { type StockPick, stockRoom } from './availability.ts';
 
 /**
  * The cart: plain data and pure functions, so the rules are tested without a DOM. `cart.svelte.ts` keeps it in a rune
@@ -76,9 +78,37 @@ export function roomFor(entry: Pick<MenuEntry, 'id' | 'availability'>, cart: Car
 
 export type CartChange = { readonly ok: true; readonly cart: Cart } | { readonly ok: false; readonly room: number };
 
-/** Adds a pick. Fails when a limited entry has too few left, saying how many more fit. */
-export function addToCart(cart: Cart, entry: MenuEntry, pick: CartPick, quantity: number): CartChange {
-  const room = roomFor(entry, cart);
+type EntryLookup = (menuEntryId: MenuEntryId) => MenuEntry | undefined;
+
+/** Without the menu at hand, the entry itself is all a cart line can be looked up in. */
+const only =
+  (entry: MenuEntry): EntryLookup =>
+  (menuEntryId) =>
+    menuEntryId === entry.id ? entry : undefined;
+
+/**
+ * How many more of a pick fit: the entry's own room (`roomFor`), and its variant's and options' stock items' (a
+ * shared Nestea can), each less what the cart already takes.
+ */
+export function roomForPick(
+  entry: MenuEntry,
+  pick: StockPick,
+  cart: Cart,
+  entryOf: EntryLookup = only(entry),
+  exceptKey?: string,
+): number {
+  return Math.min(roomFor(entry, cart, exceptKey), stockRoom(entry, pick, cart, entryOf, exceptKey));
+}
+
+/** Adds a pick. Fails when too few are left (a limited entry, a stock item), saying how many more fit. */
+export function addToCart(
+  cart: Cart,
+  entry: MenuEntry,
+  pick: CartPick,
+  quantity: number,
+  entryOf: EntryLookup = only(entry),
+): CartChange {
+  const room = roomForPick(entry, pick, cart, entryOf);
   if (quantity > room) return { ok: false, room };
   const clean = normalizedPick(pick);
   const key = cartLineKey(clean);
@@ -90,13 +120,19 @@ export function addToCart(cart: Cart, entry: MenuEntry, pick: CartPick, quantity
   return { ok: true, cart: [...cart, { ...clean, key, quantity: Math.min(MAX_LINE_QUANTITY, quantity) }] };
 }
 
-/** Changes a line's quantity by `delta`; at 0 the line goes. Adding past a limited entry's stock fails. */
-export function changeQuantity(cart: Cart, key: string, delta: number, entry: MenuEntry | undefined): CartChange {
+/** Changes a line's quantity by `delta`; at 0 the line goes. Adding past what's left (entry or stock item) fails. */
+export function changeQuantity(
+  cart: Cart,
+  key: string,
+  delta: number,
+  entry: MenuEntry | undefined,
+  entryOf?: EntryLookup,
+): CartChange {
   const line = cart.find((candidate) => candidate.key === key);
   if (line === undefined) return { ok: true, cart };
   const next = Math.min(MAX_LINE_QUANTITY, line.quantity + delta);
   if (delta > 0 && entry !== undefined) {
-    const room = roomFor(entry, cart, key);
+    const room = roomForPick(entry, line, cart, entryOf, key);
     if (next > room) return { ok: false, room: Math.max(0, room - line.quantity) };
   }
   if (next <= 0) return { ok: true, cart: cart.filter((candidate) => candidate.key !== key) };
@@ -170,6 +206,25 @@ export function unitPrice(entry: MenuEntry, variantId: VariantId | undefined, op
     group.options.filter((option) => picked.has(option.id)).map((option) => option.priceDeltaCents),
   );
   return cents((variant?.priceCents ?? 0) + deltas.reduce((total, delta) => total + delta, 0));
+}
+
+/**
+ * A line's pick as the menu names it now (`pickDetail` shows it): for a line that can't be priced any more, such as a
+ * Combinat whose Nestea sold out, so it still says which one it is.
+ */
+export function linePick(
+  entry: MenuEntry,
+  line: CartLine,
+): { readonly variantName?: string; readonly options: readonly { readonly name: string }[]; readonly note?: string } {
+  const variant = showsVariants(entry)
+    ? entry.variants.find((candidate) => candidate.id === line.variantId)
+    : undefined;
+  const picked = new Set<string>(line.optionIds);
+  return {
+    ...(variant === undefined ? {} : { variantName: variant.name }),
+    options: entry.optionGroups.flatMap((group) => group.options.filter((option) => picked.has(option.id))),
+    ...(line.note === undefined ? {} : { note: line.note }),
+  };
 }
 
 /** The order's lines, as `POST /orders` takes them. */

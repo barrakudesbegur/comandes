@@ -1,5 +1,15 @@
 import type { EventStatus, OrderStatus } from './enums.ts';
-import type { LineId, MenuEntryId, OptionGroupId, OptionId, OrderId, PaymentId, TableId } from './ids.ts';
+import type {
+  LineId,
+  MenuEntryId,
+  OptionGroupId,
+  OptionId,
+  OrderId,
+  PaymentId,
+  StockItemId,
+  TableId,
+  VariantId,
+} from './ids.ts';
 import type { Cents } from './money.ts';
 
 /**
@@ -81,10 +91,21 @@ export type DomainProblem =
   | {
       readonly code: 'soldOut';
       readonly menuEntryId: MenuEntryId;
+      /** When the variant's stock item ran out, not the entry's own count. */
+      readonly variantId?: VariantId;
+      readonly stockItemId?: StockItemId;
       readonly remaining: number;
       readonly requested: number;
     }
-  | { readonly code: 'optionSoldOut'; readonly menuEntryId: MenuEntryId; readonly optionId: OptionId }
+  | {
+      readonly code: 'optionSoldOut';
+      readonly menuEntryId: MenuEntryId;
+      readonly optionId: OptionId;
+      /** When the option's stock item ran out (not sold out by hand): how many more can be ordered, of how many. */
+      readonly stockItemId?: StockItemId;
+      readonly remaining?: number;
+      readonly requested?: number;
+    }
   | { readonly code: 'unavailable'; readonly menuEntryId: MenuEntryId; readonly reason?: string }
   | { readonly code: 'priceChanged'; readonly totalCents: Cents; readonly expectedTotalCents: Cents }
   | {

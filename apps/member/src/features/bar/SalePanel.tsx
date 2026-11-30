@@ -219,6 +219,7 @@ export function SalePanel({
       </View>
 
       <ProductSheet
+        eventId={eventId}
         entry={picking}
         open={picking !== undefined}
         onClose={() => {

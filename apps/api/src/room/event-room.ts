@@ -417,6 +417,7 @@ export class EventRoom extends DurableObject<Env> {
           event: eventView(this.#state, this.#config),
           menu: menuView(this.#state, 'member'),
           orders: orderViews.openOrders(this.#state),
+          stockItems: [...this.#state.stockItems().values()].sort((a, b) => a.name.localeCompare(b.name, 'ca')),
         }),
       );
       lastSent = Math.max(lastSeq, 1);

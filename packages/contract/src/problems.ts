@@ -19,7 +19,9 @@ import {
   OrderId,
   PaymentId,
   RequestId,
+  StockItemId,
   TableId,
+  VariantId,
 } from './primitives.ts';
 import { component } from './registry.ts';
 
@@ -116,6 +118,8 @@ export const PROBLEMS = {
     title: 'Sold out',
     extra: {
       menuEntryId: MenuEntryId,
+      variantId: opt(VariantId.meta({ description: 'Sent when the variant’s stock item ran out.' })),
+      stockItemId: opt(StockItemId),
       remaining: z.int().min(0).meta({ description: 'How many are left.' }),
       requested: z.int().min(1),
     },
@@ -123,7 +127,13 @@ export const PROBLEMS = {
   optionSoldOut: {
     status: 409,
     title: 'An option is sold out',
-    extra: { menuEntryId: MenuEntryId, optionId: OptionId },
+    extra: {
+      menuEntryId: MenuEntryId,
+      optionId: OptionId,
+      stockItemId: opt(StockItemId.meta({ description: 'Sent when the option’s stock item ran out.' })),
+      remaining: opt(z.int().min(0).meta({ description: 'How many more with this option are left.' })),
+      requested: opt(z.int().min(1)),
+    },
   },
   unavailable: {
     status: 409,

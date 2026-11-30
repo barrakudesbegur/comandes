@@ -8,4 +8,5 @@ import './selling/mutations.ts';
 import './orders/mutations.ts';
 import './bar/mutations.ts';
 import './manage/mutations.ts';
+import './manage/stock/mutations.ts';
 import './admin/mutations.ts';

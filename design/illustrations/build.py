@@ -259,6 +259,48 @@ def star(cx, cy, R_, r, rot=-90.0, bulge=2.0):
     return p
 
 
+def rpoly(pts, r=14.0, bow=2.0):
+    """A polygon with rounded corners and slightly bowed sides (never ruler-straight)."""
+    n = len(pts)
+
+    def unit(a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(dx, dy)
+        return dx / L, dy / L
+
+    ends = []
+    for i in range(n):
+        p, prev, nxt = pts[i], pts[i - 1], pts[(i + 1) % n]
+        u0, u1 = unit(p, prev), unit(p, nxt)
+        ends.append(((p[0] + u0[0] * r, p[1] + u0[1] * r), (p[0] + u1[0] * r, p[1] + u1[1] * r)))
+    path = [("M", [ends[0][1]])]
+    for i in range(n):
+        a = ends[i][1]
+        b = ends[(i + 1) % n][0]
+        side = wline(a, b, bow=bow)[1]
+        path.append(side)
+        corner = pts[(i + 1) % n]
+        c = ends[(i + 1) % n][1]
+        path.append(("C", [(b[0] + (corner[0] - b[0]) * 0.66, b[1] + (corner[1] - b[1]) * 0.66),
+                           (c[0] + (corner[0] - c[0]) * 0.66, c[1] + (corner[1] - c[1]) * 0.66), c]))
+    path.append(("Z", []))
+    return path
+
+
+def capsule(cx, cy, length, width, rot):
+    """A long rounded stick (a breadstick), centred, along the x axis before rotating."""
+    h, w = length / 2, width / 2
+    p = [("M", [(-h + w, -w)]),
+         ("C", [(-h / 3, -w * 1.08), (h / 3, -w * 0.92), (h - w, -w)]),
+         ("C", [(h - w * 0.2, -w), (h + w * 0.05, -w * 0.5), (h, 0)]),
+         ("C", [(h + w * 0.05, w * 0.5), (h - w * 0.2, w), (h - w, w)]),
+         ("C", [(h / 3, w * 1.06), (-h / 3, w * 0.94), (-h + w, w)]),
+         ("C", [(-h + w * 0.2, w), (-h - w * 0.05, w * 0.5), (-h, 0)]),
+         ("C", [(-h - w * 0.05, -w * 0.5), (-h + w * 0.2, -w), (-h + w, -w)]),
+         ("Z", [])]
+    return tp(p, chain(R(rot), T(cx, cy)))
+
+
 CUBE = ("M-10 -16 C-2 -17 6 -17 11 -15 C16 -14 17 -10 16 -4 C16 3 17 9 15 13 "
         "C13 17 6 17 -1 16 C-7 16 -12 17 -15 13 C-17 9 -16 2 -16 -4 C-17 -11 -15 -15 -10 -16 Z")
 
@@ -340,27 +382,216 @@ def banded_can(color, band_color):
     return draw
 
 
+# ---------------------------------------------------------------- lettering
+# A small single-stroke hand: each glyph is a list of strokes (polylines) on a 10-high grid, baseline at y 0, cap
+# height -10, x-height -6, descenders to +3. Wordmarks are a few strokes in our own hand, not the brands' artwork.
+GLYPHS = {
+    "a": (5.2, [[(4.5, -3.5), (3.6, -5.6), (2, -6), (0.4, -4.6), (0.2, -2), (1.4, -0.2), (3, 0), (4.4, -1.6)],
+                [(4.6, -6), (4.6, 0)]]),
+    "c": (5, [[(4.6, -5), (3.4, -6), (1.6, -5.8), (0.2, -4), (0.2, -2), (1.4, -0.2), (3.2, 0), (4.6, -1)]]),
+    "d": (5.2, [[(4.5, -3.5), (3.6, -5.6), (2, -6), (0.4, -4.6), (0.2, -2), (1.4, -0.2), (3, 0), (4.4, -1.6)],
+                [(4.6, -10), (4.6, 0)]]),
+    "e": (5, [[(0.4, -3), (4.8, -3), (4.6, -4.8), (3, -6), (1.2, -5.4), (0.2, -3.4), (0.6, -1), (2.4, 0),
+               (4.4, -0.8)]]),
+    "g": (5.2, [[(4.5, -3.5), (3.6, -5.6), (2, -6), (0.4, -4.6), (0.2, -2), (1.4, -0.2), (3, 0), (4.4, -1.6)],
+                [(4.6, -6), (4.6, 1.5), (3.6, 3), (1.4, 3), (0.4, 2)]]),
+    "h": (5, [[(0.6, -10), (0.6, 0)], [(0.6, -4), (1.8, -5.8), (3.6, -6), (4.6, -4.6), (4.6, 0)]]),
+    "i": (1.2, [[(0.6, -6), (0.6, 0)], [(0.6, -8.5), (0.6, -8.4)]]),
+    "l": (1.8, [[(0.6, -10), (0.6, -1), (1.4, 0)]]),
+    "n": (5, [[(0.4, -6), (0.4, 0)], [(0.4, -4), (1.6, -5.8), (3.4, -6), (4.6, -4.6), (4.6, 0)]]),
+    "o": (5, [[(5, -3), (4.3, -5.3), (2.5, -6), (0.7, -5.3), (0, -3), (0.7, -0.7), (2.5, 0), (4.3, -0.7),
+               (5, -3)]]),
+    "p": (5.2, [[(0.6, -6), (0.6, 3)], [(0.6, -4.4), (2.2, -6), (4, -5.6), (5, -3.4), (4.6, -1), (2.8, 0),
+                                       (0.6, -1)]]),
+    "q": (5.2, [[(4.5, -3.5), (3.6, -5.6), (2, -6), (0.4, -4.6), (0.2, -2), (1.4, -0.2), (3, 0), (4.4, -1.6)],
+                [(4.6, -6), (4.6, 3)]]),
+    "r": (3.8, [[(0.4, -6), (0.4, 0)], [(0.4, -3.6), (1.6, -5.6), (3.6, -6)]]),
+    "s": (4.6, [[(4.2, -5.2), (2.6, -6), (0.8, -5.4), (0.8, -3.8), (2.4, -3.1), (4, -2.4), (4.2, -0.8), (2.4, 0),
+                 (0.4, -0.8)]]),
+    "t": (3.6, [[(1.6, -9), (1.6, -1), (2.4, 0), (3.6, -0.4)], [(0, -6), (3.4, -6)]]),
+    "u": (5, [[(0.4, -6), (0.4, -1.6), (1.6, 0), (3.4, 0), (4.6, -1.4)], [(4.6, -6), (4.6, 0)]]),
+    "w": (6.4, [[(0, -6), (1.6, 0), (3.2, -5), (4.8, 0), (6.4, -6)]]),
+    "ä": (5.2, [[(4.5, -3.5), (3.6, -5.6), (2, -6), (0.4, -4.6), (0.2, -2), (1.4, -0.2), (3, 0), (4.4, -1.6)],
+                [(4.6, -6), (4.6, 0)], [(1.4, -8.3), (1.4, -8.2)], [(3.6, -8.3), (3.6, -8.2)]]),
+    "-": (3.3, [[(0.3, -3.5), (3, -3.5)]]),
+    " ": (2.4, []),
+    "A": (6.8, [[(0, 0), (3.4, -10), (6.8, 0)], [(1.3, -3.6), (5.5, -3.6)]]),
+    "B": (6, [[(0.6, 0), (0.6, -10), (3.6, -10), (5, -8.8), (5, -6.4), (3.6, -5.3), (0.6, -5.3)],
+              [(3.6, -5.3), (5.4, -4), (5.4, -1.2), (3.8, 0), (0.6, 0)]]),
+    "C": (7.4, [[(7, -8.4), (5.4, -10), (3, -10), (0.8, -8), (0, -5), (0.8, -2), (3, 0), (5.4, 0), (7, -1.6)]]),
+    "D": (6.8, [[(0.6, 0), (0.6, -10), (3.4, -10), (5.8, -8), (6.4, -5), (5.8, -2), (3.4, 0), (0.6, 0)]]),
+    "E": (5.8, [[(5.4, -10), (0.6, -10), (0.6, 0), (5.4, 0)], [(0.6, -5.2), (4.6, -5.2)]]),
+    "F": (5.8, [[(0.6, 0), (0.6, -10), (5.6, -10)], [(0.6, -5.2), (4.6, -5.2)]]),
+    "J": (5, [[(4.6, -10), (4.6, -2), (3.4, 0), (1.4, 0), (0.2, -1.6)]]),
+    "N": (7, [[(0.6, 0), (0.6, -10), (6.4, 0), (6.4, -10)]]),
+    "R": (6, [[(0.6, 0), (0.6, -10), (3.8, -10), (5.4, -8.8), (5.4, -6.4), (3.8, -5.2), (0.6, -5.2)],
+              [(3, -5.2), (5.8, 0)]]),
+    "S": (6.4, [[(6, -8.6), (4.4, -10), (1.8, -10), (0.6, -8.4), (0.8, -6.2), (3.2, -5.2), (5.6, -4), (6, -1.6),
+                 (4.4, 0), (1.6, 0), (0, -1.4)]]),
+}
+
+
+def word(pic, text, cx, base, size, color, sw=4.0, slant=0.0, rot=0.0, m=None, gap=1.3):
+    """Writes `text` centred on cx, sitting on `base`, `size` units tall (cap height), in strokes of `color`."""
+    k = size / 10
+    width = sum(GLYPHS[ch][0] for ch in text) + gap * (len(text) - 1)
+    x = -width / 2
+    place = chain((1, 0, -slant, 1, 0, 0), S(k), R(rot), T(cx, base))
+    if m is not None:
+        place = chain(place, m)
+    for ch in text:
+        w, strokes = GLYPHS[ch]
+        for stroke in strokes:
+            pts = [ap(place, (x + px, py)) for px, py in stroke]
+            path = [("M", [pts[0]])] + [("L", [q]) for q in pts[1:]]
+            pic.path(path, sw=sw, color=color)
+        x += w + gap
+
+
+# ---------------------------------------------------------------- brand cans
+RB_BLUE = "#2b3f9e"; RB_SILVER = "#cfd3dc"; AQ_BLUE = "#2f7fe0"; NESTEA = "#c26a1e"; TONIC = "#ffd21f"
+LEAF_GREEN = "#3fae3a"
+
+
+def leaf(pic, cx, cy, size, rot, m=None, color=LEAF_GREEN):
+    """A simple leaf: two arcs to a point, with its midrib."""
+    shape = [("M", [(-1, 0)]), ("C", [(-0.5, -0.62), (0.5, -0.62), (1, 0)]),
+             ("C", [(0.5, 0.62), (-0.5, 0.62), (-1, 0)]), ("Z", [])]
+    place = chain(S(size), R(rot), T(cx, cy))
+    if m is not None:
+        place = chain(place, m)
+    pic.path(tp(shape, place), fill=color, sw=5)
+    pic.path(tp([("M", [(-0.7, 0)]), ("C", [(-0.2, -0.06), (0.3, -0.06), (0.8, 0)])], place), sw=3.5)
+
+
+def drop(cx, cy, r):
+    return [("M", [(cx, cy - r * 1.6)]),
+            ("C", [(cx + r * 0.4, cy - r * 0.9), (cx + r, cy - r * 0.5), (cx + r, cy + r * 0.1)]),
+            ("C", [(cx + r, cy + r * 0.7), (cx + r * 0.55, cy + r), (cx, cy + r)]),
+            ("C", [(cx - r * 0.55, cy + r), (cx - r, cy + r * 0.7), (cx - r, cy + r * 0.1)]),
+            ("C", [(cx - r, cy - r * 0.5), (cx - r * 0.4, cy - r * 0.9), (cx, cy - r * 1.6)]),
+            ("Z", [])]
+
+
+def wave_ribbon(y, h, amp):
+    """A ribbon across the can, waving down then up."""
+    top = f"M65.5 {y} C95 {y + amp} 140 {y - amp} 175.3 {y + amp * 0.4}"
+    bot = f"M175.3 {y + h + amp * 0.4} C140 {y + h - amp} 95 {y + h + amp} 65.5 {y + h}"
+    return top + " L" + bot[1:] + " Z", top, "M65.5 " + str(y + h) + f" C95 {y + h + amp} 140 {y + h - amp} 175.3 {y + h + amp * 0.4}"
+
+
+def coca_cola_deco(script, ribbon, text=True):
+    """Coca-Cola: the white (or red) wave and the script, in our hand."""
+    def deco(p, m):
+        region, top, bot = wave_ribbon(166, 12, 9)
+        p.shape(region, ribbon, m=m)
+        p.path(top, sw=5, m=m)
+        p.path(bot, sw=5, m=m)
+        if text:
+            word(p, "Coca-Cola", 120, 152, 14, script, sw=4.2, slant=0.25, rot=-6, m=m)
+    return deco
+
+
+def fanta_deco(text=True):
+    """Fanta: a white splash with the name in ink, and a green leaf."""
+    def deco(p, m):
+        if text:
+            p.path(blob(116, 152, 40, 19, -6, (0.06, -0.05, 0.04, 0.02)), fill=WHITE, sw=5, m=m)
+            word(p, "Fanta", 114, 160, 15, INK, sw=4.6, rot=-6, m=m)
+            leaf(p, 150, 134, 11, -40, m=m)
+        else:
+            leaf(p, 120, 156, 22, -30, m=m)
+    return deco
+
+
+def red_bull_deco(text=True):
+    """Red Bull: blue and silver halves, a gold sun and the name in red."""
+    def deco(p, m):
+        p.shape(CAN_RIGHT_HALF, RB_SILVER, m=m)
+        p.path(blob(120, 150, 17, 16.5, 0), fill=GOLD, sw=5, m=m)
+        if text:
+            word(p, "Red Bull", 120, 190, 12, RED, sw=4.4, m=m)
+    return deco
+
+
+def brand_can(body, deco):
+    def draw():
+        pic = Pic(CAN_M)
+        can(pic, body, deco)
+        return pic
+    return draw
+
+
 def can_nestea():
     pic = Pic(CAN_M)
 
     def deco(p, m):
-        p.path("M88 146 C88 168 102 182 120 182 C138 182 152 168 152 146 C132 150 108 150 88 146 Z", fill=GOLD)
-        p.shape("M96.5 152 C97.5 166 106 175 120 175 C134 175 142.5 166 143.5 152 C128 155 112 155 96.5 152 Z", PALE)
-        for q in ((104, 168), (120, 174), (136, 168)):
-            p.path(wline((120, 153), q, bow=0.6), sw=4)
-    can(pic, BROWN, deco)
+        region, top, bot = band(140, 174)
+        p.shape(region, WHITE, m=m)
+        p.path(top, sw=5, m=m)
+        p.path(bot, sw=5, m=m)
+        word(p, "Nestea", 116, 166, 13, NESTEA, sw=4.2, m=m)
+        leaf(p, 152, 140, 12, -30, m=m)
+    can(pic, NESTEA, deco)
     return pic
 
 
 def can_aquarius():
+    """Aquarius: white, a blue drop and name, and a blue wave below."""
     pic = Pic(CAN_M)
 
     def deco(p, m):
-        p.shape("M65.5 138 C88 130 100 152 120 144 C140 136 152 156 175.3 142 L175.3 174 "
-                "C145 182 95 182 65.5 174 Z", LCYAN)
-        p.path("M65.5 138 C88 130 100 152 120 144 C140 136 152 156 175.3 142", sw=6)
-        p.path("M65.5 174 C95 182 145 182 175.3 174", sw=6)
+        p.shape("M65.5 168 C88 160 100 182 120 174 C140 166 152 186 175.3 172 L174 196 "
+                "C164 212 140 214 120 214 C100 214 76 212 68 198 Z", AQ_BLUE)
+        p.path("M65.5 168 C88 160 100 182 120 174 C140 166 152 186 175.3 172", sw=5)
+        p.path(drop(120, 134, 7), fill=AQ_BLUE, sw=4, m=m)
+        word(p, "Aquarius", 120, 158, 11, AQ_BLUE, sw=3.8, m=m)
     can(pic, WHITE, deco)
+    return pic
+
+
+def can_tonica():
+    """The tonic mixer: a yellow can, a white band with the name, and the fountain's bubbles."""
+    pic = Pic(CAN_M)
+
+    def deco(p, m):
+        region, top, bot = band(146, 176)
+        p.shape(region, WHITE, m=m)
+        p.path(top, sw=5, m=m)
+        p.path(bot, sw=5, m=m)
+        word(p, "Schweppes", 120, 167, 10, INK, sw=3.4, slant=0.15, m=m)
+        for x, y, r in ((102, 136, 6.5), (120, 128, 8), (138, 136, 6.5)):
+            p.path(blob(x, y, r, r * 0.95, 20), fill=WHITE, sw=4, m=m)
+    can(pic, TONIC, deco)
+    return pic
+
+
+def can_estrella():
+    """Estrella: green and gold, with the red star."""
+    pic = Pic(CAN_M)
+
+    def deco(p, m):
+        region, top, bot = band(138, 192, sag=8)
+        p.shape(region, GREEN, m=m)
+        p.path(top, sw=5, m=m)
+        p.path(bot, sw=5, m=m)
+        p.path(star(120, 160, 17, 8, bulge=1.5), fill=RED, sw=4.5, m=m)
+        word(p, "Estrella", 120, 134, 9, GREEN, sw=3.4, m=m)
+    can(pic, GOLD, deco)
+    return pic
+
+
+def can_daura():
+    """Daura: gold, with a dark band and the name in gold."""
+    pic = Pic(CAN_M)
+
+    def deco(p, m):
+        region, top, bot = band(140, 178, sag=8)
+        p.shape(region, DARK, m=m)
+        p.path(top, sw=5, m=m)
+        p.path(bot, sw=5, m=m)
+        word(p, "Daura", 120, 170, 14, GOLD, sw=4.4, m=m)
+    can(pic, GOLD, deco)
     return pic
 
 
@@ -500,6 +731,185 @@ def combinat_cola():
     return pic
 
 
+def lime_wedge(pic, cx, cy, r, rot):
+    """A lime wedge seen side on: a half wheel, green rind, pale flesh, three segment lines."""
+    m = chain(R(rot), T(cx, cy))
+    outer = [("M", [(-r, 0)]),
+             ("C", [(-r, r * 1.1), (r, r * 1.1), (r, 0)]),
+             ("C", [(r * 0.5, -r * 0.08), (-r * 0.5, -r * 0.08), (-r, 0)]),
+             ("Z", [])]
+    k = 0.7
+    inner = [("M", [(-r * k, r * 0.04)]),
+             ("C", [(-r * k, r * 0.78), (r * k, r * 0.78), (r * k, r * 0.04)]),
+             ("C", [(r * 0.4, -r * 0.02), (-r * 0.4, -r * 0.02), (-r * k, r * 0.04)]),
+             ("Z", [])]
+    pic.path(tp(outer, m), fill=GREEN)
+    pic.shape(tp(inner, m), PALE)
+    for a in (125, 90, 55):
+        u = (math.cos(math.radians(a)), math.sin(math.radians(a)))
+        p0 = ap(m, (0, r * 0.02))
+        p1 = ap(m, (u[0] * r * 0.62, u[1] * r * 0.62))
+        pic.path(wline(p0, p1, bow=0.4), sw=4)
+
+
+def combination_rom_coca_cola():
+    """The roncola: the cola highball with its straw, and a lime wedge on the rim."""
+    pic = Pic(T(4, 0))
+    straw = "M152 160 C155 120 158 80 160 48 C161 36 167 29 182 28"
+    highball(pic, BROWN, straw=straw, eye_at=(113, 136))
+    lime_wedge(pic, 72, 46, 30, -22)
+    return pic
+
+
+def highball_and_can(drink, can_body, can_deco, ice=((98, 84, 32, -12), (142, 90, 30, 16)), bubbles=(),
+                     inside=None, eye_at=(120, 134)):
+    """A highball with the mixer's can at its side, as the cubata Red Bull (option-combinat-red-bull)."""
+    pic = Pic(T(5, -8))
+    mg = chain(S(0.92), T(-30.7, 17.3))
+    highball(pic, drink, m=mg, ice=ice, bubbles=bubbles, eye_at=eye_at)
+    if inside is not None:
+        inside(pic, mg)
+    mc = chain(S(0.52, 0.68, 120, 216), R(-10, 120, 216), T(56, -6))
+    can(pic, can_body, can_deco, m=mc, eye_s=0.72, eye_rot=-10, rim=False)
+    o = (174, 88)
+    for a in (-95, -55, -15):
+        u = (math.cos(math.radians(a)), math.sin(math.radians(a)))
+        pic.path(wline((o[0] + 18 * u[0], o[1] + 18 * u[1]), (o[0] + 29 * u[0], o[1] + 29 * u[1]), bow=0.5), sw=6)
+    return pic
+
+
+def combination_whisky_coca_cola():
+    return highball_and_can(BROWN, RED, coca_cola_deco(WHITE, WHITE, text=False))
+
+
+def combination_vodka_fanta_llimona():
+    return highball_and_can(PALE, GOLD, fanta_deco(text=False),
+                            bubbles=((92, 172, 4.5), (148, 160, 3.5), (150, 124, 3)))
+
+
+def combination_vodka_red_bull():
+    return highball_and_can(GOLD, RB_BLUE, red_bull_deco(text=False),
+                            bubbles=((90, 170, 4.5), (150, 164, 3.5)))
+
+
+SHOT_SIL = ("M54 56 C60 100 66 150 72 194 C74 210 98 214 120 214 C142 214 166 210 168 194 "
+            "C174 150 180 100 186 56 C152 48 88 48 54 56 Z")
+
+
+def jager_shot_inside(pic, mg):
+    """The Jägerbomb's shot glass, dropped in: small, green, tilted."""
+    ms = chain(T(-120, -132), S(0.3), R(-14), T(100, 160), mg)
+    pic.path(SHOT_SIL, fill=GREEN, sw=6, m=ms)
+    pic.path("M54.5 58.5 C90 67 150 67 185.5 58.5", sw=5, m=ms)
+
+
+def combination_jager_red_bull():
+    return highball_and_can(BROWN, RB_BLUE, red_bull_deco(text=False), ice=((140, 86, 30, 16),),
+                            inside=jager_shot_inside, eye_at=(112, 118))
+
+
+# ---------------------------------------------------------------- spirit bottles
+def bottle(pic, body, fill, cap, cap_fill, label=None, label_fill=SNOW, eye_at=(120, 150), eye_s=0.9,
+           extra=None):
+    pic.path(cap, fill=cap_fill, sw=MAIN)
+    pic.shape(body, fill)
+    if extra is not None:
+        extra(pic)
+    if label is not None:
+        pic.path(label, fill=label_fill)
+    pic.path(body, sw=MAIN)
+    eyes(pic, eye_at[0], eye_at[1], s=eye_s)
+
+
+def bottle_ginebra():
+    """Gin: a tall bottle with square shoulders, light-cyan glass."""
+    pic = Pic()
+    body = ("M108 46 C108 56 108 64 107 72 C96 74 72 74 69 86 C66 120 67 170 68 204 C69 214 80 217 120 217 "
+            "C160 217 171 214 172 204 C173 170 174 120 171 86 C168 74 144 74 133 72 C132 64 132 56 132 46 Z")
+    cap = "M104 24 C112 21 128 21 136 24 C137 32 137 40 136 48 C128 50 112 50 104 48 C103 40 103 32 104 24 Z"
+    label = rpoly([(84, 128), (156, 128), (156, 190), (84, 190)], r=10, bow=1.5)
+    bottle(pic, body, LCYAN, cap, RED, label, SNOW, eye_at=(120, 158))
+    pic.path("M76 96 C78 120 78 150 77 176", sw=6, color=WHITE)
+    return pic
+
+
+def bottle_rom():
+    """Rum: round shoulders, amber-brown, a pale label."""
+    pic = Pic(S(0.98, 0.98, 120, 120))
+    body = ("M109 42 C109 54 108 64 106 74 C90 82 66 98 65 126 C64 158 66 186 67 204 C68 214 82 217 120 217 "
+            "C158 217 172 214 173 204 C174 186 176 158 175 126 C174 98 150 82 134 74 C132 64 131 54 131 42 Z")
+    cap = "M105 22 C113 19 127 19 135 22 C136 30 136 38 135 45 C127 47 113 47 105 45 C104 38 104 30 105 22 Z"
+    label = rpoly([(80, 136), (160, 136), (160, 192), (80, 192)], r=12, bow=1.5)
+    bottle(pic, body, BROWN, cap, DARK, label, PALE, eye_at=(120, 164))
+    return pic
+
+
+def bottle_vodka():
+    """Vodka: slim and tall, frosty white, a light-cyan frost band."""
+    pic = Pic(S(0.98, 0.98, 120, 120))
+    body = ("M110 38 C110 50 109 60 108 68 C95 74 84 84 84 102 C83 140 84 180 85 206 C86 215 99 218 120 218 "
+            "C141 218 154 215 155 206 C156 180 157 140 156 102 C156 84 145 74 132 68 C131 60 130 50 130 38 Z")
+    cap = "M106 22 C113 19 127 19 134 22 C135 28 135 34 134 40 C127 42 113 42 106 40 C105 34 105 28 106 22 Z"
+
+    def frost(pic):
+        pic.shape("M84.5 122 C96 128 104 116 120 124 C136 132 144 118 156.5 124 L156.8 176 "
+                  "C144 182 96 182 84.7 176 Z", LCYAN)
+        pic.path("M84.5 122 C96 128 104 116 120 124 C136 132 144 118 156.5 124", sw=5)
+        pic.path("M84.7 176 C96 182 144 182 156.8 176", sw=5)
+    bottle(pic, body, WHITE, cap, GREY, None, eye_at=(120, 150), eye_s=0.8, extra=frost)
+    return pic
+
+
+def bottle_jager():
+    """Jäger: a broad-shouldered green bottle with an orange label and the name in our hand."""
+    pic = Pic()
+    body = ("M108 60 C108 68 108 76 107 84 C88 88 62 90 57 102 C53 132 54 180 56 204 C57 214 72 217 120 217 "
+            "C168 217 183 214 184 204 C186 180 187 132 183 102 C178 90 152 88 133 84 C132 76 132 68 132 60 Z")
+    cap = "M103 38 C112 35 128 35 137 38 C138 46 138 54 137 62 C128 64 112 64 103 62 C102 54 102 46 103 38 Z"
+    label = rpoly([(74, 150), (166, 150), (162, 202), (78, 202)], r=10, bow=1.5)
+
+    def name(pic):
+        word(pic, "Jäger", 120, 188, 17, INK, sw=4.6)
+    bottle(pic, body, GREEN, cap, DARK, label, ORANGE, eye_at=(120, 122), eye_s=0.9)
+    name(pic)
+    return pic
+
+
+def bottle_whisky():
+    """Whisky: a squat square bottle, amber, with a cork."""
+    pic = Pic(T(0, -2))
+    body = ("M104 84 C104 92 104 100 103 106 C82 108 58 106 55 120 C52 150 53 184 55 204 C56 214 72 218 120 218 "
+            "C168 218 184 214 185 204 C187 184 188 150 185 120 C182 106 158 108 137 106 C136 100 136 92 136 84 Z")
+    cap = ("M96 62 C104 54 136 54 144 62 C147 70 146 78 140 82 C130 86 110 86 100 82 C94 78 93 70 96 62 Z")
+    label = rpoly([(78, 140), (162, 140), (162, 198), (78, 198)], r=8, bow=1.2)
+    bottle(pic, body, ORANGE, cap, BROWN, label, PALE, eye_at=(120, 168))
+    return pic
+
+
+# ---------------------------------------------------------------- shots per spirit
+def shot(liquid, frost=False, bubbles=((152, 154, 4),)):
+    def draw():
+        pic = Pic(T(0, -8))
+        pic.shape(SHOT_SIL, WHITE)
+        pic.shape("M69.1 172 C90 180 150 180 170.9 172 L168 194 C166 210 142 214 120 214 C98 214 74 210 72 194 Z",
+                  LCYAN)
+        pic.shape("M58.1 87 L69.1 172 C90 180 150 180 170.9 172 L181.9 87 C150 96 90 96 58.1 87 Z", liquid)
+        if frost:
+            pic.shape("M54.3 57 C88 50 152 50 185.7 57 L183 78 C170 86 162 72 150 82 C138 92 128 76 116 84 "
+                      "C104 92 96 76 84 84 C72 92 62 80 56.8 76 Z", LCYAN)
+            pic.path("M56.8 76 C62 80 72 92 84 84 C96 76 104 92 116 84 C128 76 138 92 150 82 C162 72 170 86 183 78",
+                     sw=5)
+        pic.path("M58.1 87 C90 96 150 96 181.9 87")
+        pic.path("M69.1 172 C90 180 150 180 170.9 172")
+        pic.path("M54.5 58.5 C90 67 150 67 185.5 58.5")
+        for x, y, r in bubbles:
+            bubble(pic, x, y, r)
+        pic.path(SHOT_SIL, sw=MAIN)
+        eyes(pic, 120, 130)
+        return pic
+    return draw
+
+
 def combinat_tonica():
     pic = Pic()
     highball(pic, LCYAN, ice=((98, 84, 34, -12),),
@@ -573,6 +983,39 @@ def bag_patates():
     pic.path("M58 182 C90 186 150 186 182 182")
     pic.path("M96 146 C98 134 120 129 136 133 C149 136 151 150 143 158 C133 167 108 167 100 160 "
              "C94 156 95 150 96 146 Z", fill=PALE)
+    pic.path(sil, sw=MAIN)
+    eyes(pic, 120, 100)
+    return pic
+
+
+def wheel_crisp(pic, cx, cy, r, hole_fill):
+    """A wheel crisp: a pale rim, six spokes and a hub, with the bag showing through."""
+    pic.path(blob(cx, cy, r, r * 0.96, 10), fill=PALE, sw=6)
+    pic.path(blob(cx, cy, r * 0.64, r * 0.62, 10), fill=hole_fill, sw=4.5)
+    for a in (0, 60, 120):
+        u = (math.cos(math.radians(a)), math.sin(math.radians(a)))
+        p0 = (cx - u[0] * r * 0.66, cy - u[1] * r * 0.66)
+        p1 = (cx + u[0] * r * 0.66, cy + u[1] * r * 0.66)
+        pic.path(wline(p0, p1, bow=0.3), sw=11)
+        pic.path(wline(p0, p1, bow=0.3), sw=5, color=PALE)
+    pic.path(blob(cx, cy, r * 0.2, r * 0.19, 0), fill=PALE, sw=4)
+
+
+def bag_ruedas():
+    pic = Pic()
+    top = ("M58 62 C57 50 56 40 58 30 C61 18 80 18 83 30 C86 18 105 18 108 30 C111 18 130 18 133 30 "
+           "C136 18 155 18 158 30 C161 18 180 18 183 30 C184 40 184 50 182 62")
+    bottom = ("M183 210 C180 222 161 222 158 210 C155 222 136 222 133 210 C130 222 111 222 108 210 "
+              "C105 222 86 222 83 210 C80 222 61 222 58 210")
+    sil = (top + " C200 70 208 96 207 122 C206 150 198 172 182 182 C184 192 184 202 "
+           + bottom[1:] + " C56 202 56 192 58 182 C42 172 33 150 33 122 "
+           "C32 96 40 70 58 62 Z")
+    pic.shape(sil, RED)
+    pic.shape(top + " C150 66 90 66 58 62 Z", GOLD)
+    pic.shape("M58 182 C90 186 150 186 182 182 C184 192 184 202 " + bottom[1:] + " C56 202 56 192 58 182 Z", GOLD)
+    pic.path("M58 62 C90 66 150 66 182 62")
+    pic.path("M58 182 C90 186 150 186 182 182")
+    wheel_crisp(pic, 120, 146, 27, RED)
     pic.path(sil, sw=MAIN)
     eyes(pic, 120, 100)
     return pic
@@ -653,6 +1096,95 @@ def box_crispetes():
         pic.path(puff(x, y, 13, n=5, rot=40 + j * 17), fill=SNOW)
         pic.shape(blob(x + 2, y + 2, 4.5, 3.5, 20), PALE)
     eyes(pic, 120, 150)
+    return pic
+
+
+# ---------------------------------------------------------------- plate of palitos, fuet and cheese
+def fuet_slice(pic, cx, cy, rx, ry, rot):
+    """A fuet slice, tilted: white skin round a red disc with white specks of fat."""
+    pic.path(blob(cx, cy, rx, ry, rot, (0.03, -0.02, 0.04, 0.0)), fill=SNOW)
+    pic.shape(blob(cx + 1, cy + 1, rx * 0.74, ry * 0.7, rot, (0.05, -0.04, 0.02, 0.03)), RED)
+    for dx, dy in ((-0.3, -0.15), (0.25, 0.2)):
+        pic.shape(blob(cx + dx * rx, cy + dy * ry, rx * 0.12, rx * 0.1, rot), SNOW)
+
+
+def plate_palitos():
+    pic = Pic(T(0, -4))
+    # The plate: a low side, a purple rim and a white well, seen from the front and above.
+    pic.path("M24 166 C24 196 68 220 120 220 C172 220 216 196 216 166 Z", fill=PURPLE, sw=MAIN)
+    pic.path(blob(120, 164, 96, 40, 0, (0.0, 0.02, 0.0, 0.0)), fill=PURPLE, sw=MAIN)
+    pic.path(blob(120, 167, 74, 29, 0, (0.01, 0.03, 0.0, 0.0)), fill=SNOW)
+    # A fan of thin breadsticks at the back.
+    for a in (-124, -106, -88, -70):
+        u = (math.cos(math.radians(a)), math.sin(math.radians(a)))
+        pic.path(capsule(124 + u[0] * 60, 150 + u[1] * 60, 124, 14, a), fill=GOLD)
+    # Fuet slices shingled on the right, cheese cubes piled on the left.
+    for x, y, r in ((146, 146, -14), (166, 140, -8), (186, 134, -2)):
+        fuet_slice(pic, x, y, 21, 17, r)
+    for x, y, s, r in ((62, 145, 30, -8), (92, 147, 30, 10), (76, 121, 28, -18)):
+        pic.path(cube(x, y, s, r), fill=PALE)
+    eyes(pic, 120, 184, s=0.9)
+    return pic
+
+
+# ---------------------------------------------------------------- bikini (toasted ham and cheese)
+def sandwich_half(pic, m, face=False):
+    """One half of a sandwich cut corner to corner, from the front: the toasted top (crust on its two outer
+    sides) over the cut, which shows bread, ham, cheese and bread, with the cheese dripping."""
+    top = rpoly([(-92, 2), (92, 2), (0, -100)], r=20, bow=2)
+    pic.path(top, fill=ORANGE, sw=MAIN, m=m)
+    pic.shape(rpoly([(-78, 4), (78, 4), (0, -84)], r=16, bow=1.5), GOLD, m=m)
+    cut = "M-94 2 C-40 -1 40 5 94 2 C96 20 96 38 94 56 C40 59 -40 53 -94 56 C-96 38 -96 20 -94 2 Z"
+    pic.shape(cut, GOLD, m=m)
+    pic.shape("M-95 16 C-40 13 40 19 95 16 L95 30 C40 33 -40 27 -95 30 Z", PINK, m=m)
+    cheese = ("M-95 30 C-40 27 40 33 95 30 L95 42 C82 43 76 45 74 52 C72 66 58 68 56 54 C54 46 40 44 20 43 "
+              "C-10 42 -30 42 -40 43 C-46 44 -48 52 -48 62 C-48 74 -62 76 -64 64 C-65 52 -66 44 -95 43 Z")
+    pic.path("M-95 16 C-40 13 40 19 95 16", m=m)
+    pic.path(cheese, fill=PALE, m=m)
+    pic.path(cut, sw=MAIN, m=m)
+    pic.path(top, sw=MAIN, m=m)
+    if face:
+        ex, ey = ap(m, (0, -32))
+        eyes(pic, ex, ey, s=0.85)
+
+
+FILLINGS = {"pernil": PINK, "formatge": GOLD, "nutella": BROWN}
+
+
+def sandwich_half_with(pic, m, filling, face=False):
+    """One half with a single filling: ham, cheese (dripping) or chocolate spread (dripping)."""
+    top = rpoly([(-92, 2), (92, 2), (0, -100)], r=20, bow=2)
+    pic.path(top, fill=ORANGE, sw=MAIN, m=m)
+    pic.shape(rpoly([(-78, 4), (78, 4), (0, -84)], r=16, bow=1.5), GOLD, m=m)
+    cut = "M-94 2 C-40 -1 40 5 94 2 C96 20 96 38 94 56 C40 59 -40 53 -94 56 C-96 38 -96 20 -94 2 Z"
+    pic.shape(cut, SNOW, m=m)
+    color = FILLINGS[filling]
+    if filling == "pernil":
+        pic.path("M-95 16 C-40 13 40 19 95 16 L95 38 C40 41 -40 35 -95 38 Z", fill=color, m=m)
+    else:
+        drip = ("M-95 16 C-40 13 40 19 95 16 L95 38 C82 39 76 41 74 48 C72 66 56 68 54 50 C52 42 40 40 20 39 "
+                "C-10 38 -30 38 -40 39 C-46 40 -48 50 -48 62 C-48 78 -64 80 -66 64 C-67 50 -68 40 -95 39 Z")
+        pic.path(drip, fill=color, m=m)
+    pic.path(cut, sw=MAIN, m=m)
+    pic.path(top, sw=MAIN, m=m)
+    if face:
+        ex, ey = ap(m, (0, -32))
+        eyes(pic, ex, ey, s=0.85)
+
+
+def sandwich_variant(filling):
+    def draw():
+        pic = Pic(T(0, -6))
+        sandwich_half_with(pic, chain(S(0.74), R(12), T(146, 100)), filling)
+        sandwich_half_with(pic, chain(S(0.86), R(-6), T(108, 156)), filling, face=True)
+        return pic
+    return draw
+
+
+def sandwich_bikini():
+    pic = Pic(T(0, -6))
+    sandwich_half(pic, chain(S(0.74), R(12), T(146, 100)))
+    sandwich_half(pic, chain(S(0.86), R(-6), T(108, 156)), face=True)
     return pic
 
 
@@ -749,26 +1281,50 @@ def placeholder():
 FILES = {
     "product-aigua": bottle_aigua,
     "product-refresc": plain_can(CYAN),
-    "variant-refresc-coca-cola": plain_can(RED),
-    "variant-refresc-coca-cola-zero": banded_can(DARK, RED),
-    "variant-refresc-fanta-taronja": plain_can(ORANGE),
-    "variant-refresc-fanta-llimona": plain_can(GOLD),
+    "variant-refresc-coca-cola": brand_can(RED, coca_cola_deco(WHITE, WHITE)),
+    "variant-refresc-coca-cola-zero": brand_can(DARK, coca_cola_deco(RED, RED)),
+    "variant-refresc-fanta-taronja": brand_can(ORANGE, fanta_deco()),
+    "variant-refresc-fanta-llimona": brand_can(GOLD, fanta_deco()),
     "variant-refresc-nestea": can_nestea,
     "variant-refresc-aquarius": can_aquarius,
+    "variant-refresc-red-bull": brand_can(RB_BLUE, red_bull_deco()),
     "product-cervesa": cup_cervesa,
     "product-clara": cup_clara,
     "product-free-damm": banded_can(GOLD, GREEN),
+    "variant-birra-estrella": can_estrella,
+    "variant-birra-daura": can_daura,
     "product-vi-blanc": glass_vi_blanc,
     "product-xarrup": glass_xarrup,
     "product-combinat": combinat,
     "option-combinat-coca-cola": combinat_cola,
-    "option-combinat-tonica": combinat_tonica,
+    "option-combinat-tonica": can_tonica,
     "option-combinat-llimona": combinat_llimona,
     "option-combinat-red-bull": combinat_red_bull,
     "combination-combinat-gin-tonica": combination_gin_tonica,
+    "combination-combinat-rom-coca-cola": combination_rom_coca_cola,
+    "combination-combinat-whisky-coca-cola": combination_whisky_coca_cola,
+    "combination-combinat-vodka-fanta-llimona": combination_vodka_fanta_llimona,
+    "combination-combinat-vodka-red-bull": combination_vodka_red_bull,
+    "combination-combinat-jager-red-bull": combination_jager_red_bull,
+    "option-combinat-ginebra": bottle_ginebra,
+    "option-combinat-rom": bottle_rom,
+    "option-combinat-vodka": bottle_vodka,
+    "option-combinat-jager": bottle_jager,
+    "option-combinat-whisky": bottle_whisky,
+    "option-xarrup-ginebra": shot(LCYAN, bubbles=((150, 150, 4), (92, 158, 3.5))),
+    "option-xarrup-rom": shot(BROWN),
+    "option-xarrup-vodka": shot(WHITE, frost=True, bubbles=((150, 150, 4), (100, 160, 3.5))),
+    "option-xarrup-jager": shot(DARK),
+    "option-xarrup-whisky": shot(ORANGE),
     "product-patates-xips": bag_patates,
+    "variant-patates-xips-ruedas": bag_ruedas,
     "product-fruits-secs": bowl_fruits_secs,
     "product-crispetes": box_crispetes,
+    "product-palitos-fuet-formatge": plate_palitos,
+    "product-bikini": sandwich_bikini,
+    "variant-bikini-pernil": sandwich_variant("pernil"),
+    "variant-bikini-formatge": sandwich_variant("formatge"),
+    "variant-bikini-nutella": sandwich_variant("nutella"),
     "product-tall-de-pizza": pizza(top_pepperoni),
     "variant-pizza-pernil-i-formatge": pizza(top_pernil),
     "variant-pizza-formatges": pizza(top_formatges),

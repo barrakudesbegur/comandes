@@ -11,15 +11,23 @@
 // 2. The organization, from .secrets/organization-production.json ({ name, taxId, address, email }), which git
 //    ignores: the repo is public and the NIF stays out of it. Without the file, the organization is left as it is.
 // 3. The illustrations and icons from design/.
-// 4. The catalog: src/seed/quina.ts's categories and products, at the mockups' prices.
+// 4. The catalog: src/seed/quina.ts's categories and products, the organizers' menu and prices.
 // 5. The events «Assaig» and «Quina Musical», as drafts: stations «Barra» (prepares) and «Cartrons» (doesn't), the
 //    menu, and quina's table link. No venue address and no venue map: the managers set them.
 // 6. quina's API client, its proof key and its webhook endpoint, written to .secrets/quina-production.json (0600),
 //    the same shape as the seed's handoff. Secrets never go to stdout.
 //
-// Everything is found by name, slug or URL first, so a rerun keeps what exists (and any edits made since) and only
-// adds what's missing. Each secret (`csk_`, `cpr_`, `whsec_`) comes back only when made or rotated: a rerun keeps the
-// file's while they belong to the same client and endpoint, and rotates the ones the file lacks.
+// It can run again, after any change to quina.ts. Events, stations, quina's client and its endpoint are found by
+// slug, name or URL and kept. The catalog and the menus follow quina.ts (the same rules as the seed, src/seed/sync.ts):
+// - products, variants, option groups and options are found by name (or a `formerNames` one) and keep their ids;
+//   what differs (names, prices, options, combinations, illustrations) is updated, what's missing added, and the
+//   retired products archived and taken off the menus;
+// - a menu entry whose prices or place differ is patched (its price history records it); one whose product changed
+//   shape is taken off and added again (a new id, the same availability; orders keep their snapshots);
+// - the card entries are quina's: only moved to «Cartrons», never repriced.
+// So a rerun also undoes price changes made in the app to anything but the cards. Each secret (`csk_`, `cpr_`,
+// `whsec_`) comes back only when made or rotated: a rerun keeps the file's while they belong to the same client and
+// endpoint, and rotates the ones the file lacks.
 //
 // To try it on a local Worker (`wrangler dev`): `--origin http://localhost:<port> --dev-login <email>` signs in with
 // the local dev login instead of Access, and writes .secrets/quina-local-production-data.json instead.
@@ -38,8 +46,20 @@ import {
   PRODUCTS,
   QUINA_CLIENT,
   QUINA_WEBHOOK,
-  type SeedProduct,
+  RETIRED_PRODUCTS,
+  STATIONS,
+  stationOf,
+  STOCK_ITEMS,
 } from '../src/seed/quina.ts';
+import {
+  entryChange,
+  findProduct,
+  isNamed,
+  keyOf,
+  productBody,
+  sameProduct,
+  stockLinksPatch,
+} from '../src/seed/sync.ts';
 
 const PRODUCTION = 'https://comandes.barrakudesbegur.org';
 const REDIRECT_PORT = 8081;
@@ -54,11 +74,6 @@ const QUINA_ORIGINS = QUINA_CLIENT.allowedOrigins.filter((origin) => origin === 
 const EVENTS = [
   { key: 'assaig', slug: 'assaig-2026', name: 'Assaig', startsAt: '2026-12-22T19:00:00.000Z' },
   { key: 'quina', slug: 'quina-2026', name: 'Quina Musical', startsAt: '2026-12-27T19:00:00.000Z' },
-] as const;
-
-const STATIONS = [
-  { key: 'barra', name: 'Barra', prepares: true },
-  { key: 'cartrons', name: 'Cartrons', prepares: false },
 ] as const;
 
 const { values } = parseArgs({
@@ -94,23 +109,102 @@ const BearerSession = z.looseObject({
   accessToken: z.string(),
   member: z.looseObject({ id: z.string().regex(/^mem_[0-9a-z]+$/u), kind: z.string(), admin: z.boolean() }),
 });
-const Category = z.looseObject({ id: z.string(), name: z.string() });
-const IdName = z.looseObject({ id: z.string(), name: z.string() });
+const Illustration = z.looseObject({ url: z.string() });
+const Category = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  sortOrder: z.number(),
+  tone: z.string().exactOptional(),
+  icon: Illustration.exactOptional(),
+});
+const Combination = z.looseObject({
+  variantId: z.string().exactOptional(),
+  optionIds: z.array(z.string()),
+  illustration: Illustration,
+  name: z.string().exactOptional(),
+});
 const Product = z.looseObject({
   id: z.string(),
   name: z.string(),
-  variants: z.array(IdName),
-  optionGroups: z.array(z.looseObject({ id: z.string(), name: z.string(), options: z.array(IdName) })),
+  description: z.string().exactOptional(),
+  categoryId: z.string(),
+  alcohol: z.boolean(),
+  archived: z.boolean(),
+  illustration: Illustration.exactOptional(),
+  variants: z.array(
+    z.looseObject({
+      id: z.string(),
+      name: z.string(),
+      defaultPriceCents: z.number(),
+      illustration: Illustration.exactOptional(),
+    }),
+  ),
+  optionGroups: z.array(
+    z.looseObject({
+      id: z.string(),
+      name: z.string(),
+      min: z.number(),
+      max: z.number().exactOptional(),
+      options: z.array(
+        z.looseObject({
+          id: z.string(),
+          name: z.string(),
+          defaultPriceDeltaCents: z.number(),
+          illustration: Illustration.exactOptional(),
+        }),
+      ),
+    }),
+  ),
+  combinations: z.array(Combination),
 });
 const Page = <T extends z.ZodType>(item: T) =>
   z.looseObject({ items: z.array(item), nextCursor: z.string().optional() });
 const Event = z.looseObject({ id: z.string(), slug: z.string(), name: z.string(), status: z.string() });
 const Station = z.looseObject({ id: z.string(), name: z.string() });
+const StockLink = z.looseObject({ stockItemId: z.string(), quantity: z.number() });
+const StockItem = z.looseObject({ id: z.string(), name: z.string(), remaining: z.number().exactOptional() });
 const MenuEntry = z.looseObject({
   id: z.string(),
   name: z.string(),
   productId: z.string(),
-  variants: z.array(z.looseObject({ id: z.string(), priceCents: z.number() })),
+  description: z.string().exactOptional(),
+  alcohol: z.boolean(),
+  categoryId: z.string(),
+  stationId: z.string(),
+  sortOrder: z.number(),
+  illustration: Illustration.exactOptional(),
+  availability: z.looseObject({
+    kind: z.enum(['available', 'soldOut', 'limited', 'unavailable']),
+    remaining: z.number().exactOptional(),
+    reason: z.string().exactOptional(),
+  }),
+  variants: z.array(
+    z.looseObject({
+      id: z.string(),
+      name: z.string(),
+      priceCents: z.number(),
+      illustration: Illustration.exactOptional(),
+      stockLink: StockLink.exactOptional(),
+    }),
+  ),
+  optionGroups: z.array(
+    z.looseObject({
+      id: z.string(),
+      name: z.string(),
+      min: z.number(),
+      max: z.number().exactOptional(),
+      options: z.array(
+        z.looseObject({
+          id: z.string(),
+          name: z.string(),
+          priceDeltaCents: z.number(),
+          illustration: Illustration.exactOptional(),
+          stockLink: StockLink.exactOptional(),
+        }),
+      ),
+    }),
+  ),
+  combinations: z.array(Combination),
 });
 const ApiClient = z.looseObject({
   id: z.string(),
@@ -340,104 +434,110 @@ async function illustrations(): Promise<number> {
   return uploaded;
 }
 
-async function categories(): Promise<Map<string, string>> {
+interface Counts {
+  created: number;
+  updated: number;
+  archived: number;
+}
+
+/** The categories by name: missing ones added, their order, tone and icon brought in line. */
+async function categories(counts: Counts): Promise<Map<string, string>> {
   const existing = await call(z.looseObject({ categories: z.array(Category) }), 'GET', '/categories');
   const ids = new Map<string, string>();
   for (const [index, category] of CATEGORIES.entries()) {
-    const found = existing.categories.find((candidate) => candidate.name === category.name);
-    const id =
-      found?.id ??
-      (
-        await call(Category, 'POST', '/categories', {
-          name: category.name,
-          sortOrder: index,
-          tone: category.tone,
-          ...(category.icon === undefined ? {} : { iconKey: category.icon }),
-        })
-      ).id;
-    ids.set(category.key, id);
-  }
-  return ids;
-}
-
-/** The whole ProductInput, keeping the ids `saved` already has (by name), with the combinations once they exist. */
-function productInput(product: SeedProduct, categoryId: string, saved?: z.output<typeof Product>) {
-  // A product with one form gets one variant named like the product.
-  const forms: NonNullable<SeedProduct['variants']> = product.variants ?? [{ name: product.name }];
-  const variants = forms.map((variant) => {
-    const id = saved?.variants.find((candidate) => candidate.name === variant.name)?.id;
-    return {
-      ...(id === undefined ? {} : { id }),
-      name: variant.name,
-      defaultPriceCents: product.priceCents,
-      ...(variant.illustration === undefined ? {} : { illustrationKey: variant.illustration }),
+    const input = {
+      name: category.name,
+      sortOrder: index,
+      tone: category.tone,
+      ...(category.icon === undefined ? {} : { iconKey: category.icon }),
     };
-  });
-  const group = product.group;
-  const savedGroup = saved?.optionGroups.find((candidate) => candidate.name === group?.name);
-  const optionGroups =
-    group === undefined
-      ? []
-      : [
-          {
-            ...(savedGroup === undefined ? {} : { id: savedGroup.id }),
-            name: group.name,
-            min: group.min,
-            ...(group.max === undefined ? {} : { max: group.max }),
-            options: group.options.map((option) => {
-              const id = savedGroup?.options.find((candidate) => candidate.name === option.name)?.id;
-              return {
-                ...(id === undefined ? {} : { id }),
-                name: option.name,
-                defaultPriceDeltaCents: option.deltaCents,
-                ...(option.illustration === undefined ? {} : { illustrationKey: option.illustration }),
-              };
-            }),
-          },
-        ];
-  const combinations =
-    saved === undefined
-      ? []
-      : (product.combinations ?? []).flatMap((combination) => {
-          const variantId = saved.variants.find((candidate) => candidate.name === combination.variant)?.id;
-          const optionId = savedGroup?.options.find((candidate) => candidate.name === combination.option)?.id;
-          return variantId === undefined || optionId === undefined
-            ? []
-            : [{ variantId, optionIds: [optionId], illustrationKey: combination.illustration }];
-        });
-  return {
-    name: product.name,
-    categoryId,
-    alcohol: product.alcohol ?? false,
-    ...(product.illustration === undefined ? {} : { illustrationKey: product.illustration }),
-    variants,
-    optionGroups,
-    combinations,
-  };
-}
-
-async function products(categoryIds: Map<string, string>): Promise<Map<string, string>> {
-  const existing = await all(Product, '/products');
-  const ids = new Map<string, string>();
-  for (const product of PRODUCTS) {
-    const found = existing.find((candidate) => candidate.name === product.name);
-    if (found !== undefined) {
-      ids.set(product.key, found.id);
+    const found = existing.categories.find((candidate) => candidate.name === category.name);
+    if (found === undefined) {
+      ids.set(category.key, (await call(Category, 'POST', '/categories', input)).id);
+      counts.created += 1;
       continue;
     }
-    const categoryId = categoryIds.get(product.category);
-    if (categoryId === undefined) throw new Error(`No category ${product.category}`);
-    const created = await call(Product, 'POST', '/products', productInput(product, categoryId));
-    // Combinations name variant and option ids, which exist only once the product is saved.
-    if ((product.combinations ?? []).length > 0) {
-      await call(Product, 'PUT', `/products/${created.id}`, productInput(product, categoryId, created));
+    if (found.sortOrder !== index || found.tone !== category.tone || keyOf(found.icon) !== category.icon) {
+      await call(Category, 'PUT', `/categories/${found.id}`, input);
+      counts.updated += 1;
     }
-    ids.set(product.key, created.id);
+    ids.set(category.key, found.id);
   }
   return ids;
 }
 
-async function event(seed: (typeof EVENTS)[number], productIds: Map<string, string>) {
+type SavedProduct = z.output<typeof Product>;
+
+/**
+ * The products by name (or a former one, see src/seed/sync.ts): missing ones added, the rest brought in line with
+ * quina.ts (variants, options, prices, combinations, illustrations), archived ones brought back, and the retired ones
+ * archived. Returns the products as saved, by key, and the retired products' ids.
+ */
+async function products(categoryIds: Map<string, string>, counts: Counts) {
+  const existing = [...(await all(Product, '/products')), ...(await all(Product, '/products?archived=true'))];
+  const saved = new Map<string, SavedProduct>();
+  for (const product of PRODUCTS) {
+    const categoryId = categoryIds.get(product.category);
+    if (categoryId === undefined) throw new Error(`No category ${product.category}`);
+    const found = findProduct(product, existing);
+    let current: SavedProduct;
+    if (found === undefined) {
+      current = await call(Product, 'POST', '/products', productBody(product, categoryId, undefined).body);
+      counts.created += 1;
+    } else {
+      current = found.archived ? await call(Product, 'PATCH', `/products/${found.id}`, { archived: false }) : found;
+      const { body } = productBody(product, categoryId, current);
+      if (found.archived || !sameProduct(body, current)) {
+        current = await call(Product, 'PUT', `/products/${current.id}`, body);
+        counts.updated += 1;
+      }
+    }
+    // Combinations name variants and options, which have ids only once saved: a second save adds them.
+    const second = productBody(product, categoryId, current);
+    if (!second.ready) throw new Error(`${product.name}: a combination names something the product lacks`);
+    if (!sameProduct(second.body, current)) {
+      current = await call(Product, 'PUT', `/products/${current.id}`, second.body);
+    }
+    saved.set(product.key, current);
+  }
+  const kept = new Set([...saved.values()].map((product) => product.id));
+  const retired = new Set<string>();
+  for (const product of existing) {
+    if (kept.has(product.id) || !RETIRED_PRODUCTS.includes(product.name)) continue;
+    retired.add(product.id);
+    if (!product.archived) {
+      await call(Product, 'PATCH', `/products/${product.id}`, { archived: true });
+      counts.archived += 1;
+    }
+  }
+  return { saved, retired };
+}
+
+/** An entry's availability, as the API takes it back. */
+function availabilityInput(availability: z.output<typeof MenuEntry>['availability']) {
+  switch (availability.kind) {
+    case 'limited':
+      return { kind: 'limited', remaining: availability.remaining ?? 0 };
+    case 'unavailable':
+      return availability.reason === undefined
+        ? { kind: 'unavailable' }
+        : { kind: 'unavailable', reason: availability.reason };
+    case 'available':
+    case 'soldOut':
+      return { kind: availability.kind };
+  }
+}
+
+/**
+ * An event: made if missing, its stations, and its menu in line with quina.ts. An entry whose prices or place differ
+ * is patched; one whose product changed shape (variants, options, combinations, names, illustrations) is taken off
+ * and added again from the catalog, keeping its availability (a new id; orders keep their snapshots); the retired
+ * products' entries are taken off. The card entries are quina's: only moved to «Cartrons», never repriced.
+ */
+async function event(
+  seed: (typeof EVENTS)[number],
+  catalog: { readonly saved: Map<string, SavedProduct>; readonly retired: Set<string> },
+) {
   const existing = (await all(Event, '/events')).find((candidate) => candidate.slug === seed.slug);
   const created =
     existing ??
@@ -460,18 +560,82 @@ async function event(seed: (typeof EVENTS)[number], productIds: Map<string, stri
   }
   const entriesPath = `/events/${created.id}/menu/entries`;
   const entries = (await call(Page(MenuEntry), 'GET', entriesPath)).items;
+  const counts = { added: 0, updated: 0, replaced: 0, removed: 0, stockItemsAdded: 0, linked: 0 };
   const cards: readonly string[] = CARD_PRODUCTS;
-  for (const [index, product] of PRODUCTS.filter((candidate) => candidate.onMenu).entries()) {
-    const productId = productIds.get(product.key);
-    if (productId === undefined) throw new Error(`No product ${product.key}`);
-    if (entries.some((entry) => entry.productId === productId)) continue;
-    const stationId = stationIds.get(cards.includes(product.key) ? 'cartrons' : 'barra');
-    if (stationId === undefined) throw new Error('No station');
-    entries.push(await call(MenuEntry, 'POST', entriesPath, { productId, stationId, sortOrder: index }));
+  const kept: z.output<typeof MenuEntry>[] = [];
+  for (const [index, product] of PRODUCTS.entries()) {
+    const saved = catalog.saved.get(product.key);
+    const stationId = stationIds.get(stationOf(product));
+    if (saved === undefined || stationId === undefined) throw new Error(`No product or station for ${product.key}`);
+    const entry = entries.find((candidate) => candidate.productId === saved.id);
+    const add = (availability?: z.output<typeof MenuEntry>['availability']) =>
+      call(MenuEntry, 'POST', entriesPath, {
+        productId: saved.id,
+        stationId,
+        sortOrder: index,
+        ...(availability === undefined ? {} : { availability: availabilityInput(availability) }),
+      });
+    if (entry === undefined) {
+      kept.push(await add());
+      counts.added += 1;
+      continue;
+    }
+    if (cards.includes(product.key)) {
+      kept.push(
+        entry.stationId === stationId
+          ? entry
+          : await call(MenuEntry, 'PATCH', `${entriesPath}/${entry.id}`, { stationId }),
+      );
+      if (entry.stationId !== stationId) counts.updated += 1;
+      continue;
+    }
+    const change = entryChange(entry, saved, { stationId, sortOrder: index, categoryId: saved.categoryId });
+    switch (change.kind) {
+      case 'none':
+        kept.push(entry);
+        break;
+      case 'patch':
+        kept.push(await call(MenuEntry, 'PATCH', `${entriesPath}/${entry.id}`, change.patch));
+        counts.updated += 1;
+        break;
+      case 'replace':
+        await request('DELETE', `${entriesPath}/${entry.id}`);
+        kept.push(await add(entry.availability));
+        counts.replaced += 1;
+        break;
+    }
   }
+  for (const entry of entries.filter((candidate) => catalog.retired.has(candidate.productId))) {
+    await request('DELETE', `${entriesPath}/${entry.id}`);
+    counts.removed += 1;
+  }
+  // Stock items: a missing one is added with quina.ts's count (one there keeps the count the night gave it), then the
+  // entries' variants and options are linked to them where they aren't.
+  const stockPath = `/events/${created.id}/stock-items`;
+  const stockItems = (await call(Page(StockItem), 'GET', stockPath)).items;
+  const stockItemIds = new Map<string, string>();
+  for (const item of STOCK_ITEMS) {
+    const found = stockItems.find((candidate) => isNamed(item, candidate.name));
+    stockItemIds.set(
+      item.key,
+      found?.id ?? (await call(StockItem, 'POST', stockPath, { name: item.name, remaining: item.count })).id,
+    );
+    if (found === undefined) counts.stockItemsAdded += 1;
+  }
+  for (const product of PRODUCTS) {
+    const productId = catalog.saved.get(product.key)?.id;
+    const index = kept.findIndex((candidate) => candidate.productId === productId);
+    const entry = kept[index];
+    if (entry === undefined) continue;
+    const stockLinks = stockLinksPatch(product, entry, STOCK_ITEMS, (key) => stockItemIds.get(key));
+    if (stockLinks === undefined) continue;
+    kept[index] = await call(MenuEntry, 'PATCH', `${entriesPath}/${entry.id}`, { stockLinks });
+    counts.linked += 1;
+  }
+  const productIdOf = (key: string) => catalog.saved.get(key)?.id;
   const entryOf = (key: string) => {
-    const productId = productIds.get(key);
-    const entry = entries.find((candidate) => candidate.productId === productId);
+    const productId = productIdOf(key);
+    const entry = kept.find((candidate) => candidate.productId === productId);
     const variant = entry?.variants[0];
     return entry === undefined || variant === undefined
       ? undefined
@@ -486,8 +650,9 @@ async function event(seed: (typeof EVENTS)[number], productIds: Map<string, stri
     stationId: stationIds.get('barra'),
     stations: Object.fromEntries(stationIds),
     cards: { normal: entryOf('cartro-normal'), especial: entryOf('cartro-especial') },
-    entries: entries.map((entry) => ({ id: entry.id, name: entry.name, productId: entry.productId })),
+    entries: kept.map((entry) => ({ id: entry.id, name: entry.name, productId: entry.productId })),
     tables: [],
+    counts,
   };
 }
 
@@ -497,9 +662,9 @@ function readHandoff(): z.output<typeof Handoff> | undefined {
   return previous.success ? previous.data : undefined;
 }
 
-async function quina(productIds: Map<string, string>, previous: z.output<typeof Handoff> | undefined) {
+async function quina(saved: Map<string, SavedProduct>, previous: z.output<typeof Handoff> | undefined) {
   const cardProductIds = CARD_PRODUCTS.map((key) => {
-    const id = productIds.get(key);
+    const id = saved.get(key)?.id;
     if (id === undefined) throw new Error(`No product ${key}`);
     return id;
   });
@@ -583,17 +748,29 @@ try {
   );
   const uploaded = await illustrations();
   say(`Illustrations and icons: ${String(uploaded)} uploaded.`);
-  const categoryIds = await categories();
-  const productIds = await products(categoryIds);
-  say(`Catalog: ${String(categoryIds.size)} categories, ${String(productIds.size)} products.`);
+  const categoryCounts: Counts = { created: 0, updated: 0, archived: 0 };
+  const categoryIds = await categories(categoryCounts);
+  const productCounts: Counts = { created: 0, updated: 0, archived: 0 };
+  const catalog = await products(categoryIds, productCounts);
+  say(
+    `Catalog: ${String(categoryIds.size)} categories (${String(categoryCounts.created)} added, ` +
+      `${String(categoryCounts.updated)} updated), ${String(catalog.saved.size)} products ` +
+      `(${String(productCounts.created)} added, ${String(productCounts.updated)} updated, ` +
+      `${String(productCounts.archived)} archived).`,
+  );
   const events = [];
   for (const seed of EVENTS) {
-    const done = await event(seed, productIds);
+    const { counts, ...done } = await event(seed, catalog);
     events.push(done);
-    say(`Event ${done.name} (${done.slug}, ${done.id}): ${done.status}, ${String(done.entries.length)} menu entries.`);
+    say(
+      `Event ${done.name} (${done.slug}, ${done.id}): ${done.status}, ${String(done.entries.length)} menu entries ` +
+        `(${String(counts.added)} added, ${String(counts.updated)} updated, ${String(counts.replaced)} made again, ` +
+        `${String(counts.removed)} removed); stock items: ${String(counts.stockItemsAdded)} added, ` +
+        `${String(counts.linked)} entries linked.`,
+    );
   }
   const previous = readHandoff();
-  const { fresh, ...keys } = await quina(productIds, previous);
+  const { fresh, ...keys } = await quina(catalog.saved, previous);
   const handoff = {
     environment: local ? 'local' : 'production',
     apiBase: `${ORIGIN}/v1`,

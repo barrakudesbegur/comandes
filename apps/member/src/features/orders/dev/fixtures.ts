@@ -17,7 +17,7 @@ import {
   DEFAULT_TABLE_LINK_TEMPLATE,
 } from '@comandes/domain';
 
-import type { Event, Me, Menu, MenuEntry, Order, Tables } from '@/api';
+import type { Event, Me, Menu, MenuEntry, Order, StockItem, Tables } from '@/api';
 
 import { withMoney } from '../model.ts';
 import type { ActivityEntry, Assignments, CashBox, RosterMember, VenueMap } from '../queries.ts';
@@ -204,6 +204,15 @@ const ENTRIES: readonly EntrySpec[] = [
   { n: 9, name: 'Fruits secs', category: 'food', art: 'product-fruits-secs', price: 100 },
 ];
 
+/** The Coca-Cola cans: one count for Refresc · Coca-Cola and the Coca-Cola in a Combinat, nearly gone. */
+export const COCA_COLA = fixtureId('stockItem', 1);
+
+export function stockItems(): StockItem[] {
+  return [{ id: COCA_COLA, name: 'Coca-Cola', remaining: 4, initial: 48, version: 45, updatedAt: at(-5) }];
+}
+
+const linkedTo = (name: string) => (name === 'Coca-Cola' ? { stockLink: { stockItemId: COCA_COLA, quantity: 1 } } : {});
+
 function entry(spec: EntrySpec): MenuEntry {
   const variants = spec.variants ?? [[spec.name, spec.art] as const];
   return {
@@ -223,6 +232,7 @@ function entry(spec: EntrySpec): MenuEntry {
       name,
       priceCents: cents(spec.price),
       ...(spec.variants === undefined ? {} : { illustration: art(key) }),
+      ...linkedTo(name),
     })),
     optionGroups:
       spec.options === undefined
@@ -239,6 +249,7 @@ function entry(spec: EntrySpec): MenuEntry {
                 priceDeltaCents: cents(delta),
                 soldOut: false,
                 ...(key === undefined ? {} : { illustration: art(key) }),
+                ...linkedTo(name),
               })),
             },
           ],

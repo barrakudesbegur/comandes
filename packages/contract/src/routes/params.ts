@@ -15,6 +15,7 @@ import {
   PaymentId,
   ProductId,
   StationId,
+  StockItemId,
   WebhookEndpointId,
 } from '../primitives.ts';
 
@@ -25,6 +26,7 @@ export const ticketParams = z.object({ eventId: EventId, orderId: OrderId, stati
 export const lineParams = z.object({ eventId: EventId, orderId: OrderId, lineId: LineId });
 export const entryParams = z.object({ eventId: EventId, entryId: MenuEntryId });
 export const stationParams = z.object({ eventId: EventId, stationId: StationId });
+export const stockItemParams = z.object({ eventId: EventId, stockItemId: StockItemId });
 export const managerParams = z.object({ eventId: EventId, memberId: MemberId });
 export const customerParams = z.object({ eventId: EventId, customerId: CustomerId });
 export const cashBoxParams = z.object({ eventId: EventId, boxId: CashBoxId });

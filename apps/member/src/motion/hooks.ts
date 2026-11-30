@@ -51,6 +51,22 @@ export function useBump(value: number, amount = 0.14) {
   return useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
 }
 
+/**
+ * A pop when something gets picked for you: the options a suggestion picks at once. Each new non-zero `token` pops
+ * it once; 0 rests.
+ *
+ *     const pop = usePop(token);
+ *     <Animated.View style={pop}>…</Animated.View>
+ */
+export function usePop(token: number, amount = 0.1) {
+  const scale = useSharedValue(1);
+  useEffect(() => {
+    if (token === 0) return;
+    scale.set(withSequence(withSpring(1 + amount, springs.press), withSpring(1, springs.bouncy)));
+  }, [token, amount, scale]);
+  return useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
+}
+
 /** A shake for a wrong PIN or a refused value. Call `shake()`; spread `style` on the view. */
 export function useShake() {
   const offset = useSharedValue(0);

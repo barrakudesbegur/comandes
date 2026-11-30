@@ -25,6 +25,8 @@ export const keys = {
     menu: (eventId: EventId) => ['event', eventId, 'menu'] as const,
     tables: (eventId: EventId) => ['event', eventId, 'tables'] as const,
     roster: (eventId: EventId) => ['event', eventId, 'roster'] as const,
+    /** The event's stock items (the Nestea cans), kept live by the socket (`stock_item.updated`). */
+    stockItems: (eventId: EventId) => ['event', eventId, 'stock-items'] as const,
     /** Where the live socket got to: the last `seq` applied to this cache. Persisted with it, so they agree. */
     liveCursor: (eventId: EventId) => ['event', eventId, 'live-cursor'] as const,
     /** «Fet al teu nom»: what was done in my name on shared devices at this event (`GET /me/activity`). */

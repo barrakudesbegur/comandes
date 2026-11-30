@@ -57,6 +57,8 @@ export interface GroupDraft {
 export interface ComboDraft {
   readonly id: CombinationId;
   readonly saved: boolean;
+  /** E.g. «Gintònic»: the menu's suggestion label. Empty: none (the picks' names show). */
+  readonly name: string;
   readonly variantId: VariantId | undefined;
   readonly optionIds: readonly OptionId[];
   readonly art: ArtDraft;
@@ -95,7 +97,7 @@ export function newGroup(): GroupDraft {
 }
 
 export function newCombo(): ComboDraft {
-  return { id: newId('combination'), saved: false, variantId: undefined, optionIds: [], art: {} };
+  return { id: newId('combination'), saved: false, name: '', variantId: undefined, optionIds: [], art: {} };
 }
 
 export function draftOf(product: Product | undefined, categoryId?: CategoryId): ProductDraft {
@@ -147,6 +149,7 @@ export function draftOf(product: Product | undefined, categoryId?: CategoryId): 
     combos: product.combinations.map((combination) => ({
       id: combination.id,
       saved: true,
+      name: combination.name ?? '',
       variantId: combination.variantId,
       optionIds: combination.optionIds,
       art: artOf(combination.illustration),
@@ -232,6 +235,7 @@ export function toInput(
         ...(combo.variantId === undefined ? {} : { variantId: combo.variantId }),
         optionIds: [...combo.optionIds],
         illustrationKey: combo.art.key,
+        ...(combo.name.trim() === '' ? {} : { name: combo.name.trim() }),
       },
     ];
   });

@@ -1,3 +1,5 @@
+import type { MenuEntryId } from '@comandes/domain';
+
 import type { MenuEntry } from './api/index.ts';
 import { addToCart, type Cart, type CartPick, changeQuantity, parseStoredCart } from './cart.ts';
 import { readJson, writeJson } from './storage.ts';
@@ -15,13 +17,17 @@ class CartStore {
     this.lines = parseStoredCart(readJson(`cart:${slug}`));
   }
 
-  /** Adds a pick, or says how many more fit (a limited entry). */
+  /**
+   * Adds a pick, or says how many more fit (a limited entry, a stock item). `entryOf` looks up the other lines'
+   * entries, which may take from the same stock items.
+   */
   add(
     entry: MenuEntry,
     pick: CartPick,
     quantity: number,
+    entryOf?: (menuEntryId: MenuEntryId) => MenuEntry | undefined,
   ): { readonly ok: true } | { readonly ok: false; readonly room: number } {
-    const change = addToCart(this.lines, entry, pick, quantity);
+    const change = addToCart(this.lines, entry, pick, quantity, entryOf);
     if (!change.ok) return change;
     this.#set(change.cart);
     this.bumps += 1;
@@ -32,8 +38,9 @@ class CartStore {
     key: string,
     delta: number,
     entry: MenuEntry | undefined,
+    entryOf?: (menuEntryId: MenuEntryId) => MenuEntry | undefined,
   ): { readonly ok: true } | { readonly ok: false; readonly room: number } {
-    const change = changeQuantity(this.lines, key, delta, entry);
+    const change = changeQuantity(this.lines, key, delta, entry, entryOf);
     if (!change.ok) return change;
     this.#set(change.cart);
     return { ok: true };

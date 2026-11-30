@@ -5,12 +5,15 @@
 
   import { MAX_LINE_QUANTITY, MAX_NOTE_LENGTH, type OptionId, showsVariants, type VariantId } from '@comandes/domain';
 
-  import type { Category, MenuEntry } from '../lib/api/index.ts';
+  import type { Category, MenuEntry, MenuSuggestion } from '../lib/api/index.ts';
+  import { entryLeft, entryOnSale, entrySoldOut, nameList, withoutSoldOut } from '../lib/availability.ts';
   import { cart } from '../lib/cart.svelte.ts';
-  import { roomFor, unitPrice } from '../lib/cart.ts';
+  import { roomForPick, unitPrice } from '../lib/cart.ts';
+  import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
   import { eur, eurDelta, leftTitle, onlyLeft } from '../lib/format.ts';
   import { illustrationUrl } from '../lib/illustration.ts';
+  import { applySuggestion, sheetSuggestions, suggestionPicked } from '../lib/suggestions.ts';
   import { announce, toast } from '../lib/toasts.svelte.ts';
   import { entryTone, toneVar } from '../lib/tone.ts';
   import Icon from './Icon.svelte';
@@ -18,8 +21,9 @@
   import Sticker from './Sticker.svelte';
 
   /**
-   * The product sheet: variant, option groups (min and max), quantity and a note. The sticker follows the most
-   * specific pick (the domain's rule), so a cubata with Red Bull shows its can.
+   * The product sheet: «Suggeriments», variant, option groups (min and max), quantity and a note. The sticker follows
+   * the most specific pick (the domain's rule), so a cubata with Red Bull shows its can. Variants and options show
+   * «Esgotat» or «Queden N» from their stock items, live: one that sells out while picked is unpicked, with a word.
    */
   interface Props {
     entry: MenuEntry;
@@ -39,7 +43,10 @@
   }
 
   // The sheet opens fresh for each entry (MenuPage keys it by id), so the first picks are taken once.
-  const initial = (() => ({ variant: entry.variants[0]?.id, picks: firstPicks(entry) }))();
+  const initial = (() => ({
+    variant: entry.variants.find((variant) => variant.soldOut !== true)?.id,
+    picks: firstPicks(entry),
+  }))();
   let variantId: VariantId | undefined = $state(initial.variant);
   let picks: Record<string, OptionId[]> = $state(initial.picks);
   let quantity = $state(1);
@@ -48,10 +55,52 @@
   const optionIds = $derived(Object.values(picks).flat());
   const art = $derived(illustrationUrl(entry, { ...(variantId === undefined ? {} : { variantId }), optionIds }));
   const unit = $derived(unitPrice(entry, variantId, optionIds));
-  const room = $derived(roomFor(entry, cart.lines));
-  const left = $derived(entry.availability.kind === 'limited' ? entry.availability.remaining : undefined);
-  const missing = $derived(entry.optionGroups.find((group) => (picks[group.id]?.length ?? 0) < group.min));
+  const room = $derived(roomForPick(entry, { variantId, optionIds }, cart.lines, (id) => session.entry(id)));
+  const onSale = $derived(entryOnSale(entry));
+  const left = $derived(onSale ? entryLeft(entry) : undefined);
+  const missing = $derived(
+    variantId === undefined && showsVariants(entry)
+      ? 'Quin?'
+      : entry.optionGroups.find((group) => (picks[group.id]?.length ?? 0) < group.min)?.name,
+  );
   const reduced = $derived(prefersReducedMotion.current);
+  // A tag that turns up while the sheet is open (the stream sold the last ones) pops in.
+  const pop = $derived({ start: 0.6, duration: reduced ? 0 : 220, easing: backOut });
+
+  // What sells out while picked is unpicked, and the sheet says so; the person picks again.
+  $effect(() => {
+    const kept = withoutSoldOut(entry, { variantId, picks });
+    if (kept.gone.length === 0) return;
+    variantId = kept.variantId;
+    picks = kept.picks;
+    haptics.warning();
+    toast(`Ja no queda ${nameList(kept.gone)}`);
+  });
+  const suggestions = $derived(sheetSuggestions(entry));
+  // What the last suggestion picked that wasn't picked before: those chips pop.
+  let popped: { token: number; ids: ReadonlySet<string> } = $state({ token: 0, ids: new Set() });
+
+  /** One tap on a suggestion picks all of it. Picking by hand afterwards works as always. */
+  function suggest(suggestion: MenuSuggestion): void {
+    const next = applySuggestion(entry, { variantId, picks }, suggestion);
+    variantId = next.variantId;
+    picks = next.picks;
+    popped = { token: popped.token + 1, ids: next.newlyPicked };
+    haptics.tick();
+  }
+
+  /** A quick springy pop on a chip a suggestion just picked; none with reduced motion. */
+  function popOn(token: number) {
+    return (node: HTMLElement): void => {
+      if (token === 0 || reduced) return;
+      node.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }], {
+        duration: 260,
+        easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+      });
+    };
+  }
+
+  const popFor = (id: string): number => (popped.ids.has(id) ? popped.token : 0);
 
   function hint(min: number, max: number | undefined): string {
     if (max === undefined) return min === 0 ? 'opcional' : `tria'n ${String(min)} o més`;
@@ -79,11 +128,18 @@
   }
 
   function add(): void {
+    if (!onSale) {
+      haptics.warning();
+      toast(entrySoldOut(entry) ? `${entry.name}: s'ha esgotat` : `${entry.name}: ara no es ven`);
+      return;
+    }
     if (variantId === undefined || missing !== undefined) {
       haptics.warning();
       return;
     }
-    const result = cart.add(entry, { menuEntryId: entry.id, variantId, optionIds, note }, quantity);
+    const result = cart.add(entry, { menuEntryId: entry.id, variantId, optionIds, note }, quantity, (id) =>
+      session.entry(id),
+    );
     if (!result.ok) {
       haptics.warning();
       toast(result.room === 0 ? 'Ja tens a la cistella tots els que queden' : onlyLeft(result.room));
@@ -109,7 +165,11 @@
   <div class="stage" style:background={toneVar(entryTone(entry, category))}>
     <span class="tags">
       {#if entry.alcohol}<span class="stk stk-bad big">+18</span>{/if}
-      {#if left !== undefined}<span class="stk stk-warn stk-b big">{leftTitle(left)}</span>{/if}
+      {#if entrySoldOut(entry)}
+        <span class="stk stk-off stk-b big" in:scale={pop}>Esgotat</span>
+      {:else if left !== undefined}
+        <span class="stk stk-warn stk-b big" in:scale={pop}>{leftTitle(left)}</span>
+      {/if}
     </span>
     {#key art}
       <span class="art-wrap" in:scale={{ start: 0.6, duration: reduced ? 0 : 320, easing: backOut }}>
@@ -125,6 +185,26 @@
     <p class="sub">{entry.description}</p>
   {/if}
 
+  {#if suggestions.length > 0}
+    <fieldset>
+      <legend class="h">Suggeriments</legend>
+      <div class="chips">
+        {#each suggestions as suggestion (`${suggestion.variantId ?? ''}|${suggestion.optionIds.join(',')}`)}
+          <button
+            type="button"
+            class="chip chip-soft"
+            aria-pressed={suggestionPicked(entry, { variantId, picks }, suggestion)}
+            onclick={() => {
+              suggest(suggestion);
+            }}
+          >
+            {suggestion.label}
+          </button>
+        {/each}
+      </div>
+    </fieldset>
+  {/if}
+
   {#if showsVariants(entry)}
     <fieldset>
       <legend class="h">Quin?</legend>
@@ -134,6 +214,8 @@
             type="button"
             class="chip chip-soft"
             aria-pressed={variant.id === variantId}
+            disabled={variant.soldOut === true}
+            {@attach popOn(popFor(variant.id))}
             onclick={() => {
               variantId = variant.id;
               haptics.tick();
@@ -143,6 +225,7 @@
             {#if variant.priceCents !== entry.variants[0]?.priceCents}<span class="delta">
                 {eur(variant.priceCents)}
               </span>{/if}
+            {@render stock(variant.soldOut === true, variant.remaining)}
           </button>
         {/each}
       </div>
@@ -159,13 +242,14 @@
             class="chip chip-soft"
             aria-pressed={picks[group.id]?.includes(option.id) ?? false}
             disabled={option.soldOut}
+            {@attach popOn(popFor(option.id))}
             onclick={() => {
               toggle(group.id, option.id, group.min, group.max);
             }}
           >
             {option.name}
             {#if option.priceDeltaCents !== 0}<span class="delta">{eurDelta(option.priceDeltaCents)}</span>{/if}
-            {#if option.soldOut}<span class="visually-hidden">, esgotat</span>{/if}
+            {@render stock(option.soldOut, option.remaining)}
           </button>
         {/each}
       </div>
@@ -215,10 +299,25 @@
     </div>
   </div>
 
-  <button type="button" class="btn btn-primary add" aria-disabled={missing !== undefined} onclick={add}>
-    {missing === undefined ? `Afegir a la cistella · ${eur(unit * quantity)}` : `Tria: ${missing.name}`}
+  <button type="button" class="btn btn-primary add" aria-disabled={!onSale || missing !== undefined} onclick={add}>
+    {#if !onSale}
+      {entrySoldOut(entry) ? 'Esgotat' : 'Ara no es ven'}
+    {:else if missing !== undefined}
+      Tria: {missing}
+    {:else}
+      Afegir a la cistella · {eur(unit * quantity)}
+    {/if}
   </button>
 </Sheet>
+
+<!-- «Esgotat» or «Queden N» on a variant's or an option's chip, from its stock item. -->
+{#snippet stock(soldOut: boolean, remaining: number | undefined)}
+  {#if soldOut}
+    <span class="tag tag-off" in:scale={pop}><span class="visually-hidden">, </span>Esgotat</span>
+  {:else if remaining !== undefined}
+    <span class="tag tag-warn" in:scale={pop}><span class="visually-hidden">, </span>{leftTitle(remaining)}</span>
+  {/if}
+{/snippet}
 
 <style>
   .head {
@@ -322,6 +421,35 @@
   .delta {
     font-size: 0.8125rem;
     opacity: 0.85;
+  }
+
+  /* Inline-block, so a sold-out chip's line-through stays off it. */
+  .tag {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: var(--radius-pill);
+    font-size: 0.75rem;
+    font-weight: 800;
+    line-height: 1rem;
+  }
+
+  .tag-off {
+    background: var(--surface);
+    color: var(--text-2);
+  }
+
+  .tag-warn {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+
+  /* A chip that sells out, or is picked, eases into its new colours. */
+  @media (prefers-reduced-motion: no-preference) {
+    .chips .chip {
+      transition:
+        background-color 0.2s ease,
+        color 0.2s ease;
+    }
   }
 
   .qty-row {

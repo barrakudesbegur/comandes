@@ -3,6 +3,7 @@ import type { MenuEntryId } from './ids.ts';
 import { type Availability, LOW_STOCK_THRESHOLD, normalizeAvailability } from './menu.ts';
 import type { DomainProblem } from './problems.ts';
 import { err, ok, type Result } from './result.ts';
+import type { StockItemQuantity } from './stock-items.ts';
 
 /**
  * Stock rules (domain.md › Stock):
@@ -19,6 +20,8 @@ import { err, ok, type Result } from './result.ts';
 export interface StockRequest {
   readonly menuEntryId: MenuEntryId;
   readonly quantity: number;
+  /** The stock items the line took, for all its units (`stock-items.ts`): given back with it. */
+  readonly stockItems?: readonly StockItemQuantity[];
 }
 
 export interface StockChange {

@@ -16,6 +16,7 @@ import {
   type Handover,
   heldStock,
   initialTickets,
+  lineStock,
   type Order,
   type OrderLine,
   PAY_NOW_EXPIRY_MS,
@@ -568,7 +569,7 @@ export function applyOrderCommand(
       const updated: Order = { ...order, lines, version: bump(order) };
       const effects: OrderEffect[] = [];
       if (command.kind === 'removeLine' && line.kind === 'menuEntry') {
-        effects.push({ kind: 'restoreStock', items: [{ menuEntryId: line.menuEntryId, quantity: line.quantity }] });
+        effects.push({ kind: 'restoreStock', items: [lineStock(line)] });
       }
       if (refundCents > 0) {
         const reason: RefundReason =

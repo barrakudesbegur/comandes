@@ -111,7 +111,7 @@ export function handlers(server: MockServer) {
     }),
     http.get(`${BASE}/events/:eventId/menu`, async () => {
       await network();
-      return checked(Menu, server.state.menu);
+      return checked(Menu, server.menu());
     }),
     http.get(`${BASE}/events/:eventId/tables`, async () => {
       await network();

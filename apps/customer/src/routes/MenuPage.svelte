@@ -3,8 +3,6 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade } from 'svelte/transition';
 
-  import { isOnSale } from '@comandes/domain';
-
   import CartBar from '../components/CartBar.svelte';
   import CategoryIcon from '../components/CategoryIcon.svelte';
   import Icon from '../components/Icon.svelte';
@@ -12,6 +10,7 @@
   import ProductCard from '../components/ProductCard.svelte';
   import ProductSheet from '../components/ProductSheet.svelte';
   import type { MenuEntry } from '../lib/api/index.ts';
+  import { entryOnSale } from '../lib/availability.ts';
   import { cart } from '../lib/cart.svelte.ts';
   import { priceCart } from '../lib/cart.ts';
   import { session } from '../lib/event.svelte.ts';
@@ -42,9 +41,9 @@
   const paused = $derived(session.event?.status === 'open' && session.event.customerOrdering.paused);
 
   function pick(entry: MenuEntry): void {
-    if (!isOnSale(entry.availability)) {
+    if (!entryOnSale(entry)) {
       haptics.warning();
-      toast(entry.availability.kind === 'soldOut' ? `${entry.name}: s'ha esgotat` : `${entry.name}: ara no es ven`);
+      toast(entry.availability.kind === 'unavailable' ? `${entry.name}: ara no es ven` : `${entry.name}: s'ha esgotat`);
       return;
     }
     haptics.tick();

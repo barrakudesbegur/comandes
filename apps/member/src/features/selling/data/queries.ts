@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import type { TerminalInfo as TerminalInfoSchema, VenueMap as VenueMapSchema } from '@comandes/contract';
 import type { DevicePlatform, EventId, OrderId } from '@comandes/domain';
 
-import { keys, toApiError, type Event, type Menu, type Order, type Tables } from '@/api';
+import { keys, toApiError, type Event, type Menu, type Order, type StockItem, type Tables } from '@/api';
 
 import { sellingApi } from './source.ts';
 
@@ -40,6 +40,17 @@ export const sellingMenuQuery = (eventId: EventId) =>
   queryOptions<Menu>({
     queryKey: keys.event.menu(eventId),
     queryFn: () => call(() => sellingApi().menu.get({ params: { eventId } })),
+  });
+
+/**
+ * The event's stock items, so the cart counts lines that share one (Refresc · Nestea and a Combinat with Nestea)
+ * against one count. The live socket keeps them (`stock_item.updated`); any member may read them.
+ */
+export const sellingStockItemsQuery = (eventId: EventId) =>
+  queryOptions<StockItem[]>({
+    queryKey: keys.event.stockItems(eventId),
+    queryFn: () => call(async () => (await sellingApi().stock.list({ params: { eventId } })).items),
+    staleTime: 30_000,
   });
 
 export const sellingTablesQuery = (eventId: EventId) =>

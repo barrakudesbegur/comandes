@@ -18,6 +18,10 @@ export const COMMON_PROBLEMS = [
 export const TAGS = [
   { name: 'Events', description: 'Events: their public info, settings, lifecycle and managers.' },
   { name: 'Menu', description: 'The menu of an event: categories, entries, prices, availability.' },
+  {
+    name: 'Stock',
+    description: 'Stock items: physical things counted for an event, shared by the entries linked to them.',
+  },
   { name: 'Venue', description: 'Tables, the venue map and assigned tables.' },
   { name: 'Customers', description: 'Anonymous customers and their push subscriptions.' },
   { name: 'Orders', description: 'Placing orders and moving them to handover.' },

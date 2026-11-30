@@ -7,7 +7,7 @@ import type { OptionId, VariantId } from '@comandes/domain';
 import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useTheme } from '@/theme';
-import { Banner, Button, Card, Chip, Divider, IconButton, Pill, Sticker, Text, toast } from '@/ui';
+import { Banner, Button, Card, Chip, Divider, IconButton, Pill, Sticker, Text, TextField, toast } from '@/ui';
 
 import { illustrationKey } from '../format.ts';
 import { a } from '../strings.ts';
@@ -254,10 +254,23 @@ function ComboRow({
     <View style={{ gap: 10, padding: 12, borderRadius: 20, backgroundColor: colors.surface2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Text variant="name" style={{ flex: 1 }}>
-          {names.length === 0 ? a.product.combinations : names.join(' + ')}
+          {combo.name.trim() !== ''
+            ? combo.name.trim()
+            : names.length === 0
+              ? a.product.combinations
+              : names.join(' + ')}
         </Text>
         <IconButton glyph="trash" variant="plain" accessibilityLabel={a.product.removeCombination} onPress={onRemove} />
       </View>
+      <TextField
+        label={a.product.combinationName}
+        placeholder={a.product.combinationNamePlaceholder}
+        value={combo.name}
+        maxLength={40}
+        onChangeText={(name) => {
+          onChange({ ...combo, name });
+        }}
+      />
       {variants.length > 1 ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           <Chip

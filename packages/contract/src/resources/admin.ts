@@ -98,7 +98,13 @@ export const CatalogCombination = component(
     variantId: VariantId.exactOptional(),
     optionIds: z.array(OptionId),
     illustration: Illustration,
+    name: z.string().exactOptional().meta({ description: 'E.g. «Gintònic»: the suggestion’s label.' }),
   }),
+  {
+    description:
+      'An illustration for a specific pick. One that makes a whole pick is also a default suggestion on the menu, in ' +
+      'the order listed.',
+  },
 );
 
 export const Product = component(
@@ -174,6 +180,7 @@ export const ProductInput = component(
           variantId: VariantId.exactOptional(),
           optionIds: z.array(OptionId).max(10),
           illustrationKey: IllustrationKey,
+          name: text(40).exactOptional().meta({ description: 'E.g. «Gintònic».' }),
         }),
       )
       .max(50)

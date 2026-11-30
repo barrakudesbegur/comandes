@@ -57,7 +57,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
   - the product;
   - each variant;
   - each option;
-  - **combination illustrations**: a variant and/or a set of options, plus the illustration, e.g. Combinat · Gin + Tònica → the gin tonic.
+  - **combination illustrations**: a variant and/or a set of options, plus the illustration and an optional name, e.g. Combinat · Ginebra + Tònica → the gin tonic, «Gintònic». Their order is the default suggestions' order.
 - **Which illustration shows:** the most specific match wins:
   1. a combination whose variant and options are all among those picked (the one matching the most picks wins);
   2. then an option picked, in the option groups' order;
@@ -91,8 +91,21 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - `availability`: `available` | `soldOut` | `limited` (with `remaining`) | `unavailable` (with an optional short reason such as «Durant la quina»)
   - `unavailable` means "not on sale right now" and is never shown as «Esgotat».
   - quina's cloud uses it while a round is being played by that card type.
-- `soldOutOptions[]`
+- `soldOutOptions[]`: options sold out by hand
+- **Stock links:** a variant or an option may be linked to one of the event's stock items, with a quantity per unit (1 by default). See Rules › Stock items.
+- **Suggestions:** up to 4 whole picks the product sheet offers as one-tap chips («Suggeriments»), best first (`suggestCombinations` in `packages/domain`):
+  1. the picks ordered most tonight, by units, each in at least 3 placed orders that weren't cancelled;
+  2. then the catalog's combinations, in their order.
+  - A suggestion is a whole pick: every option on sale, every group's min and max met, and two choices or more (a Xarrup's single flavour isn't one).
+  - Its label is the combination's name, or the picks' names: «Ron + Coca-Cola».
+  - The room counts the picks in memory and works the suggestions out when the menu is read. Nothing is stored for them, and a change to them alone is never streamed or sent as a webhook. Orders never refer to them.
 - What an outside app may change (quina's cloud: the price and availability of the card entries) is set by that client's scopes.
+
+**Stock item**
+- One physical thing counted for the event, such as the Nestea cans: `name`, `remaining` (absent: not counted), `initial` (the first count it was given), and a `version` for `If-Match`.
+- The same can is sold two ways, as Refresc · Nestea and as the Nestea in a Combinat, so both are linked to one stock item and take from one count.
+- Managers add them, set the count after counting, and add or take with ± (a box arrived, a can broke), in «Estoc».
+- Copying an event copies its stock items, starting again from their first count.
 
 **Venue map**
 - One document per event, with a `version`, made of:
@@ -223,6 +236,14 @@ stateDiagram-v2
 - Asking for more than `remaining` fails with `soldOut`, and says how many are left.
 - When an entry reaches 5 left, and again when it sells out, a push goes to the event's managers.
 
+### Stock items
+- Placing an order takes, from each stock item, what its lines' variants and options are linked to × their quantity, in the same step as the order, all or nothing. It includes orders awaiting payment.
+- Not enough left: the order is refused with `soldOut` (a variant's item, with `variantId`) or `optionSoldOut` (an option's), saying how many more can be ordered.
+- Each line keeps what it took. A cancelled or expired order, or a removed line, gives back exactly that, even if the links changed since. An item that isn't counted (no `remaining`) limits nothing and takes nothing.
+- Shown: a linked variant or option whose item can't cover one more is sold out (`soldOut`, cause `stock`); with 5 or fewer left it shows «Queden N» (`remaining`). An option sold out by hand stays so (cause `manual`). An entry with no whole pick left on sale shows «Esgotat».
+- The entry-level `limited` count still works for the simple cases (a product counted on its own).
+- Customers see an entry change (`menu.entry_updated`) only when what it shows changes: sold out, back on sale, or its «Queden N». Members see every count.
+
 ### Prices
 - The server always computes the price.
 - A customer app sends the total it showed as `expectedTotal`. If the price changed in the meantime, the order is refused with `priceChanged` and the new total.
@@ -325,7 +346,7 @@ stateDiagram-v2
 
 ## Not in v1, but kept possible
 - **Warehouse:**
-  - stock items linked to products;
+  - stock items across events, linked to products (each event's own stock items are in v1);
   - locations;
   - an append-only movement ledger (receipts, returns to supplier, waste, transfers, count adjustments);
   - opening, closing and ad-hoc counts with photos;

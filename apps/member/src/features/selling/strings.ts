@@ -37,8 +37,15 @@ export const s = {
     added: (name: string) => `Afegit: ${name}`,
   },
 
+  /** Shared stock (the Nestea cans): what a toast says when it ran out under the member's fingers. */
+  stock: {
+    noneLeft: (name: string) => `Ja no queda ${name}`,
+    onlyLeft: (name: string, n: number) => `${onlyRemaining(n)}: ${name}`,
+  },
+
   product: {
     which: 'Quin?',
+    suggestions: 'Suggeriments',
     quantity: 'Quantitat',
     note: 'Nota',
     notePlaceholder: 'Sense gel, ben fred…',

@@ -47,6 +47,8 @@ export interface CatalogCombination {
   readonly variantId?: VariantId;
   readonly optionIds: readonly OptionId[];
   readonly illustration: Illustration;
+  /** E.g. «Gintònic»: the suggestion's label. Without one, the label is made from the picks' names. */
+  readonly name?: string;
 }
 
 export interface PurchasePrice {

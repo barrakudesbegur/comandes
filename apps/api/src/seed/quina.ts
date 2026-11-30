@@ -1,9 +1,11 @@
 import type { WebhookEventType } from '@comandes/domain';
 
 /**
- * The test data the seed loads (local and staging): the Quina Musical's menu, as the mockups show it
- * (design/mockups/Main.dc.html for the menu, ManagerMenu.dc.html for availability and the catalog extras), the
- * stations, a few tables, and quina's API client. Prices are in cents. Nothing here is real personal data.
+ * The Quina Musical's menu, as the organizers set it on 30 Nov 2026, and the test data around it. The seed loads it
+ * (local and staging), and so does scripts/production-data.ts through the admin API (production). Both find what
+ * exists by name (and `formerNames`), update it to match, and add what's missing, so a rerun after a change here
+ * updates products, variants, options, prices, combinations and illustrations in the catalog and on the menus.
+ * Prices are in cents, VAT included, at the catalog's default rate (10%). Nothing here is real personal data.
  */
 
 export interface SeedCategory {
@@ -13,32 +15,51 @@ export interface SeedCategory {
   readonly icon?: string;
 }
 
-export interface SeedProduct {
+/**
+ * A variant, an option or an option group: its stable `key` (unique within its product, or its group; what other
+ * seed data links to, such as stock items), its name on screen, and names it had before. The catalog itself has no
+ * keys: the seed and the production loader find a saved item by its name or a former one.
+ */
+interface Named {
   readonly key: string;
   readonly name: string;
+  readonly formerNames?: readonly string[];
+}
+
+export interface SeedVariant extends Named {
+  readonly illustration?: string;
+}
+
+export interface SeedOption extends Named {
+  readonly deltaCents: number;
+  readonly illustration?: string;
+}
+
+export interface SeedOptionGroup extends Named {
+  readonly min: number;
+  readonly max?: number;
+  readonly options: readonly SeedOption[];
+}
+
+/** A combination: its options by key, its illustration, and its name on screen (the suggestion's label). */
+export interface SeedCombination {
+  readonly name?: string;
+  readonly variant?: string;
+  readonly options: readonly string[];
+  readonly illustration: string;
+}
+
+export interface SeedProduct extends Named {
+  readonly description?: string;
   readonly category: string;
   readonly priceCents: number;
   readonly alcohol?: boolean;
   readonly illustration?: string;
-  /** Several priced forms; a product with one form gets one variant named like the product. */
-  readonly variants?: readonly { readonly name: string; readonly illustration?: string }[];
-  readonly group?: {
-    readonly name: string;
-    readonly min: number;
-    readonly max?: number;
-    readonly options: readonly { readonly name: string; readonly deltaCents: number; readonly illustration?: string }[];
-  };
-  readonly combinations?: readonly {
-    readonly variant: string;
-    readonly option: string;
-    readonly illustration: string;
-  }[];
-  /** On the events' menus (the catalog extras aren't). */
-  readonly onMenu: boolean;
-  readonly availability?:
-    | { readonly kind: 'available' }
-    | { readonly kind: 'soldOut' }
-    | { readonly kind: 'limited'; readonly remaining: number };
+  /** Several priced forms, all at `priceCents`; a product with one form gets one variant named like the product. */
+  readonly variants?: readonly SeedVariant[];
+  readonly groups?: readonly SeedOptionGroup[];
+  /** In this order: the menu's default suggestions follow it. */
+  readonly combinations?: readonly SeedCombination[];
 }
 
 export const CATEGORIES: readonly SeedCategory[] = [
@@ -50,15 +71,42 @@ export const CATEGORIES: readonly SeedCategory[] = [
   { key: 'cartrons', name: 'Cartrons', tone: 'card' },
 ];
 
+export interface Spirit {
+  readonly key: string;
+  readonly name: string;
+  /** Its bottle, for Combinat's «Alcohol». */
+  readonly bottle?: string;
+  /** Its shot, for Xarrup's «Què?». */
+  readonly shot?: string;
+}
+
+/**
+ * The spirits, one list for Combinat's «Alcohol» and Xarrup's «Què?»: any spirit goes in any drink, so one added here
+ * is offered in both (its drawings are optional). A bottle that runs out is marked sold out as an option of each entry.
+ */
+export const SPIRITS: readonly Spirit[] = [
+  { key: 'ginebra', name: 'Ginebra', bottle: 'option-combinat-ginebra.svg', shot: 'option-xarrup-ginebra.svg' },
+  { key: 'rom', name: 'Rom', bottle: 'option-combinat-rom.svg', shot: 'option-xarrup-rom.svg' },
+  { key: 'vodka', name: 'Vodka', bottle: 'option-combinat-vodka.svg', shot: 'option-xarrup-vodka.svg' },
+  { key: 'jager', name: 'Jäger', bottle: 'option-combinat-jager.svg', shot: 'option-xarrup-jager.svg' },
+  { key: 'whisky', name: 'Whisky', bottle: 'option-combinat-whisky.svg', shot: 'option-xarrup-whisky.svg' },
+];
+
+function spirits(drawing: 'bottle' | 'shot'): SeedOption[] {
+  return SPIRITS.map((spirit) => {
+    const illustration = spirit[drawing];
+    return {
+      key: spirit.key,
+      name: spirit.name,
+      deltaCents: 0,
+      ...(illustration === undefined ? {} : { illustration }),
+    };
+  });
+}
+
 export const PRODUCTS: readonly SeedProduct[] = [
-  {
-    key: 'aigua',
-    name: 'Aigua',
-    category: 'refrescs',
-    priceCents: 150,
-    illustration: 'product-aigua.svg',
-    onMenu: true,
-  },
+  // Begudes.
+  { key: 'aigua', name: 'Aigua', category: 'refrescs', priceCents: 150, illustration: 'product-aigua.svg' },
   {
     key: 'refresc',
     name: 'Refresc',
@@ -66,49 +114,37 @@ export const PRODUCTS: readonly SeedProduct[] = [
     priceCents: 200,
     illustration: 'product-refresc.svg',
     variants: [
-      { name: 'Coca-Cola', illustration: 'variant-refresc-coca-cola.svg' },
-      { name: 'Coca-Cola Zero', illustration: 'variant-refresc-coca-cola-zero.svg' },
-      { name: 'Fanta taronja', illustration: 'variant-refresc-fanta-taronja.svg' },
-      { name: 'Fanta llimona', illustration: 'variant-refresc-fanta-llimona.svg' },
-      { name: 'Nestea', illustration: 'variant-refresc-nestea.svg' },
-      { name: 'Aquarius', illustration: 'variant-refresc-aquarius.svg' },
+      { key: 'fanta-llimona', name: 'Fanta Llimona', illustration: 'variant-refresc-fanta-llimona.svg' },
+      { key: 'fanta-taronja', name: 'Fanta Taronja', illustration: 'variant-refresc-fanta-taronja.svg' },
+      { key: 'coca-cola', name: 'Coca-Cola', illustration: 'variant-refresc-coca-cola.svg' },
+      { key: 'coca-cola-zero', name: 'Coca-Cola Zero', illustration: 'variant-refresc-coca-cola-zero.svg' },
+      { key: 'nestea', name: 'Nestea', illustration: 'variant-refresc-nestea.svg' },
+      { key: 'aquarius', name: 'Aquarius', illustration: 'variant-refresc-aquarius.svg' },
+      // The organizers list it with the soft drinks, at their price.
+      { key: 'red-bull', name: 'Red Bull', illustration: 'variant-refresc-red-bull.svg' },
     ],
-    onMenu: true,
-  },
-  {
-    key: 'cervesa',
-    name: 'Cervesa',
-    category: 'cerveses',
-    priceCents: 250,
-    alcohol: true,
-    illustration: 'product-cervesa.svg',
-    onMenu: true,
   },
   {
     key: 'clara',
     name: 'Clara',
-    category: 'cerveses',
-    priceCents: 200,
-    alcohol: true,
-    illustration: 'product-clara.svg',
-    onMenu: true,
-  },
-  {
-    key: 'free-damm',
-    name: 'Free Damm',
+    description: 'Cervesa amb llimona',
     category: 'cerveses',
     priceCents: 250,
-    illustration: 'product-free-damm.svg',
-    onMenu: true,
+    alcohol: true,
+    illustration: 'product-clara.svg',
   },
   {
-    key: 'vi-blanc',
-    name: 'Vi blanc',
+    key: 'birra',
+    name: 'Birra',
+    formerNames: ['Cervesa'],
     category: 'cerveses',
-    priceCents: 300,
+    priceCents: 250,
     alcohol: true,
-    illustration: 'product-vi-blanc.svg',
-    onMenu: true,
+    illustration: 'product-cervesa.svg',
+    variants: [
+      { key: 'estrella', name: 'Estrella', illustration: 'variant-birra-estrella.svg' },
+      { key: 'daura', name: 'Daura', illustration: 'variant-birra-daura.svg' },
+    ],
   },
   {
     key: 'combinat',
@@ -117,20 +153,66 @@ export const PRODUCTS: readonly SeedProduct[] = [
     priceCents: 500,
     alcohol: true,
     illustration: 'product-combinat.svg',
-    variants: [{ name: 'Gin' }, { name: 'Rom' }, { name: 'Vodka' }, { name: 'Whisky' }],
-    group: {
-      name: 'Amb què?',
-      min: 1,
-      max: 1,
-      options: [
-        { name: 'Coca-Cola', deltaCents: 0, illustration: 'option-combinat-coca-cola.svg' },
-        { name: 'Tònica', deltaCents: 0, illustration: 'option-combinat-tonica.svg' },
-        { name: 'Llimona', deltaCents: 0, illustration: 'option-combinat-llimona.svg' },
-        { name: 'Red Bull', deltaCents: 100, illustration: 'option-combinat-red-bull.svg' },
-      ],
-    },
-    combinations: [{ variant: 'Gin', option: 'Tònica', illustration: 'combination-combinat-gin-tonica.svg' }],
-    onMenu: true,
+    // «Alcohol» first, as it's asked. Its bottles then show over the mixer's can; a named combination over both.
+    groups: [
+      { key: 'alcohol', name: 'Alcohol', min: 1, max: 1, options: spirits('bottle') },
+      {
+        key: 'amb-que',
+        name: 'Amb què?',
+        min: 1,
+        max: 1,
+        options: [
+          { key: 'coca-cola', name: 'Coca-Cola', deltaCents: 0, illustration: 'variant-refresc-coca-cola.svg' },
+          {
+            key: 'coca-cola-zero',
+            name: 'Coca-Cola Zero',
+            deltaCents: 0,
+            illustration: 'variant-refresc-coca-cola-zero.svg',
+          },
+          {
+            key: 'fanta-taronja',
+            name: 'Fanta Taronja',
+            deltaCents: 0,
+            illustration: 'variant-refresc-fanta-taronja.svg',
+          },
+          {
+            key: 'fanta-llimona',
+            name: 'Fanta Llimona',
+            formerNames: ['Llimona'],
+            deltaCents: 0,
+            illustration: 'variant-refresc-fanta-llimona.svg',
+          },
+          { key: 'nestea', name: 'Nestea', deltaCents: 0, illustration: 'variant-refresc-nestea.svg' },
+          { key: 'tonica', name: 'Tònica', deltaCents: 0, illustration: 'option-combinat-tonica.svg' },
+          { key: 'red-bull', name: 'Red Bull', deltaCents: 100, illustration: 'variant-refresc-red-bull.svg' },
+        ],
+      },
+    ],
+    // The default suggestions, most ordered first, until the night's own counts take over.
+    combinations: [
+      { name: 'Gintònic', options: ['ginebra', 'tonica'], illustration: 'combination-combinat-gin-tonica.svg' },
+      { name: 'Roncola', options: ['rom', 'coca-cola'], illustration: 'combination-combinat-rom-coca-cola.svg' },
+      {
+        name: 'Vodka llimona',
+        options: ['vodka', 'fanta-llimona'],
+        illustration: 'combination-combinat-vodka-fanta-llimona.svg',
+      },
+      {
+        name: 'Whisky-cola',
+        options: ['whisky', 'coca-cola'],
+        illustration: 'combination-combinat-whisky-coca-cola.svg',
+      },
+      {
+        name: 'Vodka Red Bull',
+        options: ['vodka', 'red-bull'],
+        illustration: 'combination-combinat-vodka-red-bull.svg',
+      },
+      {
+        name: 'Jäger Red Bull',
+        options: ['jager', 'red-bull'],
+        illustration: 'combination-combinat-jager-red-bull.svg',
+      },
+    ],
   },
   {
     key: 'xarrup',
@@ -139,54 +221,66 @@ export const PRODUCTS: readonly SeedProduct[] = [
     priceCents: 200,
     alcohol: true,
     illustration: 'product-xarrup.svg',
-    onMenu: true,
+    groups: [{ key: 'que', name: 'Què?', min: 1, max: 1, options: spirits('shot') }],
   },
+  {
+    key: 'vi-blanc',
+    name: 'Vi blanc',
+    category: 'cerveses',
+    priceCents: 300,
+    alcohol: true,
+    illustration: 'product-vi-blanc.svg',
+  },
+  // Menjar.
   {
     key: 'patates-xips',
     name: 'Patates xips',
     category: 'menjar',
     priceCents: 150,
     illustration: 'product-patates-xips.svg',
-    onMenu: true,
+    variants: [
+      { key: 'ruedas', name: 'Ruedas', illustration: 'variant-patates-xips-ruedas.svg' },
+      { key: 'caseras', name: 'Caseras', illustration: 'product-patates-xips.svg' },
+    ],
   },
   {
     key: 'fruits-secs',
-    name: 'Fruits secs',
+    name: 'Barreja de fruits secs',
+    formerNames: ['Fruits secs'],
     category: 'menjar',
     priceCents: 100,
     illustration: 'product-fruits-secs.svg',
-    onMenu: true,
+  },
+  { key: 'crispetes', name: 'Crispetes', category: 'menjar', priceCents: 100, illustration: 'product-crispetes.svg' },
+  {
+    key: 'palitos-fuet-formatge',
+    name: 'Palitos, fuet i formatge',
+    description: 'Un plat per picar',
+    category: 'menjar',
+    priceCents: 400,
+    illustration: 'product-palitos-fuet-formatge.svg',
   },
   {
-    key: 'crispetes',
-    name: 'Crispetes',
+    key: 'bikini',
+    name: 'Bikini',
     category: 'menjar',
-    priceCents: 100,
-    illustration: 'product-crispetes.svg',
-    onMenu: true,
-    availability: { kind: 'soldOut' },
-  },
-  {
-    key: 'tall-de-pizza',
-    name: 'Tall de pizza',
-    category: 'menjar',
-    priceCents: 300,
-    illustration: 'product-tall-de-pizza.svg',
+    priceCents: 350,
+    illustration: 'product-bikini.svg',
     variants: [
-      { name: 'Pernil i formatge', illustration: 'variant-pizza-pernil-i-formatge.svg' },
-      { name: 'Formatges', illustration: 'variant-pizza-formatges.svg' },
+      { key: 'pernil', name: 'Pernil', illustration: 'variant-bikini-pernil.svg' },
+      { key: 'formatge', name: 'Formatge', illustration: 'variant-bikini-formatge.svg' },
+      { key: 'nutella', name: 'Nutella', illustration: 'variant-bikini-nutella.svg' },
+      { key: 'pernil-i-formatge', name: 'Pernil i formatge', illustration: 'product-bikini.svg' },
     ],
-    onMenu: true,
-    availability: { kind: 'limited', remaining: 8 },
   },
-  // quina's card entries: one variant each, customer-visible; quina's cloud sets their price and availability.
+  // quina's card entries: one variant each, customer-visible; quina's cloud sets their price and availability, so a
+  // rerun leaves their entries as they are (it only moves them to «Cartrons»).
   {
     key: 'cartro-normal',
     name: 'Cartró normal',
     category: 'cartrons',
     priceCents: 1200,
     illustration: 'product-cartro-normal.svg',
-    onMenu: true,
   },
   {
     key: 'cartro-especial',
@@ -194,17 +288,72 @@ export const PRODUCTS: readonly SeedProduct[] = [
     category: 'cartrons',
     priceCents: 500,
     illustration: 'product-cartro-especial.svg',
-    onMenu: true,
   },
-  // In the catalog, not on the menu («Afegir del catàleg»).
-  { key: 'cafe', name: 'Cafè', category: 'refrescs', priceCents: 120, onMenu: false },
-  { key: 'aigua-amb-gas', name: 'Aigua amb gas', category: 'refrescs', priceCents: 180, onMenu: false },
-  { key: 'cava', name: 'Cava', category: 'cerveses', priceCents: 300, alcohol: true, onMenu: false },
-  { key: 'entrepa-de-fuet', name: 'Entrepà de fuet', category: 'menjar', priceCents: 350, onMenu: false },
-  { key: 'gelat', name: 'Gelat', category: 'menjar', priceCents: 200, onMenu: false },
 ];
 
 export const CARD_PRODUCTS = ['cartro-normal', 'cartro-especial'] as const;
+
+/** The mockups' items that aren't on the real menu: archived in the catalog, and taken off every menu. */
+export const RETIRED_PRODUCTS: readonly string[] = [
+  'Free Damm',
+  'Tall de pizza',
+  'Cafè',
+  'Aigua amb gas',
+  'Cava',
+  'Entrepà de fuet',
+  'Gelat',
+];
+
+/** Every event's stations: drinks and food at the bar, the cards at «Cartrons», which prepares nothing. */
+export const STATIONS = [
+  { key: 'barra', name: 'Barra', prepares: true },
+  { key: 'cartrons', name: 'Cartrons', prepares: false },
+] as const;
+
+export type StationKey = (typeof STATIONS)[number]['key'];
+
+/** What takes from a stock item: a product's variant, or an option of one of its groups (by their keys). */
+export type SeedStockLink =
+  | { readonly product: string; readonly variant: string; readonly quantity?: number }
+  | { readonly product: string; readonly group: string; readonly option: string; readonly quantity?: number };
+
+/** A stock item: one count shared by every variant and option linked to it (the same can, sold two ways). */
+export interface SeedStockItem {
+  readonly key: string;
+  readonly name: string;
+  /** The count a missing item starts with. A count already there (sold from, or counted) is never reset. */
+  readonly count: number;
+  readonly links: readonly SeedStockLink[];
+}
+
+/**
+ * Every event's stock items. Nestea 25 is provisional until the organizers count the cans; Red Bull 48 is from their
+ * stock sheet. Each can is sold as a Refresc and as a Combinat's mixer, and both take from the one count.
+ */
+export const STOCK_ITEMS: readonly SeedStockItem[] = [
+  {
+    key: 'nestea',
+    name: 'Nestea',
+    count: 25,
+    links: [
+      { product: 'refresc', variant: 'nestea' },
+      { product: 'combinat', group: 'amb-que', option: 'nestea' },
+    ],
+  },
+  {
+    key: 'red-bull',
+    name: 'Red Bull',
+    count: 48,
+    links: [
+      { product: 'refresc', variant: 'red-bull' },
+      { product: 'combinat', group: 'amb-que', option: 'red-bull' },
+    ],
+  },
+];
+
+export function stationOf(product: SeedProduct): StationKey {
+  return CARD_PRODUCTS.some((key) => key === product.key) ? 'cartrons' : 'barra';
+}
 
 export interface SeedEvent {
   readonly key: 'quina' | 'assaig';

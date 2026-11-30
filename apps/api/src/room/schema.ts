@@ -51,6 +51,11 @@ export const MIGRATIONS: readonly (readonly string[])[] = [
     `CREATE TABLE IF NOT EXISTS webhook_cursors (endpoint_id TEXT PRIMARY KEY, delivered_seq INTEGER NOT NULL, doc TEXT NOT NULL) WITHOUT ROWID`,
     `CREATE TABLE IF NOT EXISTS webhook_retries (message_id TEXT PRIMARY KEY, endpoint_id TEXT NOT NULL, doc TEXT NOT NULL) WITHOUT ROWID`,
   ],
+  [
+    // Stock items: one physical thing counted for the event (the Nestea cans), shared by the variants and options
+    // linked to it. One row each, written once per command that moves its count.
+    `CREATE TABLE IF NOT EXISTS stock_items (id TEXT PRIMARY KEY, doc TEXT NOT NULL) WITHOUT ROWID`,
+  ],
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

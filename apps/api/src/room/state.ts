@@ -8,8 +8,17 @@ import {
   MenuEntry,
   Organization,
   Station,
+  StockItem,
 } from '@comandes/contract';
-import { type EventId, type EventStatus, type MenuEntryId, parseId, type StationId } from '@comandes/domain';
+import {
+  type EventId,
+  type EventStatus,
+  type MenuEntryId,
+  parseId,
+  type StationId,
+  type StockItemId,
+  withoutStockAvailability,
+} from '@comandes/domain';
 
 import { MIGRATIONS } from './schema.ts';
 import { docColumn, type RoomSql } from './sql.ts';
@@ -35,6 +44,7 @@ export const EventDoc = Event.omit({
 export type EventDoc = z.output<typeof EventDoc>;
 export type CategoryDoc = z.output<typeof Category>;
 export type MenuEntryDoc = z.output<typeof MenuEntry>;
+export type StockItemDoc = z.output<typeof StockItem>;
 /**
  * A station as the room stores it. `prepares` came later: a station stored before it prepares, as every station did
  * then.
@@ -64,6 +74,7 @@ export class RoomState {
   #entries: Map<MenuEntryId, MenuEntryDoc> | undefined;
   #categories: Map<string, CategoryDoc> | undefined;
   #stations: Map<StationId, StationDoc> | undefined;
+  #stockItems: Map<StockItemId, StockItemDoc> | undefined;
   readonly #memos = new Map<string, unknown>();
 
   readonly sql: RoomSql;
@@ -105,6 +116,7 @@ export class RoomState {
     this.#entries = undefined;
     this.#categories = undefined;
     this.#stations = undefined;
+    this.#stockItems = undefined;
     this.#memos.clear();
   }
 
@@ -180,7 +192,10 @@ export class RoomState {
     return this.entries().get(id);
   }
 
-  putEntry(entry: MenuEntryDoc): void {
+  putEntry(value: MenuEntryDoc): void {
+    // Suggestions and the stock-derived `soldOut` and `remaining` are worked out when the entry is read (views.ts ›
+    // entryView), never stored.
+    const { suggestions: _suggestions, ...entry } = withoutStockAvailability(value);
     this.sql.exec(
       'INSERT INTO menu_entries (id, doc) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET doc = excluded.doc',
       entry.id,
@@ -211,6 +226,30 @@ export class RoomState {
       JSON.stringify(category),
     );
     this.categories().set(category.id, category);
+  }
+
+  // Stock items ----------------------------------------------------------------------------------------------------
+
+  stockItems(): Map<StockItemId, StockItemDoc> {
+    if (this.#stockItems === undefined) {
+      const rows = this.sql.all(z.object({ doc: docColumn(StockItem) }), 'SELECT doc FROM stock_items');
+      this.#stockItems = new Map(rows.map((row) => [row.doc.id, row.doc]));
+    }
+    return this.#stockItems;
+  }
+
+  stockItem(id: StockItemId): StockItemDoc | undefined {
+    return this.stockItems().get(id);
+  }
+
+  /** One row. Callers write each item once per command (features/stock/items.ts › writeStockItems). */
+  putStockItem(item: StockItemDoc): void {
+    this.sql.exec(
+      'INSERT INTO stock_items (id, doc) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET doc = excluded.doc',
+      item.id,
+      JSON.stringify(item),
+    );
+    this.stockItems().set(item.id, item);
   }
 
   // Stations -------------------------------------------------------------------------------------------------------

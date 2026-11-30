@@ -215,6 +215,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
       )}
 
       <ProductSheet
+        eventId={eventId}
         entry={sheetEntry}
         open={sheetOpen}
         onClose={() => {

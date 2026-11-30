@@ -28,6 +28,15 @@ describe('the contract’s types are the domain’s', () => {
     expectTypeOf<domain.Availability>().toExtend<Out<typeof contract.Availability>>();
     expectTypeOf<Out<typeof contract.MenuEntry>>().toExtend<domain.MenuEntry>();
     expectTypeOf<Out<typeof contract.MenuEntry>>().toExtend<domain.IllustratedEntry<domain.Illustration>>();
+    expectTypeOf<Out<typeof contract.MenuEntry>>().toExtend<domain.SuggestableEntry<domain.Illustration>>();
+    expectTypeOf<Out<typeof contract.MenuSuggestion>>().toExtend<domain.Suggestion<domain.Illustration>>();
+  });
+
+  it('for stock items and their links', () => {
+    expectTypeOf<Out<typeof contract.StockItem>>().toExtend<domain.StockItem>();
+    expectTypeOf<Out<typeof contract.StockLink>>().toExtend<domain.StockLink>();
+    expectTypeOf<domain.StockLink>().toExtend<Out<typeof contract.StockLink>>();
+    expectTypeOf<Out<typeof contract.StockItemId>>().toEqualTypeOf<domain.StockItemId>();
   });
 
   it('for orders, lines and handovers', () => {

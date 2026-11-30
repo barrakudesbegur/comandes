@@ -51,10 +51,8 @@ Run every `eas` command through the root script, which pins eas-cli and runs it 
 - **Runtime version policy `fingerprint`**, `expo-updates` installed, and `apps/member/fingerprint.config.cjs`.
 - **Icons and splash** from `design/app-icon/` (README there). The iOS icon is an Icon Composer file per variant: Xcode makes the iOS 26 Liquid Glass icon and the iOS 18 light, dark and tinted ones from it.
 - **Tap to Pay switches** (W6): `TAP_TO_PAY_IOS=1`, `TAP_TO_PAY_ANDROID=1`, or `TAP_TO_PAY=1` for both. Set them in the EAS environments, never in `eas.json`.
-- **Android push:** `GOOGLE_SERVICES_JSON` sets `android.googleServicesFile` (step 8).
-
-Still open:
-- **The project id and owner,** after step 2: fill in `EAS_PROJECT` at the top of `apps/member/app.config.ts` (`id` and `owner`) and commit it. Builds on EAS's servers don't see your shell, so an exported `EAS_PROJECT_ID` isn't enough for a build. Without the id, builds have no updates URL and no push.
+- **Android push:** `GOOGLE_SERVICES_JSON` sets `android.googleServicesFile` (step 8). The fingerprint leaves the file out (`fingerprint.config.cjs`): only builds on EAS see it, at a path EAS picks, so hashing it would split a build's fingerprint from its updates' and fail the build at «Configure expo-updates». Checked on 30 Nov: the Android fingerprint is the same with and without the file.
+- **The project:** `EAS_PROJECT` at the top of `app.config.ts` holds the project id and the owner `barrakudesbegur` (done).
 
 ## One-time setup (the user)
 
@@ -80,7 +78,11 @@ npm run eas -- env:list --environment production
 ```
 When W6 turns Tap to Pay on, its switches go here too (`env:set production --name TAP_TO_PAY_ANDROID --value 1 …`), never in `eas.json`.
 
+On 30 Nov the only variable on EAS is `GOOGLE_SERVICES_JSON` (step 8, in `preview` and `production`): the two `EXPO_PUBLIC_API_ORIGIN` above are still to set, before the first `eas update`.
+
 ### 4. The App Store Connect API key (the personal Apple account)
+**Done 30 Nov:** a Team key, Key ID `3JV8WF5B4S`, role Admin. The `.p8` is `~/.appstoreconnect/private_keys/AuthKey_3JV8WF5B4S.p8` (600), the issuer id is in the repo's gitignored `.secrets/asc-issuer-id`, and `~/.config/comandes/eas.env` (600) holds both sets of names below: `ASC_PERSONAL_*` for `eas.json`'s submit profile, and `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID`, `EXPO_ASC_ISSUER_ID`, `EXPO_APPLE_TEAM_ID=QWUV9H4A3G` and `EXPO_APPLE_TEAM_TYPE=INDIVIDUAL`, which let eas-cli itself talk to Apple (bundle ids, certificates, profiles, TestFlight groups) without an Apple ID login. Another laptop: copy the `.p8`, `.secrets/asc-issuer-id` and `eas.env`. The steps, for the organization account later:
+
 EAS Submit uploads to TestFlight with it, without an Apple ID password or two-factor prompts.
 1. App Store Connect › Users and Access › Integrations › App Store Connect API › **Team Keys**. If it asks, press **Request Access** first (the Account Holder can).
 2. **Generate API Key**: name `comandes EAS`, access **App Manager**. Generate.
@@ -98,16 +100,31 @@ EAS Submit uploads to TestFlight with it, without an Apple ID password or two-fa
    Load it with `set -a; source ~/.config/comandes/eas.env; set +a`. `eas.json` reads these names (`$ASC_PERSONAL_API_KEY_PATH` and so on). Play needs nothing here: its key is a file in the repo's gitignored `.secrets/` (step 7).
 6. When the organization account exists, repeat 1–4 there, and add `ASC_ORG_API_KEY_PATH`, `ASC_ORG_API_KEY_ID` and `ASC_ORG_API_KEY_ISSUER_ID` (the `production` submit profile reads those).
 
-### 5. The first iPhone build and the TestFlight app
-1. `npm run eas -- build --profile preview --platform ios`. The first time, sign in with the personal Apple ID when asked. Let EAS register `org.barrakudesbegur.comandes.preview`, create the distribution certificate and the provisioning profile, and set up the push key (answer yes to push notifications).
-2. App Store Connect › Apps › **+** › New App: iOS; name `comandes prova Barrakudes` (App Store names are unique, so plain "comandes" may be taken); primary language Catalan; bundle id `org.barrakudesbegur.comandes.preview`; SKU `comandes-preview`; full access.
-3. `set -a; source ~/.config/comandes/eas.env; set +a; npm run eas -- submit --profile preview --platform ios --latest`. If eas asks for the app's Apple ID, it's the number on the app's App Information page; it may go into `eas.json` as `ascAppId`.
-4. Testers. Either:
-   - **internal testing** (no review): add each member as a user in Users and Access, then to an internal group in TestFlight. Up to 100; or
-   - **an external group with a public link**: the first build of each version waits for Beta App Review, usually about a day.
+### 5. The first iPhone build and the TestFlight app (done 30 Nov, except the testers)
+Everything on the personal Apple team `QWUV9H4A3G` (individual):
 
-   Each member installs TestFlight, then the app.
-5. For `development` builds on an iPhone (ad hoc), register the phone first: `npm run eas -- device:create`, open the link on the phone, then build.
+| What | Id |
+|---|---|
+| Bundle id `org.barrakudesbegur.comandes.preview` («comandes prova», Push Notifications on) | `NVJ36VFZ4Z` |
+| App Store Connect app «comandes prova», Catalan, SKU `comandes-preview`, full access | Apple ID `6841015174` (`ascAppId` in `eas.json`) |
+| Distribution certificate, made by EAS through the API key | serial `7FBB50C97F1A0B7AEB203E7EB098363E`, expires 30 Nov 2027 |
+| App Store provisioning profile, made by EAS | `5942LR6RUV`, expires 30 Nov 2027 |
+| APNs key «comandes APNs», Sandbox & Production, team scoped, on EAS for the app | Key ID `VDYG8U4D2F` |
+| TestFlight internal group «Membres Barrakudes», every build | `6989b9e6-9a28-4498-baaf-7e7eecc4683c` |
+| First build `0.1.0 (1)`: in TestFlight, ready for internal testing, in the group | EAS build `70b94353-dcf8-47f1-b093-770a7a89bfb3` |
+
+- **How it went:** the bundle id through the App Store Connect API; the app record in the App Store Connect website (Apple's API can't create apps, and eas-cli only can with an Apple ID login); the certificate and profile by `eas build` itself, with the `EXPO_ASC_*` variables; the internal group by `eas build --auto-submit` (it named it «Team (Expo)», renamed through the API).
+- **The APNs key** can't come from eas-cli without an Apple ID login (Apple's API doesn't create keys), so it was made in the developer website (Certificates, Identifiers & Profiles › Keys) and uploaded with `eas credentials` › preview › Push Notifications › Set up, answering *no* to logging in to Apple. Its `.p8` is the gitignored `.secrets/apns-AuthKey_VDYG8U4D2F.p8` (600): Apple won't download it again, so keep a copy where the other secrets live. One key serves every app of the team, sandbox and production. The organization account will need its own.
+- **Next builds** need no prompts any more: `set -a; source ~/.config/comandes/eas.env; set +a; npm run eas -- build --profile preview --platform ios --auto-submit --non-interactive`.
+- **No `--what-to-test`:** on our Expo plan EAS refuses the changelog («available for Enterprise plan only») and the submission isn't scheduled. Write «What to Test» in App Store Connect › TestFlight instead, if it matters.
+
+**Still for the user, testers** (internal testing, no review, up to 100): each member becomes a user of the personal team, then joins «Membres Barrakudes».
+1. App Store Connect › Users and Access › **+**: their email, role **Marketing** (the least role Apple lets be an internal tester: Account Holder, Admin, App Manager, Developer or Marketing), **only** the app «comandes prova» (not all apps), no access to certificates. Apple emails them; they accept with their Apple Account. An individual team holds up to 50 users.
+2. Once they've accepted: TestFlight › Internal Testing › «Membres Barrakudes» › Testers › **+**. TestFlight emails them; they install TestFlight on the iPhone, then the app.
+
+Both steps also work through the App Store Connect API with the same key (`POST /v1/userInvitations` with `roles: ["MARKETING"]`, `allAppsVisible: false`, `provisioningAllowed: false` and the app in `visibleApps`; then `POST /v1/betaTesters` with the group), from the gitignored `.secrets/testers.txt`.
+
+For `development` builds on an iPhone (ad hoc), register the phone first: `npm run eas -- device:create`, open the link on the phone, then build.
 
 ### 6. Google Play (done 30 Nov, except the last steps)
 Both apps live on the user's **personal** Play Console developer account. Each is a free app (not a game), default language Catalan, with Play App Signing on: Google holds the app signing key, EAS holds the upload keystore.
@@ -119,13 +136,18 @@ Both apps live on the user's **personal** Play Console developer account. Each i
 
 - **Releases:** `0.1.0 (2)` on «comandes» and `0.1.0 (3)` on «comandes prova», both rolled out to **internal testing** on 30 Nov with the note «Primera versió per a l'equip.» Nothing is on production, closed or open testing.
 - **The first upload** went through `eas submit` (the service account, step 7) as a *draft* release, then «Save and publish» in the Console. Play now binds the package name when the app is created, so the API accepts the first bundle; it only refuses non-draft releases on an app that has never been rolled out. Since that rollout, `releaseStatus: completed` passes Play's validation, so `eas.json` uses it again.
-- **Testers:** the email list «Membres Barrakudes» (it belongs to the developer account, so both apps share it). For now it holds only the account owner. Testers see a temporary name («org.barrakudesbegur.comandes (unreviewed)») until the store listing is filled in and reviewed; internal testing doesn't need either.
+- **Testers:** the email list «Membres Barrakudes» (it belongs to the developer account, so both apps share it). For now it holds only the account owner. Testers see a temporary name («org.barrakudesbegur.comandes (unreviewed)») until the app's first review passes. That review needs the store listing (done, below) and every App content item, and the last three wait on **Sign in details** (step 3 below).
+- **Store listing, done on both apps (30 Nov), waiting in Publishing overview:**
+  - Main store listing in Catalan (`ca`, the default), Spanish (`es-ES`) and English (`en-US`): the name («comandes» or «comandes prova»), a short and a full description for members only (prova's says it's the test version, on the test server with test payments). They went in through the Android Publisher API (`edits.listings`, `edits.details`, `edits.images`) with the service account (step 7), committed as edits. To change a text, edit it in Play Console › Grow users › Store presence › Store listings, or commit another API edit.
+  - Graphics, on the Catalan listing (the translations fall back to them): the 512 px icon, the 1024 × 500 feature graphic, five phone screenshots (Nova, the charge sheet, Comandes, Per portar, and the bar view), and two tablet screenshots (the bar and its «Venda» panel) as both 7- and 10-inch sets. All are made from `design/app-icon/` (`store.py` and `store-screenshots.mjs`, see its README) and sit in `design/app-icon/store/`.
+  - Store settings: category **Business**; contact email the association's public one from `GET /v1/organization` (no phone, no website).
 - **App content, done on both apps:**
   - Privacy policy: `https://comandes.barrakudesbegur.org/privadesa`, set on both apps on 30 Nov. It's the app-wide page of the customer app (no event in the URL), and it covers members and customers: what each app keeps, the legal bases, Stripe, Cloudflare, Google and Expo, transfers, retention and rights. Who's responsible and the contact email come from `GET /v1/organization`, never from git; `/avis-legal` and `/galetes` sit beside it. Play saved it as a pending change in Publishing overview, which sends together with the other app-content items once «Send app for review» unlocks (step 3 below); internal testing doesn't wait for it.
   - Ads: none. Advertising ID: not used (the bundle doesn't ask for `AD_ID`). Government app: no. Financial features: none (the app takes payments for the bar through Stripe; it offers no financial service). Health: none.
   - Content rating (IARC, «All other app types»): no violence, sex, language or drugs; online content (the menu) yes; **promotes or sells alcohol: yes** (it's a bar), so it's rated 18 / PEGI 18. No user-to-user sharing, no location shared with other users, no digital purchases.
-  - Data safety, **saved as a draft** (Play won't take it before the target audience): encrypted in transit; no account creation in the app, sign-in with accounts created outside it (through the organization); nothing shared with third parties. Collected, not optional unless noted:
+  - Data safety, **saved as a draft** (Play won't take it before the target audience): encrypted in transit; no account creation in the app, sign-in with accounts created outside it (through the organization); deletion on request, with `https://comandes.barrakudesbegur.org/privadesa` as the link (its «Els teus drets» says how, what's kept by law, and for how long); nothing shared with third parties. Collected, not optional unless noted:
     - name, email address, user ids: app functionality and account management (user ids also security);
+    - other info (the link to the Google profile photo, from Google sign-in), stored: app functionality and account management;
     - user payment info (card reads through Stripe Terminal / Tap to Pay), processed ephemerally: app functionality and security;
     - precise location (Stripe Terminal asks for it), optional: app functionality and security;
     - other actions (the audit log): app functionality and security;
@@ -135,14 +157,18 @@ Both apps live on the user's **personal** Play Console developer account. Each i
 **Still for the user (Play Console › each app):**
 1. **Testers:** Test and release › Testing › Internal testing › Testers › «Membres Barrakudes» › add the members' Google account emails (up to 100) › Save. Send them the opt-in links above: each opens the link on their phone signed in with that account, accepts, then installs from Play. For Tap to Pay on Android against Stripe test mode, install «comandes prova».
 2. **Privacy policy:** done (above). If the policy's text ever changes, it's in `apps/customer/src/components/legal/`; the URL stays.
-3. **Sign in details** (App content), which unlocks **Target audience** (pick 18 and over) and then **Submit** on the drafted Data safety. Play requires all three before closed testing or production, not for internal testing. They were left open because the form makes you tick «Sign in details in this declaration provide full access to all the features», which isn't true without a reviewer account. Either give Play a member account that can sign in (a dedicated Google account invited as a member; never commit it), or tick it knowingly with this note in «Any other information»:
-   > comandes is the internal staff tool of a non-profit association, used by its members to take and serve orders at the association's own events. Only members invited by an admin can sign in (Google account or a one-time email code, through Cloudflare Access). It is distributed only to members through Play testing tracks, never publicly, so there is no demo account. Customers never use this app: they order on the web.
-4. **Later, only if the app ever needs closed or open testing:** the store listing (short and full description, icon, feature graphic, screenshots). A personal developer account also needs a closed test with 12 testers for 14 days before production can be requested; internal testing has no such rule.
+3. **Sign in details** (App content), the one blocker left, on both apps. It unlocks **Target audience** (pick 18 and over), which unlocks **Submit** on the drafted Data safety, which unlocks **Send app for review** in Publishing overview (internal testing only; nothing else is set up). That first review is what replaces the «(unreviewed)» name with the real one. Tried again on 30 Nov: answering «Yes, restricted» with a name and the note below but no username or password, Play refuses to save until you tick «Sign in details in this declaration provide full access to all the features and content within this app». That isn't true without a reviewer account, so it was left for you. Either:
+   - give Play a member account that can sign in (a dedicated Google account invited as a member, its password typed by you into the form; never commit it), then tick the box; or
+   - tick it knowingly with only this note in «Any other information required to access your app» (500 characters at most), accepting that review may reject it:
+   > comandes is the internal staff tool of a non-profit youth association (Associació Juvenil Barrakudes), used by its members to take and charge orders at the association's own events. Only members invited by an admin can sign in, with their association Google account or a one-time email code (Cloudflare Access). It is distributed only to members through Play internal testing, never publicly, so there is no demo or reviewer account. Customers never use this app: they order on the web.
+
+   Then Target audience › 18 and over, Data safety › Submit (the draft is complete), and Publishing overview › **Send app for review**, on each app.
+4. **Before closed or open testing:** a personal developer account also needs a closed test with 12 testers for 14 days before production can be requested; internal testing has no such rule.
 
 ### 7. The Play service account (done 30 Nov)
 - **Google Cloud project** `comandes-play` (new), with the **Google Play Android Developer API** enabled.
 - **Service account** `comandes-play@comandes-play.iam.gserviceaccount.com`. Its JSON key is `.secrets/play-service-account.json` at the repo root (gitignored, `chmod 600`). `eas.json` › `submit.production.android` and `submit.preview-play.android` point at it as `../../.secrets/play-service-account.json` (eas runs in `apps/member`), with `track: internal` and `releaseStatus: completed`.
-- **Play Console › Users and permissions:** the service account, on «comandes» and «comandes prova» only, with View app information, Edit and delete draft apps, Release apps to testing tracks, and Manage testing tracks and edit tester lists. No admin, no financial data, no production releases.
+- **Play Console › Users and permissions:** the service account, on «comandes» and «comandes prova» only, with View app information, Edit and delete draft apps, Release apps to testing tracks, and Manage testing tracks and edit tester lists. No admin, no financial data, no production releases. While the apps are drafts, that's enough to commit store listing edits (done 30 Nov); once they're published, listing edits through the API may also need «Manage store presence».
 - **Checked:** both first uploads went through `eas submit` with it, and an API edit opened and deleted on both apps.
 - **Another laptop:** copy the key file to the same path. **Rotate it:**
   ```sh
@@ -152,19 +178,35 @@ Both apps live on the user's **personal** Play Console developer account. Each i
   gcloud iam service-accounts keys delete <OLD KEY ID> --iam-account=comandes-play@comandes-play.iam.gserviceaccount.com --project=comandes-play
   ```
 
-### 8. Android push (FCM)
-Expo Push reaches Android through Firebase Cloud Messaging:
-1. Firebase console › Add project › use `comandes-reports` › Add app › Android, package `org.barrakudesbegur.comandes` (and again for `….preview` and `….dev` if those builds should get pushes). Download `google-services.json`. It's gitignored, so give it to EAS as a file variable, in each environment that builds Android:
-   ```sh
-   npm run eas -- env:set production --name GOOGLE_SERVICES_JSON --type file --value ~/Downloads/google-services.json --visibility secret --non-interactive
-   ```
-   `app.config.ts` passes it on as `android.googleServicesFile` when it's set.
-2. The FCM V1 key: Firebase › Project settings › Service accounts › Generate new private key. Then `npm run eas -- credentials --platform android` › production › Google Service Account › **Push Notifications (FCM V1)** › upload it. Delete the downloaded file.
-3. After the first build and update, check the fingerprints match (below): a file variable's path must not change it.
+### 8. Android push (FCM) (done 30 Nov)
+Expo Push reaches Android through Firebase Cloud Messaging (FCM v1). Everything lives in the Google Cloud project `comandes-play` (step 7), with Firebase added to it:
+
+| What | Id |
+|---|---|
+| Firebase project | `comandes-play` (number `125571099672`) |
+| Android app «comandes», `org.barrakudesbegur.comandes` | `1:125571099672:android:ee59b38c1912fbd589e76d` |
+| Android app «comandes prova», `org.barrakudesbegur.comandes.preview` | `1:125571099672:android:e9285db6551ee80f89e76d` |
+| Service account for FCM v1, role Firebase Cloud Messaging API Admin only | `expo-fcm@comandes-play.iam.gserviceaccount.com` |
+
+- **`google-services.json`** (one file for both packages) is the gitignored `.secrets/google-services.json`, and the EAS file variable `GOOGLE_SERVICES_JSON` (visibility secret) in the `preview` and `production` environments. `app.config.ts` passes it on as `android.googleServicesFile`. Not in `development`: the `….dev` package isn't a Firebase app, and the Google services plugin fails a build whose package isn't in the file. For dev pushes, add `org.barrakudesbegur.comandes.dev` to Firebase first, then download the file again and set it in all three environments.
+- **The FCM v1 key** is the gitignored `.secrets/fcm-service-account.json` (600), uploaded to EAS with `eas credentials` › Android › Google Service Account › Push Notifications (FCM V1), and set for both packages (it's one key on the account). Expo sends Android pushes with it; nothing in our API needs it.
+- **Checked 30 Nov:** the `preview` APK build `89fbb89d` ran `processReleaseGoogleServices` with the file from EAS, and its runtime version equals the local fingerprint (`c10c04e8…`).
+- **Change the file:** download it again (`gcloud` or Firebase console › Project settings › Your apps), then `npm run eas -- env:set <preview|production> --name GOOGLE_SERVICES_JSON --type file --value <file> --visibility secret --non-interactive`, and build again (the fingerprint ignores it, so an update never carries it).
+- **Rotate the FCM key:**
+  ```sh
+  gcloud iam service-accounts keys create .secrets/fcm-service-account.json --iam-account=expo-fcm@comandes-play.iam.gserviceaccount.com --project=comandes-play
+  chmod 600 .secrets/fcm-service-account.json
+  npm run eas -- credentials --platform android   # each of production and preview: Google Service Account › FCM V1 › set up › upload the new file
+  gcloud iam service-accounts keys list --iam-account=expo-fcm@comandes-play.iam.gserviceaccount.com --project=comandes-play
+  gcloud iam service-accounts keys delete <OLD KEY ID> --iam-account=expo-fcm@comandes-play.iam.gserviceaccount.com --project=comandes-play
+  ```
+
+### 9. Expo push security
+Expo's «Enhanced security for push notifications» (expo.dev › barrakudesbegur › Settings › Access tokens) is **off** (30 Nov), so Expo accepts pushes for our tokens without an access token, and the API's push sender runs without `EXPO_ACCESS_TOKEN` (it's optional in `apps/api/src/env.ts`). To turn it on: add a robot user with an access token there, set it on both Workers ([secrets.md](secrets.md#expo_access_token)), deploy, and only then flip the switch: in the other order, every push fails.
 
 ## The commands
 
-Load the Apple submit keys first when submitting to TestFlight: `set -a; source ~/.config/comandes/eas.env; set +a`. Play submissions only need `.secrets/play-service-account.json`.
+Load the Apple keys first for any iPhone build or TestFlight submission: `set -a; source ~/.config/comandes/eas.env; set +a` (step 4). Play submissions only need `.secrets/play-service-account.json`.
 
 **Builds**
 ```sh
@@ -172,7 +214,7 @@ npm run eas -- build --profile development --platform ios            # dev clien
 npm run eas -- build --profile development --platform android        # dev client APK
 npm run eas -- build --profile development-simulator --platform ios
 
-npm run eas -- build --profile preview --platform ios --auto-submit --what-to-test "<what changed>"   # → TestFlight
+npm run eas -- build --profile preview --platform ios --auto-submit --non-interactive   # → TestFlight («comandes prova»)
 npm run eas -- build --profile preview --platform android            # APK: install from the link or QR eas prints
 npm run eas -- build --profile preview-play --platform android --auto-submit       # → «comandes prova», Play internal testing (staging)
 

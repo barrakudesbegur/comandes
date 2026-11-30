@@ -5,6 +5,15 @@ import { type Illustration, isOnSale, type MenuEntry, showsVariants } from './me
 import { type Cents, cents, multiplyCents, sumCents } from './money.ts';
 import type { DomainProblem } from './problems.ts';
 import { err, ok, type Result } from './result.ts';
+import {
+  claimedQuantities,
+  lineStockClaims,
+  reserveStockItems,
+  type StockClaim,
+  type StockItemChange,
+  type StockItemLookup,
+  type StockItemQuantity,
+} from './stock-items.ts';
 import { reserveStock, type StockChange, type StockRequest } from './stock.ts';
 import type { VatRate } from './vat.ts';
 
@@ -70,6 +79,8 @@ export interface MenuEntryLineSnapshot {
   readonly stationId: StationId;
   readonly note?: string;
   readonly illustration?: Illustration;
+  /** The stock items it took, for all its units (`stock-items.ts`): given back when it's removed or cancelled. */
+  readonly stockItems?: readonly StockItemQuantity[];
 }
 
 /** A custom amount: no menu entry, no station, no stock, at the event's default VAT rate. */
@@ -139,6 +150,17 @@ export function priceMenuEntryLine(
 
   const variant = entry.variants.find((candidate) => candidate.id === input.variantId);
   if (variant === undefined) return err(selectionProblem('unknownVariant', lineIndex, { menuEntryId }));
+  // A shown entry says so; a stored one's stock items are counted with the whole order (`priceOrder`).
+  if (variant.soldOut === true) {
+    return err({
+      code: 'soldOut',
+      menuEntryId,
+      variantId: variant.id,
+      ...(variant.stockLink === undefined ? {} : { stockItemId: variant.stockLink.stockItemId }),
+      remaining: 0,
+      requested: input.quantity,
+    });
+  }
 
   const known = new Set(entry.optionGroups.flatMap((group) => group.options.map((option) => option.id)));
   const seen = new Set<OptionId>();
@@ -246,16 +268,22 @@ export interface PricedOrder {
   /** What the order costs: the items less the give-aways. Compared against `expectedTotalCents`. */
   readonly totalCents: Cents;
   readonly stock: readonly StockChange[];
+  /** What the order takes from the stock items, one change per item. */
+  readonly stockItems: readonly StockItemChange[];
 }
 
 export interface PriceOrderOptions extends PricingContext {
   /** The total the customer app showed. A different total fails with `priceChanged` and the new total. */
   readonly expectedTotalCents?: Cents;
+  /** The event's stock items. Without it, links to stock items limit nothing. */
+  readonly stockItemOf?: StockItemLookup;
 }
 
 /**
- * Checks and prices a whole order, then reserves its stock (all or nothing). The checks run in this order, so the
- * first problem a person would want to fix comes first: each line's picks, then stock, then the expected total.
+ * Checks and prices a whole order, then reserves its stock (all or nothing): the entries' own counts, then the stock
+ * items its variants and options are linked to. The checks run in this order, so the first problem a person would
+ * want to fix comes first: each line's picks, then stock, then the expected total. Each line keeps the stock items it
+ * took.
  */
 export function priceOrder(
   entryOf: (menuEntryId: MenuEntryId) => MenuEntry | undefined,
@@ -267,6 +295,8 @@ export function priceOrder(
   }
   const lines: LineSnapshot[] = [];
   const stockRequests: StockRequest[] = [];
+  const claimsByLine: (readonly StockClaim[])[] = [];
+  const itemOf: StockItemLookup = options.stockItemOf ?? (() => undefined);
   let giveAwayCents = 0;
   for (const [lineIndex, input] of inputs.entries()) {
     const context = { ...options, lineIndex };
@@ -274,6 +304,7 @@ export function priceOrder(
       const line = priceCustomAmountLine(input, context);
       if (!line.ok) return line;
       lines.push(line.value);
+      claimsByLine.push([]);
       if (input.giveAway !== undefined) giveAwayCents += line.value.totalCents;
       continue;
     }
@@ -282,17 +313,24 @@ export function priceOrder(
     const line = priceMenuEntryLine(entry, input, context);
     if (!line.ok) return line;
     lines.push(line.value);
+    claimsByLine.push(lineStockClaims(entry, input.variantId, input.optionIds, input.quantity));
     stockRequests.push({ menuEntryId: entry.id, quantity: input.quantity });
     if (input.giveAway !== undefined) giveAwayCents += line.value.totalCents;
   }
 
   const stock = reserveStock((id) => entryOf(id)?.availability, stockRequests);
   if (!stock.ok) return stock;
+  const stockItems = reserveStockItems(itemOf, claimsByLine.flat());
+  if (!stockItems.ok) return stockItems;
+  const taken = lines.map((line, index): LineSnapshot => {
+    const took = claimedQuantities(itemOf, claimsByLine[index] ?? []);
+    return line.kind === 'menuEntry' && took.length > 0 ? { ...line, stockItems: took } : line;
+  });
 
-  const itemsCents = sumCents(lines.map((line) => line.totalCents));
+  const itemsCents = sumCents(taken.map((line) => line.totalCents));
   const totalCents = cents(itemsCents - giveAwayCents);
   if (options.expectedTotalCents !== undefined && options.expectedTotalCents !== totalCents) {
     return err({ code: 'priceChanged', totalCents, expectedTotalCents: options.expectedTotalCents });
   }
-  return ok({ lines, itemsCents, totalCents, stock: stock.value });
+  return ok({ lines: taken, itemsCents, totalCents, stock: stock.value, stockItems: stockItems.value });
 }

@@ -76,6 +76,10 @@ _Avoid_: Carta, price list, offer
 A product as offered on one event's menu, with its sale price, availability and place in the list there. Its sale price can change at any moment, even during the event.
 _Avoid_: Menu item, listing
 
+**Stock item**:
+One physical thing counted at an event, such as the Nestea cans. Every variant and option linked to it takes from its one count, so a can sold as a Refresc or in a Combinat counts the same. In the apps: «Estoc».
+_Avoid_: Inventory item, product stock, ingredient
+
 ### Orders
 
 **Order**:

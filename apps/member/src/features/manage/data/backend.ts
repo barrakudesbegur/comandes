@@ -34,6 +34,7 @@ export interface Backend {
     Api['menu'],
     'listEntries' | 'createEntry' | 'updateEntry' | 'deleteEntry' | 'listPriceHistory'
   >;
+  readonly stock: Operations<Api['stock'], 'list' | 'create' | 'update' | 'adjust'>;
   readonly stations: Operations<Api['stations'], 'list' | 'create' | 'update' | 'delete'>;
   readonly venue: Operations<Api['venue'], 'getMap' | 'putMap' | 'getAssignments' | 'putAssignment'>;
   readonly customers: Operations<Api['customers'], 'list' | 'block' | 'unblock'>;

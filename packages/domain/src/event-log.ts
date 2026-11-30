@@ -47,6 +47,9 @@ export const EVENT_LOG_ENTRY_TYPES = [
   'customer.blocked',
   'customer.unblocked',
   'device.revoked',
+  // Stock items (members only: customers see their effect on the menu entries linked to them)
+  'stock_item.created',
+  'stock_item.updated',
 ] as const;
 export type EventLogEntryType = (typeof EVENT_LOG_ENTRY_TYPES)[number];
 
@@ -144,6 +147,8 @@ export const ENTRY_AUDIENCES: Readonly<Record<EventLogEntryType, EntryAudience>>
   'customer.blocked': MEMBERS_ONLY,
   'customer.unblocked': MEMBERS_ONLY,
   'device.revoked': MEMBERS_ONLY,
+  'stock_item.created': MEMBERS_ONLY,
+  'stock_item.updated': MEMBERS_ONLY,
 };
 
 /** Whether a client that last saw `lastSeq` and now got `seq` missed something, and should fetch a fresh snapshot. */

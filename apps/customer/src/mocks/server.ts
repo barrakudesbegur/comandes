@@ -1,4 +1,5 @@
 import {
+  adjustedCount,
   allocateOrderNumber,
   cents,
   checkCustomerOrder,
@@ -6,10 +7,16 @@ import {
   type CustomerId,
   type CustomerToken,
   type DomainProblem,
+  linkedStockItems,
   type MenuEntryId,
   newToken,
   priceOrder,
+  restoreStockItems,
+  type StockItem,
+  type StockItemId,
+  type StockItemQuantity,
   vatBreakdown,
+  withStockAvailability,
 } from '@comandes/domain';
 
 import type {
@@ -24,12 +31,16 @@ import type {
   PublicStreamEvent,
   Tables,
 } from '../lib/api/index.ts';
-import { EVENT_ID, mockEvent, mockId, mockMenu, mockTables } from './data.ts';
+import { EVENT_ID, mockEvent, mockId, mockMenu, mockStockItems, mockTables } from './data.ts';
 
 /**
  * An in-memory comandes for `vite --mode mock` and the e2e tests: it prices and checks orders with the same domain
  * rules as the API, gives out numbers, and plays the bar (ready, on its way, handed over) on timers. A crowd of other
  * customers keeps the ready board moving. `window.__mock` drives it by hand; with `?mock=manual` the timers are off.
+ *
+ * The menu is kept as stored and shown through `withStockAvailability`, as the API does: orders take from the shared
+ * stock items (Nestea, Red Bull) with `priceOrder`'s `stockItemOf`, cancelling gives back what they took, and every
+ * entry whose «Esgotat» or «Queden N» changes goes out on the public stream.
  */
 
 export type Problem =
@@ -61,6 +72,9 @@ interface State {
   event: PublicEvent;
   menu: Menu;
   tables: Tables;
+  stockItems: StockItem[];
+  /** What each order took from the stock items, given back if it's cancelled. */
+  taken: Record<string, StockItemQuantity[]>;
   orders: Order[];
   customers: Customer[];
   /** Other customers' pickup numbers, so the board has life. */
@@ -77,6 +91,8 @@ function freshState(): State {
     event: mockEvent(),
     menu: mockMenu(),
     tables: mockTables(),
+    stockItems: mockStockItems(),
+    taken: {},
     orders: [],
     customers: [],
     crowdReady: [12, 15, 21, 27, 33],
@@ -123,6 +139,18 @@ export class MockServer {
   }
 
   // Reads ------------------------------------------------------------------------------------------------------------
+
+  readonly stockItemOf = (stockItemId: StockItemId): StockItem | undefined =>
+    this.state.stockItems.find((item) => item.id === stockItemId);
+
+  /** The menu as customers see it: each linked variant and option sold out, or «Queden N», from its stock item. */
+  menu(): Menu {
+    return { ...this.state.menu, entries: this.state.menu.entries.map((entry) => this.#shown(entry)) };
+  }
+
+  #shown(entry: MenuEntry): MenuEntry {
+    return withStockAvailability(entry, this.stockItemOf);
+  }
 
   customerByToken(token: string | undefined): Customer | undefined {
     return this.state.customers.find((customer) => customer.token === token);
@@ -177,6 +205,55 @@ export class MockServer {
     return this.state.seq;
   }
 
+  #emitPublic(event: PublicStreamEvent): void {
+    for (const listener of this.#public) listener(event);
+  }
+
+  #emitEntry(entry: MenuEntry): void {
+    this.#emitPublic({ type: 'menu.entry_updated', seq: this.#nextSeq(), at: now(), entry: this.#shown(entry) });
+  }
+
+  /**
+   * Sets stock items' counts, and sends every entry linked to them whose view changed: a variant or option that sold
+   * out, came back, or shows another «Queden N».
+   */
+  #setStockItems(counts: readonly { readonly stockItemId: StockItemId; readonly after: number }[]): void {
+    if (counts.length === 0) return;
+    const touched = new Set(counts.map((count) => count.stockItemId));
+    const linked = this.state.menu.entries.filter((entry) =>
+      [...linkedStockItems(entry)].some((stockItemId) => touched.has(stockItemId)),
+    );
+    const before = new Map(linked.map((entry) => [entry.id, JSON.stringify(this.#shown(entry))]));
+    this.state.stockItems = this.state.stockItems.map((item) => {
+      const count = counts.find((candidate) => candidate.stockItemId === item.id);
+      return count === undefined ? item : { ...item, remaining: count.after };
+    });
+    for (const entry of linked) {
+      if (JSON.stringify(this.#shown(entry)) !== before.get(entry.id)) this.#emitEntry(entry);
+    }
+    this.#save();
+  }
+
+  #stockItemNamed(name: string): StockItem | undefined {
+    return this.state.stockItems.find((item) => item.name.toLowerCase() === name.toLowerCase());
+  }
+
+  /** A member counts a stock item again (`__mock.setStock('Nestea', 1)`). Returns the new count. */
+  setStock(name: string, remaining: number): number | undefined {
+    const item = this.#stockItemNamed(name);
+    if (item === undefined) return undefined;
+    const after = adjustedCount(0, Math.round(remaining));
+    this.#setStockItems([{ stockItemId: item.id, after }]);
+    return after;
+  }
+
+  /** Other customers buy units of a stock item: by default, all that's left (`__mock.sellStock('Nestea')`). */
+  sellStock(name: string, units?: number): number | undefined {
+    const item = this.#stockItemNamed(name);
+    if (item?.remaining === undefined) return undefined;
+    return this.setStock(name, item.remaining - (units ?? item.remaining));
+  }
+
   #emitBoard(kind: 'preparing' | 'ready' | 'gone', number: number): void {
     const event: PublicStreamEvent = {
       type: 'ready_board.updated',
@@ -185,7 +262,7 @@ export class MockServer {
       readyBoard: this.readyBoard(),
       change: { kind, number },
     };
-    for (const listener of this.#public) listener(event);
+    this.#emitPublic(event);
   }
 
   #emitOrder(type: Exclude<CustomerStreamEvent['type'], 'snapshot'>, order: Order): void {
@@ -260,6 +337,7 @@ export class MockServer {
     const priced = priceOrder(entryOf, lines, {
       channel: 'customer',
       defaultVatRate: event.defaultVatRate,
+      stockItemOf: this.stockItemOf,
       ...(body.expectedTotalCents === undefined ? {} : { expectedTotalCents: cents(body.expectedTotalCents) }),
     });
     if (!priced.ok) return priced.error;
@@ -314,16 +392,9 @@ export class MockServer {
         ),
       };
       const fresh = entryOf(change.menuEntryId);
-      if (fresh !== undefined && change.before.kind === 'limited') {
-        const streamed: PublicStreamEvent = {
-          type: 'menu.entry_updated',
-          seq: this.#nextSeq(),
-          at: now(),
-          entry: fresh,
-        };
-        for (const listener of this.#public) listener(streamed);
-      }
+      if (fresh !== undefined && change.before.kind === 'limited') this.#emitEntry(fresh);
     }
+    this.#setStockItems(priced.value.stockItems);
 
     const orderId = ids('order');
     const total = priced.value.totalCents;
@@ -339,9 +410,12 @@ export class MockServer {
       ...(body.customerName === undefined ? {} : { customerName: body.customerName }),
       handover,
       paymentChoice: payNow ? 'payNow' : 'atHandover',
-      lines: priced.value.lines.flatMap((line) =>
-        line.kind === 'menuEntry' ? [{ ...line, options: [...line.options], id: ids('line') }] : [],
-      ),
+      // What a line took from the stock items stays here (`taken`): it isn't part of the contract's order.
+      lines: priced.value.lines.flatMap((line) => {
+        if (line.kind !== 'menuEntry') return [];
+        const { stockItems: _taken, ...rest } = line;
+        return [{ ...rest, options: [...line.options], id: ids('line') }];
+      }),
       tickets: [],
       paymentState: 'unpaid',
       refunded: false,
@@ -372,6 +446,9 @@ export class MockServer {
       lineIds: order.lines.map((line) => line.id),
     });
     this.state.orders.push(order);
+    this.state.taken[orderId] = priced.value.lines.flatMap((line) =>
+      line.kind === 'menuEntry' ? [...(line.stockItems ?? [])] : [],
+    );
     this.#emitOrder(payNow ? 'order.created' : 'order.placed', order);
     if (!payNow && handover.kind === 'pickup' && order.number !== undefined) this.#emitBoard('preparing', order.number);
 
@@ -465,6 +542,9 @@ export class MockServer {
       },
       'order.cancelled',
     );
+    const { [order.id]: took = [], ...taken } = this.state.taken;
+    this.state.taken = taken;
+    this.#setStockItems(restoreStockItems(this.stockItemOf, took));
     if (order.handover.kind === 'pickup' && order.number !== undefined) this.#emitBoard('gone', order.number);
     return updated;
   }
@@ -532,13 +612,12 @@ export class MockServer {
         ? { paused, message: 'La barra està plena, torna-ho a provar en uns minuts' }
         : { paused },
     };
-    const event: PublicStreamEvent = {
+    this.#emitPublic({
       type: 'event.updated',
       seq: this.#nextSeq(),
       at: now(),
       event: { status: this.state.event.status, customerOrdering: this.state.event.customerOrdering },
-    };
-    for (const listener of this.#public) listener(event);
+    });
   }
 
   // The bar, played on timers ----------------------------------------------------------------------------------------

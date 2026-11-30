@@ -228,6 +228,44 @@ describe('the Stripe client', () => {
     expect(failing.map((request) => request.headers.get('idempotency-key'))).toEqual(['key-2', 'key-2']);
   });
 
+  it('answers paymentProviderUnavailable, never internal, for a refused key, a permission or a parameter', async () => {
+    const payments = paymentsWith(new StripeClient('rk_test_comandes'), { paymentMethodConfiguration: PMC });
+    const input = { ...ids(), amountCents: cents(1250), description: 'x', idempotencyKey: 'key-refused' };
+    const refusals = [
+      // Staging, once: the secret held the text of the `wrangler secret put` command.
+      [401, { type: 'invalid_request_error', message: 'Invalid API Key provided: npxwrang*****/api' }],
+      [403, { type: 'permission_error', message: 'The provided key does not have the required permissions' }],
+      [400, { type: 'invalid_request_error', code: 'resource_missing', param: 'payment_method_configuration' }],
+    ] as const;
+    for (const [status, error] of refusals) {
+      vi.restoreAllMocks();
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const captured = stubStripe(() => Response.json({ error }, { status }));
+      await expect(payments.createOnlineIntent(input)).rejects.toMatchObject({
+        code: 'paymentProviderUnavailable',
+        status: 503,
+        data: { retryAfterSeconds: 60 },
+      });
+      // Not worth retrying: only a fix on our side helps. The cause is logged.
+      expect(captured).toHaveLength(1);
+      expect(log).toHaveBeenCalledOnce();
+    }
+
+    vi.restoreAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    stubStripe(() => Response.json({ id: 'pi_1', object: 'payment_intent' }));
+    await expect(payments.createOnlineIntent(input)).rejects.toMatchObject({ code: 'paymentProviderUnavailable' });
+
+    vi.restoreAllMocks();
+    stubStripe(() =>
+      Response.json({ error: { type: 'invalid_request_error', code: 'amount_too_small' } }, { status: 400 }),
+    );
+    await expect(payments.createOnlineIntent(input)).rejects.toMatchObject({
+      code: 'amountTooLow',
+      data: { minimumCents: 50 },
+    });
+  });
+
   it('cancels, and tells an intent that already succeeded or is gone', async () => {
     const payments = paymentsWith(new StripeClient('rk_test_comandes'));
     stubStripe((request) =>
@@ -307,6 +345,74 @@ describe('the event’s stripe block', () => {
     const item: unknown = Array.isArray(items) ? items.find((entry) => field(entry, 'id') === event.id) : undefined;
     expect(item).toBeDefined();
     expect(item).not.toHaveProperty('stripe');
+  });
+});
+
+describe('Stripe’s keys', () => {
+  it('switch Stripe off, without logging them, when the secret key isn’t one or is of the other mode', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const pasted = 'npx wrangler secret put STRIPE_SECRET_KEY --env staging --cwd apps/api';
+    for (const secretKey of [pasted, 'rk_live_comandes', 'pk_test_comandes', 'whsec_comandes']) {
+      const cfg = config({ ...stripeEnv, STRIPE_SECRET_KEY: secretKey });
+      expect(cfg.stripe).toBeUndefined();
+      // So the event offers only paying at handover.
+      expect(stripeBlock(cfg)).toEqual({});
+    }
+    expect(log).toHaveBeenCalledTimes(4);
+    expect(log.mock.calls.flat().join(' ')).not.toContain('npx wrangler');
+    expect(config({ ...stripeEnv, STRIPE_SECRET_KEY: 'sk_test_comandes' }).stripe).toMatchObject({ livemode: false });
+    expect(
+      config({ ...stripeEnv, STRIPE_SECRET_KEY: 'rk_live_comandes', STRIPE_PUBLISHABLE_KEY: 'pk_live_comandes' })
+        .stripe,
+    ).toMatchObject({ livemode: true });
+  });
+
+  it('switch off only the webhooks when the webhook secret isn’t one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const badWebhookEnv = { ...stripeEnv, STRIPE_WEBHOOK_SECRET: 'npx wrangler secret put STRIPE_WEBHOOK_SECRET' };
+    const cfg = config(badWebhookEnv);
+    expect(cfg.stripe).toBeDefined();
+    expect(cfg.stripe).not.toHaveProperty('webhookSecret');
+    expect(stripeBlock(cfg)).not.toEqual({});
+    const off = await callApp('/stripe/webhook', { method: 'POST', body: '{}' }, badWebhookEnv);
+    expect(off.status).toBe(503);
+  });
+});
+
+describe('a pay-now order when Stripe refuses', () => {
+  it('answers 503 paymentProviderUnavailable with Retry-After, and creates nothing', async () => {
+    const night = await openNight();
+    setPaymentsGatewayForTests(paymentsWith(new StripeClient('rk_test_comandes'), { paymentMethodConfiguration: PMC }));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const captured = stubStripe(() =>
+      Response.json(
+        { error: { type: 'invalid_request_error', message: 'Invalid API Key provided: npxwrang*****/api' } },
+        { status: 401 },
+      ),
+    );
+    const refused = await customerOrder(night.eventId, {
+      lines: [line(night.aigua, 2)],
+      handover: PICKUP,
+      paymentChoice: 'payNow',
+      expectedTotalCents: 300,
+    });
+    expectStatus(refused, 503);
+    expect(field(refused.body, 'code')).toBe('paymentProviderUnavailable');
+    expect(refused.headers.get('retry-after')).toBe('60');
+    expect(captured).toHaveLength(1);
+    const orders = await callApp(`/events/${night.eventId}/orders`, { headers: night.owner.auth });
+    expectStatus(orders, 200);
+    expect(field(orders.body, 'items')).toEqual([]);
+
+    // Paying at handover still works.
+    const later = await customerOrder(night.eventId, {
+      lines: [line(night.aigua, 2)],
+      handover: PICKUP,
+      paymentChoice: 'atHandover',
+      expectedTotalCents: 300,
+    });
+    expectStatus(later, 201);
+    expect(captured).toHaveLength(1);
   });
 });
 

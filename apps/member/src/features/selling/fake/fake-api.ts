@@ -125,9 +125,10 @@ function venueMap(): unknown {
   };
 }
 
-/** Writes what the socket would have sent: the order, and the menu after a stock change. */
+/** Writes what the socket would have sent: the order, and the menu and stock items after a stock change. */
 function broadcast(target: FakeRoom, orderId: OrderId | undefined): void {
   queryClient.setQueryData(keys.event.menu(target.eventId), target.menu);
+  queryClient.setQueryData(keys.event.stockItems(target.eventId), [...target.stockItems]);
   if (orderId !== undefined) upsertOrder(queryClient, target.view(orderId));
 }
 
@@ -145,6 +146,7 @@ function route(method: string, path: string, init: RequestInit, headers: Headers
   if (method === 'GET' && resource === 'settings') return json({ status: 200, body: event(eventId) });
   if (method === 'GET' && resource === 'menu' && id === undefined) return json({ status: 200, body: here.menu });
   if (method === 'GET' && resource === 'tables') return json({ status: 200, body: here.tables });
+  if (method === 'GET' && resource === 'stock-items') return json({ status: 200, body: { items: here.stockItems } });
   if (method === 'GET' && resource === 'venue-map') return json({ status: 200, body: venueMap() }, { etag: '"1"' });
   if (method === 'GET' && resource === 'terminal') {
     return json({

@@ -1,14 +1,22 @@
 <script lang="ts">
-  import { fromPriceCents, isOnSale } from '@comandes/domain';
+  import { backOut } from 'svelte/easing';
+  import { prefersReducedMotion } from 'svelte/motion';
+  import { scale } from 'svelte/transition';
+
+  import { fromPriceCents } from '@comandes/domain';
 
   import type { Category, MenuEntry } from '../lib/api/index.ts';
+  import { entryLeft, entryOnSale, entrySoldOut } from '../lib/availability.ts';
   import { eur, left as leftText, leftTitle } from '../lib/format.ts';
   import { illustrationUrl } from '../lib/illustration.ts';
   import { entryTone, toneVar } from '../lib/tone.ts';
   import Icon from './Icon.svelte';
   import Sticker from './Sticker.svelte';
 
-  /** A menu card: the category's pastel, the sticker, the badges (+18, Esgotat, Queden N), the price and the "+". */
+  /**
+   * A menu card: the category's pastel, the sticker, the badges (+18, Esgotat, Queden N), the price and the "+". An
+   * entry with nothing whole left to pick (every Refresc gone, say) is «Esgotat» like a sold-out one.
+   */
   interface Props {
     entry: MenuEntry;
     category: Category | undefined;
@@ -18,12 +26,14 @@
 
   const { entry, category, eager = false, onpick }: Props = $props();
 
-  const onSale = $derived(isOnSale(entry.availability));
-  const soldOut = $derived(entry.availability.kind === 'soldOut');
+  const onSale = $derived(entryOnSale(entry));
+  const soldOut = $derived(entrySoldOut(entry));
   const unavailableReason = $derived(
     entry.availability.kind === 'unavailable' ? (entry.availability.reason ?? 'No disponible') : undefined,
   );
-  const left = $derived(entry.availability.kind === 'limited' ? entry.availability.remaining : undefined);
+  const left = $derived(onSale ? entryLeft(entry) : undefined);
+  // A badge that turns up while the menu is open (the stream sold the last ones) pops in.
+  const pop = $derived({ start: 0.6, duration: prefersReducedMotion.current ? 0 : 240, easing: backOut });
   const price = $derived(fromPriceCents(entry) ?? 0);
   const varies = $derived(
     new Set(entry.variants.map((variant) => variant.priceCents)).size > 1 ||
@@ -61,11 +71,11 @@
     <span class="tags">
       {#if entry.alcohol}<span class="stk stk-bad">+18</span>{/if}
       {#if soldOut}
-        <span class="stk stk-off stk-b">Esgotat</span>
+        <span class="stk stk-off stk-b" in:scale={pop}>Esgotat</span>
       {:else if unavailableReason !== undefined}
         <span class="stk stk-off stk-b">{unavailableReason}</span>
       {:else if left !== undefined}
-        <span class="stk stk-warn stk-b">{leftTitle(left)}</span>
+        <span class="stk stk-warn stk-b" in:scale={pop}>{leftTitle(left)}</span>
       {/if}
     </span>
   {/if}

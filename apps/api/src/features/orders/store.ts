@@ -2,8 +2,10 @@ import { z } from 'zod';
 
 import {
   CashBoxId,
+  CustomAmountLine,
   DeviceId,
   MemberId,
+  MenuEntryLine,
   NonNegativeCents,
   OrderHistoryEntry,
   OrderId as OrderIdSchema,
@@ -17,6 +19,7 @@ import {
   PositiveCents,
   Refund as RefundSchema,
   StationId as StationIdSchema,
+  StockItemId,
   Timestamp,
 } from '@comandes/contract';
 import {
@@ -96,7 +99,14 @@ export const StoredTicket = z.object({
   readyAt: Timestamp.exactOptional(),
 });
 
+/** A menu-entry line as stored: the contract's, plus the stock items it took (given back with it; never shown). */
+const StoredMenuEntryLine = MenuEntryLine.extend({
+  stockItems: z.array(z.object({ stockItemId: StockItemId, quantity: z.int().min(1) })).exactOptional(),
+});
+const StoredLine = z.discriminatedUnion('kind', [StoredMenuEntryLine, CustomAmountLine]);
+
 export const OrderDoc = OrderSchema.omit({
+  lines: true,
   tickets: true,
   paymentState: true,
   refunded: true,
@@ -105,6 +115,7 @@ export const OrderDoc = OrderSchema.omit({
   refunds: true,
   history: true,
 }).extend({
+  lines: z.array(StoredLine).min(1),
   tickets: z.array(StoredTicket),
   payments: z.array(PaymentDoc),
   refunds: z.array(RefundDoc),
@@ -164,8 +175,17 @@ export function orderByRefund(room: RoomState, refundId: string): OrderDoc | und
   return id === undefined ? undefined : findOrder(room, id);
 }
 
+/**
+ * Told about every order write, with the order before (undefined when new) and after, while the cache still holds
+ * the order before: a tally kept beside the cache (W2b's suggestion counts) builds itself from the cache, then
+ * applies the change. A rolled-back command drops every memo, so a tally never keeps a change that didn't commit.
+ */
+export const orderWriteListeners: ((room: RoomState, before: OrderDoc | undefined, after: OrderDoc) => void)[] = [];
+
 /** Writes an order (one row) and keeps the cache in step. Inside a command's transaction. */
 export function putOrder(room: RoomState, doc: OrderDoc): void {
+  const before = orderIndex(room).byId.get(doc.id);
+  for (const listener of orderWriteListeners) listener(room, before, doc);
   room.sql.exec(
     `INSERT INTO orders (id, status, customer_id, number, updated_at, doc) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET status = excluded.status, customer_id = excluded.customer_id,
@@ -283,10 +303,15 @@ export function moneyView(money: OrderMoney): MoneyView {
 
 /** The contract's Order. Members also get its history; customers never see orders' internals. */
 export function orderView(doc: OrderDoc, audience: Audience): OrderView {
-  const { tickets: _tickets, payments, refunds, history, placedSeq: _placedSeq, ...rest } = doc;
+  const { tickets: _tickets, payments, refunds, history, placedSeq: _placedSeq, lines, ...rest } = doc;
   const money = moneyOf(doc);
   return {
     ...rest,
+    lines: lines.map((line) => {
+      if (line.kind !== 'menuEntry') return line;
+      const { stockItems: _stockItems, ...shown } = line;
+      return shown;
+    }),
     tickets: liveTickets(doc).map((ticket) => ({
       ...ticket,
       lineIds: ticketLines(doc, ticket.stationId).map((line) => line.id),

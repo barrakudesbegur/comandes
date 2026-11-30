@@ -74,6 +74,7 @@
     "preview": {
       "ios": {
         "bundleIdentifier": "org.barrakudesbegur.comandes.preview",
+        "ascAppId": "6841015174",
         "ascApiKeyPath": "$ASC_PERSONAL_API_KEY_PATH",
         "ascApiKeyId": "$ASC_PERSONAL_API_KEY_ID",
         "ascApiKeyIssuerId": "$ASC_PERSONAL_API_KEY_ISSUER_ID"

@@ -25,6 +25,10 @@ export async function startMock(): Promise<void> {
         server.crowdCollect();
       },
       seedPayLink: () => server.seedPayLink(),
+      /** Counts a stock item again: `setStock('Nestea', 1)` leaves the last can, on Refresc and Combinat alike. */
+      setStock: (name: string, remaining: number) => server.setStock(name, remaining),
+      /** Other customers buy a stock item's units, by default all that's left: `sellStock('Nestea')`. */
+      sellStock: (name: string, units?: number) => server.sellStock(name, units),
       reset: () => {
         server.reset();
       },

@@ -14,6 +14,7 @@ import {
   type Tables,
 } from './api/index.ts';
 import type { StreamHandle } from './api/sse.ts';
+import { menuNameOf } from './availability.ts';
 import { applyBoardEvent, type BoardState, EMPTY_BOARD } from './ready-board.ts';
 import { lastEvent, readJson, savedTable, writeJson } from './storage.ts';
 
@@ -102,6 +103,11 @@ class EventSession {
 
   entry(id: string): MenuEntry | undefined {
     return this.entries.get(id);
+  }
+
+  /** The name of a menu entry, variant or option, by its id: for messages such as «Ja no queda Nestea». */
+  name(id: string): string | undefined {
+    return menuNameOf(this.menu?.entries ?? [], id);
   }
 
   chooseTable(tableId: TableId | undefined): void {

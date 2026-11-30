@@ -7,11 +7,12 @@ import {
   MemberSocketMessage as MemberSocketMessageSchema,
   Menu as MenuSchema,
   Order as OrderSchema,
+  StockItem as StockItemSchema,
 } from '@comandes/contract';
 
 import { ApiError } from './errors.ts';
 import { noteUnreadableOrder } from './outdated.ts';
-import type { Event, MemberSocketMessage, Menu, Order } from './types.ts';
+import type { Event, MemberSocketMessage, Menu, Order, StockItem } from './types.ts';
 
 /**
  * The member app reads the API strictly (decided with the lead, 30 Nov). `@comandes/client` returns `Lenient<…>`
@@ -136,11 +137,18 @@ export type StrictSocketMessage =
       readonly event: Event | undefined;
       readonly menu: Menu | undefined;
       readonly orders: readonly Order[];
+      readonly stockItems: readonly StockItem[] | undefined;
     }
   /** An order changed into something this version can't read: drop it from the caches (it's noted as unreadable). */
   | { readonly kind: 'unreadableOrder'; readonly seq: number; readonly orderId: string }
   /** Something else this version doesn't know (a new message type, a newer menu entry): only follow its `seq`. */
-  | { readonly kind: 'skip'; readonly seq: number | undefined; readonly refetch: 'menu' | 'event' | undefined };
+  | {
+      readonly kind: 'skip';
+      readonly seq: number | undefined;
+      readonly refetch: 'menu' | 'event' | 'stockItems' | undefined;
+    };
+
+const StockItemList = z.array(StockItemSchema);
 
 function seqOf(value: Readonly<Record<string, unknown>>): number | undefined {
   const seq = value['seq'];
@@ -156,6 +164,8 @@ export function strictSocketMessage(raw: unknown): StrictSocketMessage {
     case 'snapshot': {
       const event = EventSchema.safeParse(raw['event']);
       const menu = MenuSchema.safeParse(raw['menu']);
+      // Only items that parse: one this version can't read is left out, and the screen reads the list again.
+      const stockItems = raw['stockItems'] === undefined ? undefined : StockItemList.safeParse(raw['stockItems']);
       const orders: Order[] = [];
       for (const order of Array.isArray(raw['orders']) ? raw['orders'] : []) {
         const one = OrderSchema.safeParse(order);
@@ -169,6 +179,7 @@ export function strictSocketMessage(raw: unknown): StrictSocketMessage {
         event: event.success ? event.data : undefined,
         menu: menu.success ? menu.data : undefined,
         orders,
+        stockItems: stockItems?.success === true ? stockItems.data : undefined,
       };
     }
     case 'order.upserted': {
@@ -181,6 +192,8 @@ export function strictSocketMessage(raw: unknown): StrictSocketMessage {
       return { kind: 'skip', seq, refetch: 'menu' };
     case 'event.updated':
       return { kind: 'skip', seq, refetch: 'event' };
+    case 'stock_item.updated':
+      return { kind: 'skip', seq, refetch: 'stockItems' };
     default:
       return { kind: 'skip', seq, refetch: undefined };
   }

@@ -12,6 +12,7 @@ import {
   priceOrder,
   ticketLines,
   initialTickets,
+  withStockAvailability,
   ZERO_CENTS,
   type Cents,
   type DomainProblem,
@@ -23,12 +24,13 @@ import {
   type OrderId,
   type PaymentId,
   type StationId,
+  type StockItemId,
 } from '@comandes/domain';
 
-import type { Menu, Order, Tables } from '@/api/types';
+import type { Menu, Order, StockItem, Tables } from '@/api/types';
 
 import { fakeCashBoxId, fakeDeviceId, fakeEventId, fakeMemberId } from './fake-ids.ts';
-import { fakeMenu, fakeTablesList } from './fake-menu.ts';
+import { fakeMenu, fakeStockItems, fakeTablesList } from './fake-menu.ts';
 
 /**
  * The selling fake's event: an in-memory stand-in for the API's EventRoom, built from the contract and the domain's
@@ -70,7 +72,10 @@ const DEFAULT_OPTIONS = {
 };
 
 export class FakeRoom {
-  menu: Menu = fakeMenu();
+  /** The menu as stored; `menu` is what it shows, with what the stock items say (`withStockAvailability`). */
+  private storedMenu: Menu = fakeMenu();
+  /** The shared counts (the Coca-Cola and Nestea cans), taken from as orders are made. */
+  stockItems: StockItem[] = fakeStockItems();
   readonly tables: Tables = fakeTablesList();
   private readonly orders = new Map<OrderId, StoredOrder>();
   private readonly replies = new Map<string, FakeReply>();
@@ -112,6 +117,15 @@ export class FakeRoom {
     return reply;
   }
 
+  private readonly stockItemOf = (id: StockItemId) => this.stockItems.find((item) => item.id === id);
+
+  get menu(): Menu {
+    return {
+      ...this.storedMenu,
+      entries: this.storedMenu.entries.map((entry) => withStockAvailability(entry, this.stockItemOf)),
+    };
+  }
+
   private readonly entryOf = (id: MenuEntryId) => this.menu.entries.find((entry) => entry.id === id);
 
   view(id: OrderId): Order {
@@ -132,6 +146,7 @@ export class FakeRoom {
     const priced = priceOrder(this.entryOf, body.lines, {
       channel: 'member',
       defaultVatRate: DEFAULT_VAT_RATE,
+      stockItemOf: this.stockItemOf,
       ...(body.expectedTotalCents === undefined ? {} : { expectedTotalCents: cents(body.expectedTotalCents) }),
     });
     if (!priced.ok) throw new FakeProblem(priced.error);
@@ -173,12 +188,20 @@ export class FakeRoom {
       order = { ...order, number };
     }
     for (const change of priced.value.stock) {
-      this.menu = {
-        ...this.menu,
-        entries: this.menu.entries.map((entry) =>
+      this.storedMenu = {
+        ...this.storedMenu,
+        entries: this.storedMenu.entries.map((entry) =>
           entry.id === change.menuEntryId ? { ...entry, availability: change.after } : entry,
         ),
       };
+    }
+    const at = this.timestamp();
+    for (const change of priced.value.stockItems) {
+      this.stockItems = this.stockItems.map((item) =>
+        item.id === change.stockItemId
+          ? { ...item, remaining: change.after, version: item.version + 1, updatedAt: at }
+          : item,
+      );
     }
     this.seq += 1;
     const stored: StoredOrder = { order, payments: [], seq: this.seq };

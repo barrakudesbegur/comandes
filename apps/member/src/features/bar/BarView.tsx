@@ -462,6 +462,13 @@ export function BarView(): ReactNode {
                 }
               : undefined
           }
+          onStock={
+            working && (shared || device.manager) && device.demo === undefined
+              ? () => {
+                  router.push({ pathname: '/[eventId]/manage/stock', params: { eventId } });
+                }
+              : undefined
+          }
         />
         {body}
       </SafeAreaView>

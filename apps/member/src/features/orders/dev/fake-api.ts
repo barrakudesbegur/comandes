@@ -7,10 +7,14 @@ import {
   PROBLEMS,
   RefundInput,
   RemoveLineInput,
+  StockAdjustInput,
+  StockItemInput,
+  StockItemPatch,
   TakeInput,
   toProblemBody,
 } from '@comandes/contract';
 import {
+  adjustedCount,
   calculateChange,
   cents,
   handsOverOnPayment,
@@ -19,6 +23,7 @@ import {
   newToken,
   planRefund,
   refundAmountForLines,
+  withStockAvailability,
   type Cents,
   type EventLogEntryType,
   type LineId,
@@ -27,7 +32,7 @@ import {
   type RefundReason,
 } from '@comandes/domain';
 
-import { apiBase, type Order } from '@/api';
+import { apiBase, type Menu, type Order, type StockItem } from '@/api';
 
 import {
   changeRule,
@@ -57,6 +62,7 @@ import {
   orders as fixtureOrders,
   roster,
   setFixtureClock,
+  stockItems as fixtureStockItems,
   tables,
   venueMap,
 } from './fixtures.ts';
@@ -79,6 +85,7 @@ const now = (): string => new Date().toISOString();
 
 interface State {
   readonly orders: Map<string, Order>;
+  stockItems: StockItem[];
   seq: number;
   cashIn: number;
   cashOut: number;
@@ -90,7 +97,7 @@ let state: State | undefined;
 function fresh(): State {
   setFixtureClock(Date.now() - 12 * 60_000);
   const orders = new Map<string, Order>(fixtureOrders().map((order) => [order.id, order]));
-  return { orders, seq: 2000, cashIn: 650, cashOut: 0, arrivals: 0 };
+  return { orders, stockItems: fixtureStockItems(), seq: 2000, cashIn: 650, cashOut: 0, arrivals: 0 };
 }
 
 function db(): State {
@@ -153,7 +160,15 @@ class FakeLiveSocket {
       this.onopen?.({});
       const data = db();
       const open = [...data.orders.values()].filter((order) => order.status === 'placed' || order.status === 'ready');
-      this.deliver({ type: 'snapshot', seq: data.seq, at: now(), event: event(), menu: menu(), orders: open });
+      this.deliver({
+        type: 'snapshot',
+        seq: data.seq,
+        at: now(),
+        event: event(),
+        menu: shownMenu(),
+        orders: open,
+        stockItems: data.stockItems,
+      });
     }, 150);
   }
 
@@ -202,6 +217,90 @@ function save(order: Order, type: EventLogEntryType, memberId?: MemberId): Order
     });
   }
   return saved;
+}
+
+// Stock items -------------------------------------------------------------------------------------------------------
+
+/** The menu as the API shows it: what the stock items say on each linked variant and option. */
+function shownMenu(): Menu {
+  const { stockItems } = db();
+  const shown = menu();
+  return {
+    ...shown,
+    entries: shown.entries.map((entry) =>
+      withStockAvailability(entry, (id) => stockItems.find((item) => item.id === id)),
+    ),
+  };
+}
+
+/** Saves a changed stock item and tells every socket, with the menu entries it shows on. */
+function saveStockItem(item: StockItem): StockItem {
+  const data = db();
+  const exists = data.stockItems.some((candidate) => candidate.id === item.id);
+  data.stockItems = exists
+    ? data.stockItems.map((candidate) => (candidate.id === item.id ? item : candidate))
+    : [...data.stockItems, item].sort((a, b) => a.name.localeCompare(b.name, 'ca'));
+  const deliver = (message: Record<string, unknown>): void => {
+    data.seq += 1;
+    for (const socket of sockets) socket.deliver({ ...message, seq: data.seq, at: now() });
+  };
+  deliver({ type: 'stock_item.updated', stockItem: item });
+  for (const entry of shownMenu().entries) {
+    const linked =
+      entry.variants.some((variant) => variant.stockLink?.stockItemId === item.id) ||
+      entry.optionGroups.some((group) => group.options.some((option) => option.stockLink?.stockItemId === item.id));
+    if (linked) deliver({ type: 'menu.entry_updated', entry });
+  }
+  return item;
+}
+
+async function stockCommand(request: Request, method: string, rest: string): Promise<Response | undefined> {
+  const data = db();
+  if (method === 'GET' && rest === '/stock-items') return json({ items: data.stockItems });
+  if (method === 'POST' && rest === '/stock-items') {
+    const input = StockItemInput.safeParse(await body(request));
+    if (!input.success) return problem({ code: 'validation', issues: [{ path: [], message: 'Bad body' }] });
+    const { name, remaining } = input.data;
+    const item: StockItem = {
+      id: fixtureId('stockItem', 100 + data.stockItems.length),
+      name,
+      ...(remaining === undefined ? {} : { remaining, initial: remaining }),
+      version: 1,
+      updatedAt: now(),
+    };
+    return json(saveStockItem(item), 201);
+  }
+  const one = /^\/stock-items\/([^/]+)(\/adjust)?$/u.exec(rest);
+  const item = data.stockItems.find((candidate) => candidate.id === one?.[1]);
+  if (one === null) return undefined;
+  if (item === undefined) return notFound(rest);
+  if (method === 'PATCH' && one[2] === undefined) {
+    const input = StockItemPatch.safeParse(await body(request));
+    if (!input.success) return problem({ code: 'validation', issues: [{ path: [], message: 'Bad body' }] });
+    const version = ifMatch(request);
+    if (version === undefined) return problem({ code: 'preconditionRequired' });
+    if (version !== item.version) return problem({ code: 'versionConflict', currentVersion: item.version });
+    const { remaining: _remaining, ...rest } = item;
+    const remaining = input.data.remaining === undefined ? item.remaining : (input.data.remaining ?? undefined);
+    return json(
+      saveStockItem({
+        ...rest,
+        name: input.data.name ?? item.name,
+        ...(remaining === undefined ? {} : { remaining }),
+        ...(item.initial === undefined && remaining !== undefined ? { initial: remaining } : {}),
+        version: item.version + 1,
+        updatedAt: now(),
+      }),
+    );
+  }
+  if (method === 'POST' && one[2] === '/adjust') {
+    const input = StockAdjustInput.safeParse(await body(request));
+    if (!input.success) return problem({ code: 'validation', issues: [{ path: [], message: 'Bad body' }] });
+    if (item.remaining === undefined) return problem({ code: 'conflict' });
+    const remaining = adjustedCount(item.remaining, input.data.delta);
+    return json(saveStockItem({ ...item, remaining, version: item.version + 1, updatedAt: now() }));
+  }
+  return undefined;
 }
 
 /** The bar marks the oldest placed order ready; now and then a customer orders. */
@@ -518,6 +617,7 @@ async function route(request: Request): Promise<Response> {
   const scoped = /^\/events\/([^/]+)(\/.*)?$/u.exec(path);
   if (scoped?.[1] !== EVENT_ID) return notFound(path);
   const rest = scoped[2] ?? '';
+  if (rest.startsWith('/stock-items')) return (await stockCommand(request, method, rest)) ?? notFound(path);
 
   if (method === 'GET') {
     switch (rest) {
@@ -525,7 +625,7 @@ async function route(request: Request): Promise<Response> {
       case '/settings':
         return json(event());
       case '/menu':
-        return json(menu());
+        return json(shownMenu());
       case '/tables':
         return json(tables());
       case '/venue-map':

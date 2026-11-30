@@ -10,31 +10,39 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import {
   cents,
+  lineStockClaims,
+  linkedStockItems,
   parseId,
   reserveStock,
+  reserveStockItems,
+  withStockAvailability,
   type Cents,
   type EventId,
   type GiveAwayReason,
   type MemberId,
   type OrderId,
   type PaymentId,
+  type StockClaim,
 } from '@comandes/domain';
 
 import {
   defineMutation,
   keys,
-  optimisticUpdate,
+  queryClient,
   takeSnapshot,
   upsertOrder,
   type ApiError,
   type Menu,
   type Order,
+  type StockItem,
 } from '@/api';
-import { t } from '@/strings';
+import { haptics } from '@/platform/haptics';
+import { toast } from '@/ui/toast-store';
 
 import { applyGiveAway, applyPayment, applyPendingPayment, giveAwayLines } from './charge/order-patch.ts';
 import type { SaleOrder } from './charge/sale.ts';
 import { sellingApi } from './data/source.ts';
+import { soldOutMessage } from './menu/stock.ts';
 
 export type ChargeTarget =
   | { readonly kind: 'order'; readonly eventId: EventId; readonly orderId: OrderId }
@@ -66,25 +74,55 @@ async function ensureOrder(target: ChargeTarget, input: Acting): Promise<{ order
   return { orderId: order.id, created: order };
 }
 
-/** The sale's limited entries count down at once («Queden 8» → «Queden 7»); a failure puts them back. */
+/**
+ * The sale's stock counts down at once: limited entries («Queden 8» → «Queden 7») and the stock items its variants and
+ * options take from (the Nestea cans, shared by Refresc and Combinat), with what the menu shows from them. A failure
+ * puts them back.
+ */
 async function reserveOptimistically(client: QueryClient, sale: SaleOrder) {
-  return optimisticUpdate<Menu>(client, keys.event.menu(sale.eventId), (menu) => {
-    if (menu === undefined) return menu;
-    const requests = sale.body.lines.flatMap((line) => {
-      const menuEntryId = line.kind === 'menuEntry' ? parseId('menuEntry', line.menuEntryId) : undefined;
-      return menuEntryId === undefined || line.kind !== 'menuEntry' ? [] : [{ menuEntryId, quantity: line.quantity }];
-    });
-    const reserved = reserveStock((id) => menu.entries.find((entry) => entry.id === id)?.availability, requests);
-    if (!reserved.ok) return menu;
-    const after = new Map(reserved.value.map((change) => [change.menuEntryId, change.after]));
-    return {
-      ...menu,
-      entries: menu.entries.map((entry) => {
-        const availability = after.get(entry.id);
-        return availability === undefined ? entry : { ...entry, availability };
-      }),
-    };
+  const menuKey = keys.event.menu(sale.eventId);
+  const itemsKey = keys.event.stockItems(sale.eventId);
+  await Promise.all([client.cancelQueries({ queryKey: menuKey }), client.cancelQueries({ queryKey: itemsKey })]);
+  const snapshot = takeSnapshot(client, menuKey, itemsKey);
+  const menu = client.getQueryData<Menu>(menuKey);
+  if (menu === undefined) return snapshot;
+  const entryOf = (id: string) => menu.entries.find((entry) => entry.id === id);
+  const lines = sale.body.lines.flatMap((line) => {
+    const menuEntryId = line.kind === 'menuEntry' ? parseId('menuEntry', line.menuEntryId) : undefined;
+    return menuEntryId === undefined || line.kind !== 'menuEntry' ? [] : [{ ...line, menuEntryId }];
   });
+  const reserved = reserveStock((id) => entryOf(id)?.availability, lines);
+  const after = new Map(reserved.ok ? reserved.value.map((change) => [change.menuEntryId, change.after]) : []);
+  let entries = menu.entries.map((entry) => {
+    const availability = after.get(entry.id);
+    return availability === undefined ? entry : { ...entry, availability };
+  });
+  const items = client.getQueryData<StockItem[]>(itemsKey);
+  if (items !== undefined) {
+    const claims: StockClaim[] = lines.flatMap((line) => {
+      const entry = entryOf(line.menuEntryId);
+      const variantId = entry?.variants.find((variant) => variant.id === line.variantId)?.id;
+      if (entry === undefined || variantId === undefined) return [];
+      const options = entry.optionGroups.flatMap((group) => group.options);
+      const optionIds = options.filter((option) => line.optionIds.includes(option.id)).map((o) => o.id);
+      return lineStockClaims(entry, variantId, optionIds, line.quantity);
+    });
+    const taken = reserveStockItems((id) => items.find((item) => item.id === id), claims);
+    if (taken.ok && taken.value.length > 0) {
+      const counts = new Map(taken.value.map((change) => [change.stockItemId, change.after]));
+      const next = items.map((item) => {
+        const remaining = counts.get(item.id);
+        return remaining === undefined ? item : { ...item, remaining, version: item.version + 1 };
+      });
+      client.setQueryData<StockItem[]>(itemsKey, next);
+      const itemOf = (id: string) => next.find((item) => item.id === id);
+      entries = entries.map((entry) =>
+        [...linkedStockItems(entry)].some((id) => counts.has(id)) ? withStockAvailability(entry, itemOf) : entry,
+      );
+    }
+  }
+  client.setQueryData<Menu>(menuKey, { ...menu, entries });
+  return snapshot;
 }
 
 /** Patches a cached order (its detail and the open list) the way the server will. */
@@ -98,10 +136,25 @@ async function patchOrder(client: QueryClient, eventId: EventId, orderId: OrderI
   return snapshot;
 }
 
-function orderProblemMessage(error: ApiError): string | undefined {
-  const problem = error.problem;
-  if (problem?.code === 'soldOut') return t.errors.soldOut(problem.remaining);
-  return undefined;
+/**
+ * An order refused because something ran out: «Ja no queda Nestea», with the warning haptic (sold out isn't a
+ * failure), and the menu and stock read again. Anything else is left to the screen (`null`).
+ */
+function orderProblem(error: ApiError, eventId: EventId): null {
+  const menu = queryClient.getQueryData<Menu>(keys.event.menu(eventId));
+  const message = saleProblemMessage(error, menu);
+  if (message !== undefined) {
+    haptics.warning();
+    toast.error(message);
+    void queryClient.invalidateQueries({ queryKey: keys.event.menu(eventId) });
+    void queryClient.invalidateQueries({ queryKey: keys.event.stockItems(eventId) });
+  }
+  return null;
+}
+
+/** «Ja no queda Nestea» for a sold-out refusal, from the menu as it is now; undefined for any other failure. */
+export function saleProblemMessage(error: ApiError, menu: Menu | undefined): string | undefined {
+  return soldOutMessage(error.problem, (id) => menu?.entries.find((entry) => entry.id === id));
 }
 
 // «Cobrar després», and an «Invitació» on a sale ------------------------------------------------------------------
@@ -127,7 +180,7 @@ export const placeOrder = defineMutation({
   onSuccess: (client, order) => {
     upsertOrder(client, order);
   },
-  errorMessage: (error) => orderProblemMessage(error) ?? null,
+  errorMessage: (error, input) => orderProblem(error, input.sale.eventId),
 });
 
 // Cash and the datàfon: they succeed at once, so they're optimistic ----------------------------------------------
@@ -187,7 +240,7 @@ export const takePayment = defineMutation({
     const target = input.target;
     return target.kind === 'order' ? [keys.orders.detail(target.eventId, target.orderId)] : [];
   },
-  errorMessage: (error) => orderProblemMessage(error) ?? null,
+  errorMessage: (error, input) => orderProblem(error, targetEventId(input.target)),
 });
 
 // «Invitació» on an order: every line given away -------------------------------------------------------------------

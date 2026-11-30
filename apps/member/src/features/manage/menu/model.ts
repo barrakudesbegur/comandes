@@ -1,7 +1,18 @@
 import type { z } from 'zod';
 
 import type { MenuEntryPatch as MenuEntryPatchSchema } from '@comandes/contract';
-import { cents, formatEur, isId, vatRate, type Cents } from '@comandes/domain';
+import {
+  cents,
+  formatEur,
+  hasPickOnSale,
+  isId,
+  vatRate,
+  withStockAvailability,
+  type Cents,
+  type OptionId,
+  type StockItemLookup,
+  type StockLink,
+} from '@comandes/domain';
 
 import type { Category, MenuEntry } from '@/api';
 
@@ -38,7 +49,8 @@ export function entryStickers(entry: MenuEntry): Sticker[] {
   const list: Sticker[] = [];
   switch (entry.availability.kind) {
     case 'available':
-      list.push({ label: m.menu.available, ink: 'ok' });
+      // Every variant out of stock (or a group short of options): it can't be ordered, so it reads as sold out.
+      list.push(hasPickOnSale(entry) ? { label: m.menu.available, ink: 'ok' } : { label: m.menu.soldOut, ink: 'off' });
       break;
     case 'soldOut':
       list.push({ label: m.menu.soldOut, ink: 'off' });
@@ -59,6 +71,10 @@ export function entryStickers(entry: MenuEntry): Sticker[] {
       if (option.soldOut) list.push({ label: m.menu.optionOut(option.name), ink: 'info' });
     }
   }
+  const variantsOut = entry.variants.filter((variant) => variant.soldOut === true);
+  if (entry.variants.length > 1) {
+    for (const variant of variantsOut) list.push({ label: m.menu.optionOut(variant.name), ink: 'info' });
+  }
   if (!entry.customerVisible) list.push({ label: m.menu.hidden, ink: 'info' });
   return list;
 }
@@ -76,20 +92,61 @@ export function availabilityWord(entry: MenuEntry): string {
   }
 }
 
-/** The entry after a patch, as the server would make it: for the optimistic update. */
-export function applyEntryPatch(entry: MenuEntry, patch: MenuEntryPatch): MenuEntry {
+/**
+ * The options sold out by hand: what `soldOutOptionIds` says. An option sold out because its stock item ran out isn't
+ * one of them (`soldOutCause: 'stock'`), so a patch never marks it by hand.
+ */
+export function manualSoldOutOptionIds(entry: Pick<MenuEntry, 'optionGroups'>): OptionId[] {
+  return entry.optionGroups.flatMap((group) =>
+    group.options.filter((option) => option.soldOut && option.soldOutCause !== 'stock').map((option) => option.id),
+  );
+}
+
+type PatchLink = { readonly stockItemId: string | null; readonly quantity?: number | undefined } | undefined;
+
+/** A variant's or option's link as the patch sets it: kept when the patch doesn't name it, gone with `null`. */
+function linkAfter(current: StockLink | undefined, row: PatchLink): StockLink | undefined {
+  if (row === undefined) return current;
+  if (row.stockItemId === null || !isId('stockItem', row.stockItemId)) return undefined;
+  return { stockItemId: row.stockItemId, quantity: row.quantity ?? 1 };
+}
+
+/**
+ * The entry after a patch, as the server would make it: for the optimistic update. With the event's stock items
+ * (`itemOf`), what it shows from them is worked out again (`withStockAvailability`), so linking a variant to an item
+ * that ran out shows it sold out at once.
+ */
+export function applyEntryPatch(entry: MenuEntry, patch: MenuEntryPatch, itemOf?: StockItemLookup): MenuEntry {
   const variants = entry.variants.map((variant) => {
     const price = patch.prices?.variants?.find((row) => row.variantId === variant.id);
-    return price === undefined ? variant : { ...variant, priceCents: cents(price.priceCents) };
+    const { stockLink, ...rest } = price === undefined ? variant : { ...variant, priceCents: cents(price.priceCents) };
+    const link = linkAfter(
+      stockLink,
+      patch.stockLinks?.variants?.find((row) => row.variantId === variant.id),
+    );
+    return link === undefined ? rest : { ...rest, stockLink: link };
   });
   const optionGroups = entry.optionGroups.map((group) => ({
     ...group,
     options: group.options.map((option) => {
       const price = patch.prices?.options?.find((row) => row.optionId === option.id);
+      const { soldOutCause, stockLink, ...stored } = option;
+      // `soldOutOptionIds` is the manual list; running out of stock stays as it was until it's worked out again.
+      const manual =
+        patch.soldOutOptionIds === undefined
+          ? option.soldOut && soldOutCause !== 'stock'
+          : patch.soldOutOptionIds.includes(option.id);
+      const stockOut = !manual && soldOutCause === 'stock';
+      const link = linkAfter(
+        stockLink,
+        patch.stockLinks?.options?.find((row) => row.optionId === option.id),
+      );
       return {
-        ...option,
+        ...stored,
         ...(price === undefined ? {} : { priceDeltaCents: cents(price.priceDeltaCents) }),
-        soldOut: patch.soldOutOptionIds === undefined ? option.soldOut : patch.soldOutOptionIds.includes(option.id),
+        soldOut: manual || stockOut,
+        ...(manual ? { soldOutCause: 'manual' as const } : stockOut ? { soldOutCause: 'stock' as const } : {}),
+        ...(link === undefined ? {} : { stockLink: link }),
       };
     }),
   }));
@@ -108,7 +165,7 @@ export function applyEntryPatch(entry: MenuEntry, patch: MenuEntryPatch): MenuEn
               ? { kind: 'unavailable' }
               : { kind: 'unavailable', reason: input.reason }
             : { kind: 'available' };
-  return {
+  const patched: MenuEntry = {
     ...entry,
     variants,
     optionGroups,
@@ -119,6 +176,7 @@ export function applyEntryPatch(entry: MenuEntry, patch: MenuEntryPatch): MenuEn
     ...(patch.allowNotes === undefined ? {} : { allowNotes: patch.allowNotes }),
     ...(patch.sortOrder === undefined ? {} : { sortOrder: patch.sortOrder }),
   };
+  return itemOf === undefined ? patched : withStockAvailability(patched, itemOf);
 }
 
 export interface CategoryGroup {

@@ -12,8 +12,9 @@
   import Sticker from '../components/Sticker.svelte';
   import TableSheet from '../components/TableSheet.svelte';
   import { ApiProblem, newIdempotencyKey, type OrderCreateInput } from '../lib/api/index.ts';
+  import { lineProblemText } from '../lib/availability.ts';
   import { cart } from '../lib/cart.svelte.ts';
-  import { orderLines, priceCart } from '../lib/cart.ts';
+  import { linePick, orderLines, priceCart } from '../lib/cart.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
@@ -118,7 +119,7 @@
   function placeFailed(error: unknown): void {
     haptics.error();
     toast(
-      errorMessage(error, (id) => session.entry(id)?.name),
+      errorMessage(error, (id) => session.name(id)),
       'error',
     );
     if (error instanceof ApiProblem) {
@@ -174,7 +175,9 @@
     if (busy) return;
     if (!canOrder) {
       haptics.warning();
-      if (!destinationReady) {
+      // A line that sold out (or changed) since it was added: it has to go first.
+      if (priced.hasProblems) toast('Treu el que ja no es pot demanar');
+      else if (!destinationReady) {
         toast("Digues on ets perquè t'ho portem");
         missingPlace = true;
         placeInput?.focus();
@@ -211,7 +214,7 @@
 
   function change(key: string, delta: number, menuEntryId: string): void {
     const last = delta < 0 && cart.lines.find((line) => line.key === key)?.quantity === 1;
-    const result = cart.change(key, delta, session.entry(menuEntryId));
+    const result = cart.change(key, delta, session.entry(menuEntryId), (id) => session.entry(id));
     if (!result.ok) {
       haptics.warning();
       toast(`${onlyLeft(result.room)} més`);
@@ -222,19 +225,6 @@
       // The line and its buttons are gone: say so, and keep the focus on the page.
       announce(`Tret de la cistella: ${session.entry(menuEntryId)?.name ?? 'un producte'}`);
       document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
-    }
-  }
-
-  function problemText(code: string | undefined): string {
-    switch (code) {
-      case 'soldOut':
-        return "S'ha esgotat";
-      case 'optionSoldOut':
-        return "Una opció s'ha esgotat";
-      case 'unavailable':
-        return 'Ara no es ven';
-      default:
-        return 'Ja no es pot demanar així';
     }
   }
 
@@ -274,6 +264,12 @@
   {:else}
     <section class="card lines" aria-label="Què demanes">
       {#each priced.lines as item (item.line.key)}
+        {@const detail =
+          item.snapshot !== undefined
+            ? pickDetail(item.snapshot)
+            : item.entry === undefined
+              ? ''
+              : pickDetail(linePick(item.entry, item.line))}
         <div class="line" animate:flip={{ duration: reduced ? 0 : 200 }} out:slide={{ duration: reduced ? 0 : 180 }}>
           <Sticker
             src={item.entry === undefined
@@ -284,11 +280,13 @@
           />
           <div class="what">
             <span class="name disp">{item.entry?.name ?? 'Producte retirat'}</span>
-            {#if item.snapshot !== undefined && pickDetail(item.snapshot) !== ''}
-              <span class="sub">{pickDetail(item.snapshot)}</span>
+            {#if detail !== ''}
+              <span class="sub">{detail}</span>
             {/if}
             {#if item.problem !== undefined}
-              <span class="sub bad">{problemText(item.problem.code)}</span>
+              <span class="sub bad" in:fade={{ duration: reduced ? 0 : 180 }}>
+                {lineProblemText(item.problem, item.entry)}
+              </span>
             {:else if item.snapshot !== undefined}
               <span class="price disp">{eur(item.snapshot.totalCents)}</span>
             {/if}

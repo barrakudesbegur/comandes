@@ -31,6 +31,7 @@ import {
   eventSettingsQuery,
   menuEntriesQuery,
   organizationQuery,
+  stockItemsQuery,
   unmatchedPaymentsQuery,
   venueMapQuery,
 } from './data/queries.ts';
@@ -38,7 +39,7 @@ import { guardChange, useManagerAccess } from './guard.tsx';
 import { openEvent, reopenEvent, setCustomerOrdering } from './mutations.ts';
 import { m } from './strings.ts';
 
-type Tool = 'menu' | 'stations' | 'map' | 'assign' | 'people' | 'cash' | 'cards' | 'customers' | 'metrics';
+type Tool = 'menu' | 'stock' | 'stations' | 'map' | 'assign' | 'people' | 'cash' | 'cards' | 'customers' | 'metrics';
 
 /** The manager tools (screens.md › Manager tools): the event's state, then one row per tool. */
 export function ManageScreen(): ReactNode {
@@ -61,6 +62,7 @@ function ManageHub(): ReactNode {
   const { colors } = useTheme();
   const event = useQuery(eventSettingsQuery(eventId)).data;
   const entries = useQuery(menuEntriesQuery(eventId)).data;
+  const stockItems = useQuery(stockItemsQuery(eventId)).data;
   const map = useQuery(venueMapQuery(eventId)).data;
   const unmatched = useQuery(unmatchedPaymentsQuery(eventId)).data ?? [];
   const organization = useQuery(organizationQuery());
@@ -73,6 +75,9 @@ function ManageHub(): ReactNode {
     switch (tool) {
       case 'menu':
         router.push({ pathname: '/[eventId]/manage/menu', params });
+        return;
+      case 'stock':
+        router.push({ pathname: '/[eventId]/manage/stock', params });
         return;
       case 'stations':
         router.push({ pathname: '/[eventId]/manage/stations', params });
@@ -274,6 +279,15 @@ function ManageHub(): ReactNode {
       <SectionTitle title={m.hub.tools} />
       <Card padding={16} style={{ paddingVertical: 4 }}>
         {tool('menu', m.hub.menu, 'menu', entries === undefined ? undefined : m.hub.menuHint(entries.length))}
+        {tool(
+          'stock',
+          m.hub.stock,
+          'stock',
+          stockItems === undefined ? undefined : m.stock.hubHint(stockItems.length),
+          stockItems?.some((item) => item.remaining === 0) === true ? (
+            <Pill label={m.stock.soldOut} tone="warn" />
+          ) : undefined,
+        )}
         {tool('stations', m.hub.stations, 'station')}
         {tool('map', m.hub.map, 'map', map === undefined ? undefined : m.hub.mapHint(map.tables.length))}
         {tool('assign', m.hub.assign, 'table', m.hub.assignHint)}

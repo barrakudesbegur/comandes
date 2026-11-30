@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 
 import type { EventId } from '@comandes/domain';
 
-import { keys, toApiError, type Category, type Event, type MenuEntry, type Order } from '@/api';
+import { keys, toApiError, type Category, type Event, type MenuEntry, type Order, type StockItem } from '@/api';
 
 import { backend } from './backend.ts';
 import type {
@@ -36,6 +36,7 @@ import type {
 export const w9Keys = {
   entries: (eventId: EventId) => ['event', eventId, 'menu-entries'] as const,
   priceHistory: (eventId: EventId, entryId: string) => ['event', eventId, 'menu-entries', entryId, 'prices'] as const,
+  stockItems: (eventId: EventId) => keys.event.stockItems(eventId),
   stations: (eventId: EventId) => keys.event.resource(eventId, 'stations'),
   venueMap: (eventId: EventId) => keys.event.resource(eventId, 'venueMap'),
   assignments: (eventId: EventId) => keys.event.resource(eventId, 'assignments'),
@@ -120,6 +121,14 @@ export const priceHistoryQuery = (eventId: EventId, entryId: MenuEntry['id']) =>
   queryOptions<PriceChange[]>({
     queryKey: w9Keys.priceHistory(eventId, entryId),
     queryFn: () => call(async () => (await backend.menu.listPriceHistory({ params: { eventId, entryId } })).items),
+  });
+
+/** The event's stock items, by name. The live socket keeps them (`stock_item.updated`), so this is the fallback. */
+export const stockItemsQuery = (eventId: EventId) =>
+  queryOptions<StockItem[]>({
+    queryKey: w9Keys.stockItems(eventId),
+    queryFn: () => call(async () => (await backend.stock.list({ params: { eventId } })).items),
+    staleTime: 30_000,
   });
 
 export const stationsQuery = (eventId: EventId) =>

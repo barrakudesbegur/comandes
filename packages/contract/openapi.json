@@ -29,6 +29,10 @@
       "description": "The menu of an event: categories, entries, prices, availability."
     },
     {
+      "name": "Stock",
+      "description": "Stock items: physical things counted for an event, shared by the entries linked to them."
+    },
+    {
       "name": "Venue",
       "description": "Tables, the venue map and assigned tables."
     },
@@ -1115,9 +1119,14 @@
           },
           "illustration": {
             "$ref": "#/components/schemas/Illustration"
+          },
+          "name": {
+            "type": "string",
+            "description": "E.g. «Gintònic»: the suggestion’s label."
           }
         },
-        "required": ["id", "optionIds", "illustration"]
+        "required": ["id", "optionIds", "illustration"],
+        "description": "An illustration for a specific pick. One that makes a whole pick is also a default suggestion on the menu, in the order listed."
       },
       "CatalogOption": {
         "type": "object",
@@ -2735,7 +2744,9 @@
               "unmatched_payment.attached",
               "customer.blocked",
               "customer.unblocked",
-              "device.revoked"
+              "device.revoked",
+              "stock_item.created",
+              "stock_item.updated"
             ],
             "type": "string",
             "description": "What happened, e.g. `order.ready`."
@@ -3011,6 +3022,13 @@
                   "$ref": "#/components/schemas/Order"
                 },
                 "description": "The open orders (placed and ready), oldest first."
+              },
+              "stockItems": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StockItem"
+                },
+                "description": "The event’s stock items, by name."
               }
             },
             "required": ["type", "seq", "at", "event", "menu", "orders"]
@@ -3137,6 +3155,31 @@
             "type": "object",
             "properties": {
               "type": {
+                "const": "stock_item.updated"
+              },
+              "seq": {
+                "$ref": "#/components/schemas/Seq"
+              },
+              "prevSeq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "The `seq` of the previous message on this socket."
+              },
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "stockItem": {
+                "$ref": "#/components/schemas/StockItem",
+                "description": "The stock item as it is now: new, counted by hand, or sold from."
+              }
+            },
+            "required": ["type", "seq", "prevSeq", "at", "stockItem"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
                 "const": "changed"
               },
               "seq": {
@@ -3219,10 +3262,14 @@
           },
           "illustration": {
             "$ref": "#/components/schemas/Illustration"
+          },
+          "name": {
+            "type": "string",
+            "description": "E.g. «Gintònic»."
           }
         },
         "required": ["id", "optionIds", "illustration"],
-        "description": "An illustration for a specific pick, e.g. Combinat · Gin + Tònica."
+        "description": "An illustration for a specific pick, e.g. Combinat · Ginebra + Tònica. One that makes a whole pick is also a default suggestion."
       },
       "MenuEntry": {
         "type": "object",
@@ -3284,6 +3331,14 @@
             "items": {
               "$ref": "#/components/schemas/MenuCombination"
             }
+          },
+          "suggestions": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "$ref": "#/components/schemas/MenuSuggestion"
+            },
+            "description": "Up to 4 whole picks to offer as one-tap chips, best first: the most ordered tonight (each in at least 3 orders), then the catalog’s combinations in their order (`suggestCombinations` in @comandes/domain). Only for entries whose pick takes two or more choices; left out otherwise. Worked out when the menu is read: a change to the suggestions alone is never sent on a stream or as a webhook, so read the menu again to refresh them. Advisory: a client may ignore it (quina’s too), and orders never refer to it."
           },
           "illustration": {
             "$ref": "#/components/schemas/Illustration"
@@ -3451,7 +3506,10 @@
             "items": {
               "$ref": "#/components/schemas/OptionId"
             },
-            "description": "The options sold out now (absolute: options left out are on sale)."
+            "description": "The options sold out by hand now (absolute: options left out are on sale, unless their stock item ran out)."
+          },
+          "stockLinks": {
+            "$ref": "#/components/schemas/MenuStockLinksInput"
           },
           "stationId": {
             "$ref": "#/components/schemas/StationId"
@@ -3543,10 +3601,25 @@
             "description": "Added to the variant’s price when picked. Can be negative."
           },
           "soldOut": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Sold out by hand, or its stock item ran out («Esgotat»). Picking it fails with `optionSoldOut`."
+          },
+          "soldOutCause": {
+            "enum": ["stock", "manual"],
+            "type": "string",
+            "description": "Sent when sold out. `manual`: set by hand (`soldOutOptionIds`), and it wins. `stock`: its stock item ran out, and a cancelled order can bring it back."
           },
           "illustration": {
             "$ref": "#/components/schemas/Illustration"
+          },
+          "stockLink": {
+            "$ref": "#/components/schemas/StockLink"
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "How many more can be ordered, from its stock item: sent only once 5 or fewer are left, to show «Queden N». 0 comes with `soldOut`."
           }
         },
         "required": ["id", "name", "priceDeltaCents", "soldOut"]
@@ -3629,6 +3702,114 @@
           }
         ]
       },
+      "MenuStockLinksInput": {
+        "type": "object",
+        "properties": {
+          "variants": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "variantId": {
+                  "$ref": "#/components/schemas/VariantId"
+                },
+                "stockItemId": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StockItemId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The stock item, or `null` to unlink it."
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "Units of the item each one takes. Defaults to 1."
+                }
+              },
+              "required": ["variantId", "stockItemId"]
+            }
+          },
+          "options": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "optionId": {
+                  "$ref": "#/components/schemas/OptionId"
+                },
+                "stockItemId": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StockItemId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The stock item, or `null` to unlink it."
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "Units of the item each one takes. Defaults to 1."
+                }
+              },
+              "required": ["optionId", "stockItemId"]
+            }
+          }
+        },
+        "description": "Links variants and options to the event’s stock items (absolute: those left out keep theirs). Members only: not a field a secret key’s scopes can allow.",
+        "examples": [
+          {
+            "options": [
+              {
+                "optionId": "opt_01mawhdag11000000000000001",
+                "stockItemId": "sti_01mawhdag13r00000000000001"
+              }
+            ]
+          }
+        ]
+      },
+      "MenuSuggestion": {
+        "type": "object",
+        "properties": {
+          "variantId": {
+            "$ref": "#/components/schemas/VariantId",
+            "description": "Only for an entry with several variants; otherwise pick its only variant."
+          },
+          "optionIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionId"
+            },
+            "description": "Every option to pick, at once."
+          },
+          "label": {
+            "type": "string",
+            "description": "The combination’s name, or its picks’ names: «Ron + Coca-Cola»."
+          },
+          "illustration": {
+            "$ref": "#/components/schemas/Illustration",
+            "description": "What `resolveIllustration` shows for this pick (left out: the placeholder)."
+          }
+        },
+        "required": ["optionIds", "label"],
+        "description": "A whole pick to offer in one tap, e.g. «Gintònic». Every option in it is on sale, and it satisfies every option group’s minimum and maximum.",
+        "examples": [
+          {
+            "optionIds": ["opt_01mawhdag11000000000000001", "opt_01mawhdag21000000000000002"],
+            "label": "Gintònic"
+          }
+        ]
+      },
       "MenuVariant": {
         "type": "object",
         "properties": {
@@ -3643,6 +3824,19 @@
           },
           "illustration": {
             "$ref": "#/components/schemas/Illustration"
+          },
+          "stockLink": {
+            "$ref": "#/components/schemas/StockLink"
+          },
+          "soldOut": {
+            "type": "boolean",
+            "description": "Sent for a variant linked to a counted stock item: `true` once it ran out («Esgotat»), and ordering it fails with `soldOut`. Absent: on sale."
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "How many more can be ordered, from its stock item: sent only once 5 or fewer are left, to show «Queden N». 0 comes with `soldOut`."
           }
         },
         "required": ["id", "name", "priceCents"],
@@ -3876,6 +4070,21 @@
           },
           "optionId": {
             "$ref": "#/components/schemas/OptionId"
+          },
+          "stockItemId": {
+            "$ref": "#/components/schemas/StockItemId",
+            "description": "Sent when the option’s stock item ran out."
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "How many more with this option are left."
+          },
+          "requested": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           }
         },
         "required": ["type", "title", "status", "code", "menuEntryId", "optionId"],
@@ -4153,7 +4362,9 @@
               "unmatched_payment.attached",
               "customer.blocked",
               "customer.unblocked",
-              "device.revoked"
+              "device.revoked",
+              "stock_item.created",
+              "stock_item.updated"
             ],
             "type": "string"
           },
@@ -5695,6 +5906,12 @@
                 },
                 "illustrationKey": {
                   "$ref": "#/components/schemas/IllustrationKey"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40,
+                  "description": "E.g. «Gintònic»."
                 }
               },
               "required": ["optionIds", "illustrationKey"]
@@ -6871,6 +7088,13 @@
           "menuEntryId": {
             "$ref": "#/components/schemas/MenuEntryId"
           },
+          "variantId": {
+            "$ref": "#/components/schemas/VariantId",
+            "description": "Sent when the variant’s stock item ran out."
+          },
+          "stockItemId": {
+            "$ref": "#/components/schemas/StockItemId"
+          },
           "remaining": {
             "type": "integer",
             "minimum": 0,
@@ -6964,6 +7188,152 @@
         },
         "required": ["stationId", "status", "lineIds"],
         "description": "The order’s lines for one station. The order is ready when all its tickets are."
+      },
+      "StockAdjustInput": {
+        "type": "object",
+        "properties": {
+          "delta": {
+            "type": "integer",
+            "minimum": -100000,
+            "maximum": 100000,
+            "description": "Units to add (a box arrived) or take (a broken can). The count never goes below 0."
+          }
+        },
+        "required": ["delta"],
+        "description": "Adds to or takes from a counted item. Each Idempotency-Key applies once.",
+        "examples": [
+          {
+            "delta": 24
+          },
+          {
+            "delta": -1
+          }
+        ]
+      },
+      "StockItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/StockItemId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Units left. Absent: not counted, so it limits nothing."
+          },
+          "initial": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "The first count it was given, for «18 de 25»."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Goes up with every change, sales included. Send it as `If-Match`."
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": ["id", "name", "version", "updatedAt"],
+        "description": "One physical thing counted for the event, such as the Nestea cans. Every variant and option linked to it (Refresc · Nestea, and the Nestea in a Combinat) takes from this one count when an order is placed, and gets it back when the order is cancelled or expires, or the line is removed. At 0 they’re all sold out.",
+        "examples": [
+          {
+            "id": "sti_01mawhdag13r00000000000001",
+            "name": "Nestea",
+            "remaining": 18,
+            "initial": 25,
+            "version": 8,
+            "updatedAt": "2026-12-27T21:30:00.000Z"
+          }
+        ]
+      },
+      "StockItemId": {
+        "type": "string",
+        "pattern": "^sti_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+        "description": "A stock item: one physical thing counted for the event, such as the Nestea cans: a prefixed ULID (`sti_…`). Treat it as opaque.",
+        "examples": ["sti_01mawhdag13r00000000000001"]
+      },
+      "StockItemInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "The count. Leave it out to count later."
+          }
+        },
+        "required": ["name"],
+        "description": "A new stock item.",
+        "examples": [
+          {
+            "name": "Nestea",
+            "remaining": 25
+          }
+        ]
+      },
+      "StockItemPatch": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The count now (absolute), e.g. after counting the cans. `null` stops counting it."
+          }
+        },
+        "description": "Absolute values: sending the same again changes nothing.",
+        "examples": [
+          {
+            "remaining": 24
+          }
+        ]
+      },
+      "StockLink": {
+        "type": "object",
+        "properties": {
+          "stockItemId": {
+            "$ref": "#/components/schemas/StockItemId"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Units of the stock item each one ordered takes. Usually 1."
+          }
+        },
+        "required": ["stockItemId", "quantity"],
+        "description": "A variant’s or an option’s stock item: ordering one takes `quantity` units from it, whichever entry it’s sold through. Members set it; customers and apps can ignore it and read `soldOut` and `remaining` instead.",
+        "examples": [
+          {
+            "stockItemId": "sti_01mawhdag13r00000000000001",
+            "quantity": 1
+          }
+        ]
       },
       "StreamTicket": {
         "type": "string",
@@ -13050,6 +13420,792 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          }
+        ],
+        "x-comandes-access": "manager"
+      }
+    },
+    "/events/{eventId}/stock-items": {
+      "get": {
+        "operationId": "listStockItems",
+        "summary": "List the stock items",
+        "description": "Every stock item of the event, by name. The menu entries link to them from their variants and options.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "tags": ["Stock"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StockItem"
+                      }
+                    }
+                  },
+                  "required": ["items"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          }
+        ],
+        "x-comandes-access": "everyday"
+      },
+      "post": {
+        "operationId": "createStockItem",
+        "summary": "Add a stock item",
+        "description": "Link it to variants and options with `stockLinks` on `PATCH …/menu/entries/{entryId}`.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "tags": ["Stock"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          },
+          {
+            "name": "Comandes-Csrf",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Required when the session comes from the web cookie, against cross-site requests."
+          },
+          {
+            "name": "Comandes-Acting-Member",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MemberId"
+            },
+            "description": "Shared devices only: the member chosen on the device’s name picker. Actions are done in their name, marked as not verified (`selected`) in the audit log."
+          },
+          {
+            "name": "Comandes-Approval",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ApprovalToken"
+            },
+            "description": "A one-use approval from `POST /approvals`, for an action that needs a manager."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockItemInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed. `approvalRequired`: A manager’s approval is needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApprovalRequiredProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `conflict`: Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          }
+        ],
+        "x-comandes-access": "manager"
+      }
+    },
+    "/events/{eventId}/stock-items/{stockItemId}": {
+      "patch": {
+        "operationId": "updateStockItem",
+        "summary": "Set a stock item’s count or name",
+        "description": "Absolute values, such as the count after counting the cans. `If-Match` is the version it was counted against: a sale meanwhile gets `versionConflict`, so look again and send the count again. Linked variants and options sell out, or come back, at once.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "tags": ["Stock"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "stockItemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StockItemId"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IfMatch"
+            }
+          },
+          {
+            "name": "Comandes-Csrf",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Required when the session comes from the web cookie, against cross-site requests."
+          },
+          {
+            "name": "Comandes-Acting-Member",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MemberId"
+            },
+            "description": "Shared devices only: the member chosen on the device’s name picker. Actions are done in their name, marked as not verified (`selected`) in the audit log."
+          },
+          {
+            "name": "Comandes-Approval",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ApprovalToken"
+            },
+            "description": "A one-use approval from `POST /approvals`, for an action that needs a manager."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional here. Accepted on every POST, PUT, PATCH and DELETE: a retry with the same key gets the stored response replayed instead of doing it twice.",
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockItemPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed. `approvalRequired`: A manager’s approval is needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApprovalRequiredProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict`: Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictProblem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`versionConflict`: Somebody changed it first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionConflictProblem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "`preconditionRequired`: `If-Match` is required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreconditionRequiredProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          }
+        ],
+        "x-comandes-access": "manager"
+      }
+    },
+    "/events/{eventId}/stock-items/{stockItemId}/adjust": {
+      "post": {
+        "operationId": "adjustStockItem",
+        "summary": "Add to or take from a stock item",
+        "description": "Adds `delta` to the count (never below 0): a box arrived, a can broke. Sales don’t change what a ± means, so `If-Match` is optional; each Idempotency-Key applies once. An item that isn’t counted gets `conflict`: set its count first.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "tags": ["Stock"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "stockItemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StockItemId"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/IfMatch"
+            },
+            "description": "Send it to refuse the change if the item changed since (a sale included)."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          },
+          {
+            "name": "Comandes-Csrf",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Required when the session comes from the web cookie, against cross-site requests."
+          },
+          {
+            "name": "Comandes-Acting-Member",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MemberId"
+            },
+            "description": "Shared devices only: the member chosen on the device’s name picker. Actions are done in their name, marked as not verified (`selected`) in the audit log."
+          },
+          {
+            "name": "Comandes-Approval",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ApprovalToken"
+            },
+            "description": "A one-use approval from `POST /approvals`, for an action that needs a manager."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockAdjustInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed. `approvalRequired`: A manager’s approval is needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApprovalRequiredProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `conflict`: Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`versionConflict`: Somebody changed it first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionConflictProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "`preconditionRequired`: `If-Match` is required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreconditionRequiredProblem"
                 }
               }
             }

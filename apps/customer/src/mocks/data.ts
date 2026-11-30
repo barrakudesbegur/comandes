@@ -6,6 +6,7 @@ import {
   type IdKind,
   isId,
   isTableId,
+  type StockItem,
   type TableId,
   vatRate,
   CROCKFORD_ALPHABET,
@@ -105,6 +106,21 @@ const categories: Category[] = [
   { id: mockId('category', 4), name: 'Cartrons', sortOrder: 4, tone: 'card' },
 ];
 
+/**
+ * The event's stock items: one count for the same can, whichever way it's sold. Nestea is nearly out, so a few
+ * orders (or `__mock.sellStock('Nestea')`) show «Queden N» and «Esgotat» on Refresc and Combinat alike.
+ */
+const STOCK = {
+  nestea: { id: mockId('stockItem', 1), name: 'Nestea', remaining: 3, initial: 24 },
+  redBull: { id: mockId('stockItem', 2), name: 'Red Bull', remaining: 8, initial: 24 },
+} as const satisfies Record<string, StockItem>;
+
+type StockKey = keyof typeof STOCK;
+
+export function mockStockItems(): StockItem[] {
+  return Object.values(STOCK).map((item) => ({ ...item }));
+}
+
 let counter = 0;
 const next = () => (counter += 1);
 
@@ -125,6 +141,13 @@ interface EntrySpec {
     readonly options: readonly (readonly [name: string, delta: number, art?: string])[];
   }[];
   readonly combos?: readonly { readonly variant?: string; readonly options: readonly string[]; readonly art: string }[];
+  /** Variants and options (by name) that take from a stock item. */
+  readonly stock?: Readonly<Record<string, StockKey>>;
+}
+
+function stockLink(spec: EntrySpec, name: string) {
+  const key = spec.stock?.[name];
+  return key === undefined ? {} : { stockLink: { stockItemId: STOCK[key].id, quantity: 1 } };
 }
 
 function entry(spec: EntrySpec, sortOrder: number): MenuEntry {
@@ -134,6 +157,7 @@ function entry(spec: EntrySpec, sortOrder: number): MenuEntry {
     name,
     priceCents: cents(spec.price),
     ...(variantArt === undefined ? {} : { illustration: art(variantArt) }),
+    ...stockLink(spec, name),
   }));
   const optionGroups = (spec.groups ?? []).map((group, g) => ({
     id: mockId('optionGroup', n * 10 + g),
@@ -146,6 +170,7 @@ function entry(spec: EntrySpec, sortOrder: number): MenuEntry {
       priceDeltaCents: cents(delta),
       soldOut: false,
       ...(optionArt === undefined ? {} : { illustration: art(optionArt) }),
+      ...stockLink(spec, name),
     })),
   }));
   const optionByName = new Map(
@@ -202,7 +227,9 @@ const SPECS: readonly EntrySpec[] = [
       ['Fanta llimona', 'variant-refresc-fanta-llimona'],
       ['Nestea', 'variant-refresc-nestea'],
       ['Aquarius', 'variant-refresc-aquarius'],
+      ['Red Bull', 'variant-refresc-red-bull'],
     ],
+    stock: { Nestea: 'nestea', 'Red Bull': 'redBull' },
   },
   { name: 'Cervesa', category: 0, price: 250, art: 'product-cervesa', alcohol: true },
   { name: 'Clara', category: 0, price: 200, art: 'product-clara', alcohol: true },
@@ -227,10 +254,12 @@ const SPECS: readonly EntrySpec[] = [
           ['Tònica', 0, 'option-combinat-tonica'],
           ['Llimona', 0, 'option-combinat-llimona'],
           ['Red Bull', 100, 'option-combinat-red-bull'],
+          ['Nestea', 0, 'variant-refresc-nestea'],
         ],
       },
     ],
     combos: [{ variant: 'Gin', options: ['Tònica'], art: 'combination-combinat-gin-tonica' }],
+    stock: { Nestea: 'nestea', 'Red Bull': 'redBull' },
   },
   {
     name: 'Xarrup',

@@ -22,6 +22,7 @@ import type {
   TableId,
 } from './ids.ts';
 import type { CustomAmountLineSnapshot, MenuEntryLineSnapshot } from './pricing.ts';
+import type { StockRequest } from './stock.ts';
 
 /** ISO 8601 in UTC, e.g. `2026-12-27T21:30:00.000Z`. */
 export type Timestamp = string;
@@ -193,11 +194,18 @@ export function allDayCounts(
   return counts;
 }
 
-/** The stock an order's active lines hold, per entry. Custom amounts hold none. */
-export function heldStock(
-  lines: readonly OrderLine[],
-): readonly { readonly menuEntryId: MenuEntryLineSnapshot['menuEntryId']; readonly quantity: number }[] {
+/** The stock an order's active lines hold, per line: the entry's units and the stock items taken. Custom amounts hold none. */
+export function heldStock(lines: readonly OrderLine[]): readonly StockRequest[] {
   return lines
     .filter((line): line is MenuEntryOrderLine => line.kind === 'menuEntry' && line.removed === undefined)
-    .map((line) => ({ menuEntryId: line.menuEntryId, quantity: line.quantity }));
+    .map(lineStock);
+}
+
+/** What one menu-entry line holds: its units of the entry, and the stock items it took. */
+export function lineStock(line: MenuEntryOrderLine): StockRequest {
+  return {
+    menuEntryId: line.menuEntryId,
+    quantity: line.quantity,
+    ...(line.stockItems === undefined || line.stockItems.length === 0 ? {} : { stockItems: line.stockItems }),
+  };
 }

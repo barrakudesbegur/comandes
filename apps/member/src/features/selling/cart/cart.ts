@@ -3,10 +3,12 @@ import type { z } from 'zod';
 import type { OrderLineInput } from '@comandes/contract';
 import {
   cents,
+  lineStockClaims,
   MAX_LINE_QUANTITY,
   MAX_LINES_PER_ORDER,
   multiplyCents,
   priceMenuEntryLine,
+  reserveStockItems,
   sumCents,
   takeStock,
   ZERO_CENTS,
@@ -17,6 +19,8 @@ import {
   type MenuEntry,
   type MenuEntryId,
   type OptionId,
+  type StockClaim,
+  type StockItemLookup,
   type VariantId,
   type VatRate,
 } from '@comandes/domain';
@@ -140,6 +144,11 @@ export interface PriceCartContext {
   /** The menu as it is now, or undefined before it loads (the lines' own prices are used then). */
   readonly entryOf: ((id: MenuEntryId) => MenuEntry | undefined) | undefined;
   readonly defaultVatRate: VatRate;
+  /**
+   * The event's stock items, when known (the socket keeps them): lines that share one (Refresc · Nestea and a
+   * Combinat with Nestea) count against one count, as the server checks the whole order.
+   */
+  readonly stockItemOf?: StockItemLookup | undefined;
 }
 
 /**
@@ -148,6 +157,7 @@ export interface PriceCartContext {
  */
 export function priceCart(lines: readonly CartLine[], context: PriceCartContext): PricedCart {
   const left = new Map<MenuEntryId, Availability>();
+  const claimed: StockClaim[] = [];
   const priced = lines.map((line, lineIndex): PricedLine => {
     if (line.kind === 'customAmount') {
       return { key: line.key, unitCents: line.amountCents, totalCents: line.amountCents };
@@ -191,6 +201,16 @@ export function priceCart(lines: readonly CartLine[], context: PriceCartContext)
         return { ...priced, issue: { kind: 'tooMany', remaining: problem.remaining } };
       }
       return { ...priced, issue: { kind: problem.code === 'unavailable' ? 'unavailable' : 'soldOut' } };
+    }
+    const claims = lineStockClaims(entry, line.variantId, line.optionIds, line.quantity);
+    if (context.stockItemOf !== undefined && claims.length > 0) {
+      const reserved = reserveStockItems(context.stockItemOf, [...claimed, ...claims]);
+      if (!reserved.ok) {
+        const problem = reserved.error;
+        const remaining = problem.code === 'soldOut' || problem.code === 'optionSoldOut' ? (problem.remaining ?? 0) : 0;
+        return { ...priced, issue: remaining > 0 ? { kind: 'tooMany', remaining } : { kind: 'soldOut' } };
+      }
+      claimed.push(...claims);
     }
     left.set(line.menuEntryId, taken.value.after);
     return priced;

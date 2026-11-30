@@ -42,14 +42,22 @@ import {
 } from '@/ui';
 
 import { NotAllowed, SectionTitle } from '../components.tsx';
-import { categoriesQuery, menuEntriesQuery, priceHistoryQuery, rosterQuery, stationsQuery } from '../data/queries.ts';
+import {
+  categoriesQuery,
+  menuEntriesQuery,
+  priceHistoryQuery,
+  rosterQuery,
+  stationsQuery,
+  stockItemsQuery,
+} from '../data/queries.ts';
 import type { PriceChange } from '../data/types.ts';
 import { when } from '../format.ts';
 import { guardChange, useManagerAccess } from '../guard.tsx';
 import { deleteMenuEntry, updateMenuEntry } from '../mutations.ts';
 import { m } from '../strings.ts';
-import { priceSetByApi, type MenuEntryPatch } from './model.ts';
+import { manualSoldOutOptionIds, priceSetByApi, type MenuEntryPatch } from './model.ts';
 import { PriceSheet, type PriceEdit } from './PriceSheet.tsx';
+import { StockLinkSheet, StockLinks, type LinkEdit } from './StockLinks.tsx';
 
 const VAT_RATES = [0, 4, 10, 21] as const;
 
@@ -98,6 +106,8 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
   const remove = useOptimisticMutation(deleteMenuEntry);
   const [edit, setEdit] = useState<(PriceEdit & { readonly target: Target }) | undefined>(undefined);
   const [left, setLeft] = useState<number | undefined>(undefined);
+  const [linking, setLinking] = useState<LinkEdit | undefined>(undefined);
+  const stockItems = useQuery(stockItemsQuery(eventId)).data;
 
   const categoryIndex = categories.findIndex((category) => category.id === entry.categoryId);
   const category = categories[categoryIndex];
@@ -177,9 +187,8 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
     await apply({ title, message: m.menu.priceDetail, yes: m.menu.yesChange }, patch, m.menu.savedPrice(sign(to)));
   };
 
-  const optionsOut = entry.optionGroups.flatMap((group) =>
-    group.options.filter((option) => option.soldOut).map((option) => option.id),
-  );
+  // The manual list only: an option out of stock isn't sold out by hand, and sending it would keep it out later.
+  const optionsOut = manualSoldOutOptionIds(entry);
 
   return (
     <Animated.View entering={fade.entering} style={{ gap: 16 }}>
@@ -331,6 +340,16 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
         </View>
       ) : null}
 
+      {/* Stock: where each variant and option takes from */}
+      <StockLinks
+        entry={entry}
+        items={stockItems}
+        onEdit={setLinking}
+        onOpenStock={() => {
+          router.push({ pathname: '/[eventId]/manage/stock', params: { eventId } });
+        }}
+      />
+
       {/* Price history */}
       <SectionTitle title={m.menu.history} aside={m.menu.historySub} />
       <Card padding={16} style={{ paddingVertical: 2 }}>
@@ -467,7 +486,8 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
                 <View key={option.id}>
                   <SwitchRow
                     label={m.menu.optionOut(option.name)}
-                    value={option.soldOut}
+                    value={optionsOut.includes(option.id)}
+                    {...(option.soldOutCause === 'stock' ? { hint: m.stock.link.stockOut } : {})}
                     showWord
                     leading={
                       option.illustration === undefined ? undefined : (
@@ -604,6 +624,17 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
         }}
       />
 
+      <StockLinkSheet
+        edit={linking}
+        items={stockItems ?? []}
+        onClose={() => {
+          setLinking(undefined);
+        }}
+        onSave={(patch, question, done) => {
+          setLinking(undefined);
+          void apply(question, patch, done);
+        }}
+      />
       <PriceSheet
         edit={edit}
         onClose={() => {

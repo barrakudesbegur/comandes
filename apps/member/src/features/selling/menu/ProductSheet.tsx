@@ -2,24 +2,37 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated, { FadeOut, ReduceMotion, ZoomIn } from 'react-native-reanimated';
 
-import { DEFAULT_VAT_RATE, formatEur, showsVariants, type MenuEntry, type VatRate } from '@comandes/domain';
+import {
+  DEFAULT_VAT_RATE,
+  formatEur,
+  pickKey,
+  showsVariants,
+  type EventId,
+  type MenuEntry,
+  type VatRate,
+} from '@comandes/domain';
 
-import { springs, useShake } from '@/motion';
+import { springs, usePop, useShake } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useTheme } from '@/theme';
-import { Button, Chip, Sheet, Stepper, Sticker, Text, TextField } from '@/ui';
+import { Button, Chip, Sheet, Stepper, Sticker, stickerSource, Text, TextField } from '@/ui';
 
 import type { CartLine } from '../cart/cart.ts';
+import { useSheetEntry } from '../data/hooks.ts';
 import { s } from '../strings.ts';
 import {
+  applySuggestion,
   checkPick,
   groupHint,
   initialPick,
+  isPickedSuggestion,
   pickIllustration,
   pickVariant,
   setNote,
   setQuantity,
+  sheetSuggestions,
   toggleOption,
+  variantOnSale,
   type ProductPick,
 } from './product-pick.ts';
 
@@ -32,6 +45,8 @@ const swapOut = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
 const ART = 172;
 
 export interface ProductSheetProps {
+  /** The event whose menu the entry is on: the sheet follows it live, and reads it again when it's old. */
+  readonly eventId: EventId;
   /** The entry being picked; the sheet keeps the last one while it closes. */
   readonly entry: MenuEntry | undefined;
   readonly open: boolean;
@@ -42,17 +57,20 @@ export interface ProductSheetProps {
 }
 
 /**
- * The product sheet (screens.md › Nova; Main mockup › PRODUCT SHEET): variant, option groups with their min and max,
- * quantity, and a note if the entry takes one. The illustration follows the most specific pick by the domain's rule,
- * and springs in when it changes (the Red Bull shows the cubata with its can). «Afegir» shows the line's total.
+ * The product sheet (screens.md › Nova; Main mockup › PRODUCT SHEET): «Suggeriments», variant, option groups with
+ * their min and max, quantity, and a note if the entry takes one. The illustration follows the most specific pick by
+ * the domain's rule, and springs in when it changes (the Red Bull shows the cubata with its can). «Afegir» shows the
+ * line's total.
  */
 export function ProductSheet({
-  entry,
+  eventId,
+  entry: picked,
   open,
   onClose,
   onAdd,
   defaultVatRate = DEFAULT_VAT_RATE,
 }: ProductSheetProps): ReactNode {
+  const entry = useSheetEntry(eventId, picked, open);
   const [shown, setShown] = useState(entry);
   const [pick, setPick] = useState<ProductPick | undefined>(() =>
     entry === undefined ? undefined : initialPick(entry),
@@ -128,8 +146,15 @@ export function PickerBody({
 }): ReactNode {
   const shake = useShake();
   const [refusedGroup, setRefusedGroup] = useState<string | undefined>(undefined);
+  // What the last suggestion picked that wasn't picked before: those chips pop.
+  const [popped, setPopped] = useState<{ readonly token: number; readonly ids: ReadonlySet<string> }>(() => ({
+    token: 0,
+    ids: new Set(),
+  }));
   const illustration = pickIllustration(entry, pick);
   const picked = new Set(pick.optionIds);
+  const suggestions = sheetSuggestions(entry);
+  const popFor = (id: string): number => (popped.ids.has(id) ? popped.token : 0);
   return (
     <>
       <View style={{ width: ART, height: ART, alignSelf: 'center', marginTop: -10, marginBottom: -4 }}>
@@ -147,27 +172,63 @@ export function PickerBody({
           {entry.description}
         </Text>
       )}
+      {suggestions.length === 0 ? null : (
+        <View style={{ gap: 8 }}>
+          <Text variant="h" accessibilityRole="header">
+            {s.product.suggestions}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {suggestions.map((suggestion) => (
+              <Chip
+                key={pickKey(entry, suggestion)}
+                variant="soft"
+                label={suggestion.label}
+                {...(suggestion.illustration === undefined ? {} : { sticker: stickerSource(suggestion.illustration) })}
+                selected={isPickedSuggestion(entry, pick, suggestion)}
+                onPress={() => {
+                  const applied = applySuggestion(entry, pick, suggestion);
+                  setPopped({ token: popped.token + 1, ids: applied.newlyPicked });
+                  onChange(applied.pick);
+                }}
+              />
+            ))}
+          </View>
+        </View>
+      )}
       {showsVariants(entry) ? (
         <View style={{ gap: 8 }}>
           <Text variant="h" accessibilityRole="header">
             {s.product.which}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {entry.variants.map((variant) => (
-              <Chip
-                key={variant.id}
-                variant="soft"
-                label={
-                  variant.priceCents === entry.variants[0]?.priceCents
-                    ? variant.name
-                    : `${variant.name} · ${formatEur(variant.priceCents)}`
-                }
-                selected={variant.id === pick.variantId}
-                onPress={() => {
-                  onChange(pickVariant(pick, variant.id));
-                }}
-              />
-            ))}
+            {entry.variants.map((variant) => {
+              const out = variant.soldOut === true;
+              const price =
+                variant.priceCents === entry.variants[0]?.priceCents ? '' : ` · ${formatEur(variant.priceCents)}`;
+              // Shared stock: «Nestea · Esgotat», or «Nestea · Queden 3» once 5 or fewer are left.
+              const stock = out
+                ? ` · ${s.menu.soldOut}`
+                : variant.remaining === undefined
+                  ? ''
+                  : ` · ${s.menu.left(variant.remaining)}`;
+              return (
+                <Pop key={variant.id} token={popFor(variant.id)}>
+                  <Chip
+                    variant="soft"
+                    label={`${variant.name}${out ? '' : price}${stock}`}
+                    selected={variant.id === pick.variantId}
+                    disabled={out && variant.id !== pick.variantId}
+                    onPress={() => {
+                      if (!variantOnSale(entry, variant.id)) {
+                        haptics.warning();
+                        return;
+                      }
+                      onChange(pickVariant(pick, variant.id));
+                    }}
+                  />
+                </Pop>
+              );
+            })}
           </View>
         </View>
       ) : null}
@@ -182,25 +243,29 @@ export function PickerBody({
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {group.options.map((option) => {
               const delta = option.priceDeltaCents === 0 ? '' : ` ${s.product.delta(option.priceDeltaCents)}`;
-              const label = option.soldOut ? `${option.name} · ${s.product.optionSoldOut}` : `${option.name}${delta}`;
+              const left = option.remaining === undefined ? '' : ` · ${s.menu.left(option.remaining)}`;
+              const label = option.soldOut
+                ? `${option.name} · ${s.product.optionSoldOut}`
+                : `${option.name}${delta}${left}`;
               return (
-                <Chip
-                  key={option.id}
-                  variant="soft"
-                  label={label}
-                  selected={picked.has(option.id)}
-                  disabled={option.soldOut && !picked.has(option.id)}
-                  onPress={() => {
-                    const result = toggleOption(entry, pick, group.id, option.id);
-                    if (result.kind === 'changed') {
-                      onChange(result.pick);
-                      return;
-                    }
-                    haptics.warning();
-                    setRefusedGroup(group.id);
-                    shake.shake();
-                  }}
-                />
+                <Pop key={option.id} token={popFor(option.id)}>
+                  <Chip
+                    variant="soft"
+                    label={label}
+                    selected={picked.has(option.id)}
+                    disabled={option.soldOut && !picked.has(option.id)}
+                    onPress={() => {
+                      const result = toggleOption(entry, pick, group.id, option.id);
+                      if (result.kind === 'changed') {
+                        onChange(result.pick);
+                        return;
+                      }
+                      haptics.warning();
+                      setRefusedGroup(group.id);
+                      shake.shake();
+                    }}
+                  />
+                </Pop>
               );
             })}
           </View>
@@ -230,4 +295,10 @@ export function PickerBody({
       ) : null}
     </>
   );
+}
+
+/** A chip that pops once for each new non-zero token: an option a suggestion just picked. */
+function Pop({ token, children }: { readonly token: number; readonly children: ReactNode }): ReactNode {
+  const style = usePop(token);
+  return <Animated.View style={style}>{children}</Animated.View>;
 }

@@ -36,6 +36,7 @@ import {
 import type { RoomState } from '../../room/state.ts';
 import type { RoomCaller } from '../../room/types.ts';
 import { paymentsGateway } from '../payments/gateway.ts';
+import { takeStockItems } from '../stock/items.ts';
 import { readVenue } from '../venue/venue.ts';
 import { applyCommand, nextOrderNumber, toDoc } from './apply.ts';
 import { commitOrder } from './emit.ts';
@@ -57,8 +58,8 @@ import { opt } from './util.ts';
  * - `payNow`: a PaymentIntent for the total, created in `prepare` (Stripe is the network), the order awaiting payment
  *   with no number until Stripe's webhook says it succeeded (`payments.stripeIntentUpdated`).
  *
- * Rows written: the order, the log row, the Idempotency-Key, plus one per limited entry whose stock moved and one for
- * a new customer.
+ * Rows written: the order, the log row, the Idempotency-Key, plus one per limited entry and one per stock item whose
+ * stock moved, and one for a new customer.
  */
 
 type CreateInput = z.output<typeof OrderCreateInput>;
@@ -182,6 +183,7 @@ function plan(
   const priced = priceOrder((id) => room.entry(id), lineInputs(input), {
     channel,
     defaultVatRate: room.event.defaultVatRate,
+    stockItemOf: (id) => room.stockItem(id),
     ...opt('expectedTotalCents', channel === 'customer' ? input.expectedTotalCents : undefined),
   });
   if (!priced.ok) throw fromDomainProblem(priced.error);
@@ -309,6 +311,7 @@ export const create = defineCommand({
     });
     if (!created.ok) throw fromDomainProblem(created.error);
     takeStock(ctx, priced.stock);
+    takeStockItems(ctx, priced.stockItems);
 
     let doc: OrderDoc = toDoc(created.value.order, {
       payments: [],

@@ -17,6 +17,7 @@ import {
 import type { StreamHandle } from './api/sse.ts';
 import { backoffDelay } from './api/sse.ts';
 import { errorMessage } from './errors.ts';
+import { session } from './event.svelte.ts';
 import { handoffDecision, handoffHash } from './handoff.ts';
 import { applyCustomerEvent, NO_ORDERS, orderList, type OrdersState, upsertOrder } from './orders.ts';
 import { isStandalone } from './push.ts';
@@ -214,7 +215,10 @@ class Customer {
           // Refused for good (sold out, paused…): it can't go through, so it leaves the outbox.
           if (error instanceof ApiProblem && !isRetryable(error)) {
             this.#dequeue(entry.key);
-            toast(errorMessage(error), 'error');
+            toast(
+              errorMessage(error, (id) => session.name(id)),
+              'error',
+            );
           } else break;
         }
       }

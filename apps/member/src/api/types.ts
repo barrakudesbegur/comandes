@@ -13,6 +13,7 @@ import type {
   Order as OrderSchema,
   PublicEvent as PublicEventSchema,
   Session as SessionSchema,
+  StockItem as StockItemSchema,
   Tables as TablesSchema,
 } from '@comandes/contract';
 
@@ -29,6 +30,7 @@ export type MenuEntry = z.output<typeof MenuEntrySchema>;
 export type Order = z.output<typeof OrderSchema>;
 export type PublicEvent = z.output<typeof PublicEventSchema>;
 export type Session = z.output<typeof SessionSchema>;
+export type StockItem = z.output<typeof StockItemSchema>;
 export type Tables = z.output<typeof TablesSchema>;
 
 export type { MemberPushData, MemberSocketMessage, Problem } from '@comandes/contract';

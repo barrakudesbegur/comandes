@@ -6,6 +6,8 @@ interface MockControls {
   setPaused: (paused: boolean) => void;
   crowdReady: () => void;
   crowdCollect: () => void;
+  setStock: (name: string, remaining: number) => unknown;
+  sellStock: (name: string, units?: number) => unknown;
 }
 
 /** Turns the mock's timers off for the page, so the test moves the bar by hand. */

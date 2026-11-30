@@ -8,6 +8,7 @@ import { Event } from '../resources/event.ts';
 import { Identification } from '../resources/member.ts';
 import { Menu, MenuEntry } from '../resources/menu.ts';
 import { Order } from '../resources/order.ts';
+import { StockItem } from '../resources/stock.ts';
 
 /**
  * The member WebSocket: `GET /events/{eventId}/live?ticket=stk_…&lastEventId=<seq>`. JSON text frames, each a
@@ -57,6 +58,7 @@ export const MemberSocketMessage = component(
       event: Event,
       menu: Menu,
       orders: z.array(Order).meta({ description: 'The open orders (placed and ready), oldest first.' }),
+      stockItems: z.array(StockItem).exactOptional().meta({ description: 'The event’s stock items, by name.' }),
     }),
     z.object({
       type: z.literal('resumed'),
@@ -72,6 +74,11 @@ export const MemberSocketMessage = component(
     z.object({ type: z.literal('menu.entry_updated'), ...delta, entry: MenuEntry }),
     z.object({ type: z.literal('menu.entry_removed'), ...delta, menuEntryId: MenuEntryId }),
     z.object({ type: z.literal('event.updated'), ...delta, event: Event }),
+    z.object({
+      type: z.literal('stock_item.updated'),
+      ...delta,
+      stockItem: StockItem.meta({ description: 'The stock item as it is now: new, counted by hand, or sold from.' }),
+    }),
     z.object({
       type: z.literal('changed'),
       ...delta,

@@ -16,6 +16,7 @@ import {
   type MenuEntryScopeField,
   mayChangeMenuEntry,
   normalizeAvailability,
+  type StockItemId,
 } from '@comandes/domain';
 
 import { newId } from '../../auth/crypto.ts';
@@ -24,7 +25,8 @@ import { type CommandContext, defineCommand, defineQuery } from '../../room/fram
 import { entryFromProduct } from '../../room/menu-entries.ts';
 import { docColumn } from '../../room/sql.ts';
 import type { CategoryDoc, MenuEntryDoc } from '../../room/state.ts';
-import { menuView } from '../../room/views.ts';
+import { entryView, menuView } from '../../room/views.ts';
+import './suggestions.ts';
 
 /**
  * Menu management (domain.md › Menu entry): adding a catalog product to the event's menu, changing its prices,
@@ -199,6 +201,67 @@ function applyPrices(
   return { entry: { ...entry, variants, optionGroups }, diffs };
 }
 
+type StockLinkDoc = NonNullable<MenuEntryDoc['variants'][number]['stockLink']>;
+type StockLinkValue = StockLinkDoc | undefined;
+
+/** A variant or option with its link set (or taken off, for `undefined`). */
+function relinked<T extends { readonly stockLink?: StockLinkDoc }>(
+  item: T,
+  link: StockLinkValue,
+): Omit<T, 'stockLink'> & { readonly stockLink?: StockLinkDoc } {
+  const { stockLink: _stockLink, ...rest } = item;
+  return link === undefined ? rest : { ...rest, stockLink: link };
+}
+
+/**
+ * Applies absolute stock links (`stockLinks`): the listed variants and options get theirs, `null` unlinks, the rest
+ * keep theirs. Every item named must be one of the event's.
+ */
+function applyStockLinks(
+  ctx: CommandContext<unknown>,
+  entry: MenuEntryDoc,
+  links: MenuEntryPatchValue['stockLinks'],
+): MenuEntryDoc {
+  if (links === undefined) return entry;
+  const linkOf = (stockItemId: StockItemId | null, quantity: number | undefined): StockLinkValue => {
+    if (stockItemId === null) return undefined;
+    if (ctx.room.stockItem(stockItemId) === undefined) {
+      throw validationProblem([{ path: ['stockLinks'], message: 'No such stock item at this event' }]);
+    }
+    return { stockItemId, quantity: quantity ?? 1 };
+  };
+  const variantLinks = new Map(
+    (links.variants ?? []).map((item) => [item.variantId, linkOf(item.stockItemId, item.quantity)]),
+  );
+  const optionLinks = new Map(
+    (links.options ?? []).map((item) => [item.optionId, linkOf(item.stockItemId, item.quantity)]),
+  );
+  checkIds(entry, variantLinks.keys(), optionLinks.keys());
+  return {
+    ...entry,
+    variants: entry.variants.map((variant) =>
+      variantLinks.has(variant.id) ? relinked(variant, variantLinks.get(variant.id)) : variant,
+    ),
+    optionGroups: entry.optionGroups.map((group) => ({
+      ...group,
+      options: group.options.map((option) =>
+        optionLinks.has(option.id) ? relinked(option, optionLinks.get(option.id)) : option,
+      ),
+    })),
+  };
+}
+
+/** Each linked variant's and option's stock item, for the audit: `{ var_…: 'sti_… × 1' }`. */
+function stockLinkMap(entry: MenuEntryDoc): Record<string, string> {
+  const result: Record<string, string> = {};
+  const add = (id: string, link: StockLinkValue): void => {
+    if (link !== undefined) result[id] = `${link.stockItemId} × ${String(link.quantity)}`;
+  };
+  for (const variant of entry.variants) add(variant.id, variant.stockLink);
+  for (const group of entry.optionGroups) for (const option of group.options) add(option.id, option.stockLink);
+  return result;
+}
+
 /** The entry's prices, for the audit's before and after: `{ var_…: 300, opt_…: 50 }`. */
 function priceMap(entry: MenuEntryDoc, diffs: readonly PriceDiff[], side: 'beforeCents' | 'afterCents') {
   const result: Record<string, number> = {};
@@ -220,16 +283,18 @@ export function emitEntry(
   entry: MenuEntryDoc,
   audit: { readonly before?: unknown; readonly after?: unknown } = {},
 ): number {
+  // Sent with its suggestions as they are now, so a client that swaps in the entry keeps its chips.
+  const view = entryView(ctx.room, entry);
   const publicMessage = entry.customerVisible
-    ? { type: 'menu.entry_updated', entry }
+    ? { type: 'menu.entry_updated', entry: view }
     : before?.customerVisible === true
       ? { type: 'menu.entry_removed', menuEntryId: entry.id }
       : undefined;
   return ctx.emit({
     type,
-    members: { type: 'menu.entry_updated', entry },
+    members: { type: 'menu.entry_updated', entry: view },
     ...(publicMessage === undefined ? {} : { public: publicMessage }),
-    webhook: { type: 'menu.entry_updated', data: { entry } },
+    webhook: { type: 'menu.entry_updated', data: { entry: view } },
     audit: { action: 'menu.edit', target: { kind: 'menuEntry', id: entry.id }, ...audit },
   });
 }
@@ -293,7 +358,7 @@ export const createEntry = defineCommand({
     });
     ctx.room.putEntry(entry);
     emitEntry(ctx, 'menu.entry_created', undefined, entry, { after: { productId: entry.productId, name: entry.name } });
-    return entry;
+    return entryView(ctx.room, entry);
   },
 });
 
@@ -314,14 +379,14 @@ export const updateEntry = defineCommand({
       useCategory(ctx, patch.categoryId, input.category);
     }
     const priced = applyPrices(before, patch.prices, patch.soldOutOptionIds);
-    let next: MenuEntryDoc = priced.entry;
+    let next: MenuEntryDoc = applyStockLinks(ctx, priced.entry, patch.stockLinks);
     if (patch.availability !== undefined) next = { ...next, availability: availabilityFrom(patch.availability) };
     for (const field of PLAIN_FIELDS) {
       const value = patch[field];
       if (value !== undefined) next = { ...next, [field]: value };
     }
     const changed = MENU_FIELDS.filter((field) => !same(before[field], next[field]));
-    if (changed.length === 0) return before;
+    if (changed.length === 0) return entryView(ctx.room, before);
     next = MenuEntry.parse({ ...next, updatedAt: ctx.now }); // Parsed, not cast: request numbers become branded cents.
     ctx.room.putEntry(next);
     recordPriceChanges(ctx, next, priced.diffs);
@@ -341,8 +406,12 @@ export const updateEntry = defineCommand({
       auditBefore['soldOutOptionIds'] = soldOutOptions(before);
       auditAfter['soldOutOptionIds'] = soldOutOptions(next);
     }
+    if (!same(stockLinkMap(before), stockLinkMap(next))) {
+      auditBefore['stockLinks'] = stockLinkMap(before);
+      auditAfter['stockLinks'] = stockLinkMap(next);
+    }
     emitEntry(ctx, 'menu.entry_updated', before, next, { before: auditBefore, after: auditAfter });
-    return next;
+    return entryView(ctx.room, next);
   },
 });
 

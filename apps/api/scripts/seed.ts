@@ -18,6 +18,8 @@ const SeedResult = z.looseObject({
   apiClient: z.looseObject({ id: z.string(), secretKey: z.string().optional(), proofKey: z.string().optional() }),
   webhook: z.looseObject({ id: z.string(), secret: z.string().optional() }).optional(),
   events: z.array(z.looseObject({ name: z.string(), id: z.string() })),
+  catalog: z.record(z.string(), z.number()).optional(),
+  menus: z.array(z.looseObject({ event: z.string() }).catchall(z.number())).optional(),
 });
 
 /** The handoff file a previous run wrote (older ones have no webhook). */
@@ -130,6 +132,14 @@ try {
   mkdirSync(secrets, { recursive: true });
   writeFileSync(target, `${JSON.stringify(handoff, null, 2)}\n`, { mode: 0o600 });
   say(`Seeded ${environment}: ${result.events.map((event) => `${event.name} (${event.id})`).join(', ')}`);
+  // What changed: the catalog, then each event's menu (a rerun after a change to src/seed/quina.ts updates both).
+  const counts = (values: Record<string, unknown>) =>
+    Object.entries(values)
+      .filter(([, value]) => typeof value === 'number')
+      .map(([name, value]) => `${String(value)} ${name}`)
+      .join(', ');
+  if (result.catalog !== undefined) say(`Catalog: ${counts(result.catalog)}`);
+  for (const menu of result.menus ?? []) say(`Menu ${menu.event}: ${counts(menu)}`);
   // Which secrets are new, by name only: their values stay in the file.
   const fresh = [
     ...(result.apiClient.secretKey === undefined ? [] : ['secret key']),

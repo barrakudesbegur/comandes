@@ -22,7 +22,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    { name: 'phone', testMatch: /order\.spec\.ts/u, use: { ...devices['Pixel 7'], channel: 'chrome' } },
+    { name: 'phone', testMatch: /(?:order|stock)\.spec\.ts/u, use: { ...devices['Pixel 7'], channel: 'chrome' } },
     {
       name: 'tv',
       testMatch: /ready-board\.spec\.ts/u,

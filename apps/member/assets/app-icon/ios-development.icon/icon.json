@@ -18,7 +18,30 @@
         {
           "image-name": "sticker.svg",
           "name": "sticker",
-          "glass": false
+          "glass": false,
+          "hidden-specializations": [
+            {
+              "value": false
+            },
+            {
+              "appearance": "tinted",
+              "value": true
+            }
+          ]
+        },
+        {
+          "image-name": "mark.svg",
+          "name": "mark",
+          "glass": false,
+          "hidden-specializations": [
+            {
+              "value": true
+            },
+            {
+              "appearance": "tinted",
+              "value": false
+            }
+          ]
         }
       ],
       "shadow": {
