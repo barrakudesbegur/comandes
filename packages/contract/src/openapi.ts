@@ -442,7 +442,7 @@ export async function buildOpenApi(): Promise<OpenAPI.Document> {
       version: API_VERSION,
       summary: 'Orders and payments for Barrakudes’ events',
       description: DESCRIPTION,
-      license: { name: 'AGPL-3.0-or-later', identifier: 'AGPL-3.0-or-later' },
+      license: { name: 'GPL-3.0-or-later', identifier: 'GPL-3.0-or-later' },
     },
     servers: SERVERS,
     tags: [...TAGS, { name: 'Webhooks', description: 'What comandes sends to API clients’ webhook endpoints.' }],

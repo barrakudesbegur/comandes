@@ -1,0 +1,600 @@
+# Quickstart: a customer orders and pays
+
+This walks through what a customer-facing app does, from a table QR to a drink on the table: find the event, read the menu and the tables, place an order paid on the phone, pay it with Stripe, follow it live, and cancel it. Each step shows `curl` and the same call with [`@comandes/client`](../../packages/client/README.md).
+
+Read [README.md](README.md) first for the keys, the headers and the errors. The examples use staging, where Stripe is in test mode. The ids in the responses are examples.
+
+## 0. Set up
+
+You need your app's publishable key (`cpk_…`). Run your app on one of your API client's allowed origins.
+
+```sh
+API=https://comandes-staging.barrakudesbegur.org/v1
+CPK=cpk_…            # your publishable key
+```
+
+`@comandes/client` isn't on npm yet. Build it with `npm run build -w @comandes/client` and depend on `packages/client/dist`, or copy that build into your repo with `scripts/vendor-client.sh <dest>`.
+
+```ts
+import { createComandesClient, isComandesError, newIdempotencyKey, subscribeEvents } from '@comandes/client';
+
+const TOKEN_KEY = 'comandes:quina-2026:ct';
+const isCustomerToken = (value: string | null): value is `ct_${string}` => value?.startsWith('ct_') === true;
+
+const client = createComandesClient({
+  baseUrl: 'https://comandes-staging.barrakudesbegur.org/v1',
+  clientKey: 'cpk_…',
+  // Read for every request, so a token saved after the first order is used from then on.
+  auth: {
+    kind: 'customer',
+    token: () => {
+      const stored = localStorage.getItem(TOKEN_KEY);
+      return isCustomerToken(stored) ? stored : undefined;
+    },
+  },
+  devWarnings: import.meta.env.DEV,
+});
+```
+
+The client sends `Comandes-Client`, `Authorization`, `Idempotency-Key` and `If-Match` for you, retries what's safe to retry, and throws problems as `ComandesError`.
+
+## 1. Find the event
+
+A table QR or a link names the event by its slug. `GET /events/{eventId}` gives the same, by id.
+
+```sh
+curl "$API/events/by-slug/quina-2026" -H "Comandes-Client: $CPK"
+```
+
+```json
+{
+  "id": "evt_01mawhdag10000000000000001",
+  "slug": "quina-2026",
+  "name": "Quina Musical 2026",
+  "status": "open",
+  "startsAt": "2026-12-27T20:00:00.000Z",
+  "timeZone": "Europe/Madrid",
+  "currency": "eur",
+  "defaultVatRate": 10,
+  "customerOrdering": { "paused": false },
+  "unpaidOrderLimits": { "maxOpenOrders": 1, "maxTotalCents": 3000 },
+  "seller": {
+    "name": "Barrakudes",
+    "taxId": "G00000000",
+    "address": "Begur",
+    "email": "hola@example.org",
+    "privacyUrl": "https://comandes.barrakudesbegur.org/privacitat"
+  },
+  "notices": {
+    "ageRestriction": "No venem alcohol a menors de 18 anys.",
+    "noWithdrawal": "No hi ha dret de desistiment.",
+    "notAnInvoice": "Això no és una factura."
+  },
+  "stripe": { "publishableKey": "pk_test_51Example", "livemode": false, "captureMethod": "automatic_async" },
+  "seq": 1230
+}
+```
+
+```ts
+const event = await client.events.getBySlug({ params: { slug: 'quina-2026' } });
+const eventId = event.id;
+```
+
+- Orders are taken only while `status` is `open`.
+- While `customerOrdering.paused` is true, new orders get `orderingPaused`: show `customerOrdering.message` if there is one.
+- Show `seller` and `notices.noWithdrawal` before paying, `notices.ageRestriction` on entries with alcohol, and `notices.notAnInvoice` on the confirmation. Consumer law asks for them.
+- Without `stripe`, card payments are off: offer only paying at handover. With it, load Stripe.js with `stripe.publishableKey`. A test environment hands out a test key, so you need no separate configuration.
+
+## 2. Read the menu
+
+```sh
+curl "$API/events/$EVENT_ID/menu" -H "Comandes-Client: $CPK"
+```
+
+```json
+{
+  "categories": [
+    { "id": "cat_01mawhdag11800000000000001", "name": "Cerveses", "sortOrder": 2, "tone": "beer" },
+    { "id": "cat_01mawhdag21800000000000002", "name": "Combinats", "sortOrder": 3, "tone": "mix" }
+  ],
+  "entries": [
+    {
+      "id": "ent_01mawhdag11g00000000000001",
+      "productId": "prd_01mawhdag10r00000000000001",
+      "categoryId": "cat_01mawhdag11800000000000001",
+      "stationId": "sta_01mawhdag11m00000000000001",
+      "name": "Cervesa",
+      "alcohol": true,
+      "vatRate": 10,
+      "allowNotes": false,
+      "customerVisible": true,
+      "sortOrder": 1,
+      "availability": { "kind": "limited", "remaining": 48 },
+      "variants": [{ "id": "var_01mawhdag10w00000000000001", "name": "Cervesa", "priceCents": 250 }],
+      "optionGroups": [],
+      "combinations": [],
+      "illustration": {
+        "url": "https://comandes.barrakudesbegur.org/v1/illustrations/product-cervesa.svg",
+        "mediaType": "image/svg+xml"
+      },
+      "updatedAt": "2026-12-27T20:00:00.000Z"
+    },
+    {
+      "id": "ent_01mawhdag21g00000000000002",
+      "productId": "prd_01mawhdag20r00000000000002",
+      "categoryId": "cat_01mawhdag21800000000000002",
+      "stationId": "sta_01mawhdag11m00000000000001",
+      "name": "Combinat",
+      "alcohol": true,
+      "vatRate": 10,
+      "allowNotes": true,
+      "customerVisible": true,
+      "sortOrder": 1,
+      "availability": { "kind": "available" },
+      "variants": [
+        { "id": "var_01mawhdag20w00000000000002", "name": "Gin", "priceCents": 500 },
+        { "id": "var_01mawhdag30w00000000000003", "name": "Rom", "priceCents": 500 }
+      ],
+      "optionGroups": [
+        {
+          "id": "grp_01mawhdag11400000000000001",
+          "name": "Amb què?",
+          "min": 1,
+          "max": 1,
+          "options": [
+            {
+              "id": "opt_01mawhdag11000000000000001",
+              "name": "Tònica",
+              "priceDeltaCents": 0,
+              "soldOut": false,
+              "illustration": {
+                "url": "https://comandes.barrakudesbegur.org/v1/illustrations/option-combinat-tonica.svg",
+                "mediaType": "image/svg+xml"
+              }
+            },
+            {
+              "id": "opt_01mawhdag21000000000000002",
+              "name": "Red Bull",
+              "priceDeltaCents": 100,
+              "soldOut": true,
+              "illustration": {
+                "url": "https://comandes.barrakudesbegur.org/v1/illustrations/option-combinat-red-bull.svg",
+                "mediaType": "image/svg+xml"
+              }
+            }
+          ]
+        }
+      ],
+      "combinations": [],
+      "updatedAt": "2026-12-27T20:00:00.000Z"
+    }
+  ],
+  "seq": 1230
+}
+```
+
+```ts
+const menu = await client.menu.get({ params: { eventId } });
+```
+
+- Categories and entries come in display order.
+- `availability.kind` is `available`, `limited` (with `remaining`), `soldOut` (show «Esgotat») or `unavailable` (not on sale right now, with an optional `reason` such as «Durant la quina»; never shown as sold out).
+- A product with one variant still has it in `variants`. Show its name only when there are several.
+- An option group asks for `min` to `max` picks (no `max`: no limit). Options with `soldOut: true` can't be picked.
+- Pick the illustration to show with the most specific match: a combination of what was picked, then the option, the variant, the product, and a placeholder. `resolveIllustration()` in `@comandes/client/contract` does it.
+- Prices and availability change during the night. Keep the menu current with the public stream ([streams.md](streams.md)).
+
+## 3. Read the tables
+
+A table QR carries a table id (`k7m2q`). Save it, and show its label from this list. Table ids survive copying the venue map, so a saved id stays valid at later events that copy it.
+
+```sh
+curl "$API/events/$EVENT_ID/tables" -H "Comandes-Client: $CPK"
+```
+
+```json
+{
+  "tables": [
+    { "id": "p3xw9", "label": "12", "areaId": "are_01mawhdag13000000000000001" },
+    { "id": "k7m2q", "label": "🌵", "areaId": "are_01mawhdag13000000000000001" }
+  ],
+  "areas": [{ "id": "are_01mawhdag13000000000000001", "label": "Carpa" }],
+  "version": 4
+}
+```
+
+```ts
+const { tables, areas } = await client.venue.listTables({ params: { eventId } });
+```
+
+## 4. Get a customer token (optional)
+
+The first order placed without a token creates the customer and returns its token, so you can skip this step. Create one first if you want the customer's stream open before they order.
+
+```sh
+curl -X POST "$API/events/$EVENT_ID/customers" \
+  -H "Comandes-Client: $CPK" \
+  -H "Idempotency-Key: \"$(uuidgen)\""
+```
+
+```json
+{
+  "customerId": "cus_01mawhdag12000000000000001",
+  "token": "ct_3ahrz6dmv29gqy5ckt18fpx4bjs07enw",
+  "customerProof": "wsNFoy9zokDpTvsgkPUB43wtOLW_-sMMMkQ0eO9AzOY"
+}
+```
+
+```ts
+const issued = await client.customers.create({ params: { eventId } });
+localStorage.setItem(TOKEN_KEY, issued.token);
+```
+
+- Keep the **token** on the phone, in localStorage plus a cookie copy. It's the only way back to the customer's orders. Never send it to your server.
+- If your server needs to know who the customer is (to send them pushes from your own webhooks, say), send it **`customerId` and `customerProof`** instead. Your server checks them with its proof key: see [README.md](README.md#which-customer-is-this-customer-proofs). `GET /events/{eventId}/customers/me` gives both again, for a phone that lost them.
+
+## 5. Build the cart and its total
+
+Each line names a menu entry, a variant (always, even when there's only one) and the options picked (`[]` for none):
+
+```json
+{
+  "lines": [
+    {
+      "kind": "menuEntry",
+      "menuEntryId": "ent_01mawhdag11g00000000000001",
+      "variantId": "var_01mawhdag10w00000000000001",
+      "optionIds": [],
+      "quantity": 2
+    },
+    {
+      "kind": "menuEntry",
+      "menuEntryId": "ent_01mawhdag21g00000000000002",
+      "variantId": "var_01mawhdag20w00000000000002",
+      "optionIds": ["opt_01mawhdag11000000000000001"],
+      "quantity": 1,
+      "note": "Amb poc gel"
+    }
+  ],
+  "handover": { "kind": "delivery", "destination": { "kind": "table", "tableId": "k7m2q" } },
+  "paymentChoice": "payNow",
+  "customerName": "Laia",
+  "expectedTotalCents": 1000
+}
+```
+
+- **The total:** each line is (the variant's `priceCents` + the picked options' `priceDeltaCents`) × `quantity`, and the order adds up its lines. Here 2 × 250 + 1 × (500 + 0) = 1000. Send it as `expectedTotalCents`: the server prices the order itself, and refuses it with `priceChanged` if the totals differ. `priceOrder()` in `@comandes/client/contract` is the server's own rule.
+- **Limits:** 1–50 lines, a quantity of 1–99, a `note` of up to 140 characters and only on entries with `allowNotes`, and each option group's `min` and `max`.
+- **Handover:** `{ "kind": "pickup" }` (the customer collects it at the bar when its number is called), or `delivery` to a table (`{ "kind": "table", "tableId": "k7m2q" }`) or to a place the customer describes (`{ "kind": "place", "place": "Al costat de l'escenari" }`, up to 80 characters).
+- **Paying:** `payNow` pays on the phone before it's prepared, and needs a total of €0.50 or more (Stripe's minimum; less gets `amountTooLow`). `atHandover` pays a member at handover, within the event's `unpaidOrderLimits` (orders paid now don't count). Offer it only within them, or you get `unpaidLimitReached`.
+- `customerName` (up to 40 characters) is the name to call out. It's optional.
+
+## 6. Place the order
+
+```sh
+KEY="\"$(uuidgen)\""   # one key for this cart: send it again on every retry
+curl -X POST "$API/events/$EVENT_ID/orders" \
+  -H "Comandes-Client: $CPK" \
+  -H "Authorization: Bearer $CT" \
+  -H "Idempotency-Key: $KEY" \
+  -H 'Content-Type: application/json' \
+  -d @cart.json
+```
+
+`cart.json` holds the body from step 5. Leave out `Authorization` when the phone has no token yet. The answer is `201`:
+
+```json
+{
+  "order": {
+    "id": "ord_01mawhdag10400000000000001",
+    "eventId": "evt_01mawhdag10000000000000001",
+    "status": "awaitingPayment",
+    "channel": "customer",
+    "apiClientId": "cli_01mawhdag12400000000000001",
+    "customerId": "cus_01mawhdag12000000000000001",
+    "customerName": "Laia",
+    "handover": { "kind": "delivery", "destination": { "kind": "table", "tableId": "k7m2q", "tableLabel": "🌵" } },
+    "paymentChoice": "payNow",
+    "lines": [
+      {
+        "id": "lin_01mawhdag10800000000000001",
+        "kind": "menuEntry",
+        "menuEntryId": "ent_01mawhdag11g00000000000001",
+        "productId": "prd_01mawhdag10r00000000000001",
+        "productName": "Cervesa",
+        "variantId": "var_01mawhdag10w00000000000001",
+        "options": [],
+        "unitPriceCents": 250,
+        "quantity": 2,
+        "totalCents": 500,
+        "vatRate": 10,
+        "alcohol": true,
+        "stationId": "sta_01mawhdag11m00000000000001",
+        "illustration": {
+          "url": "https://comandes.barrakudesbegur.org/v1/illustrations/product-cervesa.svg",
+          "mediaType": "image/svg+xml"
+        }
+      },
+      {
+        "id": "lin_01mawhdag20800000000000002",
+        "kind": "menuEntry",
+        "menuEntryId": "ent_01mawhdag21g00000000000002",
+        "productId": "prd_01mawhdag20r00000000000002",
+        "productName": "Combinat",
+        "variantId": "var_01mawhdag20w00000000000002",
+        "variantName": "Gin",
+        "options": [
+          {
+            "optionId": "opt_01mawhdag11000000000000001",
+            "optionGroupId": "grp_01mawhdag11400000000000001",
+            "name": "Tònica",
+            "priceDeltaCents": 0
+          }
+        ],
+        "unitPriceCents": 500,
+        "quantity": 1,
+        "totalCents": 500,
+        "vatRate": 10,
+        "alcohol": true,
+        "stationId": "sta_01mawhdag11m00000000000001",
+        "note": "Amb poc gel",
+        "illustration": {
+          "url": "https://comandes.barrakudesbegur.org/v1/illustrations/option-combinat-tonica.svg",
+          "mediaType": "image/svg+xml"
+        }
+      }
+    ],
+    "tickets": [
+      {
+        "stationId": "sta_01mawhdag11m00000000000001",
+        "status": "preparing",
+        "lineIds": ["lin_01mawhdag10800000000000001", "lin_01mawhdag20800000000000002"]
+      }
+    ],
+    "paymentState": "unpaid",
+    "refunded": false,
+    "money": {
+      "itemsCents": 1000,
+      "giveAwayCents": 0,
+      "dueCents": 1000,
+      "paidCents": 0,
+      "balanceCents": 1000,
+      "refundedCents": 0,
+      "pendingCents": 1000,
+      "vat": [{ "vatRate": 10, "grossCents": 1000, "baseCents": 909, "vatCents": 91 }]
+    },
+    "payments": [
+      {
+        "id": "pay_01mawhdag10c00000000000001",
+        "orderId": "ord_01mawhdag10400000000000001",
+        "method": "customerPhone",
+        "amountCents": 1000,
+        "status": "pending",
+        "stripePaymentIntentId": "pi_3Example",
+        "createdAt": "2026-12-27T20:00:00.000Z"
+      }
+    ],
+    "refunds": [],
+    "createdAt": "2026-12-27T20:00:00.000Z",
+    "expiresAt": "2026-12-27T20:15:00.000Z",
+    "autoClosed": false,
+    "updatedAt": "2026-12-27T20:00:00.000Z",
+    "seq": 1231,
+    "version": 1
+  },
+  "customer": {
+    "customerId": "cus_01mawhdag12000000000000001",
+    "token": "ct_3ahrz6dmv29gqy5ckt18fpx4bjs07enw",
+    "customerProof": "wsNFoy9zokDpTvsgkPUB43wtOLW_-sMMMkQ0eO9AzOY"
+  },
+  "payment": {
+    "paymentId": "pay_01mawhdag10c00000000000001",
+    "clientSecret": "pi_3Example_secret_Example",
+    "amountCents": 1000,
+    "currency": "eur"
+  }
+}
+```
+
+```ts
+const idempotencyKey = newIdempotencyKey(); // one per cart: keep it until the cart changes
+const created = await client.orders.create({ params: { eventId }, body: cart }, { idempotencyKey });
+if (created.customer !== undefined) localStorage.setItem(TOKEN_KEY, created.customer.token);
+```
+
+- `customer` is there only when this order created the customer: save its token at once, and send `customerId` and `customerProof` to your server if it needs them (step 4).
+- A `payNow` order is `awaitingPayment`. It holds its stock, has no `number` yet, and members don't see it. It expires at `expiresAt`, 15 minutes on, if it isn't paid, and gives its stock back.
+- `payment.clientSecret` is the PaymentIntent's client secret, for Stripe.js.
+- With `atHandover`, the order is `placed` at once, with its `number`, and there's no `payment`. Skip to step 8.
+- A refusal is a problem: see step 11.
+
+## 7. Pay with Stripe
+
+comandes' PaymentIntents have a fixed shape: the order's amount, in EUR, automatic payment methods, `automatic_async` capture, and no `setup_future_usage`. So you can use Stripe's **deferred intent** flow: mount the Express Checkout Element (Apple Pay, Google Pay) and the Payment Element (cards) with the amount you show, place the order when the customer confirms, then confirm the payment with the client secret you got back.
+
+```ts
+import { loadStripe } from '@stripe/stripe-js';
+
+if (event.stripe === undefined) throw new Error('Card payments are off: offer atHandover only');
+const stripe = await loadStripe(event.stripe.publishableKey);
+if (stripe === null) throw new Error('Stripe.js did not load');
+
+const elements = stripe.elements({
+  mode: 'payment',
+  amount: totalCents, // the cart's total, as in expectedTotalCents
+  currency: 'eur',
+  captureMethod: event.stripe.captureMethod, // 'automatic_async': without it, confirmPayment refuses the intent
+});
+const express = elements.create('expressCheckout');
+express.mount('#express-checkout');
+
+express.on('confirm', (confirmEvent) => {
+  void (async () => {
+    const { error: invalid } = await elements.submit();
+    if (invalid !== undefined) return confirmEvent.paymentFailed({ reason: 'fail' });
+    let created;
+    try {
+      created = await client.orders.create({ params: { eventId }, body: cart }, { idempotencyKey });
+    } catch (error) {
+      confirmEvent.paymentFailed({ reason: 'fail' });
+      return showRefusal(error); // step 11
+    }
+    if (created.customer !== undefined) localStorage.setItem(TOKEN_KEY, created.customer.token);
+    if (created.payment === undefined) return; // atHandover: nothing to pay now
+    const { error } = await stripe.confirmPayment({
+      elements,
+      clientSecret: created.payment.clientSecret,
+      confirmParams: { return_url: `${location.origin}/orders/${created.order.id}` },
+      redirect: 'if_required',
+    });
+    if (error !== undefined) showPaymentError(error.message); // the order stays awaitingPayment: the customer can try again
+  })();
+});
+```
+
+The Payment Element works the same way, from your own «Pay» button: `elements.submit()`, place the order, `stripe.confirmPayment()`. Use a separate `elements` group for each, so a wallet payment never waits on an empty card form.
+
+- **Keep the same `Idempotency-Key` while the cart is the same.** After a declined card, placing the order again with that key gets the same order and the same PaymentIntent back, so the customer simply tries another card.
+- **If the cart changes,** cancel the `awaitingPayment` order (step 10), then place a new one with a new key.
+- **Paying an order you already have** (after a reload, say): `POST /events/{eventId}/orders/{orderId}/online-payment` creates or reuses a PaymentIntent for what the order still owes, and answers `{ paymentId, clientSecret, amountCents, currency }`. It needs an `Idempotency-Key`.
+
+```sh
+curl -X POST "$API/events/$EVENT_ID/orders/$ORDER_ID/online-payment" \
+  -H "Comandes-Client: $CPK" \
+  -H "Authorization: Bearer $CT" \
+  -H "Idempotency-Key: \"$(uuidgen)\""
+```
+
+```json
+{
+  "paymentId": "pay_01mawhdag10c00000000000001",
+  "clientSecret": "pi_3Example_secret_Example",
+  "amountCents": 1000,
+  "currency": "eur"
+}
+```
+
+```ts
+const { clientSecret } = await client.payments.createOnline({ params: { eventId, orderId } });
+```
+
+**When the payment succeeds,** Stripe tells comandes, and the order becomes `placed` and gets its `number`. That arrives on the customer's stream as `order.placed`, usually within seconds. Until then, show «Pagant…», not the order number.
+
+In test mode, pay with Stripe's test card `4242 4242 4242 4242`, any future date and any CVC.
+
+## 8. Follow the order live
+
+The customer's stream sends every change to their orders, each with the whole order. It opens with a `snapshot` of all of them.
+
+```sh
+curl -N "$API/events/$EVENT_ID/customers/me/stream" \
+  -H "Comandes-Client: $CPK" \
+  -H "Authorization: Bearer $CT"
+```
+
+```text
+retry: 3000
+
+id: 1231
+event: message
+data: {"type":"snapshot","seq":1231,"at":"2026-12-27T20:00:00.000Z","orders":[…]}
+
+: ping
+
+id: 1236
+event: message
+data: {"type":"order.placed","seq":1236,"at":"2026-12-27T20:00:20.000Z","order":{…,"number":12,"status":"placed",…}}
+```
+
+```ts
+const stream = subscribeEvents(client, { stream: 'customerOrders', eventId });
+for await (const message of stream) {
+  if (message.type === 'snapshot') showOrders(message.orders);
+  else if (message.type === 'unknown') continue; // newer than this app: a fresh snapshot follows
+  else showOrder(message.order); // order.placed, order.ready, order.taken, order.handed_over…
+}
+```
+
+- The types are `order.created` (an order awaiting payment), `order.placed`, `order.ready`, `order.taken` (a member is bringing it: «De camí»), `order.handed_over`, `order.cancelled`, `order.payment_updated`, `order.expired` and `order.updated` (anything else, such as a line removed).
+- `order` is always the whole order as it is now: replace what you have. Ignore one whose `seq` is lower than one you've already applied.
+- After a drop, reconnect with `Last-Event-ID` to get only what you missed. The client does it for you. See [streams.md](streams.md), including how to use `EventSource` with a ticket.
+
+## 9. Read orders
+
+```sh
+curl "$API/events/$EVENT_ID/orders/$ORDER_ID" -H "Comandes-Client: $CPK" -H "Authorization: Bearer $CT"
+curl "$API/events/$EVENT_ID/orders?limit=20" -H "Comandes-Client: $CPK" -H "Authorization: Bearer $CT"
+```
+
+```ts
+const order = await client.orders.get({ params: { eventId, orderId } });
+const { items, nextCursor } = await client.orders.list({ params: { eventId }, query: { limit: 20 } });
+```
+
+A customer token reaches only its own orders (another one's is `notFound`). The list is newest first, as `{ items, nextCursor }`.
+
+## 10. Cancel
+
+A customer can cancel their own order while it's `awaitingPayment` or `placed`. Send the order's `version` as `If-Match`. The body, with a `reason`, is optional.
+
+```sh
+curl -X POST "$API/events/$EVENT_ID/orders/$ORDER_ID/cancel" \
+  -H "Comandes-Client: $CPK" \
+  -H "Authorization: Bearer $CT" \
+  -H 'If-Match: "2"' \
+  -H 'Content-Type: application/json' \
+  -d '{"reason":"Ja no el vull"}'
+```
+
+```ts
+const cancelled = await client.orders.cancel({ params: { eventId, orderId: order.id } }, { ifMatch: order });
+```
+
+- It answers the order, now `cancelled`. Pending payments are cancelled, what was paid on the phone is refunded automatically, and the stock comes back.
+- `versionConflict` (412): the order changed since you read it (it was paid, say). Take `currentVersion`, or read the order again, and retry if it still makes sense.
+- `invalidTransition` (409): it's already `ready` or later. The customer asks at the bar.
+- `cancelNeedsBar` (409): part of it was paid another way (cash, a card at the bar), so it's cancelled at the bar.
+
+## 11. Handle refusals
+
+Placing an order can be refused for reasons the customer should see. Each is a problem with a `code` and the fields to show:
+
+```json
+{
+  "type": "https://comandes.barrakudesbegur.org/problems/price-changed",
+  "title": "The price changed",
+  "status": 409,
+  "instance": "/v1/events/evt_01mawhdag10000000000000001/orders",
+  "requestId": "req_01mawhdag13m00000000000001",
+  "code": "priceChanged",
+  "totalCents": 1100,
+  "expectedTotalCents": 1000
+}
+```
+
+```ts
+function showRefusal(error: unknown): void {
+  if (isComandesError(error, 'priceChanged')) askAgain(error.problem.totalCents);
+  else if (isComandesError(error, 'soldOut')) showLeft(error.problem.menuEntryId, error.problem.remaining);
+  else if (isComandesError(error, 'unavailable')) showUnavailable(error.problem.menuEntryId);
+  else if (isComandesError(error, 'orderingPaused')) showPaused();
+  else if (isComandesError(error, 'unpaidLimitReached')) offerPayNow();
+  else if (isComandesError(error, 'amountTooLow')) offerAtHandover();
+  else showGenericError(); // a code this app doesn't know yet, too
+}
+```
+
+| `code` | Show |
+|---|---|
+| `priceChanged` | The new total (`totalCents`): ask again. Refresh the menu. |
+| `soldOut` | How many are left (`remaining`) of `menuEntryId`. |
+| `optionSoldOut` | That option (`optionId`) is sold out. |
+| `unavailable` | The entry isn't on sale now (`reason`, if any). |
+| `orderingPaused` | Ordering is paused: try again in a few minutes. |
+| `eventNotOpen` | The event hasn't opened, or has closed. |
+| `unpaidLimitReached` | Too much left to pay at handover: pay now instead. |
+| `amountTooLow` | Too little to pay by card: pay at handover instead. |
+| `unknownTable` | The saved table isn't at this event: pick another. |
+| `customerBlocked` | This phone can't order. |
+
+A network error or a timeout doesn't tell you whether the order was placed. Retry with the same `Idempotency-Key`: if it was, you get it back. The client does that for you.

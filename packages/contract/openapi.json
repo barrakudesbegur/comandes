@@ -5,8 +5,8 @@
     "summary": "Orders and payments for Barrakudes’ events",
     "description": "Orders and payments for Barrakudes’ events.\n\n- **Money** is in integer euro cents, VAT included (`priceCents`, `amountCents`).\n- **Ids** are prefixed ULIDs (`ord_…`); treat them as opaque. Table ids are 5-character codes printed in QR links.\n- **Times** are ISO 8601 in UTC. JSON fields are camelCase.\n- **Absent, never null:** a field that has no value is left out of responses. In `PATCH` bodies, `null` clears an\n  optional field.\n- **Unions** carry a `kind` (or `type`, `method`, `code`) field saying which shape it is.\n- **Errors** are problem+json (RFC 9457) with a stable `code`; `type` is `https://comandes.barrakudesbegur.org/problems/<code>`.\n- **Idempotency:** every POST that creates something (orders, payments, refunds, approvals) needs an\n  `Idempotency-Key`. Keys are kept 24 h.\n- **Concurrency:** writes that depend on what you read carry `If-Match` with the resource’s `version`.\n- **Lists** use cursor pagination: `?cursor=…&limit=…`.\n- **Live updates:** SSE streams for customers and boards, a WebSocket for members, and webhooks (Standard\n  Webhooks) for servers, all ordered by the event log’s `seq`.\n- **Within /v1, changes only add things.**",
     "license": {
-      "name": "AGPL-3.0-or-later",
-      "identifier": "AGPL-3.0-or-later"
+      "name": "GPL-3.0-or-later",
+      "identifier": "GPL-3.0-or-later"
     }
   },
   "servers": [

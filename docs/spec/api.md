@@ -54,7 +54,7 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 | `GET /events/{eventId}/menu` | Categories and customer-visible menu entries, with variants, option groups, prices, availability, sold-out options, the alcohol flag, whether notes are allowed, and the illustrations at every level (product, variant, option, combinations) as URLs. Clients pick which one to show with the rule in [domain.md](domain.md) › Catalog. |
 | `GET /events/{eventId}/tables` | Tables (`id`, `label`, `areaId`) and areas, for pickers and for showing the label of a saved table id. |
 | `POST /events/{eventId}/customers` | Creates a customer and returns `{ customerId, token }`. Clients may skip this, because the first order creates one. |
-| `POST /events/{eventId}/orders` | Places a customer order. Body: `lines[]` (`menuEntryId`, `variantId`, `options[]`, `quantity`, `note?`), `handover` (`pickup`, or `delivery` with `tableId` or `place`), `paymentChoice` (`payNow` \| `atHandover`), `customerName?`, `expectedTotalCents`. Returns the order, plus the customer token if a customer was just created. With `payNow` it also returns `payment: { clientSecret, amountCents }` for Stripe.js. |
+| `POST /events/{eventId}/orders` | Places a customer order. Body: `lines[]` (`kind: 'menuEntry'`, `menuEntryId`, `variantId`, `optionIds[]`, `quantity`, `note?`), `handover` (`{kind:'pickup'}`, or `{kind:'delivery', destination:{kind:'table', tableId} | {kind:'place', place}}`), `paymentChoice` (`payNow` \| `atHandover`), `customerName?`, `expectedTotalCents`. Returns the order, plus the customer token if a customer was just created. With `payNow` it also returns `payment: { clientSecret, amountCents }` for Stripe.js. |
 | `GET /events/{eventId}/orders` (customer token) | This customer's orders. |
 | `GET /events/{eventId}/orders/{orderId}` (customer token) | One of this customer's orders. |
 | `POST /events/{eventId}/orders/{orderId}/cancel` (customer token) | Cancels the order. Allowed until it's ready. |
@@ -89,7 +89,7 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 - Delivered at least once, retried with backoff for up to 24 h. Receivers drop duplicates by `webhook-id`.
 - Body: `{ type, timestamp, eventId, seq, data }` (`timestamp` as in Standard Webhooks). For order events, `data.order` is `{ id, number?, status, channel, customerId?, apiClientId?, handover, paymentState, refunded, totalCents, balanceCents, takenAt?, reason?, updatedAt, version }`. The contract (`packages/contract`) is the exact source. It never contains the customer token. Receivers drop any update whose `seq` is older than one they already have.
 - Types:
-  - `order.placed`, `order.ready`, `order.taken`, `order.handed_over`, `order.cancelled`
+  - `order.placed`, `order.ready`, `order.taken`, `order.handed_over`, `order.cancelled`, `order.expired`, `order.updated`, `order.payment_updated`, `menu.entry_updated`, `event.updated`, `webhook.test` (the exact list and payloads are in `packages/contract` and docs/api/webhooks.md)
   - `order.payment_updated`
   - `menu.entry_updated`
 
