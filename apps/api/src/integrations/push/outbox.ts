@@ -5,7 +5,7 @@ import { isTableId, type MemberId as MemberIdType, type TableId } from '@comande
 
 import type { AlarmHost } from '../../room/alarms.ts';
 import type { RoomState } from '../../room/state.ts';
-import { markDirty, outboxDoc } from '../outbox-state.ts';
+import { flushOutbox, markDirty, outboxDoc } from '../outbox-state.ts';
 import { checkReceipts, type ExpoMessage, RECEIPT_DELAY_MS, sendExpo } from './expo.ts';
 import { type MemberTarget, planPushes, type PushJob } from './planner.ts';
 import { deleteTokens, recipientsFor } from './recipients.ts';
@@ -40,12 +40,16 @@ function memoryOf(room: RoomState): PushMemory {
   return memory;
 }
 
-/** The push cursor; a room that never pushed starts at its current end, so history is never pushed. */
+/**
+ * The push cursor. A room that never pushed starts at its current end, so history is never pushed; that start is
+ * written at once (one row in the room's life), or an eviction before the first push would move it past entries.
+ */
 function cursorOf(host: AlarmHost): { seq: number } {
   const doc = outboxDoc(host.room);
   if (doc.push === undefined) {
     doc.push = { seq: host.room.lastSeq };
     markDirty(host.room);
+    flushOutbox(host.room);
   }
   return doc.push;
 }

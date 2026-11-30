@@ -1,0 +1,30 @@
+{
+  // comandes-access-sync: edits the Zero Trust list `comandes-external` (ADR 0005). It holds the Cloudflare token
+  // with Zero Trust Edit, which can't be limited to one list, so the main Worker never holds it
+  // (docs/plan.md › Decisions log). No routes, no workers.dev and no preview URLs: it's reachable only through the
+  // main Worker's `ACCESS_SYNC` service binding, to its `AccessSync` RPC entrypoint (add / remove an email).
+  //
+  // Secrets (docs/ops/secrets.md › ZERO_TRUST_*), set with `--cwd apps/access-sync`:
+  //   ZERO_TRUST_API_TOKEN, ZERO_TRUST_ACCOUNT_ID, ZERO_TRUST_LIST_ID. A missing value or `disabled` turns it off.
+  // Deploy it before the main Worker's environment that binds it: `npm run deploy:<staging|production> -w @comandes/access-sync`.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "comandes-access-sync",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": false,
+  "preview_urls": false,
+  "upload_source_maps": true,
+  "observability": { "enabled": true },
+  "vars": { "ENVIRONMENT": "local" },
+  "secrets": { "required": ["ZERO_TRUST_API_TOKEN", "ZERO_TRUST_ACCOUNT_ID", "ZERO_TRUST_LIST_ID"] },
+  "env": {
+    "staging": {
+      "name": "comandes-access-sync-staging",
+      "vars": { "ENVIRONMENT": "staging" },
+    },
+    "production": {
+      "name": "comandes-access-sync",
+      "vars": { "ENVIRONMENT": "production" },
+    },
+  },
+}

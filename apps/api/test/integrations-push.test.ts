@@ -1,0 +1,626 @@
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { env } from 'cloudflare:workers';
+import { importJWK, jwtVerify } from 'jose';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+
+import { type MemberId, parseId, type TableId } from '@comandes/domain';
+
+import { app } from '../src/app.ts';
+import { setPaymentsGatewayForTests } from '../src/features/payments/gateway.ts';
+import { OUTBOX_META_KEY } from '../src/integrations/outbox-state.ts';
+import { checkReceipts, EXPO_PUSH_URL, EXPO_RECEIPTS_URL, sendExpo } from '../src/integrations/push/expo.ts';
+import { runPush } from '../src/integrations/push/outbox.ts';
+import { planPushes, type PushJob } from '../src/integrations/push/planner.ts';
+import { stockAudit, stockNotifications } from '../src/integrations/push/stock.ts';
+import { base64urlDecode, base64urlEncode, encryptPayload, sendWebPush } from '../src/integrations/push/web-push.ts';
+import type { LogEntry } from '../src/room/types.ts';
+import { eventIdOf, person } from './event-fixtures.ts';
+import { call, createEvent, devLogin, expectStatus, field, fillOrganization, ORIGIN, text, unique } from './helpers.ts';
+import { appendEntries, type Captured, inRoom, stubFetch } from './integrations-host.ts';
+import {
+  customerOrder,
+  fakeStripe,
+  line,
+  memberOrder,
+  openNight,
+  orderAction,
+  PICKUP,
+  TO_TABLE,
+} from './order-fixtures.ts';
+
+/**
+ * Pushes: which entries make which (the planner), Expo batching, tickets and receipts, Web Push with real VAPID
+ * encryption, customers' subscriptions, and the push outbox end to end on W2a's real log entries.
+ */
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  setPaymentsGatewayForTests(null);
+});
+
+const EVENT = eventIdOf('evt_01jfaaaaaaaaaaaaaaaaaaaaaa');
+const ORDER = 'ord_01jfaaaaaaaaaaaaaaaaaaaaaa';
+const STATION = 'sta_01jfaaaaaaaaaaaaaaaaaaaaaa';
+const DEVICE = 'dev_01jfaaaaaaaaaaaaaaaaaaaaaa';
+const MEMBER = 'mem_01jfaaaaaaaaaaaaaaaaaaaaaa';
+const RUNNER = 'mem_01jfbbbbbbbbbbbbbbbbbbbbbb';
+const CUSTOMER = 'cus_01jfaaaaaaaaaaaaaaaaaaaaaa';
+
+function member(id: string): MemberId {
+  const parsed = parseId('member', id);
+  if (parsed === undefined) throw new Error(id);
+  return parsed;
+}
+
+function order(overrides: Record<string, unknown> = {}) {
+  return {
+    id: ORDER,
+    number: 12,
+    status: 'placed',
+    channel: 'customer',
+    customerId: CUSTOMER,
+    handover: { kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q', tableLabel: '🌵' } },
+    tickets: [{ stationId: STATION, status: 'preparing', lineIds: [] }],
+    ...overrides,
+  };
+}
+
+function entry(type: LogEntry['type'], orderOverrides: Record<string, unknown> = {}): LogEntry {
+  const doc = order(orderOverrides);
+  return {
+    seq: 10,
+    at: new Date().toISOString(),
+    type,
+    actor: { kind: 'system' },
+    members: { type: 'order.upserted', order: doc, change: { type } },
+    customer: {
+      customerId:
+        parseId('customer', CUSTOMER) ??
+        (() => {
+          throw new Error('id');
+        })(),
+      message: { type, order: doc },
+    },
+  };
+}
+
+const context = {
+  eventId: EVENT,
+  slug: 'quina-2026',
+  assignedTo: (tableId: TableId) => (tableId === 'k7m2q' ? [member(RUNNER)] : []),
+};
+
+function memberJobs(jobs: readonly PushJob[]) {
+  return jobs.filter((job) => job.kind === 'member');
+}
+
+function customerJobs(jobs: readonly PushJob[]) {
+  return jobs.filter((job) => job.kind === 'customer');
+}
+
+describe('which pushes an entry makes', () => {
+  it('a new order: the devices of its stations, not the one that placed it', () => {
+    const jobs = planPushes(
+      entry('order.placed', {
+        channel: 'member',
+        placedBy: { memberId: MEMBER, deviceId: DEVICE },
+        customerId: undefined,
+      }),
+      context,
+    );
+    expect(memberJobs(jobs)).toEqual([
+      {
+        kind: 'member',
+        target: { kind: 'stations', stationIds: [STATION], exceptDeviceId: DEVICE },
+        data: { kind: 'order.placed', eventId: EVENT, orderId: ORDER },
+        text: { title: 'Comanda 12', body: 'Per portar a 🌵' },
+      },
+    ]);
+    // An order on the spot was handed over at the counter: nobody needs telling.
+    expect(memberJobs(planPushes(entry('order.placed', { handover: { kind: 'onTheSpot' } }), context))).toEqual([]);
+  });
+
+  it('a ready delivery: its table’s members, or everyone on the floor; the customer hears too', () => {
+    const jobs = planPushes(entry('order.ready', { status: 'ready' }), context);
+    expect(memberJobs(jobs)).toEqual([
+      {
+        kind: 'member',
+        target: { kind: 'members', memberIds: [RUNNER] },
+        data: { kind: 'order.ready', eventId: EVENT, orderId: ORDER },
+        text: { title: 'Comanda 12 llesta', body: 'Porta-la a 🌵' },
+      },
+    ]);
+    expect(customerJobs(jobs)).toEqual([
+      {
+        kind: 'customer',
+        customerId: CUSTOMER,
+        payload: {
+          title: 'La teva comanda 12 està llesta',
+          body: 'Te la portem ara mateix.',
+          url: `/quina-2026/comanda/${ORDER}`,
+          tag: ORDER,
+        },
+      },
+    ]);
+    const unassigned = planPushes(
+      entry('order.ready', {
+        status: 'ready',
+        handover: { kind: 'delivery', destination: { kind: 'place', place: 'Al costat de l’escenari' } },
+      }),
+      context,
+    );
+    expect(memberJobs(unassigned)[0]).toMatchObject({ target: { kind: 'floor' } });
+  });
+
+  it('a ready pickup: only the customer, «passa a recollir-la»', () => {
+    const jobs = planPushes(entry('order.ready', { status: 'ready', handover: { kind: 'pickup' } }), context);
+    expect(memberJobs(jobs)).toEqual([]);
+    expect(customerJobs(jobs)[0]).toMatchObject({
+      payload: { title: 'La teva comanda 12 està llesta', body: 'Passa a recollir-la.' },
+    });
+  });
+
+  it('taken: «De camí» for the customer, a silent push for the others', () => {
+    const jobs = planPushes(
+      entry('order.taken', { status: 'ready', taken: { memberId: RUNNER, at: '2026-12-27T21:00:00.000Z' } }),
+      context,
+    );
+    expect(memberJobs(jobs)).toEqual([
+      {
+        kind: 'member',
+        target: { kind: 'members', memberIds: [RUNNER], exceptMemberId: RUNNER },
+        data: { kind: 'order.taken', eventId: EVENT, orderId: ORDER },
+      },
+    ]);
+    expect(customerJobs(jobs)[0]).toMatchObject({
+      payload: { title: 'De camí', body: 'La teva comanda 12 ja és de camí.' },
+    });
+  });
+
+  it('cancelled or rejected: with the reason; and the customer’s subscriptions may go', () => {
+    const jobs = planPushes(
+      entry('order.cancelled', {
+        status: 'cancelled',
+        cancellation: { kind: 'rejected', by: 'member', reason: 'Ens hem quedat sense gel' },
+      }),
+      context,
+    );
+    expect(customerJobs(jobs)[0]).toMatchObject({
+      payload: { title: 'La teva comanda 12 s’ha cancel·lat', body: 'Ens hem quedat sense gel' },
+    });
+    expect(jobs.filter((job) => job.kind === 'customerOrderClosed')).toEqual([
+      { kind: 'customerOrderClosed', customerId: CUSTOMER },
+    ]);
+  });
+
+  it('stock down to 5, or sold out: the managers', () => {
+    expect(stockNotifications({ kind: 'limited', remaining: 7 }, { kind: 'limited', remaining: 4 })).toEqual([
+      'lowStock',
+    ]);
+    expect(stockNotifications({ kind: 'limited', remaining: 5 }, { kind: 'limited', remaining: 4 })).toEqual([]);
+    expect(stockNotifications({ kind: 'limited', remaining: 1 }, { kind: 'soldOut', cause: 'stock' })).toEqual([
+      'soldOut',
+    ]);
+    expect(stockNotifications({ kind: 'available' }, { kind: 'soldOut', cause: 'manual' })).toEqual([]);
+    const entryId = 'ent_01jfaaaaaaaaaaaaaaaaaaaaaa';
+    const menuEntryId =
+      parseId('menuEntry', entryId) ??
+      (() => {
+        throw new Error('id');
+      })();
+    const jobs = planPushes(
+      {
+        seq: 3,
+        at: new Date().toISOString(),
+        type: 'menu.entry_updated',
+        actor: { kind: 'system' },
+        members: {
+          type: 'menu.entry_updated',
+          entry: { id: entryId, name: 'Pizza', availability: { kind: 'limited', remaining: 3 } },
+        },
+        audit: stockAudit(menuEntryId, { kind: 'limited', remaining: 6 }, { kind: 'limited', remaining: 3 }),
+      },
+      context,
+    );
+    expect(jobs).toEqual([
+      {
+        kind: 'member',
+        target: { kind: 'managers' },
+        data: { kind: 'stock.low', eventId: EVENT, menuEntryId: entryId },
+        text: { title: 'Queden poques: Pizza', body: 'En queden 3.' },
+      },
+    ]);
+  });
+});
+
+describe('Expo Push', () => {
+  it('sends in batches of 100, keeps the tickets, and drops tokens Expo says are gone', async () => {
+    const captured = stubFetch('https://exp.host/', (request) => {
+      if (request.url === EXPO_RECEIPTS_URL) {
+        const ids = z.object({ ids: z.array(z.string()) }).parse(JSON.parse(request.body)).ids;
+        return Response.json({
+          data: Object.fromEntries(
+            ids.map((id) => [
+              id,
+              id === 'ticket-7'
+                ? { status: 'error', message: 'gone', details: { error: 'DeviceNotRegistered' } }
+                : { status: 'ok' },
+            ]),
+          ),
+        });
+      }
+      const messages = z.array(z.object({ to: z.string() })).parse(JSON.parse(request.body));
+      return Response.json({
+        data: messages.map((message, index) =>
+          message.to === 'ExponentPushToken[dead]'
+            ? { status: 'error', message: 'not registered', details: { error: 'DeviceNotRegistered' } }
+            : { status: 'ok', id: `ticket-${String(index)}` },
+        ),
+      });
+    });
+    const messages = Array.from({ length: 230 }, (_, index) => ({
+      to: index === 3 ? 'ExponentPushToken[dead]' : `ExponentPushToken[t${String(index)}]`,
+      title: 'Comanda 12',
+      body: 'Per recollir',
+    }));
+    const outcome = await sendExpo(messages, 'expo-test-token');
+    const sends = captured.filter((request) => request.url === EXPO_PUSH_URL);
+    expect(sends.map((request) => z.array(z.unknown()).parse(JSON.parse(request.body)).length)).toEqual([100, 100, 30]);
+    expect(sends[0]?.headers.get('authorization')).toBe('Bearer expo-test-token');
+    expect(outcome.invalidTokens).toEqual(['ExponentPushToken[dead]']);
+    expect(outcome.tickets).toHaveLength(229);
+
+    const gone = await checkReceipts(outcome.tickets.slice(0, 10), 'expo-test-token');
+    expect(gone).toEqual([outcome.tickets.find((ticket) => ticket.id === 'ticket-7')?.token]);
+  });
+});
+
+async function keyPair(algorithm: SubtleCryptoGenerateKeyAlgorithm, usages: string[]): Promise<CryptoKeyPair> {
+  const pair = await crypto.subtle.generateKey(algorithm, true, usages);
+  if (!('privateKey' in pair)) throw new Error('Expected a key pair');
+  return pair;
+}
+
+async function rawOf(key: CryptoKey): Promise<Uint8Array<ArrayBuffer>> {
+  const exported = await crypto.subtle.exportKey('raw', key);
+  if (!(exported instanceof ArrayBuffer)) throw new Error('Expected raw bytes');
+  return new Uint8Array(exported);
+}
+
+async function jwkOf(key: CryptoKey): Promise<JsonWebKey> {
+  const exported = await crypto.subtle.exportKey('jwk', key);
+  if (exported instanceof ArrayBuffer) throw new Error('Expected a JWK');
+  return exported;
+}
+
+async function vapidConfig() {
+  const pair = await keyPair({ name: 'ECDSA', namedCurve: 'P-256' }, ['sign', 'verify']);
+  const privateJwk = await jwkOf(pair.privateKey);
+  const publicJwk = await jwkOf(pair.publicKey);
+  const raw = await rawOf(pair.publicKey);
+  return {
+    config: {
+      publicKey: base64urlEncode(raw),
+      privateKey: JSON.stringify(privateJwk),
+      subject: 'https://comandes.test',
+    },
+    publicJwk,
+  };
+}
+
+/** A browser's subscription: its ECDH key pair and a 16-byte auth secret. */
+async function browser() {
+  const pair = await keyPair({ name: 'ECDH', namedCurve: 'P-256' }, ['deriveBits']);
+  const raw = await rawOf(pair.publicKey);
+  return {
+    privateKey: pair.privateKey,
+    keys: { p256dh: base64urlEncode(raw), auth: base64urlEncode(crypto.getRandomValues(new Uint8Array(16))) },
+  };
+}
+
+async function hmac(key: Uint8Array<ArrayBuffer>, data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  const imported = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', imported, data));
+}
+
+function join(...parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+/** What the browser does with a push (RFC 8291 § 3), written out here on its own. */
+async function decrypt(body: Uint8Array<ArrayBuffer>, uaPrivate: CryptoKey, keys: { p256dh: string; auth: string }) {
+  const salt = body.slice(0, 16);
+  const idlen = body[20] ?? 0;
+  const asPublic = body.slice(21, 21 + idlen);
+  const ciphertext = body.slice(21 + idlen);
+  const uaPublic = base64urlDecode(keys.p256dh);
+  const asKey = await crypto.subtle.importKey('raw', asPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const algorithm = { name: 'ECDH', public: asKey };
+  const ecdh = new Uint8Array(await crypto.subtle.deriveBits(algorithm, uaPrivate, 256));
+  const text = new TextEncoder();
+  const prkKey = await hmac(base64urlDecode(keys.auth), ecdh);
+  const ikm = (await hmac(prkKey, join(text.encode('WebPush: info\0'), uaPublic, asPublic, new Uint8Array([1])))).slice(
+    0,
+    32,
+  );
+  const prk = await hmac(salt, ikm);
+  const cek = (await hmac(prk, join(text.encode('Content-Encoding: aes128gcm\0'), new Uint8Array([1])))).slice(0, 16);
+  const nonce = (await hmac(prk, join(text.encode('Content-Encoding: nonce\0'), new Uint8Array([1])))).slice(0, 12);
+  const key = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['decrypt']);
+  const record = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, key, ciphertext));
+  expect(record.at(-1)).toBe(2);
+  return new TextDecoder().decode(record.slice(0, -1));
+}
+
+describe('Web Push', () => {
+  it('encrypts exactly as RFC 8291’s own example', async () => {
+    const asPublic = base64urlDecode(
+      'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8',
+    );
+    const point = { x: base64urlEncode(asPublic.slice(1, 33)), y: base64urlEncode(asPublic.slice(33, 65)) };
+    const localKeys = {
+      privateKey: await crypto.subtle.importKey(
+        'jwk',
+        { kty: 'EC', crv: 'P-256', ...point, d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw' },
+        { name: 'ECDH', namedCurve: 'P-256' },
+        true,
+        ['deriveBits'],
+      ),
+      publicKey: await crypto.subtle.importKey('raw', asPublic, { name: 'ECDH', namedCurve: 'P-256' }, true, []),
+    };
+    const body = await encryptPayload(
+      {
+        endpoint: 'https://push.example.net/push/JzLQ3raZJfFBR0aqvOMsLrt54w4rJUsV',
+        keys: {
+          p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+          auth: 'BTBZMqHH6r4Tts7J_aSIgg',
+        },
+      },
+      new TextEncoder().encode('When I grow up, I want to be a watermelon'),
+      { localKeys, salt: base64urlDecode('DGv6ra1nlYgDCS1FRnbzlw') },
+    );
+    expect(base64urlEncode(body)).toBe(
+      'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3' +
+        'jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN',
+    );
+  });
+
+  it('sends an aes128gcm notice the browser can read, signed with VAPID, the order as topic', async () => {
+    const vapid = await vapidConfig();
+    const ua = await browser();
+    let status = 201;
+    const captured = stubFetch('https://push.test/', () => new Response(null, { status }));
+    const payload = {
+      title: 'De camí',
+      body: 'La teva comanda 12 ja és de camí.',
+      url: `/q/comanda/${ORDER}`,
+      tag: ORDER,
+    };
+    expect(await sendWebPush(vapid.config, { endpoint: 'https://push.test/abc', keys: ua.keys }, payload)).toBe('sent');
+    const request = captured[0];
+    expect(request?.method).toBe('POST');
+    expect(request?.headers.get('content-encoding')).toBe('aes128gcm');
+    expect(request?.headers.get('ttl')).toBe('3600');
+    expect(request?.headers.get('urgency')).toBe('high');
+    expect(request?.headers.get('topic')).toBe(ORDER);
+    const raw = request?.raw ?? new Uint8Array();
+    expect(JSON.parse(await decrypt(raw, ua.privateKey, ua.keys))).toEqual(payload);
+    const authorization = /^vapid t=([\w-]+\.[\w-]+\.[\w-]+), k=([\w-]+)$/u.exec(
+      request?.headers.get('authorization') ?? '',
+    );
+    expect(authorization?.[2]).toBe(vapid.config.publicKey);
+    const verified = await jwtVerify(authorization?.[1] ?? '', await importJWK({ ...vapid.publicJwk }, 'ES256'), {
+      audience: 'https://push.test',
+    });
+    expect(verified.payload.sub).toBe('https://comandes.test');
+    status = 410;
+    expect(await sendWebPush(vapid.config, { endpoint: 'https://push.test/abc', keys: ua.keys }, payload)).toBe('gone');
+  });
+
+  it('saves a customer’s subscription once per endpoint, and is off without VAPID or for apps without comandes’ push', async () => {
+    const owner = await person({ admin: true });
+    await fillOrganization(owner);
+    const event = await createEvent(owner);
+    expectStatus(await call(`/events/${event.id}/open`, { method: 'POST', headers: owner.auth }), 200);
+    const customer = await call(`/events/${event.id}/customers`, { method: 'POST', headers: { origin: ORIGIN } });
+    expectStatus(customer, 201);
+    const token = text(customer.body, 'token');
+    const vapid = (await vapidConfig()).config;
+    const vapidEnv = {
+      ...env,
+      VAPID_PUBLIC_KEY: vapid.publicKey,
+      VAPID_PRIVATE_KEY: vapid.privateKey,
+      VAPID_SUBJECT: vapid.subject,
+    };
+    const subscription = { endpoint: 'https://push.test/customer-1', keys: (await browser()).keys };
+    const save = async (environment: Env) => {
+      const ctx = createExecutionContext();
+      const response = await app.fetch(
+        new Request(`${ORIGIN}/v1/events/${event.id}/customers/me/push-subscriptions`, {
+          method: 'POST',
+          headers: { origin: ORIGIN, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify(subscription),
+        }),
+        environment,
+        ctx,
+      );
+      await waitOnExecutionContext(ctx);
+      return { status: response.status, body: await response.json() };
+    };
+    const off = await save(env);
+    expect(off.status).toBe(503);
+    expect(field(off.body, 'feature')).toBe('webPush');
+    const first = await save(vapidEnv);
+    expect(first.status).toBe(201);
+    const again = await save(vapidEnv);
+    expect(field(again.body, 'id')).toBe(field(first.body, 'id'));
+
+    const ctx = createExecutionContext();
+    const removed = await app.fetch(
+      new Request(`${ORIGIN}/v1/events/${event.id}/customers/me/push-subscriptions/${text(first.body, 'id')}`, {
+        method: 'DELETE',
+        headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
+      }),
+      vapidEnv,
+      ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    expect(removed.status).toBe(204);
+  });
+});
+
+describe('the push outbox', () => {
+  async function registerToken(who: { readonly auth: Record<string, string> }, token: string) {
+    const result = await call('/me/push-token', { method: 'PUT', headers: who.auth, json: { token, platform: 'ios' } });
+    expect(result.status).toBeLessThan(300);
+  }
+
+  it('tells the runner a delivery for their table is ready, once, from W2a’s real entries', async () => {
+    const night = await openNight();
+    const runner = await devLogin(`${unique('runner')}@barrakudesbegur.org`);
+    await registerToken(runner, 'ExponentPushToken[runner-phone]');
+    const assigned = await call(`/events/${night.eventId}/assignments`, {
+      method: 'PUT',
+      headers: night.owner.auth,
+      json: { memberId: runner.id, tableIds: [night.tableId] },
+    });
+    expectStatus(assigned, 200);
+    const captured = stubFetch('https://exp.host/', () => Response.json({ data: [{ status: 'ok', id: 'ticket-1' }] }));
+    const placed = await memberOrder(night.owner, night.eventId, { lines: [line(night.aigua)], handover: TO_TABLE });
+    expectStatus(placed, 201);
+    const orderId = text(placed.body, 'order', 'id');
+    const ready = await orderAction(night.owner, night.eventId, orderId, `tickets/${night.stationId}/ready`);
+    expectStatus(ready, 200);
+
+    // The room's own alarm runs the outbox half a second after the change.
+    const toRunner = () =>
+      captured.flatMap((request) =>
+        z
+          .array(z.object({ to: z.string(), title: z.string().optional(), data: z.record(z.string(), z.unknown()) }))
+          .parse(JSON.parse(request.body))
+          .filter((message) => message.to === 'ExponentPushToken[runner-phone]'),
+      );
+    await vi.waitFor(
+      () => {
+        expect(toRunner().map((message) => message.data['kind'])).toContain('order.ready');
+      },
+      { timeout: 5000, interval: 100 },
+    );
+    const message = toRunner().find((candidate) => candidate.data['kind'] === 'order.ready');
+    expect(message).toMatchObject({
+      title: `Comanda ${String(field(ready.body, 'number'))} llesta`,
+      data: { orderId },
+    });
+    // Exactly once, even as the alarm runs again.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(toRunner().filter((candidate) => candidate.data['kind'] === 'order.ready')).toHaveLength(1);
+  });
+
+  it('pushes stock news to the event’s managers, and never history or stale news', async () => {
+    const owner = await person({ admin: true });
+    const event = await createEvent(owner);
+    const manager = await devLogin(`${unique('manager')}@barrakudesbegur.org`);
+    const named = await call(`/events/${event.id}/managers/${manager.id}`, { method: 'PUT', headers: owner.auth });
+    expect(named.status).toBeLessThan(300);
+    await registerToken(manager, 'ExponentPushToken[manager-phone]');
+    const captured = stubFetch('https://exp.host/', () => Response.json({ data: [{ status: 'ok', id: 'ticket-9' }] }));
+    const entryId = 'ent_01jfcccccccccccccccccccccc';
+    const menuEntryId =
+      parseId('menuEntry', entryId) ??
+      (() => {
+        throw new Error('id');
+      })();
+    const soldOut = {
+      type: 'menu.entry_updated' as const,
+      members: {
+        type: 'menu.entry_updated',
+        entry: { id: entryId, name: 'Pizza', availability: { kind: 'soldOut', cause: 'stock' } },
+      },
+      audit: stockAudit(menuEntryId, { kind: 'limited', remaining: 1 }, { kind: 'soldOut', cause: 'stock' }),
+    };
+    await inRoom(event.id, async (host) => {
+      // A room that never pushed starts at its end: nothing old goes out.
+      await runPush(host, Date.now());
+      expect(captured).toHaveLength(0);
+      appendEntries(host, [soldOut], new Date(Date.now() - 10 * 60_000).toISOString());
+      await runPush(host, Date.now());
+      expect(captured).toHaveLength(0);
+      appendEntries(host, [soldOut], new Date().toISOString());
+      host.sql.resetCounters();
+      await runPush(host, Date.now());
+      expect(captured).toHaveLength(1);
+      expect(JSON.parse(captured[0]?.body ?? '[]')).toEqual([
+        {
+          to: 'ExponentPushToken[manager-phone]',
+          title: 'Esgotat: Pizza',
+          body: 'S’ha acabat l’estoc.',
+          data: { kind: 'stock.soldOut', eventId: event.id, menuEntryId: entryId },
+          sound: 'default',
+          priority: 'high',
+          ttl: 600,
+        },
+      ]);
+      await runPush(host, Date.now());
+      expect(captured).toHaveLength(1);
+    });
+  });
+
+  it('tells the customer their pickup is ready by Web Push, and forgets their subscription once it’s collected', async () => {
+    const night = await openNight();
+    fakeStripe();
+    const placed = await customerOrder(night.eventId, {
+      lines: [line(night.aigua)],
+      handover: PICKUP,
+      paymentChoice: 'atHandover',
+      expectedTotalCents: 150,
+    });
+    expectStatus(placed, 201);
+    const token = text(placed.body, 'customer', 'token');
+    const orderId = text(placed.body, 'order', 'id');
+    const vapid = (await vapidConfig()).config;
+    const subscription = { endpoint: 'https://push.test/laia', keys: (await browser()).keys };
+    const ctx = createExecutionContext();
+    const saved = await app.fetch(
+      new Request(`${ORIGIN}/v1/events/${night.eventId}/customers/me/push-subscriptions`, {
+        method: 'POST',
+        headers: { origin: ORIGIN, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(subscription),
+      }),
+      { ...env, VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey, VAPID_SUBJECT: vapid.subject },
+      ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    expect(saved.status).toBe(201);
+    const before = await inRoom(night.eventId, (host) => Promise.resolve(host.room.lastSeq));
+    const captured: Captured[] = stubFetch('https://', (request) =>
+      request.url.startsWith('https://exp.host/') ? Response.json({ data: [] }) : new Response(null, { status: 201 }),
+    );
+    expectStatus(await orderAction(night.owner, night.eventId, orderId, `tickets/${night.stationId}/ready`), 200);
+    expectStatus(await orderAction(night.owner, night.eventId, orderId, 'hand-over'), 200);
+
+    await inRoom(
+      night.eventId,
+      async (host) => {
+        // From just before the change, whatever the room's own alarm already did (it runs without VAPID).
+        host.sql.exec(
+          'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+          OUTBOX_META_KEY,
+          JSON.stringify({ endpoints: {}, push: { seq: before } }),
+        );
+        await runPush(host, Date.now());
+        const left = host.sql.all(z.object({ id: z.string() }), 'SELECT id FROM push_subscriptions');
+        expect(left).toEqual([]);
+      },
+      { webPush: vapid },
+    );
+    const pushes = captured.filter((request) => request.url === 'https://push.test/laia');
+    expect(pushes.map((request) => request.headers.get('topic'))).toEqual([orderId]);
+  });
+});

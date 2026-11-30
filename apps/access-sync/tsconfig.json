@@ -1,0 +1,9 @@
+{
+  // The access-sync Worker and its tests in workerd. Binding types come from `wrangler types`
+  // (worker-configuration.d.ts: run `npm run types -w @comandes/access-sync` after changing wrangler.jsonc).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["./worker-configuration.d.ts", "@cloudflare/vitest-plugin/types"]
+  },
+  "include": ["src", "test", "*.config.ts", "worker-configuration.d.ts"]
+}

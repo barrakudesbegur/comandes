@@ -170,7 +170,7 @@ export const CSV_COLUMNS = [
   'Preu unitari (€)',
   'Total (€)',
   'IVA (%)',
-  'Punt',
+  'Estació',
   'Invitació',
   'Nota de la invitació',
   'Treta',

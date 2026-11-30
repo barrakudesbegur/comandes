@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import Stripe from 'stripe';
+import { Stripe } from 'stripe';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cents, type EventId, type OrderId, type PaymentId, type RefundId } from '@comandes/domain';
@@ -279,7 +279,9 @@ describe('Stripe webhook signatures', () => {
     const now = 1766865600;
     const signature = await stripeSignature(WEBHOOK_SECRET, now, payload);
     const header = `t=${String(now)},v1=${signature}`;
-    expect(await verifyStripeSignature(WEBHOOK_SECRET, header, `${payload} `, now)).toMatchObject({ reason: 'mismatch' });
+    expect(await verifyStripeSignature(WEBHOOK_SECRET, header, `${payload} `, now)).toMatchObject({
+      reason: 'mismatch',
+    });
     expect(await verifyStripeSignature('whsec_other', header, payload, now)).toMatchObject({ reason: 'mismatch' });
     expect(await verifyStripeSignature(WEBHOOK_SECRET, header, payload, now + 301)).toMatchObject({ reason: 'tooOld' });
     expect(await verifyStripeSignature(WEBHOOK_SECRET, 'v1=abc', payload, now)).toMatchObject({ reason: 'malformed' });
@@ -351,7 +353,9 @@ describe('POST /v1/stripe/webhook', () => {
     const orderId = text(placed.body, 'order', 'id');
     const number = field(placed.body, 'order', 'number');
     expect(typeof number).toBe('number');
-    await env.DB.prepare('UPDATE events SET stripe_location_id = ? WHERE id = ?').bind('tml_test_quina', night.eventId).run();
+    await env.DB.prepare('UPDATE events SET stripe_location_id = ? WHERE id = ?')
+      .bind('tml_test_quina', night.eventId)
+      .run();
 
     const captured = stubStripe(() => Response.json(cardPresentCharge('tml_test_quina')));
     const response = await postWebhook(
@@ -408,16 +412,24 @@ describe('Stripe Terminal', () => {
     const captured = stubStripe((request) =>
       request.url.endsWith('/v1/terminal/locations')
         ? Response.json({ id: 'tml_FDOt2wlRZEdpd7', object: 'terminal.location', display_name: 'Assaig', metadata: {} })
-        : Response.json({ object: 'terminal.connection_token', secret: 'pst_test_secret', location: 'tml_FDOt2wlRZEdpd7' }),
+        : Response.json({
+            object: 'terminal.connection_token',
+            secret: 'pst_test_secret',
+            location: 'tml_FDOt2wlRZEdpd7',
+          }),
     );
     const info = await callApp(`/events/${event.id}/terminal?platform=android`, { headers: owner.auth });
     expectStatus(info, 200);
     expect(info.body).toEqual({ locationId: 'tml_FDOt2wlRZEdpd7', tapToPay: { kind: 'enabled' } });
     // Before Apple or Stripe approve a platform, TAP_TO_PAY_PLATFORMS leaves it out.
-    const notApproved = await callApp(`/events/${event.id}/terminal?platform=ios`, { headers: owner.auth }, {
-      ...stripeEnv,
-      TAP_TO_PAY_PLATFORMS: 'android',
-    });
+    const notApproved = await callApp(
+      `/events/${event.id}/terminal?platform=ios`,
+      { headers: owner.auth },
+      {
+        ...stripeEnv,
+        TAP_TO_PAY_PLATFORMS: '',
+      },
+    );
     expect(notApproved.body).toEqual({
       locationId: 'tml_FDOt2wlRZEdpd7',
       tapToPay: { kind: 'disabled', reason: 'notApproved' },

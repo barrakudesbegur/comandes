@@ -1,0 +1,28 @@
+{
+  "name": "@comandes/access-sync",
+  "version": "0.0.0",
+  "private": true,
+  "description": "comandes-access-sync: the Worker that adds and removes invited members' emails in the Zero Trust list comandes-external, reachable only through the API Worker's service binding.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "types": "wrangler types",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "typecheck": "wrangler types --check && tsc -p tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --max-warnings 0 --fix",
+    "format": "prettier --write . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
+    "format:check": "prettier --check . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
+    "test": "vitest run",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:production": "wrangler deploy --env production"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.1",
+    "wrangler": "4.169.1"
+  }
+}

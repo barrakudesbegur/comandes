@@ -518,6 +518,18 @@ describe('payments', () => {
     expect(field(paid, 'payments', 1)).not.toHaveProperty('clientSecret');
   });
 
+  it('refuses a pay QR for less than Stripe’s minimum', async () => {
+    fakeStripe();
+    const night = await openNight();
+    const { owner, eventId } = night;
+    const placed = await memberOrder(owner, eventId, { lines: [line(night.aigua)], handover: PICKUP });
+    const orderId = text(placed.body, 'order', 'id');
+    await pay(owner, eventId, orderId, { method: 'cash', amountCents: 110 });
+    const link = await call(`/events/${eventId}/orders/${orderId}/pay-link`, { method: 'POST', headers: owner.auth });
+    expectProblem(link, 422, 'amountTooLow');
+    expect(field(link.body, 'minimumCents')).toBe(50);
+  });
+
   it('matches a Terminal app payment by the number in its note, and lets a manager attach an unmatched one', async () => {
     const night = await openNight();
     const { owner, eventId } = night;

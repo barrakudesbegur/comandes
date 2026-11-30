@@ -6,6 +6,7 @@ coverage/
 .wrangler/
 package-lock.json
 apps/api/worker-configuration.d.ts
+apps/access-sync/worker-configuration.d.ts
 packages/contract/openapi.json
 apps/member/expo-env.d.ts
 apps/member/assets/

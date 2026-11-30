@@ -201,6 +201,10 @@ export const createPayLink = defineCommand({
         command: 'payLink.create',
       });
     }
+    // Stripe can't charge less than 0,50 €: say so now, not on the customer's phone.
+    if (decisionMoney(doc).balanceCents < STRIPE_MINIMUM_CENTS) {
+      throw new ApiProblem('amountTooLow', { minimumCents: STRIPE_MINIMUM_CENTS });
+    }
     const expiresAt = new Date(ctx.nowMs + PAY_LINK_TTL_MS).toISOString();
     ctx.sql.exec(
       'INSERT INTO pay_tokens (token_hash, order_id, expires_at) VALUES (?, ?, ?)',

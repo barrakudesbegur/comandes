@@ -127,7 +127,10 @@ export function refund(overrides: Record<string, unknown> = {}) {
     charge: 'ch_3SdFhK2eZvKYlo2C0xYzAbCd',
     created: 1766869200,
     currency: 'eur',
-    destination_details: { card: { reference_status: 'pending', reference_type: 'acquirer_reference_number', type: 'refund' }, type: 'card' },
+    destination_details: {
+      card: { reference_status: 'pending', reference_type: 'acquirer_reference_number', type: 'refund' },
+      type: 'card',
+    },
     metadata: {},
     payment_intent: 'pi_3SdFhK2eZvKYlo2C0aBcDeFg',
     reason: 'requested_by_customer',
