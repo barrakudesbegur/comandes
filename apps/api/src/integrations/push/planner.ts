@@ -11,13 +11,14 @@ import {
   OrderStatus,
   StationId,
 } from '@comandes/contract';
-import type {
-  CustomerId as CustomerIdType,
-  DeviceId as DeviceIdType,
-  EventId,
-  MemberId as MemberIdType,
-  StationId as StationIdType,
-  TableId,
+import {
+  CANCELLATION_KINDS,
+  type CustomerId as CustomerIdType,
+  type DeviceId as DeviceIdType,
+  type EventId,
+  type MemberId as MemberIdType,
+  type StationId as StationIdType,
+  type TableId,
 } from '@comandes/domain';
 
 import type { LogEntry } from '../../room/types.ts';
@@ -75,7 +76,7 @@ const PushOrder = z.object({
   tickets: z.array(z.object({ stationId: StationId, status: z.enum(['preparing', 'ready']).optional() })).default([]),
   placedBy: z.object({ memberId: MemberId, deviceId: DeviceId }).optional(),
   taken: z.object({ memberId: MemberId }).optional(),
-  cancellation: z.object({ kind: z.enum(['cancelled', 'rejected']), reason: z.string().optional() }).optional(),
+  cancellation: z.object({ kind: z.enum(CANCELLATION_KINDS), reason: z.string().optional() }).optional(),
 });
 type PushOrder = z.output<typeof PushOrder>;
 
@@ -187,7 +188,7 @@ function customerJobs(entry: LogEntry, order: PushOrder, customerId: CustomerIdT
         payload: payload(
           customerTexts.cancelled(
             order.number,
-            order.cancellation?.kind === 'rejected',
+            order.cancellation?.kind ?? 'cancelled',
             order.cancellation?.reason?.trim() === '' ? undefined : order.cancellation?.reason,
           ),
         ),

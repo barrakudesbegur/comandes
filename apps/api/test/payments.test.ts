@@ -453,6 +453,31 @@ describe('payments', () => {
     });
   });
 
+  it('cancels an order whose last line is removed, with its money back from the box it went into', async () => {
+    const night = await openNight();
+    const { owner, eventId } = night;
+    const runner = await person();
+    const placed = await memberOrder(owner, eventId, { lines: [line(night.cervesa)], handover: TO_TABLE });
+    const orderId = text(placed.body, 'order', 'id');
+    expectStatus(await pay(owner, eventId, orderId, { method: 'cash', amountCents: 300, tenderedCents: 500 }), 201);
+    const order = await getOrder(owner, eventId, orderId);
+    const removed = await orderAction(runner, eventId, orderId, `lines/${text(order, 'lines', 0, 'id')}/remove`, {
+      version: version(order),
+      json: { reason: 'idCheckFailed' },
+    });
+    expectStatus(removed, 200);
+    expect(field(removed.body, 'order')).toMatchObject({
+      status: 'cancelled',
+      cancellation: { kind: 'allLinesRemoved', by: 'member', memberId: runner.id },
+      money: { dueCents: 0 },
+    });
+    expect(field(removed.body, 'refunds')).toEqual([
+      expect.objectContaining({ reason: 'idCheckFailed', route: 'cashBox', amountCents: 300 }),
+    ]);
+    const types = (await lastLogEntries(eventId)).map((entry) => field(entry, 'type'));
+    expect(types).toEqual(expect.arrayContaining(['order.line_removed', 'order.cancelled']));
+  });
+
   it('removes alcohol lines when the ID check fails, without a PIN, with the money back', async () => {
     const stripe = fakeStripe();
     const night = await openNight();

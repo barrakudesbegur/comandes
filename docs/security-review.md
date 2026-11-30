@@ -14,6 +14,15 @@ An adversarial review of comandes before the Quina Musical (27 Dec 2026), done o
 - When a fix lands, its test starts failing. Change its `it.fails` to `it`.
 - All seven tests were also run as plain `it`, and each one failed on its security assertion.
 
+**Status**
+- The API gap agent has since fixed S1–S7, S8 (at most 2 pay-now orders waiting per customer), S9, the dev login half of S10, and P1 (each endpoint gets only its own client's orders).
+- All seven proofs now pass as plain `it`. The S7 proof was corrected to use `instr`, because stored answers are now encrypted.
+- Still open:
+  - C1, C2 (apps/customer);
+  - M1 (apps/member);
+  - the S10 rename of the top-level Worker;
+  - the Info items.
+
 **Severity scale**
 - **High:** an insider gets privileges they shouldn't have, or money moves wrongly.
 - **Medium:** a real abuse with limited reach, or one that needs an insider.

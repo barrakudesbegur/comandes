@@ -1,3 +1,5 @@
+import type { CancellationKind } from '@comandes/domain';
+
 /**
  * The pushes' texts, in Catalan: short, natural, a few words (CLAUDE.md › UI). `number` is the order number to call
  * out; orders without one (paid now and not paid yet) are «la teva comanda».
@@ -66,8 +68,14 @@ export const customerTexts = {
     body: pickup ? 'Passa a recollir-la.' : 'Te la portem ara mateix.',
   }),
   taken: (number: number | undefined): PushText => ({ title: 'De camí', body: `${yourOrder(number)} ja és de camí.` }),
-  cancelled: (number: number | undefined, rejected: boolean, reason: string | undefined): PushText => ({
+  cancelled: (number: number | undefined, kind: CancellationKind, reason: string | undefined): PushText => ({
     title: `${yourOrder(number)} s’ha cancel·lat`,
-    body: reason ?? (rejected ? 'No l’hem pogut preparar.' : 'Ja no la prepararem.'),
+    body:
+      reason ??
+      (kind === 'rejected'
+        ? 'No l’hem pogut preparar.'
+        : kind === 'allLinesRemoved'
+          ? 'No t’hem pogut servir res.'
+          : 'Ja no la prepararem.'),
   }),
 };

@@ -265,6 +265,19 @@ describe('which pushes an entry makes', () => {
     ]);
   });
 
+  it('an order that lost every line: «No t’hem pogut servir res»', () => {
+    const jobs = planPushes(
+      entry('order.cancelled', {
+        status: 'cancelled',
+        cancellation: { kind: 'allLinesRemoved', by: 'member', memberId: RUNNER },
+      }),
+      context,
+    );
+    expect(customerJobs(jobs)[0]).toMatchObject({
+      payload: { title: 'La teva comanda 12 s’ha cancel·lat', body: 'No t’hem pogut servir res.' },
+    });
+  });
+
   it('stock down to 5, or sold out: the managers', () => {
     expect(stockNotifications({ kind: 'limited', remaining: 7 }, { kind: 'limited', remaining: 4 })).toEqual([
       'lowStock',
