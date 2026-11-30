@@ -6,7 +6,9 @@
 # - Changed: new builds, auto-submitted. Android is the Play bundle (`preview-play`, Play internal testing); iOS is
 #   `preview` (TestFlight, the personal Apple account).
 # Submit credentials live on EAS (the Play service account key and the App Store Connect API key), never in the repo.
-# Run it by hand: `npm run eas -- workflow:run .eas/workflows/prova.yml --ref main`.
+# Run it by hand: `npm run eas -- workflow:run .eas/workflows/prova.yml --ref main`. `-F force_build=true` builds
+# even when the fingerprint matches: for native changes it skips on purpose (the app's name, icons and splash,
+# google-services.json; apps/member/fingerprint.config.cjs).
 name: Prova
 
 on:
@@ -20,6 +22,13 @@ on:
       - '!apps/member/test/**'
       - '!packages/*/test/**'
       - '!**/*.md'
+  workflow_dispatch:
+    inputs:
+      force_build:
+        type: boolean
+        required: false
+        default: false
+        description: Build and submit both platforms even if builds with these fingerprints exist.
 
 # One run at a time. A newer push waits for the running one (a build is never cut short) and replaces any run
 # still waiting.
@@ -66,7 +75,7 @@ jobs:
   build_android:
     name: Build Android (preview-play)
     needs: [get_android_build]
-    if: ${{ !needs.get_android_build.outputs.build_id }}
+    if: ${{ inputs.force_build || !needs.get_android_build.outputs.build_id }}
     type: build
     params:
       platform: android
@@ -83,7 +92,7 @@ jobs:
   build_ios:
     name: Build iOS (preview)
     needs: [get_ios_build]
-    if: ${{ !needs.get_ios_build.outputs.build_id }}
+    if: ${{ inputs.force_build || !needs.get_ios_build.outputs.build_id }}
     type: build
     params:
       platform: ios
@@ -102,7 +111,7 @@ jobs:
   update_android:
     name: Update the Android prova builds
     needs: [get_android_build]
-    if: ${{ needs.get_android_build.outputs.build_id }}
+    if: ${{ !inputs.force_build && needs.get_android_build.outputs.build_id }}
     type: update
     environment: preview
     # The same variables as eas.json › build.preview.env: the bundle inlines the API origin.
@@ -117,7 +126,7 @@ jobs:
   update_ios:
     name: Update the iOS prova builds
     needs: [get_ios_build]
-    if: ${{ needs.get_ios_build.outputs.build_id }}
+    if: ${{ !inputs.force_build && needs.get_ios_build.outputs.build_id }}
     type: update
     environment: preview
     env:

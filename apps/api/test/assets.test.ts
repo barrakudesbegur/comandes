@@ -105,7 +105,7 @@ describe('the customer app hashed files (/assets/*)', () => {
     const assets = fakeAssets({});
     const response = await callWorker('/v1/health', assets);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: 'ok', version: '1.0.0' });
+    expect(await response.json()).toEqual({ status: 'ok', version: '1.0.0', openEvents: 0 });
     expect(assets.requests).toHaveLength(0);
   });
 });

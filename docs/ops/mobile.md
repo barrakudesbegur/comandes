@@ -78,7 +78,7 @@ npm run eas -- env:list --environment production
 ```
 When W6 turns Tap to Pay on, its switches go here too (`env:set production --name TAP_TO_PAY_ANDROID --value 1 …`), never in `eas.json`.
 
-Both `EXPO_PUBLIC_API_ORIGIN` are set (30 Nov, plaintext), next to `GOOGLE_SERVICES_JSON` (step 8). The production workflow also reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from `production` (Releases, below).
+Both `EXPO_PUBLIC_API_ORIGIN` are set (30 Nov, plaintext), next to `GOOGLE_SERVICES_JSON` (step 8).
 
 ### 4. The App Store Connect API key (the personal Apple account)
 **Done 30 Nov:** a Team key, Key ID `3JV8WF5B4S`, role Admin. The `.p8` is `~/.appstoreconnect/private_keys/AuthKey_3JV8WF5B4S.p8` (600), the issuer id is in the repo's gitignored `.secrets/asc-issuer-id`, and `~/.config/comandes/eas.env` (600) holds both sets of names below: `ASC_PERSONAL_*` for `eas.json`'s submit profile, and `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID`, `EXPO_ASC_ISSUER_ID`, `EXPO_APPLE_TEAM_ID=QWUV9H4A3G` and `EXPO_APPLE_TEAM_TYPE=INDIVIDUAL`, which let eas-cli itself talk to Apple (bundle ids, certificates, profiles, TestFlight groups) without an Apple ID login. Another laptop: copy the `.p8`, `.secrets/asc-issuer-id` and `eas.env`. The steps, for the organization account later:
@@ -224,33 +224,27 @@ Both workflows decide the same way. The **fingerprint** of each platform ([Updat
 - **Update:** channel `preview`, environment `preview`, one update per platform, with the commit message.
 - **Build:** Android `preview-play`, submitted to Play **internal testing** of «Comandes Barrakudes (prova)»; iOS `preview`, submitted to **TestFlight** («comandes prova», the internal group gets every build).
 - One run at a time: a newer push waits, and replaces any run already waiting.
-- By hand: `npm run eas -- workflow:run .eas/workflows/prova.yml --ref main`.
+- By hand: `npm run eas -- workflow:run .eas/workflows/prova.yml --ref main`. Add `-F force_build=true` to build even when the fingerprint matches (below).
 
 ### `production.yml`: «Comandes Barrakudes», on a tag or by hand
 - **When:** a pushed tag `v*`, or by hand, never on a plain push. By hand, always with `--ref` so it runs a commit on GitHub, not your working tree:
   ```sh
   npm run eas -- workflow:run .eas/workflows/production.yml --ref main
   ```
-- **First, the guard:** `node scripts/deploy.ts guard production`, the deploys' own check ([deploy.md](deploy.md#the-guard-no-deploys-while-an-event-is-open)). While an event is open in production, or when it can't tell, the run stops there: no update, no build, no submission. In an emergency, a manager agrees first, then run it by hand with `-F deploy_during_event=<slugs>` (deploy.md › Emergencies).
+- **First, the guard:** it reads `openEvents` from the public `GET https://comandes.barrakudesbegur.org/v1/health` (how many events are open, from D1). Above 0, or when it can't read it, the run stops there: no update, no build, no submission. It needs no credentials. In an emergency, a manager agrees first, then run it by hand with `-F accept_open_events=<how many are open>` (deploy.md › Emergencies).
 - **Android:** an update to channel `production`, or a `production` build submitted to Play's **production** track (Google reviews each one; it reaches phones when the review passes).
 - **iOS:** an update for the builds on channel `production` (today the `production-personal` ones, built by hand). No iOS build or submission yet: that waits for the organization Apple account (the TODO in `production.yml`).
+- **`force_build`** (both workflows, by hand: `-F force_build=true`): build and submit even when a build with this fingerprint exists. The fingerprint skips the app's name, icons, splash and `google-services.json` on purpose (`fingerprint.config.cjs`), so a change to those reaches phones only through a new build, and this is how to ask for one.
 
 **One-time setup** (all on EAS, nothing in the repo):
 - **Done 30 Nov:** the GitHub repo linked, base directory `apps/member`; the Play key on EAS for both packages (step 7); `EXPO_PUBLIC_API_ORIGIN` in the `preview` and `production` environments (step 3).
 - **The user, still:**
   1. The App Store Connect API key on EAS for `….preview` (step 4 › 6). Until then the iOS submission fails; builds and updates don't need it.
-  2. The guard's Cloudflare token, read-only. Cloudflare dashboard › Manage Account › Account API Tokens › Create Token › Custom token: name `comandes EAS guard`, permission **Account › D1 › Read** only, Account resources › Include › Barrakudes, no IP filter, TTL until 31 Mar 2027. Then (copy each value, run the line; it clears the clipboard):
-     ```sh
-     ! pbpaste | npm run eas -- env:set production --name CLOUDFLARE_API_TOKEN --value "$(cat)" --visibility secret --non-interactive && pbcopy < /dev/null
-     ! npx wrangler whoami   # copy the account id
-     ! pbpaste | npm run eas -- env:set production --name CLOUDFLARE_ACCOUNT_ID --value "$(cat)" --visibility sensitive --non-interactive && pbcopy < /dev/null
-     ```
-     Without them the guard refuses, so `production.yml` releases nothing.
-  3. Play's production permission for the service account (step 7).
+  2. Play's production permission for the service account (step 7).
 
 ### How to ship
 - **A JavaScript fix** (screens, texts, logic, assets): merge to `main`. `prova.yml` sends it to the prova apps as an update within minutes. Check it on a prova phone (close the app fully and reopen it), then cut production, below. Nothing to build.
-- **A native change** (a new native module or config plugin, an Expo SDK bump, anything in `app.config.ts` that the fingerprint sees): merge to `main`. `prova.yml` sees the new fingerprint, builds both platforms and submits them; testers install the new version from Play or TestFlight. Until they do, their old builds get no more updates (the fingerprints differ), so phones never run JavaScript their native side can't carry.
+- **A native change** (a new native module or config plugin, an Expo SDK bump, anything in `app.config.ts` that the fingerprint sees): merge to `main`. A name, icon, splash or `google-services.json` change also needs builds, but the fingerprint doesn't see it: run the workflow by hand with `-F force_build=true`. `prova.yml` sees the new fingerprint, builds both platforms and submits them; testers install the new version from Play or TestFlight. Until they do, their old builds get no more updates (the fingerprints differ), so phones never run JavaScript their native side can't carry.
 - **A production release:** first deploy the API if it changed ([deploy.md](deploy.md): the API, then the web build, then the phones). Then, with no event open:
   ```sh
   git tag v0.1.1 && git push origin v0.1.1   # or by hand, as above

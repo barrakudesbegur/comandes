@@ -1,5 +1,6 @@
 import type { AnyProcedure } from '@orpc/server';
 
+import { countOpenEvents } from '../db/events.ts';
 import { FEATURE_PROCEDURES } from '../features/procedures.ts';
 import { INTEGRATION_PROCEDURES } from '../integrations/procedures.ts';
 import { os } from './orpc.ts';
@@ -14,7 +15,11 @@ import * as platform from './procedures/platform.ts';
  * implemented yet answers `notFound` (test/contract-coverage.test.ts lists them).
  */
 
-const health = os.system.health.handler(() => ({ status: 'ok' as const, version: '1.0.0' }));
+const health = os.system.health.handler(async ({ context: ctx }) => ({
+  status: 'ok' as const,
+  version: '1.0.0',
+  openEvents: await countOpenEvents(ctx.env.DB),
+}));
 
 export const PLATFORM_PROCEDURES = {
   system: { health },

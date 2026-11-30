@@ -105,6 +105,16 @@ export function getEventBySlug(db: D1Database, slug: string): Promise<EventRecor
   return first(db, EventRow, `SELECT ${COLUMNS} FROM events WHERE slug = ?`, [slug]);
 }
 
+/** How many events are open: the public `GET /v1/health` shows it, and the release tooling refuses above 0. */
+export async function countOpenEvents(db: D1Database): Promise<number> {
+  const row = await first(
+    db,
+    z.object({ n: z.number().int().nonnegative() }),
+    `SELECT count(*) AS n FROM events WHERE status = 'open'`,
+  );
+  return row?.n ?? 0;
+}
+
 export function listEvents(db: D1Database, options: { readonly status?: EventStatus } = {}): Promise<EventRecord[]> {
   return options.status === undefined
     ? all(db, EventRow, `SELECT ${COLUMNS} FROM events ORDER BY coalesce(starts_at, created_at) DESC`)

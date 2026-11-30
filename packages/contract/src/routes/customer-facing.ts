@@ -355,12 +355,21 @@ export const health = operation({
   path: '/health',
   operationId: 'health',
   summary: 'Health check',
+  description:
+    '`openEvents` is how many events are open right now: release tooling refuses to ship while it is above 0 ' +
+    '(docs/ops/deploy.md). Only the count, nothing about the events.',
   tag: 'System',
   auth: ['public'],
   problems: [],
 })
   .input(z.object({}))
-  .output(z.object({ status: z.literal('ok'), version: z.string() }));
+  .output(
+    z.object({
+      status: z.literal('ok'),
+      version: z.string(),
+      openEvents: z.int().nonnegative().meta({ description: 'How many events are open.' }),
+    }),
+  );
 
 export const getEventBySlug = operation({
   method: 'GET',

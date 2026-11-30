@@ -8196,7 +8196,7 @@
       "get": {
         "operationId": "health",
         "summary": "Health check",
-        "description": "**Auth:** no credentials.",
+        "description": "`openEvents` is how many events are open right now: release tooling refuses to ship while it is above 0 (docs/ops/deploy.md). Only the count, nothing about the events.\n\n**Auth:** no credentials.",
         "tags": ["System"],
         "responses": {
           "200": {
@@ -8211,9 +8211,15 @@
                     },
                     "version": {
                       "type": "string"
+                    },
+                    "openEvents": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many events are open."
                     }
                   },
-                  "required": ["status", "version"]
+                  "required": ["status", "version", "openEvents"]
                 }
               }
             }

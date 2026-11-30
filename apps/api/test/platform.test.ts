@@ -2,17 +2,37 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
 import { config } from '../src/env.ts';
-import { call, field } from './helpers.ts';
+import { admin, call, createEvent, expectStatus, field, fillOrganization } from './helpers.ts';
+
+async function openEvents(): Promise<unknown> {
+  const health = await call('/health');
+  expectStatus(health, 200);
+  return field(health.body, 'openEvents');
+}
 
 describe('the Worker', () => {
   it('answers GET /v1/health with a request id and security headers', async () => {
     const result = await call('/health');
     expect(result.status).toBe(200);
-    expect(result.body).toEqual({ status: 'ok', version: '1.0.0' });
+    expect(field(result.body, 'status')).toBe('ok');
+    expect(field(result.body, 'version')).toBe('1.0.0');
+    expect(typeof field(result.body, 'openEvents')).toBe('number');
     expect(result.headers.get('comandes-request-id')).toMatch(/^req_/u);
     expect(result.headers.get('x-content-type-options')).toBe('nosniff');
     expect(result.headers.get('strict-transport-security')).toContain('max-age=');
     expect(result.headers.get('content-security-policy')).toContain("default-src 'none'");
+  });
+
+  it('counts the open events on GET /v1/health, for the release guard', async () => {
+    const owner = await admin();
+    await fillOrganization(owner);
+    const event = await createEvent(owner);
+    const before = await openEvents();
+    expect(typeof before).toBe('number');
+    expectStatus(await call(`/events/${event.id}/open`, { method: 'POST', headers: owner.auth }), 200);
+    expect(await openEvents()).toBe(Number(before) + 1);
+    expectStatus(await call(`/events/${event.id}/close`, { method: 'POST', headers: owner.auth }), 200);
+    expect(await openEvents()).toBe(before);
   });
 
   it('answers unknown paths with a problem+json 404', async () => {

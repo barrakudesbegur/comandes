@@ -72,6 +72,8 @@ These are the same rows `GET /v1/events?status=open` returns: the API reads the 
 
 Reading D1 with wrangler needs nothing but the credentials the deploy already has, works on a laptop and in Actions, and fails closed.
 
+**The phones' release workflow is the exception** (30 Nov, the lead's call). It runs on Expo's servers, which hold no Cloudflare credentials, so `GET /v1/health` now also answers `openEvents`, the count of open events (only the count, nothing else about them), and `apps/member/.eas/workflows/production.yml` refuses when it's above 0 or unreadable. Deploys keep the D1 check above.
+
 **Emergencies.** If a fix can't wait until the event closes:
 1. Prefer a [rollback](#rolling-back) to the last good version. It has the same effect on the `EventRoom`, but it's known code.
 2. Otherwise, name the open events' slugs (comma-separated, in slug order), and expect the bar view and phones to reconnect:
@@ -95,7 +97,7 @@ npm run update:production -- --message "<what changed>"
 ```
 - It runs the deploys' guard first (`node scripts/deploy.ts guard production`) and refuses while any event is open, or when it can't tell.
 - Never call `npm run eas -- update --channel production` directly.
-- The release workflow (`apps/member/.eas/workflows/production.yml`, on a `v*` tag or by hand; mobile.md › [Releases](mobile.md#releases)) runs the same guard first, on Expo's servers, and releases nothing while an event is open or when it can't tell.
+- The release workflow (`apps/member/.eas/workflows/production.yml`, on a `v*` tag or by hand; mobile.md › [Releases](mobile.md#releases)) checks first too, on Expo's servers, through `openEvents` on `GET /v1/health`, and releases nothing while an event is open or when it can't tell.
 - `npm run update:preview -- --message "…"` publishes to the staging builds, with no guard.
 
 **Emergency.** As for deploys, a manager agrees first. Then:

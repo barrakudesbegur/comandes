@@ -60,11 +60,11 @@ describe('procedures', () => {
     server.use(
       http.get(`${BASE}/health`, ({ request }) => {
         record(request);
-        return HttpResponse.json({ status: 'ok', version: '1.0.0' });
+        return HttpResponse.json({ status: 'ok', version: '1.0.0', openEvents: 0 });
       }),
     );
     const health = await customerClient().system.health();
-    expect(health).toEqual({ status: 'ok', version: '1.0.0' });
+    expect(health).toEqual({ status: 'ok', version: '1.0.0', openEvents: 0 });
     expect(requests[0]?.headers.get('comandes-client')).toBe('cpk_0123456789abcdefghjkmnpqrstvwxyz');
     expect(requests[0]?.headers.get('authorization')).toBe(`Bearer ${CUSTOMER_TOKEN}`);
     expect(requests[0]?.headers.has('idempotency-key')).toBe(false);
