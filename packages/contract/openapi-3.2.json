@@ -10012,7 +10012,7 @@
       "patch": {
         "operationId": "updateEvent",
         "summary": "Change an event’s settings",
-        "description": "Name, dates, the venue address (for Stripe Terminal), VAT, the unpaid-order limits, rate limits, notices.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "description": "Name, dates, the venue address (for Stripe Terminal), VAT, the unpaid-order limits, rate limits, notices. Changing the venue address or the name also updates the event’s Stripe Terminal Location, once it has one: an address Stripe can’t take gets `validation` on `venueAddress`, and nothing is saved while Stripe can’t be reached.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
         "tags": ["Events"],
         "parameters": [
           {
@@ -10163,6 +10163,25 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentProviderUnavailableProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
                 }
               }
             }
