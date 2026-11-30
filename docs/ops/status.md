@@ -6,11 +6,12 @@ Written on 30 Nov 2026, at the end of the second session (the first one built ev
 
 | What | Where | State |
 |---|---|---|
-| API and customer app | comandes.barrakudesbegur.org | Deployed at fabd651. **«Assaig» is open on production**, so the deploy guard refused this session's work (bb45aaa) there: deploy it once the event is closed (below) |
-| Member app, web | equip-comandes.barrakudesbegur.org | Deployed at fabd651, same as above |
-| Staging, both | comandes-staging… and equip-comandes-staging… | Deployed at bb45aaa (the member picker), with Stripe in test mode |
+| API and customer app | comandes.barrakudesbegur.org | Deployed at df6cb65. **«Assaig» was open on production** (30 Nov evening), so this deploy used the guard's override, with the user's approval |
+| Member app, web | equip-comandes.barrakudesbegur.org | Deployed at df6cb65, the same way |
+| Staging, both | comandes-staging… and equip-comandes-staging… | Deployed at df6cb65, with Stripe in test mode |
+| Phones, updates | EAS Update | `production` channel: df6cb65 for Android (runtime `c10c04e8…`) and iOS (`99f275c9…`, the new TestFlight build), published with the override. `preview`: prova.yml's run for df6cb65 was queued on Expo's free tier |
 | Android | Play, «Comandes Barrakudes» | Published. «Comandes Barrakudes (prova)» is on internal testing, pointing at staging |
-| iPhone, production | TestFlight app «Comandes Barrakudes» (`org.barrakudesbegur.comandes.personal`, personal Apple team), public link https://testflight.apple.com/join/3SDTK6Nu | Build `0.1.0 (2)` built from c602cb0 and submitted to TestFlight. The link works once Beta App Review passes, which **waits on the review contact's phone** (below) |
+| iPhone, production | TestFlight app «Comandes Barrakudes» (`org.barrakudesbegur.comandes.personal`, personal Apple team), public link https://testflight.apple.com/join/3SDTK6Nu | Build `0.1.0 (2)` (build id `1b787646-4391-4bc1-8d57-b97b9ae42ebe`) is processed, has its «What to Test» in ca, es and en, and is in the external group: `READY_FOR_BETA_SUBMISSION`. The link works once Beta App Review passes, which **waits on the review contact's phone** (below) |
 | iPhone, prova | TestFlight app «Comandes Barrakudes (prova)», internal testing only | `0.1.0 (1)`. 18 team invitations still pending (none accepted), to withdraw once the link works |
 | CI | EAS Workflows, `apps/member/.eas/workflows/` | Running. Prova's first run sent updates to both platforms; the App Store Connect key is on EAS for both iPhone apps |
 
@@ -22,15 +23,16 @@ Written on 30 Nov 2026, at the end of the second session (the first one built ev
 - **iPhones (plan.md › 2026-11-30 · iPhone):** production has its own TestFlight app, «Comandes Barrakudes», apart from prova, so a phone never mixes staging and production builds. It has an external group «Membres Barrakudes» with a public link, test information in Catalan, Spanish and English, and review notes answered like Play's. docs/ops/mobile.md › 5b has every id.
 - **The member picker (plan.md › 2026-11-30 · people):** wherever a person is added («Fer responsable» and «Convidar algú» in «Persones», «Algú altre» in assigned tables, the admin's «Afegir un membre» and invitations). It shows everyone comandes knows, with photos, searched on the phone without accents, plus «Convidar …» for a new email. `GET /events/{eventId}/known-members` serves it to managers and admins. An invitation for someone already known takes effect at once. Checked in the browser against the local API.
 - **The sticker crossfade** on the product sheet (customer app and member app), asked by the user through quina's session. quina's next session changes quina's player.
+- **The tablet mode offer (plan.md › 2026-11-30 · tablet mode):** on a wide screen, a manager signed in on their own device gets a banner in «Nova» («Activar», «Ara no»); «Ara no» is remembered on the device and points to the new «Més › Mode tauleta». Checked in the browser.
 - docs/ops/infra.md and production.md now say Tap to Pay is on for Android in the Workers.
 
 ## First tasks for the next session
 
 1. **Beta App Review for the public link.** It needs the review contact's phone, from the user, never in git. Then, with the App Store Connect API (the key and how to sign a request are in `~/.config/comandes/invite-testers.mjs`):
    - `PATCH /v1/betaAppReviewDetails/6841124800` with `contactFirstName`, `contactLastName`, `contactEmail` (the account holder's, from `/v1/users`) and `contactPhone`. Apple refuses the contact without the phone.
-   - Once the build `0.1.0 (2)` shows `processingState: VALID` (`/v1/builds?filter[app]=6841124800`): `POST /v1/betaBuildLocalizations` (ca, «What to Test»), add it to the group `dedd0612-60a6-40ed-b53f-6af13786ae11` (`POST /v1/betaGroups/{id}/relationships/builds`), then `POST /v1/betaAppReviewSubmissions`.
+   - Then `POST /v1/betaAppReviewSubmissions` for the build `1b787646-4391-4bc1-8d57-b97b9ae42ebe` (already processed, with «What to Test», and in the group `dedd0612-60a6-40ed-b53f-6af13786ae11`).
    - When it's approved: share the link in the group chat, then `node ~/.config/comandes/invite-testers.mjs --withdraw` withdraws the 18 team invitations.
-2. **Deploy bb45aaa to production once «Assaig» is closed** (it was open on 30 Nov in the evening): `npm run deploy:production`, then `npm run deploy:member-web:production`. Then a production phone release (a `v*` tag, deploy.md), so the iPhone and Android production apps get the picker and the crossfade as an update.
+2. **Check that «Assaig» being open on production is meant** (it was open on 30 Nov in the evening, though the first session left both events as drafts). While it is, every production deploy and phone update needs the guard's override.
 3. **Tell quina** (session `Quina app support comandes`, which had closed): the crossfade is done in comandes; nothing changed in quina's contract subset (`members.read` is a new action, but quina sees actions only as strings). And production's «Assaig» is open (below, «What quina needs» › 3), if that was meant.
 
 Still to check, from the first session:
