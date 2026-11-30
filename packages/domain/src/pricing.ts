@@ -1,0 +1,298 @@
+import type { GiveAwayReason, OrderChannel } from './enums.ts';
+import type { MenuEntryId, OptionGroupId, OptionId, ProductId, StationId, VariantId } from './ids.ts';
+import { resolveIllustration } from './illustration.ts';
+import { type Illustration, isOnSale, type MenuEntry, showsVariants } from './menu.ts';
+import { type Cents, cents, multiplyCents, sumCents } from './money.ts';
+import type { DomainProblem } from './problems.ts';
+import { err, ok, type Result } from './result.ts';
+import { reserveStock, type StockChange, type StockRequest } from './stock.ts';
+import type { VatRate } from './vat.ts';
+
+/**
+ * Prices (domain.md › Prices): the server always computes them. Each line keeps a snapshot taken at placing (names,
+ * picks, unit price, VAT rate, alcohol flag, station, illustration), so later menu changes never alter an order.
+ */
+
+export const MAX_LINES_PER_ORDER = 50;
+export const MAX_LINE_QUANTITY = 99;
+export const MAX_NOTE_LENGTH = 140;
+export const MAX_CUSTOM_AMOUNT_CENTS = 100_000;
+
+export interface GiveAwayInput {
+  readonly reason: GiveAwayReason;
+  /** Required when the reason is `other`. */
+  readonly note?: string;
+}
+
+export interface MenuEntryLineInput {
+  readonly kind: 'menuEntry';
+  readonly menuEntryId: MenuEntryId;
+  readonly variantId: VariantId;
+  readonly optionIds: readonly OptionId[];
+  readonly quantity: number;
+  readonly note?: string;
+  /** Members only. */
+  readonly giveAway?: GiveAwayInput;
+}
+
+/** A charge for any amount a member types in, with what it's for. Members only. */
+export interface CustomAmountLineInput {
+  readonly kind: 'customAmount';
+  readonly description: string;
+  readonly amountCents: Cents;
+  readonly giveAway?: GiveAwayInput;
+}
+
+export type LineInput = MenuEntryLineInput | CustomAmountLineInput;
+
+export interface PickedOption {
+  readonly optionId: OptionId;
+  readonly optionGroupId: OptionGroupId;
+  readonly name: string;
+  readonly priceDeltaCents: Cents;
+}
+
+/** What a menu-entry line keeps from the menu at placing. */
+export interface MenuEntryLineSnapshot {
+  readonly kind: 'menuEntry';
+  readonly menuEntryId: MenuEntryId;
+  readonly productId: ProductId;
+  readonly productName: string;
+  readonly variantId: VariantId;
+  /** Only when the product has several variants; a single variant isn't shown. */
+  readonly variantName?: string;
+  readonly options: readonly PickedOption[];
+  readonly unitPriceCents: Cents;
+  readonly quantity: number;
+  readonly totalCents: Cents;
+  readonly vatRate: VatRate;
+  readonly alcohol: boolean;
+  readonly stationId: StationId;
+  readonly note?: string;
+  readonly illustration?: Illustration;
+}
+
+/** A custom amount: no menu entry, no station, no stock, at the event's default VAT rate. */
+export interface CustomAmountLineSnapshot {
+  readonly kind: 'customAmount';
+  readonly description: string;
+  readonly unitPriceCents: Cents;
+  readonly quantity: 1;
+  readonly totalCents: Cents;
+  readonly vatRate: VatRate;
+  readonly alcohol: false;
+}
+
+export type LineSnapshot = MenuEntryLineSnapshot | CustomAmountLineSnapshot;
+
+export interface PricingContext {
+  readonly channel: OrderChannel;
+  readonly defaultVatRate: VatRate;
+}
+
+function selectionProblem(
+  issue: Extract<DomainProblem, { code: 'invalidSelection' }>['issue'],
+  lineIndex: number,
+  extra: Omit<Extract<DomainProblem, { code: 'invalidSelection' }>, 'code' | 'issue' | 'lineIndex'> = {},
+): DomainProblem {
+  return { code: 'invalidSelection', issue, lineIndex, ...extra };
+}
+
+/** Give-aways are for members, and the reason `other` needs a note. */
+function checkGiveAway(
+  giveAway: GiveAwayInput | undefined,
+  context: PricingContext & { readonly lineIndex: number },
+  extra: { readonly menuEntryId?: MenuEntryId },
+): DomainProblem | undefined {
+  if (giveAway === undefined) return undefined;
+  if (context.channel !== 'member') return selectionProblem('giveAwayNotAllowed', context.lineIndex, extra);
+  if (giveAway.reason === 'other' && (giveAway.note?.trim() ?? '') === '') {
+    return selectionProblem('giveAwayNoteRequired', context.lineIndex, extra);
+  }
+  return undefined;
+}
+
+/**
+ * Checks one menu-entry line against its entry and works out its snapshot. Stock isn't checked here: quantities of
+ * the same entry on several lines are added up first (see `priceOrder`).
+ */
+export function priceMenuEntryLine(
+  entry: MenuEntry,
+  input: MenuEntryLineInput,
+  context: PricingContext & { readonly lineIndex: number },
+): Result<MenuEntryLineSnapshot, DomainProblem> {
+  const { lineIndex } = context;
+  const menuEntryId = entry.id;
+  if (!Number.isSafeInteger(input.quantity) || input.quantity < 1 || input.quantity > MAX_LINE_QUANTITY) {
+    return err(selectionProblem('badQuantity', lineIndex, { menuEntryId, min: 1, max: MAX_LINE_QUANTITY }));
+  }
+  if (context.channel === 'customer' && !entry.customerVisible) return err({ code: 'unavailable', menuEntryId });
+  const giveAwayProblem = checkGiveAway(input.giveAway, context, { menuEntryId });
+  if (giveAwayProblem !== undefined) return err(giveAwayProblem);
+  if (entry.availability.kind === 'unavailable') {
+    const { reason } = entry.availability;
+    return err({ code: 'unavailable', menuEntryId, ...(reason === undefined ? {} : { reason }) });
+  }
+  if (!isOnSale(entry.availability)) {
+    return err({ code: 'soldOut', menuEntryId, remaining: 0, requested: input.quantity });
+  }
+
+  const variant = entry.variants.find((candidate) => candidate.id === input.variantId);
+  if (variant === undefined) return err(selectionProblem('unknownVariant', lineIndex, { menuEntryId }));
+
+  const known = new Set(entry.optionGroups.flatMap((group) => group.options.map((option) => option.id)));
+  const seen = new Set<OptionId>();
+  for (const optionId of input.optionIds) {
+    if (!known.has(optionId)) return err(selectionProblem('unknownOption', lineIndex, { menuEntryId }));
+    if (seen.has(optionId)) return err(selectionProblem('duplicateOption', lineIndex, { menuEntryId }));
+    seen.add(optionId);
+  }
+  const picked: PickedOption[] = [];
+  for (const group of entry.optionGroups) {
+    const inGroup = group.options.filter((option) => seen.has(option.id));
+    if (inGroup.length < group.min) {
+      return err(
+        selectionProblem('tooFewOptions', lineIndex, {
+          menuEntryId,
+          optionGroupId: group.id,
+          min: group.min,
+          ...(group.max === undefined ? {} : { max: group.max }),
+        }),
+      );
+    }
+    if (group.max !== undefined && inGroup.length > group.max) {
+      return err(
+        selectionProblem('tooManyOptions', lineIndex, {
+          menuEntryId,
+          optionGroupId: group.id,
+          min: group.min,
+          max: group.max,
+        }),
+      );
+    }
+    for (const option of inGroup) {
+      if (option.soldOut) return err({ code: 'optionSoldOut', menuEntryId, optionId: option.id });
+      picked.push({
+        optionId: option.id,
+        optionGroupId: group.id,
+        name: option.name,
+        priceDeltaCents: option.priceDeltaCents,
+      });
+    }
+  }
+
+  const note = input.note?.trim();
+  if (note !== undefined && note !== '') {
+    if (!entry.allowNotes) return err(selectionProblem('notesNotAllowed', lineIndex, { menuEntryId }));
+    if (note.length > MAX_NOTE_LENGTH) {
+      return err(selectionProblem('noteTooLong', lineIndex, { menuEntryId, max: MAX_NOTE_LENGTH }));
+    }
+  }
+
+  const unitPriceCents = cents(variant.priceCents + sumCents(picked.map((option) => option.priceDeltaCents)));
+  if (unitPriceCents < 0) return err(selectionProblem('negativePrice', lineIndex, { menuEntryId }));
+
+  const resolved = resolveIllustration(entry, { variantId: variant.id, optionIds: picked.map((o) => o.optionId) });
+  return ok({
+    kind: 'menuEntry',
+    menuEntryId,
+    productId: entry.productId,
+    productName: entry.name,
+    variantId: variant.id,
+    ...(showsVariants(entry) ? { variantName: variant.name } : {}),
+    options: picked,
+    unitPriceCents,
+    quantity: input.quantity,
+    totalCents: multiplyCents(unitPriceCents, input.quantity),
+    vatRate: entry.vatRate,
+    alcohol: entry.alcohol,
+    stationId: entry.stationId,
+    ...(note === undefined || note === '' ? {} : { note }),
+    ...(resolved.level === 'placeholder' ? {} : { illustration: resolved.illustration }),
+  });
+}
+
+export function priceCustomAmountLine(
+  input: CustomAmountLineInput,
+  context: PricingContext & { readonly lineIndex: number },
+): Result<CustomAmountLineSnapshot, DomainProblem> {
+  if (context.channel !== 'member') return err(selectionProblem('customAmountNotAllowed', context.lineIndex));
+  const giveAwayProblem = checkGiveAway(input.giveAway, context, {});
+  if (giveAwayProblem !== undefined) return err(giveAwayProblem);
+  const description = input.description.trim();
+  if (description === '') return err(selectionProblem('descriptionRequired', context.lineIndex));
+  if (
+    !Number.isSafeInteger(input.amountCents) ||
+    input.amountCents <= 0 ||
+    input.amountCents > MAX_CUSTOM_AMOUNT_CENTS
+  ) {
+    return err(selectionProblem('badQuantity', context.lineIndex, { min: 1, max: MAX_CUSTOM_AMOUNT_CENTS }));
+  }
+  return ok({
+    kind: 'customAmount',
+    description,
+    unitPriceCents: input.amountCents,
+    quantity: 1,
+    totalCents: input.amountCents,
+    vatRate: context.defaultVatRate,
+    alcohol: false,
+  });
+}
+
+export interface PricedOrder {
+  readonly lines: readonly LineSnapshot[];
+  /** Everything on the order, give-aways included, at its price. */
+  readonly itemsCents: Cents;
+  /** What the order costs: the items less the give-aways. Compared against `expectedTotalCents`. */
+  readonly totalCents: Cents;
+  readonly stock: readonly StockChange[];
+}
+
+export interface PriceOrderOptions extends PricingContext {
+  /** The total the customer app showed. A different total fails with `priceChanged` and the new total. */
+  readonly expectedTotalCents?: Cents;
+}
+
+/**
+ * Checks and prices a whole order, then reserves its stock (all or nothing). The checks run in this order, so the
+ * first problem a person would want to fix comes first: each line's picks, then stock, then the expected total.
+ */
+export function priceOrder(
+  entryOf: (menuEntryId: MenuEntryId) => MenuEntry | undefined,
+  inputs: readonly LineInput[],
+  options: PriceOrderOptions,
+): Result<PricedOrder, DomainProblem> {
+  if (inputs.length === 0 || inputs.length > MAX_LINES_PER_ORDER) {
+    return err({ code: 'invalidSelection', issue: 'badQuantity', min: 1, max: MAX_LINES_PER_ORDER });
+  }
+  const lines: LineSnapshot[] = [];
+  const stockRequests: StockRequest[] = [];
+  let giveAwayCents = 0;
+  for (const [lineIndex, input] of inputs.entries()) {
+    const context = { ...options, lineIndex };
+    if (input.kind === 'customAmount') {
+      const line = priceCustomAmountLine(input, context);
+      if (!line.ok) return line;
+      lines.push(line.value);
+      if (input.giveAway !== undefined) giveAwayCents += line.value.totalCents;
+      continue;
+    }
+    const entry = entryOf(input.menuEntryId);
+    if (entry === undefined) return err({ code: 'unavailable', menuEntryId: input.menuEntryId });
+    const line = priceMenuEntryLine(entry, input, context);
+    if (!line.ok) return line;
+    lines.push(line.value);
+    stockRequests.push({ menuEntryId: entry.id, quantity: input.quantity });
+    if (input.giveAway !== undefined) giveAwayCents += line.value.totalCents;
+  }
+
+  const stock = reserveStock((id) => entryOf(id)?.availability, stockRequests);
+  if (!stock.ok) return stock;
+
+  const itemsCents = sumCents(lines.map((line) => line.totalCents));
+  const totalCents = cents(itemsCents - giveAwayCents);
+  if (options.expectedTotalCents !== undefined && options.expectedTotalCents !== totalCents) {
+    return err({ code: 'priceChanged', totalCents, expectedTotalCents: options.expectedTotalCents });
+  }
+  return ok({ lines, itemsCents, totalCents, stock: stock.value });
+}

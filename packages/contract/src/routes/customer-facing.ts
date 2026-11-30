@@ -1,0 +1,306 @@
+import { eventIterator } from '@orpc/contract';
+import { z } from 'zod';
+
+import { operation } from '../base.ts';
+import { idempotencyHeaders, IfMatch, memberHeaders, pageQuery, page } from '../http.ts';
+import { StationId, TableId, Timestamp } from '../primitives.ts';
+import { CustomerStreamEvent, PublicStreamEvent } from '../realtime/streams.ts';
+import { PublicEvent } from '../resources/event.ts';
+import { Menu, MenuEntry, MenuEntryPatch } from '../resources/menu.ts';
+import { IssuedCustomer, Order, OrderCreated, OrderCreateInput, OrderReason, OrderStatus } from '../resources/order.ts';
+import { OnlinePayment, PaymentState } from '../resources/payment.ts';
+import { Tables } from '../resources/venue.ts';
+import { entryParams, eventParams, orderParams } from './params.ts';
+
+/**
+ * The customer-facing operations, and the integration ones quina's cloud uses: the subset quina-musical builds on,
+ * frozen first (README › Dates).
+ */
+
+const lastEventId = z
+  .string()
+  .regex(/^\d+$/u)
+  .exactOptional()
+  .meta({ description: 'The last `seq` you got. `EventSource` sends it by itself when it reconnects.' });
+
+const arrayable = <T extends z.ZodType>(schema: T) => z.union([schema, z.array(schema)]);
+
+export const getEvent = operation({
+  method: 'GET',
+  path: '/events/{eventId}',
+  operationId: 'getEvent',
+  summary: 'Get an event’s public info',
+  description:
+    'Name, whether it’s open, whether customer ordering is paused, the unpaid-order limits, the seller and the ' +
+    'notices to show, and the Stripe publishable key to load Stripe.js with.',
+  tag: 'Events',
+  auth: ['client', 'member', 'secret'],
+  quina: true,
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(PublicEvent);
+
+export const getMenu = operation({
+  method: 'GET',
+  path: '/events/{eventId}/menu',
+  operationId: 'getMenu',
+  summary: 'Get the menu',
+  description:
+    'Categories and entries, in display order, with variants, option groups, prices, availability, sold-out options, ' +
+    'the alcohol flag, notes and illustrations at every level. Customers get the customer-visible entries; members ' +
+    'get them all. Follow changes on the event’s stream.',
+  tag: 'Menu',
+  auth: ['client', 'member', 'secret'],
+  quina: true,
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(Menu);
+
+export const listTables = operation({
+  method: 'GET',
+  path: '/events/{eventId}/tables',
+  operationId: 'listTables',
+  summary: 'List the tables',
+  description:
+    'Tables (`id`, `label`, `areaId`) and areas, for pickers and for showing the label of a saved table id. Table ids ' +
+    'survive copying the venue map, so a saved id stays valid at later events.',
+  tag: 'Venue',
+  auth: ['client', 'member', 'secret'],
+  quina: true,
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(Tables);
+
+export const createCustomer = operation({
+  method: 'POST',
+  path: '/events/{eventId}/customers',
+  operationId: 'createCustomer',
+  summary: 'Create a customer',
+  description:
+    'Issues a customer and its token. Optional: placing the first order without a token creates one too. Keep the ' +
+    'token on the phone (localStorage plus a cookie copy).',
+  tag: 'Customers',
+  auth: ['client'],
+  quina: true,
+  successStatus: 201,
+  problems: ['eventNotOpen'],
+})
+  .input(
+    z.object({
+      params: eventParams,
+      headers: z.object({ 'idempotency-key': idempotencyHeaders['idempotency-key'].exactOptional() }),
+    }),
+  )
+  .output(IssuedCustomer);
+
+export const createOrder = operation({
+  method: 'POST',
+  path: '/events/{eventId}/orders',
+  operationId: 'createOrder',
+  summary: 'Place an order',
+  description: [
+    'A customer order (client key, plus the customer token if the phone has one) or a member order (member session).',
+    '',
+    '- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, ' +
+      'the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm ' +
+      '`payment.clientSecret` with Stripe.js. It gets its number once the payment succeeds, and expires after 15 ' +
+      'minutes without one. With `atHandover` it must fit the event’s unpaid limits.',
+    '- **Members:** also `onTheSpot` (created handed over), custom amounts and give-aways.',
+    '',
+    'The server always computes the price. If it differs from `expectedTotalCents` the order is refused with ' +
+      '`priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left.',
+  ].join('\n'),
+  tag: 'Orders',
+  auth: ['customer', 'client', 'member'],
+  access: 'everyday',
+  quina: true,
+  successStatus: 201,
+  problems: [
+    'eventNotOpen',
+    'orderingPaused',
+    'customerBlocked',
+    'unpaidLimitReached',
+    'soldOut',
+    'optionSoldOut',
+    'unavailable',
+    'priceChanged',
+    'invalidSelection',
+    'unknownTable',
+    'idempotencyKeyMissing',
+    'idempotencyKeyReused',
+    'idempotencyKeyInUse',
+    'paymentProviderUnavailable',
+  ],
+})
+  .input(
+    z.object({
+      params: eventParams,
+      headers: z.object({ ...idempotencyHeaders, ...memberHeaders }),
+      body: OrderCreateInput,
+    }),
+  )
+  .output(OrderCreated);
+
+export const listOrders = operation({
+  method: 'GET',
+  path: '/events/{eventId}/orders',
+  operationId: 'listOrders',
+  summary: 'List orders',
+  description: [
+    '- **A customer token:** that customer’s orders, newest first.',
+    '- **A member session:** the event’s orders, filtered. Orders awaiting payment are never listed to members.',
+    '- **A secret key** (scope `orders`): with `updatedSince`, the orders changed since then, oldest change first, ' +
+      'to catch up on missed webhooks.',
+  ].join('\n'),
+  tag: 'Orders',
+  auth: ['customer', 'member', 'secret'],
+  quina: true,
+  problems: [],
+})
+  .input(
+    z.object({
+      params: eventParams,
+      query: z.object({
+        status: arrayable(OrderStatus)
+          .exactOptional()
+          .meta({ description: 'One status, or several (`status=placed&status=ready`).' }),
+        paymentState: arrayable(PaymentState).exactOptional(),
+        stationId: StationId.exactOptional().meta({ description: 'Orders with a ticket at this station.' }),
+        tableId: TableId.exactOptional().meta({ description: 'Deliveries to this table.' }),
+        mine: z.boolean().exactOptional().meta({ description: 'Members: orders I placed or took («Meves»).' }),
+        updatedSince: Timestamp.exactOptional(),
+        ...pageQuery,
+      }),
+    }),
+  )
+  .output(page(Order));
+
+export const getOrder = operation({
+  method: 'GET',
+  path: '/events/{eventId}/orders/{orderId}',
+  operationId: 'getOrder',
+  summary: 'Get an order',
+  description:
+    'One order with its lines, payments and refunds; members also get its history. A customer token only reaches ' +
+    'its own orders; a secret key (scope `orders`) any, as a fallback when a webhook was missed.',
+  tag: 'Orders',
+  auth: ['customer', 'member', 'secret'],
+  quina: true,
+  problems: [],
+})
+  .input(z.object({ params: orderParams }))
+  .output(Order);
+
+export const cancelOrder = operation({
+  method: 'POST',
+  path: '/events/{eventId}/orders/{orderId}/cancel',
+  operationId: 'cancelOrder',
+  summary: 'Cancel an order',
+  description:
+    'A customer can cancel their order until it’s ready. Any member can cancel an unpaid order before it’s ready; ' +
+    'a paid or ready order needs a manager, and its payments are refunded. Pending payments are cancelled and the ' +
+    'stock comes back.',
+  tag: 'Orders',
+  auth: ['customer', 'member'],
+  access: 'everyday',
+  quina: true,
+  problems: ['invalidTransition', 'versionConflict', 'preconditionRequired', 'approvalRequired', 'eventNotOpen'],
+})
+  .input(
+    z.object({
+      params: orderParams,
+      headers: z.object({ 'if-match': IfMatch, ...memberHeaders }),
+      body: OrderReason.exactOptional(),
+    }),
+  )
+  .output(Order);
+
+export const createOnlinePayment = operation({
+  method: 'POST',
+  path: '/events/{eventId}/orders/{orderId}/online-payment',
+  operationId: 'createOnlinePayment',
+  summary: 'Pay on the customer’s phone',
+  description:
+    'Creates, or reuses, a PaymentIntent for what the order still owes, and returns its client secret for Stripe.js. ' +
+    'With the customer token of the order’s customer, or with the pay token of a member’s pay QR.',
+  tag: 'Payments',
+  auth: ['customer', 'pay'],
+  quina: true,
+  problems: [
+    'invalidTransition',
+    'amountTooLow',
+    'eventNotOpen',
+    'idempotencyKeyMissing',
+    'idempotencyKeyReused',
+    'idempotencyKeyInUse',
+    'paymentProviderUnavailable',
+  ],
+})
+  .input(z.object({ params: orderParams, headers: z.object(idempotencyHeaders) }))
+  .output(OnlinePayment);
+
+export const streamEvent = operation({
+  method: 'GET',
+  path: '/events/{eventId}/stream',
+  operationId: 'streamEvent',
+  summary: 'Stream the event’s public changes (SSE)',
+  description:
+    'The event opening or closing, customer ordering paused or resumed, menu changes (prices, availability) and the ' +
+    'ready board. Each SSE message’s `id` is the `seq`; reconnecting with `Last-Event-ID` sends what was missed.',
+  tag: 'Streams',
+  auth: ['client', 'member', 'ticket', 'public'],
+  quina: true,
+  problems: [],
+})
+  .input(z.object({ params: eventParams, headers: z.object({ 'last-event-id': lastEventId }) }))
+  .output(eventIterator(PublicStreamEvent));
+
+export const streamCustomerOrders = operation({
+  method: 'GET',
+  path: '/events/{eventId}/customers/me/stream',
+  operationId: 'streamCustomerOrders',
+  summary: 'Stream a customer’s orders (SSE)',
+  description:
+    'Every change to this customer’s orders, each with the whole order. Opens with a `snapshot` unless ' +
+    '`Last-Event-ID` lets it send just what was missed. From a browser’s `EventSource`, authenticate with ' +
+    '`?ticket=` from `POST /stream-tickets`.',
+  tag: 'Streams',
+  auth: ['customer', 'ticket'],
+  quina: true,
+  problems: [],
+})
+  .input(z.object({ params: eventParams, headers: z.object({ 'last-event-id': lastEventId }) }))
+  .output(eventIterator(CustomerStreamEvent));
+
+export const updateMenuEntry = operation({
+  method: 'PATCH',
+  path: '/events/{eventId}/menu/entries/{entryId}',
+  operationId: 'updateMenuEntry',
+  summary: 'Change a menu entry',
+  description:
+    'Sets prices, availability, sold-out options and the rest. Each value is absolute, and sending the same value ' +
+    'again is harmless (ADR 0004). A secret key may only change the fields its scopes allow, for the products they ' +
+    'name: quina’s cloud sets the card entries’ price and availability this way. Every price change is recorded.',
+  tag: 'Menu',
+  auth: ['secret', 'member'],
+  access: 'manager',
+  quina: true,
+  problems: ['approvalRequired', 'invalidSelection'],
+})
+  .input(z.object({ params: entryParams, headers: z.object(memberHeaders), body: MenuEntryPatch }))
+  .output(MenuEntry);
+
+export const health = operation({
+  method: 'GET',
+  path: '/health',
+  operationId: 'health',
+  summary: 'Health check',
+  tag: 'System',
+  auth: ['public'],
+  problems: [],
+})
+  .input(z.object({}))
+  .output(z.object({ status: z.literal('ok'), version: z.string() }));

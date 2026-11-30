@@ -1,0 +1,436 @@
+import { z } from 'zod';
+
+import {
+  CANCELLATION_KINDS,
+  isCents,
+  CANCELLED_BY,
+  EVENT_LOG_ENTRY_TYPES,
+  GIVE_AWAY_REASONS,
+  IDENTIFICATIONS,
+  LINE_REMOVAL_REASONS,
+  MAX_CUSTOM_AMOUNT_CENTS,
+  MAX_LINE_QUANTITY,
+  MAX_LINES_PER_ORDER,
+  MAX_NOTE_LENGTH,
+  ORDER_CHANNELS,
+  ORDER_STATUSES,
+  PAYMENT_CHOICES,
+  TICKET_STATUSES,
+} from '@comandes/domain';
+
+import {
+  ApiClientId,
+  Cents,
+  CustomerId,
+  CustomerToken,
+  DeviceId,
+  EventId,
+  EXAMPLE_TIME,
+  exampleId,
+  LineId,
+  MemberId,
+  MenuEntryId,
+  NonNegativeCents,
+  OptionGroupId,
+  OptionId,
+  OrderId,
+  PositiveCents,
+  ProductId,
+  Seq,
+  StationId,
+  TableId,
+  text,
+  Timestamp,
+  VariantId,
+  VatRate,
+  Version,
+} from '../primitives.ts';
+import { component } from '../registry.ts';
+import { Illustration } from './menu.ts';
+import { OnlinePayment, OrderMoney, Payment, PaymentState, Refund } from './payment.ts';
+
+export const OrderStatus = component('OrderStatus', z.enum(ORDER_STATUSES), {
+  description:
+    '`awaitingPayment` (paid now, not paid yet: no number, invisible to members) → `placed` → `ready` → ' +
+    '`handedOver`; or `cancelled`, or `expired` (not paid within 15 minutes).',
+});
+
+export const OrderChannel = component('OrderChannel', z.enum(ORDER_CHANNELS));
+export const PaymentChoice = component('PaymentChoice', z.enum(PAYMENT_CHOICES), {
+  description: '`payNow` on the customer’s phone before it’s prepared, or `atHandover` within the unpaid limits.',
+});
+
+// Handover --------------------------------------------------------------------------------------------------------
+
+export const DeliveryDestination = component(
+  'DeliveryDestination',
+  z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('table'),
+      tableId: TableId,
+      tableLabel: z.string().meta({ description: 'The table’s label when the order was placed.' }),
+    }),
+    z.object({
+      kind: z.literal('place'),
+      place: z.string().meta({ description: 'Where the customer said they are.' }),
+    }),
+  ]),
+);
+
+export const Handover = component(
+  'Handover',
+  z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('pickup') }),
+    z.object({ kind: z.literal('delivery'), destination: DeliveryDestination }),
+    z.object({ kind: z.literal('onTheSpot') }),
+  ]),
+  {
+    description:
+      'How the customer gets the order: `pickup` at the bar once ready, `delivery` by a member to a table or a ' +
+      'place, or `onTheSpot` (members only: handed over straight away, e.g. a sale at the bar counter).',
+  },
+);
+
+export const HandoverInput = component(
+  'HandoverInput',
+  z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('pickup') }),
+    z.object({
+      kind: z.literal('delivery'),
+      destination: z.discriminatedUnion('kind', [
+        z.object({
+          kind: z.literal('table'),
+          tableId: TableId.meta({ description: 'From a table QR, or picked from `GET /events/{eventId}/tables`.' }),
+        }),
+        z.object({ kind: z.literal('place'), place: text(80) }),
+      ]),
+    }),
+    z.object({ kind: z.literal('onTheSpot') }),
+  ]),
+  {
+    strategy: 'input',
+    examples: [{ kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q' } }, { kind: 'pickup' }],
+  },
+);
+
+// Lines -----------------------------------------------------------------------------------------------------------
+
+export const GiveAwayInput = component(
+  'GiveAwayInput',
+  z
+    .object({ reason: z.enum(GIVE_AWAY_REASONS), note: text(200).exactOptional() })
+    .refine((value) => value.reason !== 'other' || value.note !== undefined, {
+      error: 'A note is needed when the reason is other',
+      path: ['note'],
+    }),
+  { strategy: 'input', description: 'Hand the line over for free, with a reason. Members only. `other` needs a note.' },
+);
+
+export const GiveAway = component(
+  'GiveAway',
+  z.object({ reason: z.enum(GIVE_AWAY_REASONS), note: z.string().exactOptional(), memberId: MemberId, at: Timestamp }),
+  { description: 'The line is handed over for free. It isn’t a payment, so cash and card totals stay right.' },
+);
+
+export const LineRemoval = component(
+  'LineRemoval',
+  z.object({
+    reason: z.enum(LINE_REMOVAL_REASONS),
+    note: z.string().exactOptional(),
+    memberId: MemberId,
+    at: Timestamp,
+  }),
+  { description: 'The line was removed: it counts for nothing and gave its stock back.' },
+);
+
+export const PickedOption = component(
+  'PickedOption',
+  z.object({ optionId: OptionId, optionGroupId: OptionGroupId, name: z.string(), priceDeltaCents: Cents }),
+);
+
+const lineMarks = {
+  id: LineId,
+  giveAway: GiveAway.exactOptional(),
+  removed: LineRemoval.exactOptional(),
+};
+
+export const MenuEntryLine = component(
+  'MenuEntryLine',
+  z.object({
+    ...lineMarks,
+    kind: z.literal('menuEntry'),
+    menuEntryId: MenuEntryId,
+    productId: ProductId,
+    productName: z.string(),
+    variantId: VariantId,
+    variantName: z.string().exactOptional().meta({ description: 'Only when the product has several variants.' }),
+    options: z.array(PickedOption),
+    unitPriceCents: NonNegativeCents,
+    quantity: z.int().min(1).max(MAX_LINE_QUANTITY),
+    totalCents: NonNegativeCents,
+    vatRate: VatRate,
+    alcohol: z.boolean(),
+    stationId: StationId,
+    note: z.string().exactOptional(),
+    illustration: Illustration.exactOptional().meta({ description: 'The illustration it showed when ordered.' }),
+  }),
+  { description: 'A menu entry, as it was when the order was placed. Later menu changes never alter it.' },
+);
+
+export const CustomAmountLine = component(
+  'CustomAmountLine',
+  z.object({
+    ...lineMarks,
+    kind: z.literal('customAmount'),
+    description: z.string(),
+    unitPriceCents: PositiveCents,
+    quantity: z.literal(1),
+    totalCents: PositiveCents,
+    vatRate: VatRate,
+    alcohol: z.literal(false),
+  }),
+  { description: 'A charge for an amount a member typed in. No station, no stock.' },
+);
+
+export const OrderLine = component('OrderLine', z.discriminatedUnion('kind', [MenuEntryLine, CustomAmountLine]));
+
+export const OrderLineInput = component(
+  'OrderLineInput',
+  z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('menuEntry'),
+      menuEntryId: MenuEntryId,
+      variantId: VariantId.meta({ description: 'Required even when the product has a single variant.' }),
+      optionIds: z.array(OptionId).max(30).meta({ description: 'The options picked, in any order. `[]` for none.' }),
+      quantity: z.int().min(1).max(MAX_LINE_QUANTITY),
+      note: text(MAX_NOTE_LENGTH).exactOptional().meta({ description: 'Only for entries with `allowNotes`.' }),
+      giveAway: GiveAwayInput.exactOptional(),
+    }),
+    z.object({
+      kind: z.literal('customAmount'),
+      description: text(80),
+      amountCents: z
+        .int()
+        .min(1)
+        .max(MAX_CUSTOM_AMOUNT_CENTS)
+        .refine((value) => isCents(value)),
+      giveAway: GiveAwayInput.exactOptional(),
+    }),
+  ]),
+  {
+    strategy: 'input',
+    description: 'A line to order. Custom amounts and give-aways are for members only.',
+    examples: [
+      {
+        kind: 'menuEntry',
+        menuEntryId: exampleId('menuEntry'),
+        variantId: exampleId('variant'),
+        optionIds: [],
+        quantity: 2,
+      },
+    ],
+  },
+);
+
+// Tickets, progress -------------------------------------------------------------------------------------------------
+
+export const StationTicket = component(
+  'StationTicket',
+  z.object({
+    stationId: StationId,
+    status: z.enum(TICKET_STATUSES),
+    readyAt: Timestamp.exactOptional(),
+    lineIds: z.array(LineId).meta({ description: 'The active lines this station prepares.' }),
+  }),
+  { description: 'The order’s lines for one station. The order is ready when all its tickets are.' },
+);
+
+export const Taken = component('Taken', z.object({ memberId: MemberId, at: Timestamp }), {
+  description: '“I’m taking these”: a member is bringing this ready delivery (the customer’s “on its way”).',
+});
+
+export const Cancellation = component(
+  'Cancellation',
+  z.object({
+    kind: z.enum(CANCELLATION_KINDS).meta({ description: '`rejected`: cancelled by the bar, with a reason.' }),
+    by: z.enum(CANCELLED_BY),
+    reason: z.string().exactOptional().meta({ description: 'Shown to the customer.' }),
+    memberId: MemberId.exactOptional(),
+  }),
+);
+
+export const OrderHistoryEntry = component(
+  'OrderHistoryEntry',
+  z.object({
+    seq: Seq,
+    type: z.enum(EVENT_LOG_ENTRY_TYPES),
+    at: Timestamp,
+    memberId: MemberId.exactOptional(),
+    identification: z.enum(IDENTIFICATIONS).exactOptional(),
+    approverId: MemberId.exactOptional(),
+  }),
+);
+
+export const Order = component(
+  'Order',
+  z.object({
+    id: OrderId,
+    eventId: EventId,
+    number: z.int().min(1).exactOptional().meta({
+      description: 'The number to call out (1–99, then reused). Absent while awaiting payment, and on the spot.',
+    }),
+    status: OrderStatus,
+    channel: OrderChannel,
+    apiClientId: ApiClientId.exactOptional(),
+    customerId: CustomerId.exactOptional(),
+    customerName: z.string().exactOptional().meta({ description: 'The name to call out.' }),
+    placedBy: z.object({ memberId: MemberId, deviceId: DeviceId }).exactOptional(),
+    handover: Handover,
+    paymentChoice: PaymentChoice.exactOptional().meta({ description: 'Customer orders only.' }),
+    lines: z.array(OrderLine).min(1),
+    tickets: z.array(StationTicket),
+    taken: Taken.exactOptional(),
+    cancellation: Cancellation.exactOptional(),
+    paymentState: PaymentState,
+    refunded: z.boolean().meta({ description: 'Whether any money went back (or is going back).' }),
+    money: OrderMoney,
+    payments: z.array(Payment),
+    refunds: z.array(Refund),
+    history: z
+      .array(OrderHistoryEntry)
+      .exactOptional()
+      .meta({ description: 'Members only: what happened to it, in order.' }),
+    createdAt: Timestamp,
+    placedAt: Timestamp.exactOptional(),
+    readyAt: Timestamp.exactOptional(),
+    handedOverAt: Timestamp.exactOptional(),
+    closedAt: Timestamp.exactOptional(),
+    expiresAt: Timestamp.exactOptional().meta({ description: 'While awaiting payment: when it expires.' }),
+    autoClosed: z.boolean().meta({ description: 'Closed as handed over by the event’s closing.' }),
+    updatedAt: Timestamp,
+    seq: Seq.meta({ description: 'The event log entry of its last change.' }),
+    version: Version,
+  }),
+  {
+    description:
+      'One customer’s request for products at an event. Payment progress (`paymentState`) is separate from the ' +
+      'order’s progress (`status`).',
+  },
+);
+
+export const OrderCreateInput = component(
+  'OrderCreateInput',
+  z.object({
+    lines: z.array(OrderLineInput).min(1).max(MAX_LINES_PER_ORDER),
+    handover: HandoverInput,
+    paymentChoice: PaymentChoice.exactOptional().meta({
+      description: 'Required for customer orders; members leave it out.',
+    }),
+    customerName: text(40).exactOptional(),
+    expectedTotalCents: NonNegativeCents.exactOptional().meta({
+      description:
+        'The total the app showed (after give-aways). Required for customer orders: if the price changed, the order ' +
+        'is refused with `priceChanged` and the new total.',
+    }),
+  }),
+  {
+    strategy: 'input',
+    examples: [
+      {
+        lines: [
+          {
+            kind: 'menuEntry',
+            menuEntryId: exampleId('menuEntry'),
+            variantId: exampleId('variant'),
+            optionIds: [],
+            quantity: 2,
+          },
+        ],
+        handover: { kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q' } },
+        paymentChoice: 'payNow',
+        customerName: 'Laia',
+        expectedTotalCents: 600,
+      },
+    ],
+  },
+);
+
+export const IssuedCustomer = component('IssuedCustomer', z.object({ customerId: CustomerId, token: CustomerToken }), {
+  description: 'A new customer. Keep the token on the phone: it’s the only way back to these orders.',
+});
+
+export const OrderCreated = component(
+  'OrderCreated',
+  z.object({
+    order: Order,
+    customer: IssuedCustomer.exactOptional().meta({ description: 'When this order created the customer.' }),
+    payment: OnlinePayment.exactOptional().meta({ description: 'With `payNow`: confirm it with Stripe.js.' }),
+  }),
+);
+
+export const OrderReason = component('OrderReason', z.object({ reason: text(200).exactOptional() }), {
+  strategy: 'input',
+});
+
+export const RejectInput = component('RejectInput', z.object({ reason: text(200) }), {
+  strategy: 'input',
+  description: 'The reason is shown to the customer.',
+});
+
+export const RemoveLineInput = component(
+  'RemoveLineInput',
+  z.object({ reason: z.enum(LINE_REMOVAL_REASONS), note: text(200).exactOptional() }),
+  {
+    strategy: 'input',
+    description:
+      'With `idCheckFailed` (alcohol lines only) no approval is needed, and what was paid for the line goes back ' +
+      'automatically, by the method it was paid with.',
+  },
+);
+
+export const TakeInput = component('TakeInput', z.object({ orderIds: z.array(OrderId).min(1).max(50) }), {
+  strategy: 'input',
+  description: '“M’ho emporto”: ready deliveries this member is bringing.',
+});
+
+/** What webhooks and the public stream carry about an order: never the customer token, never personal data. */
+export const OrderSummary = component(
+  'OrderSummary',
+  z.object({
+    id: OrderId,
+    number: z.int().min(1).exactOptional(),
+    status: OrderStatus,
+    channel: OrderChannel,
+    customerId: CustomerId.exactOptional().meta({
+      description: 'Which customer placed it, so a receiver can notify the right phone.',
+    }),
+    apiClientId: ApiClientId.exactOptional(),
+    handover: Handover,
+    paymentState: PaymentState,
+    refunded: z.boolean(),
+    totalCents: NonNegativeCents.meta({ description: 'What it costs (`money.dueCents`).' }),
+    balanceCents: NonNegativeCents,
+    takenAt: Timestamp.exactOptional(),
+    reason: z.string().exactOptional().meta({ description: 'The cancellation or rejection reason, for the customer.' }),
+    updatedAt: Timestamp,
+    version: Version,
+  }),
+  {
+    examples: [
+      {
+        id: exampleId('order'),
+        number: 12,
+        status: 'ready',
+        channel: 'customer',
+        customerId: exampleId('customer'),
+        handover: { kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q', tableLabel: '🌵' } },
+        paymentState: 'paid',
+        refunded: false,
+        totalCents: 600,
+        balanceCents: 0,
+        updatedAt: EXAMPLE_TIME,
+        version: 3,
+      },
+    ],
+  },
+);

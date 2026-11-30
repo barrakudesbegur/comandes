@@ -1,0 +1,219 @@
+import { z } from 'zod';
+
+import {
+  DEFAULT_CUSTOMER_RATE_LIMITS,
+  DEFAULT_UNPAID_ORDER_LIMITS,
+  EVENT_STATUSES,
+  RATE_LIMIT_PERIODS,
+} from '@comandes/domain';
+
+import {
+  EventId,
+  EXAMPLE_TIME,
+  exampleId,
+  MemberId,
+  NonNegativeCents,
+  Seq,
+  text,
+  Timestamp,
+  Url,
+  VatRate,
+} from '../primitives.ts';
+import { component } from '../registry.ts';
+
+export const EventStatus = component('EventStatus', z.enum(EVENT_STATUSES), {
+  description:
+    '`draft` while it’s prepared, `open` while orders happen, `closed` after. Only an open event takes orders.',
+});
+
+export const Slug = z
+  .string()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)
+  .min(2)
+  .max(48)
+  .meta({ description: 'Used in links, e.g. `quina-2026`.', examples: ['quina-2026'] });
+
+export const CustomerOrdering = component(
+  'CustomerOrdering',
+  z.object({
+    paused: z
+      .boolean()
+      .meta({ description: 'While paused, new customer orders get `orderingPaused`. Member orders still work.' }),
+    message: z
+      .string()
+      .exactOptional()
+      .meta({ description: 'What to show while paused, e.g. «La barra està plena, torna-ho a provar en uns minuts».' }),
+  }),
+);
+
+export const UnpaidOrderLimits = component(
+  'UnpaidOrderLimits',
+  z.object({
+    maxOpenOrders: z.int().min(0).meta({ description: 'Open orders paid at handover a customer may have at once.' }),
+    maxTotalCents: NonNegativeCents.meta({ description: 'What those orders may add up to.' }),
+  }),
+  {
+    description:
+      'The limits on paying at handover («Pagar quan m’ho portin»). Orders paid now don’t count. Offer paying at ' +
+      'handover only within them.',
+    examples: [DEFAULT_UNPAID_ORDER_LIMITS],
+  },
+);
+
+export const Seller = component(
+  'Seller',
+  z.object({
+    name: z.string(),
+    taxId: z.string().meta({ description: 'The NIF.' }),
+    address: z.string(),
+    email: z.email(),
+    phone: z.string().exactOptional(),
+    privacyUrl: Url,
+    legalUrl: Url.exactOptional(),
+  }),
+  { description: 'Who sells: shown before paying, as consumer law asks.' },
+);
+
+export const EventNotices = component(
+  'EventNotices',
+  z.object({
+    ageRestriction: z
+      .string()
+      .meta({ description: 'The 18+ notice, shown on entries with alcohol and on the event home.' }),
+    noWithdrawal: z.string().meta({ description: 'Shown at checkout: there is no right of withdrawal.' }),
+    notAnInvoice: z.string().meta({ description: 'Shown on order confirmations (ADR 0008).' }),
+  }),
+  { description: 'Texts the customer apps must show, in Catalan.' },
+);
+
+export const StripePublic = component(
+  'StripePublic',
+  z.object({
+    publishableKey: z
+      .string()
+      .regex(/^pk_(?:live|test)_\w+$/u)
+      .meta({
+        description: 'Load Stripe.js with this key. A test-mode environment hands out the test key.',
+        examples: ['pk_test_51Example'],
+      }),
+    livemode: z.boolean(),
+  }),
+);
+
+const publicEventShape = {
+  id: EventId,
+  slug: Slug,
+  name: text(80),
+  status: EventStatus,
+  startsAt: Timestamp.exactOptional(),
+  endsAt: Timestamp.exactOptional(),
+  timeZone: z.literal('Europe/Madrid'),
+  currency: z.literal('eur'),
+  defaultVatRate: VatRate,
+  customerOrdering: CustomerOrdering,
+  unpaidOrderLimits: UnpaidOrderLimits,
+  seller: Seller,
+  notices: EventNotices,
+  stripe: StripePublic,
+  seq: Seq.exactOptional().meta({ description: 'The event log position when this was read.' }),
+};
+
+export const PublicEvent = component('PublicEvent', z.object(publicEventShape), {
+  description: 'An event’s public info, for customer apps.',
+  examples: [
+    {
+      id: exampleId('event'),
+      slug: 'quina-2026',
+      name: 'Quina Musical 2026',
+      status: 'open',
+      startsAt: EXAMPLE_TIME,
+      timeZone: 'Europe/Madrid',
+      currency: 'eur',
+      defaultVatRate: 10,
+      customerOrdering: { paused: false },
+      unpaidOrderLimits: DEFAULT_UNPAID_ORDER_LIMITS,
+      seller: {
+        name: 'Barrakudes',
+        taxId: 'G00000000',
+        address: 'Begur',
+        email: 'hola@example.org',
+        privacyUrl: 'https://comandes.barrakudesbegur.org/privacitat',
+      },
+      notices: {
+        ageRestriction: 'No venem alcohol a menors de 18 anys.',
+        noWithdrawal: 'No hi ha dret de desistiment.',
+        notAnInvoice: 'Això no és una factura.',
+      },
+      stripe: { publishableKey: 'pk_test_51Example', livemode: false },
+    },
+  ],
+});
+
+export const RateLimit = component(
+  'RateLimit',
+  z.object({ limit: z.int().min(1), periodSeconds: z.union(RATE_LIMIT_PERIODS.map((p) => z.literal(p))) }),
+  { description: 'At most `limit` requests per `periodSeconds` (10 or 60, as Cloudflare counts).' },
+);
+
+export const CustomerRateLimits = component(
+  'CustomerRateLimits',
+  z.object({ ordersPerCustomer: RateLimit, ordersPerIp: RateLimit, customersPerIp: RateLimit }),
+  {
+    description:
+      'Rate limits on customers. Mainly per customer token; the per-IP ceiling stays high because hundreds of phones ' +
+      'share a few carrier IPs.',
+    examples: [DEFAULT_CUSTOMER_RATE_LIMITS],
+  },
+);
+
+export const Event = component(
+  'Event',
+  z.object({
+    ...publicEventShape,
+    venueAddress: z.string().exactOptional().meta({ description: 'Needed for the event’s Stripe Terminal Location.' }),
+    customerRateLimits: CustomerRateLimits,
+    managerIds: z.array(MemberId),
+    sheetUrl: Url.exactOptional().meta({ description: 'The event’s Google Sheet.' }),
+    copiedFromEventId: EventId.exactOptional(),
+    openedAt: Timestamp.exactOptional(),
+    closedAt: Timestamp.exactOptional(),
+    createdAt: Timestamp,
+    updatedAt: Timestamp,
+  }),
+  { description: 'An event, as members see it.' },
+);
+
+export const EventInput = component(
+  'EventInput',
+  z.object({
+    slug: Slug,
+    name: text(80),
+    startsAt: Timestamp.exactOptional(),
+    endsAt: Timestamp.exactOptional(),
+    venueAddress: text(200).exactOptional(),
+    defaultVatRate: VatRate.exactOptional(),
+    unpaidOrderLimits: UnpaidOrderLimits.exactOptional(),
+    customerRateLimits: CustomerRateLimits.exactOptional(),
+    seller: Seller.exactOptional(),
+    notices: EventNotices.exactOptional(),
+  }),
+  { strategy: 'input' },
+);
+
+/** Edits: send only what changes. `null` clears an optional field. */
+export const EventPatch = component(
+  'EventPatch',
+  z.object({
+    slug: Slug.exactOptional(),
+    name: text(80).exactOptional(),
+    startsAt: Timestamp.nullable().exactOptional(),
+    endsAt: Timestamp.nullable().exactOptional(),
+    venueAddress: text(200).nullable().exactOptional(),
+    defaultVatRate: VatRate.exactOptional(),
+    unpaidOrderLimits: UnpaidOrderLimits.exactOptional(),
+    customerRateLimits: CustomerRateLimits.exactOptional(),
+    seller: Seller.exactOptional(),
+    notices: EventNotices.exactOptional(),
+  }),
+  { strategy: 'input', description: 'Send only the fields that change; `null` clears an optional one.' },
+);

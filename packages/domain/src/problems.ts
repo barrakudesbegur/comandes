@@ -1,0 +1,124 @@
+import type { EventStatus, OrderStatus } from './enums.ts';
+import type { LineId, MenuEntryId, OptionGroupId, OptionId, OrderId, PaymentId, TableId } from './ids.ts';
+import type { Cents } from './money.ts';
+
+/**
+ * The stable problem codes. The API sends each as a problem+json `code`, with a `type` URI built from it
+ * (`packages/contract` › problems). New codes may be added within /v1; existing ones never change meaning.
+ */
+export const PROBLEM_CODES = [
+  // Requests
+  'validation',
+  'unauthorized',
+  'forbidden',
+  'approvalRequired',
+  'notFound',
+  'versionConflict',
+  'preconditionRequired',
+  'idempotencyKeyMissing',
+  'idempotencyKeyReused',
+  'idempotencyKeyInUse',
+  'rateLimited',
+  // Events and customers
+  'eventNotOpen',
+  'orderingPaused',
+  'customerBlocked',
+  'unpaidLimitReached',
+  // Menu and pricing
+  'soldOut',
+  'optionSoldOut',
+  'unavailable',
+  'priceChanged',
+  'invalidSelection',
+  // Orders
+  'invalidTransition',
+  'unknownTable',
+  // Payments
+  'amountTooHigh',
+  'amountTooLow',
+  'refundTooHigh',
+  'paymentFailed',
+  'paymentProviderUnavailable',
+  // PINs and approvals
+  'pinIncorrect',
+  'pinLocked',
+  'pinNotSet',
+  // Anything else
+  'conflict',
+  'internal',
+] as const;
+export type ProblemCode = (typeof PROBLEM_CODES)[number];
+
+/** Why a picked variant, option or note doesn't fit the menu entry. */
+export const SELECTION_ISSUES = [
+  'unknownVariant',
+  'unknownOption',
+  'duplicateOption',
+  'tooFewOptions',
+  'tooManyOptions',
+  'notesNotAllowed',
+  'noteTooLong',
+  'badQuantity',
+  'negativePrice',
+  'customAmountNotAllowed',
+  'descriptionRequired',
+  'giveAwayNotAllowed',
+  'giveAwayNoteRequired',
+] as const;
+export type SelectionIssue = (typeof SELECTION_ISSUES)[number];
+
+/** One thing wrong with a request, as in problem+json `issues[]`. `path` points into the request body. */
+export interface ValidationIssue {
+  readonly path: readonly (string | number)[];
+  readonly message: string;
+}
+
+/** The problems the domain's rules return. Each carries the extra fields its problem+json body has. */
+export type DomainProblem =
+  | { readonly code: 'validation'; readonly issues: readonly ValidationIssue[] }
+  | {
+      readonly code: 'soldOut';
+      readonly menuEntryId: MenuEntryId;
+      readonly remaining: number;
+      readonly requested: number;
+    }
+  | { readonly code: 'optionSoldOut'; readonly menuEntryId: MenuEntryId; readonly optionId: OptionId }
+  | { readonly code: 'unavailable'; readonly menuEntryId: MenuEntryId; readonly reason?: string }
+  | { readonly code: 'priceChanged'; readonly totalCents: Cents; readonly expectedTotalCents: Cents }
+  | {
+      readonly code: 'invalidSelection';
+      readonly issue: SelectionIssue;
+      readonly lineIndex?: number;
+      readonly menuEntryId?: MenuEntryId;
+      readonly optionGroupId?: OptionGroupId;
+      readonly min?: number;
+      readonly max?: number;
+    }
+  | { readonly code: 'eventNotOpen'; readonly eventStatus: EventStatus }
+  | { readonly code: 'orderingPaused' }
+  | { readonly code: 'customerBlocked' }
+  | {
+      readonly code: 'unpaidLimitReached';
+      readonly maxOpenOrders: number;
+      readonly maxTotalCents: Cents;
+      readonly openOrders: number;
+      readonly openTotalCents: Cents;
+    }
+  | {
+      readonly code: 'invalidTransition';
+      readonly orderId?: OrderId;
+      readonly status: OrderStatus;
+      readonly command: string;
+      readonly lineId?: LineId;
+    }
+  | { readonly code: 'unknownTable'; readonly tableId: TableId }
+  | { readonly code: 'forbidden'; readonly action: string }
+  | { readonly code: 'approvalRequired'; readonly action: string }
+  | { readonly code: 'amountTooHigh'; readonly balanceCents: Cents }
+  | { readonly code: 'amountTooLow'; readonly minimumCents: Cents }
+  | { readonly code: 'refundTooHigh'; readonly refundableCents: Cents; readonly paymentId?: PaymentId }
+  | { readonly code: 'pinIncorrect'; readonly attemptsLeft: number }
+  | { readonly code: 'pinLocked' }
+  | { readonly code: 'versionConflict'; readonly currentVersion: number };
+
+export type DomainProblemCode = DomainProblem['code'];

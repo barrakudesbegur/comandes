@@ -1,0 +1,92 @@
+import { z } from 'zod';
+
+import { MAX_TABLE_LABEL_LENGTH, TABLE_SHAPES } from '@comandes/domain';
+
+import { AreaId, LandmarkId, MemberId, TableId, text, Version } from '../primitives.ts';
+import { component } from '../registry.ts';
+
+const coordinate = z.number().min(-100_000).max(100_000);
+const size = z.number().gt(0).max(100_000);
+
+export const TableLabel = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_TABLE_LABEL_LENGTH)
+  .meta({ description: 'Short and unique within the event: a number, a word or an emoji.', examples: ['12', '🌵'] });
+
+export const TableSummary = component(
+  'TableSummary',
+  z.object({ id: TableId, label: TableLabel, areaId: AreaId.exactOptional() }),
+  { description: 'A table, for pickers and for showing the label of a saved table id.' },
+);
+
+export const AreaSummary = component('AreaSummary', z.object({ id: AreaId, label: text(40) }));
+
+export const Tables = component(
+  'Tables',
+  z.object({ tables: z.array(TableSummary), areas: z.array(AreaSummary), version: Version }),
+  { description: 'The event’s tables and areas, sorted by label.' },
+);
+
+export const VenueTable = component(
+  'VenueTable',
+  z.object({
+    id: TableId,
+    label: TableLabel,
+    shape: z.enum(TABLE_SHAPES),
+    x: coordinate,
+    y: coordinate,
+    width: size,
+    height: size,
+    rotation: z.number().min(0).lt(360).meta({ description: 'Degrees, clockwise.' }),
+    areaId: AreaId.exactOptional(),
+  }),
+  { description: 'A table on the map. Positions and sizes are in map units (about 10 cm).' },
+);
+
+export const Landmark = component(
+  'Landmark',
+  z.object({ id: LandmarkId, label: text(40), x: coordinate, y: coordinate, icon: text(40).exactOptional() }),
+  {
+    description:
+      'A named point that helps people find their way: the bar, the stage, the entrance. Never a destination.',
+  },
+);
+
+export const Area = component(
+  'Area',
+  z.object({ id: AreaId, label: text(40), x: coordinate, y: coordinate, width: size, height: size }),
+  { description: 'A named part of the map, such as «Carpa».' },
+);
+
+const venueMapContent = {
+  width: size,
+  height: size,
+  tables: z.array(VenueTable).max(500),
+  landmarks: z.array(Landmark).max(100),
+  areas: z.array(Area).max(50),
+};
+
+export const VenueMap = component('VenueMap', z.object({ ...venueMapContent, version: Version }), {
+  description: 'The whole venue map, saved whole with `If-Match`.',
+});
+
+export const VenueMapInput = component('VenueMapInput', z.object(venueMapContent), {
+  strategy: 'input',
+  description:
+    'The whole map. Table ids are kept forever: give new tables a fresh 5-character id, and never reuse one. Labels ' +
+    'must stay unique.',
+});
+
+export const Assignments = component(
+  'Assignments',
+  z.object({ assignments: z.array(z.object({ memberId: MemberId, tableIds: z.array(TableId) })) }),
+  { description: 'Each member’s assigned tables: the tables they deliver to.' },
+);
+
+export const AssignmentInput = component(
+  'AssignmentInput',
+  z.object({ memberId: MemberId, tableIds: z.array(TableId).max(500) }),
+  { strategy: 'input', description: 'Replaces that member’s assigned tables. An empty list clears them.' },
+);

@@ -1,0 +1,223 @@
+import { z } from 'zod';
+
+import {
+  PAYMENT_METHODS,
+  PAYMENT_STATES,
+  PAYMENT_STATUSES,
+  REFUND_REASONS,
+  REFUND_ROUTES,
+  REFUND_STATUSES,
+  TAP_TO_PAY_SOURCES,
+} from '@comandes/domain';
+
+import {
+  CashBoxId,
+  Currency,
+  DeviceId,
+  LineId,
+  MemberId,
+  NonNegativeCents,
+  OrderId,
+  PaymentId,
+  PositiveCents,
+  RefundId,
+  text,
+  Timestamp,
+  VatRate,
+} from '../primitives.ts';
+import { component } from '../registry.ts';
+
+export const PaymentMethod = component('PaymentMethod', z.enum(PAYMENT_METHODS), {
+  description:
+    '`customerPhone`: the customer pays on their own phone (Stripe.js). `tapToPay`: on a member’s phone. ' +
+    '`externalTerminal`: a card terminal comandes doesn’t control, recorded by hand. `cash`.',
+});
+
+export const PaymentStatus = component('PaymentStatus', z.enum(PAYMENT_STATUSES));
+export const RefundStatus = component('RefundStatus', z.enum(REFUND_STATUSES));
+
+export const PaymentState = component('PaymentState', z.enum(PAYMENT_STATES), {
+  description:
+    'What the order owes: `nothingDue` when it owes 0, otherwise `unpaid`, `partlyPaid` or `paid`. Whether money ' +
+    'went back is `refunded`, separately.',
+});
+
+const takenBy = z
+  .object({ memberId: MemberId, deviceId: DeviceId })
+  .meta({ description: 'The member and device that took it.' });
+
+const paymentBase = {
+  id: PaymentId,
+  orderId: OrderId,
+  amountCents: PositiveCents,
+  status: PaymentStatus,
+  createdAt: Timestamp,
+  succeededAt: Timestamp.exactOptional(),
+  failureReason: z.string().exactOptional(),
+};
+
+export const Payment = component(
+  'Payment',
+  z.discriminatedUnion('method', [
+    z.object({
+      ...paymentBase,
+      method: z.literal('customerPhone'),
+      stripePaymentIntentId: z.string().exactOptional(),
+    }),
+    z.object({
+      ...paymentBase,
+      method: z.literal('tapToPay'),
+      source: z.enum(TAP_TO_PAY_SOURCES).meta({
+        description: 'Taken in the member app, or in Stripe’s own Terminal app (matched by the note).',
+      }),
+      stripePaymentIntentId: z.string(),
+      takenBy: takenBy.exactOptional(),
+    }),
+    z.object({ ...paymentBase, method: z.literal('externalTerminal'), takenBy }),
+    z.object({
+      ...paymentBase,
+      method: z.literal('cash'),
+      tenderedCents: PositiveCents.meta({ description: 'What the customer handed over.' }),
+      changeCents: NonNegativeCents,
+      cashBoxId: CashBoxId,
+      takenBy,
+    }),
+  ]),
+  { description: 'Money received for an order by one method. An order can have several.' },
+);
+
+export const RefundReason = component('RefundReason', z.enum(REFUND_REASONS));
+
+export const Refund = component(
+  'Refund',
+  z.object({
+    id: RefundId,
+    orderId: OrderId,
+    paymentId: PaymentId,
+    method: PaymentMethod,
+    route: z.enum(REFUND_ROUTES).meta({
+      description:
+        '`stripe`: refunded through Stripe. `cashBox`: cash out of `cashBoxId`. `externalTerminal`: refunded by hand on ' +
+        'the terminal, and recorded here.',
+    }),
+    amountCents: PositiveCents,
+    status: RefundStatus,
+    lineIds: z.array(LineId).meta({ description: 'The lines it covers. Empty for a refund of an amount.' }),
+    reason: RefundReason,
+    note: z.string().exactOptional(),
+    memberId: MemberId.exactOptional().meta({ description: 'Who did it. Absent for automatic refunds (`overpaid`).' }),
+    approverId: MemberId.exactOptional().meta({ description: 'The manager whose PIN approved it.' }),
+    stripeRefundId: z.string().exactOptional(),
+    cashBoxId: CashBoxId.exactOptional(),
+    createdAt: Timestamp,
+    succeededAt: Timestamp.exactOptional(),
+  }),
+  { description: 'Money returned for some or all of an order, by the method it was paid with.' },
+);
+
+export const VatBreakdownRow = component(
+  'VatBreakdownRow',
+  z.object({ vatRate: VatRate, grossCents: NonNegativeCents, baseCents: NonNegativeCents, vatCents: NonNegativeCents }),
+);
+
+export const OrderMoney = component(
+  'OrderMoney',
+  z.object({
+    itemsCents: NonNegativeCents.meta({ description: 'Every line still on the order, give-aways included.' }),
+    giveAwayCents: NonNegativeCents,
+    dueCents: NonNegativeCents.meta({
+      description: 'What the order costs: less give-aways, removed lines and refunds. 0 once cancelled or expired.',
+    }),
+    paidCents: NonNegativeCents.meta({ description: 'Succeeded payments minus succeeded refunds.' }),
+    balanceCents: NonNegativeCents.meta({ description: 'What is still to pay.' }),
+    refundedCents: NonNegativeCents,
+    pendingCents: NonNegativeCents.meta({ description: 'Payments in progress.' }),
+    vat: z.array(VatBreakdownRow).meta({ description: 'The VAT in what is due, per rate.' }),
+  }),
+);
+
+/** For Stripe.js: confirm this with the Express Checkout Element or the Payment Element. */
+export const OnlinePayment = component(
+  'OnlinePayment',
+  z.object({
+    paymentId: PaymentId,
+    clientSecret: z.string().meta({ description: 'The PaymentIntent’s client secret, for `stripe.confirmPayment`.' }),
+    amountCents: PositiveCents,
+    currency: Currency,
+  }),
+  {
+    description:
+      'A PaymentIntent for what the order still owes, in the fixed shape of Stripe’s deferred-intent flow: this ' +
+      'amount in EUR, automatic payment methods, automatic capture, and no `setup_future_usage`. So a client can mount ' +
+      'the Express Checkout Element in `payment` mode with the amount it shows, place the order in the element’s ' +
+      '`confirm` event, and call `confirmPayment` with this `clientSecret`.',
+  },
+);
+
+export const CashPaymentInput = z.object({
+  method: z.literal('cash'),
+  amountCents: PositiveCents,
+  tenderedCents: PositiveCents.exactOptional().meta({
+    description: 'What the customer handed over. Defaults to the amount. The change comes back in the response.',
+  }),
+});
+
+export const PaymentInput = component(
+  'PaymentInput',
+  z.discriminatedUnion('method', [
+    CashPaymentInput,
+    z.object({ method: z.literal('externalTerminal'), amountCents: PositiveCents }),
+    z.object({ method: z.literal('tapToPay'), amountCents: PositiveCents }),
+  ]),
+  {
+    strategy: 'input',
+    description:
+      'A payment a member takes. `cash` and `externalTerminal` succeed at once. `tapToPay` creates a `card_present` ' +
+      'PaymentIntent whose client secret the Stripe Terminal SDK confirms on the device. The customer’s own phone ' +
+      'pays through `POST …/online-payment` instead.',
+  },
+);
+
+export const ChangePiece = component(
+  'ChangePiece',
+  z.object({ valueCents: PositiveCents, kind: z.enum(['note', 'coin']), count: z.int().min(1) }),
+);
+
+export const PaymentResult = component(
+  'PaymentResult',
+  z.object({
+    payment: Payment,
+    change: z
+      .object({ changeCents: NonNegativeCents, pieces: z.array(ChangePiece) })
+      .exactOptional()
+      .meta({ description: 'Cash only: the change, and which notes and coins to hand back.' }),
+    terminal: z
+      .object({ clientSecret: z.string() })
+      .exactOptional()
+      .meta({ description: 'Tap to Pay only: confirm this with the Stripe Terminal SDK.' }),
+  }),
+);
+
+export const RefundInput = component(
+  'RefundInput',
+  z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('lines'),
+      lineIds: z.array(LineId).min(1).max(50),
+      reason: RefundReason,
+      note: text(200).exactOptional(),
+    }),
+    z.object({
+      kind: z.literal('amount'),
+      amountCents: PositiveCents,
+      reason: RefundReason,
+      note: text(200).exactOptional(),
+    }),
+  ]),
+  {
+    strategy: 'input',
+    description:
+      'Refund some lines (they stop counting), or an amount off the order. Either way it goes back by the methods it ' +
+      'was paid with, newest payment first.',
+  },
+);
