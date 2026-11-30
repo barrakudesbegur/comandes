@@ -2,7 +2,7 @@
 
 The screens each app needs, and what's on them. This is the input for the mockups, so it says what each screen does, not how it looks. The UI is in Catalan, informal and natural. Words in quotes are on-screen text, and they're examples only.
 
-**Illustrations** are in the Barrakudes ninos doodle style: round blobby shapes, a flat colour per product, two oval eyes, and no brand logos. Each is a sticker, an ink drawing with a white die-cut rim, so the same file works on light and dark themes with no plate behind it. The rules for drawing more are in `design/illustrations/README.md`.
+**Illustrations** are in the Barrakudes ninos doodle style: round blobby shapes, a flat colour per product, two oval eyes, and the brand people know redrawn in that style (design/illustrations/README.md › Brands). Each is a sticker, an ink drawing with a white die-cut rim, so the same file works on light and dark themes with no plate behind it. The rules for drawing more are in `design/illustrations/README.md`.
 - **Where they appear:**
   - large in the customer menu and product sheet;
   - in the member menu grid and product sheet;

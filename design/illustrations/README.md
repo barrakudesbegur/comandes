@@ -68,10 +68,16 @@ Flat colours from this palette only:
 - Every glass has a front rim line.
 
 ### Never
-- Text, letters or numbers.
-- Brand logos or trade dress beyond a plain colour.
+- Text, letters or numbers, except inside a brand's mark (below).
 - Gradients, filters, `<style>`, classes, animation, `<image>`, `foreignObject`.
 - A plate or background behind the drawing. The white rim is the only backing.
+
+### Brands
+Products are drawn as the brand people know: Coca-Cola red with its wave, Fanta's orange, Estrella's green and gold, Red Bull's blue and silver, Jäger's green bottle, and so on. Recognising the brand at a glance helps people pick fast.
+- Redraw the brand's mark in our style rather than pasting it: simplified shapes, the same ink outline and line weights, flat colours, a few strokes for a wordmark.
+- Keep only what reads at 48px. The colours, the label's shape and one simplified mark are usually enough; drop small text.
+- The ninos eyes stay on the object. The brand is the costume, not the character.
+- Brand colours outside the palette above are fine for the brand's own parts.
 
 ### Elements
 Only `<path>`, `<ellipse>`, `<circle>`, `<rect>`, `<polygon>` and `<g>`, with presentation attributes.
