@@ -99,6 +99,10 @@ export const StripePublic = component(
         examples: ['pk_test_51Example'],
       }),
     livemode: z.boolean(),
+    captureMethod: z.literal('automatic_async').meta({
+      description:
+        "The capture method of every online PaymentIntent. Pass it to Elements' `captureMethod` in the deferred-intent flow, or `confirmPayment` refuses the intent.",
+    }),
   }),
 );
 
@@ -162,7 +166,7 @@ export const PublicEvent = component('PublicEvent', z.object(publicEventShape), 
         noWithdrawal: 'No hi ha dret de desistiment.',
         notAnInvoice: 'Això no és una factura.',
       },
-      stripe: { publishableKey: 'pk_test_51Example', livemode: false },
+      stripe: { publishableKey: 'pk_test_51Example', livemode: false, captureMethod: 'automatic_async' },
     },
   ],
 });

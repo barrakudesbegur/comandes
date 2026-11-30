@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+
+import { applyBoardEvent, EMPTY_BOARD, gridColumns, otherNumbers } from '../src/lib/ready-board.ts';
+
+const at = '2026-12-27T21:00:00.000Z';
+const event = { status: 'open' as const, customerOrdering: { paused: false } };
+
+describe('the ready board', () => {
+  const start = applyBoardEvent(EMPTY_BOARD, {
+    type: 'snapshot',
+    seq: 5,
+    at,
+    event,
+    readyBoard: { ready: [12, 15], preparing: [21] },
+  });
+
+  it('opens from a snapshot, the last ready number highlighted, without a chime', () => {
+    expect(start).toEqual({ seq: 5, ready: [12, 15], preparing: [21], newest: 15, chimes: 0 });
+    expect(otherNumbers(start)).toEqual([12]);
+  });
+
+  it('highlights a number that just got ready, and chimes once', () => {
+    const next = applyBoardEvent(start, {
+      type: 'ready_board.updated',
+      seq: 6,
+      at,
+      readyBoard: { ready: [12, 15, 21], preparing: [] },
+      change: { kind: 'ready', number: 21 },
+    });
+    expect(next.newest).toBe(21);
+    expect(next.chimes).toBe(1);
+    expect(otherNumbers(next)).toEqual([12, 15]);
+  });
+
+  it('lets a collected number leave, and keeps the highlight on the newest left', () => {
+    const next = applyBoardEvent(start, {
+      type: 'ready_board.updated',
+      seq: 6,
+      at,
+      readyBoard: { ready: [12], preparing: [21] },
+      change: { kind: 'gone', number: 15 },
+    });
+    expect(next.newest).toBe(12);
+    expect(next.chimes).toBe(0);
+  });
+
+  it('ignores an update older than what it has', () => {
+    const stale = applyBoardEvent(start, {
+      type: 'ready_board.updated',
+      seq: 4,
+      at,
+      readyBoard: { ready: [], preparing: [] },
+      change: { kind: 'gone', number: 12 },
+    });
+    expect(stale).toBe(start);
+  });
+
+  it('grows the grid in columns as numbers pile up', () => {
+    expect([0, 1, 3, 4, 7, 9, 12, 20].map(gridColumns)).toEqual([1, 1, 2, 2, 3, 3, 4, 5]);
+  });
+});

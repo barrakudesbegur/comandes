@@ -1,0 +1,33 @@
+import { setupWorker } from 'msw/browser';
+
+import { handlers } from './handlers.ts';
+import { MockServer } from './server.ts';
+
+/** Starts the mock API in the page (`vite --mode mock`). `window.__mock` drives it from the console and e2e tests. */
+export async function startMock(): Promise<void> {
+  const server = new MockServer();
+  const worker = setupWorker(...handlers(server));
+  await worker.start({ onUnhandledFrame: 'bypass', quiet: true });
+  Object.assign(window, {
+    __mock: {
+      server,
+      advance: (orderId: string) => server.advance(orderId),
+      advanceAll: () => {
+        for (const order of server.state.orders) server.advance(order.id);
+      },
+      setPaused: (paused: boolean) => {
+        server.setPaused(paused);
+      },
+      crowdReady: () => {
+        server.crowdReady();
+      },
+      crowdCollect: () => {
+        server.crowdCollect();
+      },
+      seedPayLink: () => server.seedPayLink(),
+      reset: () => {
+        server.reset();
+      },
+    },
+  });
+}

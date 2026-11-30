@@ -1,0 +1,680 @@
+<script lang="ts">
+  import { flip } from 'svelte/animate';
+  import { prefersReducedMotion } from 'svelte/motion';
+  import { fade, slide } from 'svelte/transition';
+
+  import { canPayAtHandover, cents, sumCents } from '@comandes/domain';
+
+  import Icon from '../components/Icon.svelte';
+  import PausedBanner from '../components/PausedBanner.svelte';
+  import Payer from '../components/payment/Payer.svelte';
+  import SaleTerms from '../components/SaleTerms.svelte';
+  import Sticker from '../components/Sticker.svelte';
+  import TableSheet from '../components/TableSheet.svelte';
+  import { ApiProblem, newIdempotencyKey, type OrderCreateInput } from '../lib/api/index.ts';
+  import { cart } from '../lib/cart.svelte.ts';
+  import { orderLines, priceCart } from '../lib/cart.ts';
+  import { customer } from '../lib/customer.svelte.ts';
+  import { errorMessage } from '../lib/errors.ts';
+  import { session } from '../lib/event.svelte.ts';
+  import { haptics } from '../lib/feedback.ts';
+  import { eur } from '../lib/format.ts';
+  import { illustrationUrl } from '../lib/illustration.ts';
+  import { openUnpaidBalances, pickDetail } from '../lib/orders.ts';
+  import { router } from '../lib/router.svelte.ts';
+  import { paths } from '../lib/routes.ts';
+  import { readItem, writeItem } from '../lib/storage.ts';
+  import { toast } from '../lib/toasts.svelte.ts';
+
+  const event = $derived(session.event);
+  const slug = $derived(session.slug ?? '');
+  const reduced = $derived(prefersReducedMotion.current);
+  const priced = $derived(priceCart(cart.lines, (id) => session.entry(id), event?.defaultVatRate));
+  const vatCents = $derived(sumCents(priced.vat.map((row) => row.vatCents)));
+  const tableLabel = $derived(session.tableLabel(session.tableId));
+
+  let handover = $state<'pickup' | 'delivery'>(session.tableId === undefined ? 'pickup' : 'delivery');
+  let destination = $state<'table' | 'place'>(session.tableId === undefined ? 'place' : 'table');
+  let place = $state('');
+  let name = $state(readItem('name') ?? '');
+  let choice = $state<'payNow' | 'atHandover'>(session.event?.stripe === undefined ? 'atHandover' : 'payNow');
+  let busy = $state(false);
+  let tablesOpen = $state(false);
+  let payer: { pay: () => Promise<void> } | undefined = $state();
+
+  // A table chosen in the sheet makes it the destination.
+  $effect(() => {
+    if (session.tableId !== undefined) destination = 'table';
+  });
+
+  const balances = $derived(openUnpaidBalances(customer.list));
+  const laterAllowed = $derived(
+    event !== undefined &&
+      canPayAtHandover(
+        event.unpaidOrderLimits,
+        balances.map((b) => cents(b)),
+        cents(priced.totalCents),
+      ),
+  );
+  const laterReason = $derived.by(() => {
+    if (laterAllowed || event === undefined) return 'En efectiu o amb targeta, quan te la donem';
+    const { maxOpenOrders, maxTotalCents } = event.unpaidOrderLimits;
+    if (maxOpenOrders === 0) return 'Avui cal pagar en demanar';
+    if (balances.length >= maxOpenOrders) return 'Ja tens una comanda sense pagar';
+    return `Passa de ${eur(maxTotalCents)}: cal pagar-la ara`;
+  });
+  /** Card payments are off when the event has no Stripe key: then only paying at handover is offered. */
+  const cardsOn = $derived(event?.stripe !== undefined);
+  const payment = $derived.by((): 'payNow' | 'atHandover' | undefined => {
+    if (choice === 'atHandover' && laterAllowed) return 'atHandover';
+    if (cardsOn) return 'payNow';
+    return laterAllowed ? 'atHandover' : undefined;
+  });
+
+  const placeText = $derived(place.trim());
+  const destinationReady = $derived(
+    handover === 'pickup' || (destination === 'table' ? session.tableId !== undefined : placeText !== ''),
+  );
+  const canOrder = $derived(
+    session.orderingOpen &&
+      event?.seller !== undefined &&
+      payment !== undefined &&
+      priced.count > 0 &&
+      !priced.hasProblems &&
+      destinationReady,
+  );
+
+  function body(paymentChoice: 'payNow' | 'atHandover'): OrderCreateInput {
+    const trimmedName = name.trim();
+    const tableId = session.tableId;
+    return {
+      lines: orderLines(cart.lines),
+      handover:
+        handover === 'pickup'
+          ? { kind: 'pickup' }
+          : destination === 'table' && tableId !== undefined
+            ? { kind: 'delivery', destination: { kind: 'table', tableId } }
+            : { kind: 'delivery', destination: { kind: 'place', place: placeText } },
+      paymentChoice,
+      ...(trimmedName === '' ? {} : { customerName: trimmedName.slice(0, 40) }),
+      expectedTotalCents: priced.totalCents,
+    };
+  }
+
+  /**
+   * The order being paid now. One idempotency key per version of the order, so retrying never places it twice; a
+   * declined card retries on the same order and PaymentIntent. If the cart changes after a failed payment, the old
+   * order (which holds stock) is cancelled and a new one placed.
+   */
+  let pending: { signature: string; key: string; orderId?: string; clientSecret?: string } | undefined;
+
+  function remember(): void {
+    writeItem('name', name.trim() === '' ? undefined : name.trim());
+  }
+
+  function placeFailed(error: unknown): void {
+    haptics.error();
+    toast(
+      errorMessage(error, (id) => session.entry(id)?.name),
+      'error',
+    );
+    if (error instanceof ApiProblem) {
+      if (error.code === 'unpaidLimitReached') choice = 'payNow';
+      // The menu moved under us: fetch it again so the cart shows the new state.
+      if (['priceChanged', 'soldOut', 'optionSoldOut', 'unavailable'].includes(error.code)) session.retry();
+    }
+  }
+
+  async function createIntent(): Promise<string | undefined> {
+    if (!canOrder) return undefined;
+    remember();
+    const input = body('payNow');
+    const signature = JSON.stringify(input);
+    if (pending?.signature === signature && pending.clientSecret !== undefined) return pending.clientSecret;
+    const stale = pending?.orderId === undefined ? undefined : customer.order(pending.orderId);
+    if (stale?.status === 'awaitingPayment') void customer.cancel(stale).catch(() => undefined);
+    const key = pending?.signature === signature ? pending.key : newIdempotencyKey();
+    pending = { signature, key };
+    try {
+      const created = await customer.place(input, key);
+      if (created === 'queued') return undefined;
+      pending = {
+        signature,
+        key,
+        orderId: created.order.id,
+        ...(created.payment === undefined ? {} : { clientSecret: created.payment.clientSecret }),
+      };
+      return created.payment?.clientSecret;
+    } catch (error) {
+      placeFailed(error);
+      return undefined;
+    }
+  }
+
+  function paid(): void {
+    const orderId = pending?.orderId;
+    pending = undefined;
+    cart.clear();
+    haptics.success();
+    router.navigate(orderId === undefined ? paths.home(slug) : `${paths.order(slug, orderId)}?pagat=1`, {
+      replace: true,
+    });
+  }
+
+  async function order(): Promise<void> {
+    if (busy) return;
+    if (!canOrder) {
+      haptics.warning();
+      if (!destinationReady) toast("Digues on ets perquè t'ho portem");
+      return;
+    }
+    if (payment === 'payNow') {
+      await payer?.pay();
+      return;
+    }
+    remember();
+    busy = true;
+    const input = body('atHandover');
+    const signature = JSON.stringify(input);
+    const key = pending?.signature === signature ? pending.key : newIdempotencyKey();
+    pending = { signature, key };
+    try {
+      const result = await customer.place(input, key, { queueIfOffline: true });
+      cart.clear();
+      pending = undefined;
+      if (result === 'queued') {
+        toast("Sense connexió: l'enviarem quan tornis a tenir cobertura");
+        router.navigate(paths.home(slug), { replace: true });
+        return;
+      }
+      haptics.success();
+      router.navigate(`${paths.order(slug, result.order.id)}?nova=1`, { replace: true });
+    } catch (error) {
+      placeFailed(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function change(key: string, delta: number, menuEntryId: string): void {
+    const result = cart.change(key, delta, session.entry(menuEntryId));
+    if (!result.ok) {
+      haptics.warning();
+      toast(`Només en queden ${String(result.room)} més`);
+      return;
+    }
+    haptics.tick();
+  }
+
+  function problemText(code: string | undefined): string {
+    switch (code) {
+      case 'soldOut':
+        return "S'ha esgotat";
+      case 'optionSoldOut':
+        return "Una opció s'ha esgotat";
+      case 'unavailable':
+        return 'Ara no es ven';
+      default:
+        return 'Ja no es pot demanar així';
+    }
+  }
+
+  const orderLabel = $derived.by(() => {
+    if (!session.orderingOpen || payment === undefined) return 'Ara no es pot demanar';
+    if (busy) return 'Enviant…';
+    return payment === 'payNow' ? `Demanar i pagar ${eur(priced.totalCents)}` : 'Demanar · pagaré en rebre-ho';
+  });
+</script>
+
+<main class="page">
+  <header class="topbar">
+    <a class="chip back" href={paths.menu(slug)} data-direction="back">
+      <Icon name="back" size={18} />
+      Menú
+    </a>
+    <h1 class="topbar-title">La cistella</h1>
+    <span class="pill table-pill">{tableLabel === undefined ? 'Sense taula' : `Taula ${tableLabel}`}</span>
+  </header>
+
+  {#if event?.customerOrdering.paused === true}
+    <PausedBanner
+      message={event.customerOrdering.message}
+      detail="Et guardem la cistella. Quan torni a obrir, podràs demanar."
+    />
+  {/if}
+
+  {#if priced.count === 0}
+    <section class="card empty" in:fade={{ duration: reduced ? 0 : 160 }}>
+      <h2 class="disp">La cistella és buida</h2>
+      <span class="sub">Tria alguna cosa del menú.</span>
+      <a class="btn btn-primary" href={paths.menu(slug)}>Veure el menú</a>
+    </section>
+  {:else}
+    <section class="card lines" aria-label="Què demanes">
+      {#each priced.lines as item (item.line.key)}
+        <div class="line" animate:flip={{ duration: reduced ? 0 : 200 }} out:slide={{ duration: reduced ? 0 : 180 }}>
+          <Sticker
+            src={item.entry === undefined
+              ? ''
+              : illustrationUrl(item.entry, { variantId: item.line.variantId, optionIds: item.line.optionIds })}
+            size={52}
+            eager
+          />
+          <div class="what">
+            <span class="name disp">{item.entry?.name ?? 'Producte retirat'}</span>
+            {#if item.snapshot !== undefined && pickDetail(item.snapshot) !== ''}
+              <span class="sub">{pickDetail(item.snapshot)}</span>
+            {/if}
+            {#if item.problem !== undefined}
+              <span class="sub bad">{problemText(item.problem.code)}</span>
+            {:else if item.snapshot !== undefined}
+              <span class="price disp">{eur(item.snapshot.totalCents)}</span>
+            {/if}
+          </div>
+          <div class="stepper">
+            <button
+              type="button"
+              class="chip chip-icon"
+              aria-label="Treure una unitat de {item.entry?.name ?? 'aquest producte'}"
+              onclick={() => {
+                change(item.line.key, -1, item.line.menuEntryId);
+              }}
+            >
+              <Icon name="minus" size={18} stroke={2.8} />
+            </button>
+            <span class="qty disp">{item.line.quantity}</span>
+            <button
+              type="button"
+              class="chip chip-icon"
+              aria-label="Afegir una unitat de {item.entry?.name ?? 'aquest producte'}"
+              disabled={item.problem !== undefined}
+              onclick={() => {
+                change(item.line.key, 1, item.line.menuEntryId);
+              }}
+            >
+              <Icon name="plus" size={18} stroke={2.8} />
+            </button>
+          </div>
+        </div>
+      {/each}
+      <div class="total-row">
+        <span class="stack">
+          <span class="disp total-label">Total</span>
+          <span class="sub">
+            {priced.vat.length === 1
+              ? `IVA inclòs (${String(priced.vat[0]?.vatRate ?? 0)} %): ${eur(vatCents)}`
+              : `IVA inclòs: ${eur(vatCents)}`}
+          </span>
+        </span>
+        <span class="disp total">{eur(priced.totalCents)}</span>
+      </div>
+    </section>
+
+    <fieldset class="group">
+      <legend class="h">Com t'ho donem?</legend>
+      <label class="opt">
+        <input
+          type="radio"
+          name="handover"
+          value="pickup"
+          bind:group={handover}
+          onchange={() => {
+            haptics.tick();
+          }}
+        />
+        <span class="radio"></span>
+        <span class="stack">
+          <strong>Recollir a la barra</strong><span class="sub">Et cridem pel número quan sigui llesta</span>
+        </span>
+      </label>
+      <label class="opt">
+        <input
+          type="radio"
+          name="handover"
+          value="delivery"
+          bind:group={handover}
+          onchange={() => {
+            haptics.tick();
+          }}
+        />
+        <span class="radio"></span>
+        <span class="stack">
+          <strong>
+            {tableLabel === undefined || destination === 'place'
+              ? "Portar-m'ho"
+              : `Portar-m'ho a la taula ${tableLabel}`}
+          </strong>
+          <span class="sub">Un membre de Barrakudes te la porta</span>
+        </span>
+      </label>
+      {#if handover === 'delivery'}
+        <div class="where" transition:slide={{ duration: reduced ? 0 : 200 }}>
+          {#if destination === 'table' && tableLabel !== undefined}
+            <div class="row-wrap">
+              <button type="button" class="chip" onclick={() => (tablesOpen = true)}>
+                No és la teva taula? Canviar taula
+              </button>
+              <button type="button" class="chip chip-soft" onclick={() => (destination = 'place')}>
+                No soc a cap taula
+              </button>
+            </div>
+          {:else}
+            <label class="lbl">
+              <span>On ets?</span>
+              <input
+                class="field"
+                maxlength="80"
+                placeholder="Al costat de l'escenari, amb samarreta groga…"
+                bind:value={place}
+              />
+            </label>
+            <button type="button" class="chip" onclick={() => (tablesOpen = true)}>Triar la taula</button>
+          {/if}
+        </div>
+      {/if}
+    </fieldset>
+
+    <label class="lbl">
+      <span>Com et cridem? <span class="soft">(opcional)</span></span>
+      <input class="field" placeholder="El teu nom" autocomplete="given-name" maxlength="40" bind:value={name} />
+    </label>
+
+    <fieldset class="group">
+      <legend class="h">Com pagues?</legend>
+      <label class="opt">
+        <input
+          type="radio"
+          name="pay"
+          value="payNow"
+          disabled={!cardsOn}
+          bind:group={choice}
+          onchange={() => {
+            haptics.tick();
+          }}
+        />
+        <span class="radio"></span>
+        <span class="stack">
+          <strong>Pagar ara</strong>
+          <span class="sub" class:bad={!cardsOn}>
+            {cardsOn ? 'Apple Pay, Google Pay o targeta, aquí mateix' : 'Ara no es pot pagar amb el mòbil'}
+          </span>
+        </span>
+      </label>
+      <label class="opt">
+        <input
+          type="radio"
+          name="pay"
+          value="atHandover"
+          disabled={!laterAllowed}
+          bind:group={choice}
+          onchange={() => {
+            haptics.tick();
+          }}
+        />
+        <span class="radio"></span>
+        <span class="stack">
+          <strong>{handover === 'delivery' ? "Pagar quan m'ho portin" : 'Pagar en recollir-la'}</strong>
+          <span class="sub" class:bad={!laterAllowed}>{laterReason}</span>
+        </span>
+      </label>
+      {#if event !== undefined}
+        <span class="sub tiny">
+          Sense pagar, pots tenir {event.unpaidOrderLimits.maxOpenOrders === 1
+            ? '1 comanda oberta'
+            : `${String(event.unpaidOrderLimits.maxOpenOrders)} comandes obertes`}, de {eur(
+            event.unpaidOrderLimits.maxTotalCents,
+          )} com a màxim.
+        </span>
+      {/if}
+    </fieldset>
+
+    {#if payment === 'payNow' && event?.stripe !== undefined}
+      <div transition:slide={{ duration: reduced ? 0 : 220 }}>
+        <Payer
+          bind:this={payer}
+          publishableKey={event.stripe.publishableKey}
+          captureMethod={event.stripe.captureMethod}
+          amountCents={priced.totalCents}
+          disabled={!canOrder}
+          {createIntent}
+          returnUrl={() =>
+            `${location.origin}${pending?.orderId === undefined ? paths.home(slug) : paths.order(slug, pending.orderId)}`}
+          onPaid={paid}
+          onError={(message: string) => {
+            haptics.error();
+            toast(message, 'error');
+          }}
+          onBusy={(value: boolean) => (busy = value)}
+          sellerName={event.seller?.name ?? event.name}
+        />
+      </div>
+    {/if}
+
+    {#if event !== undefined}
+      <SaleTerms {event} totalCents={priced.totalCents} {vatCents} />
+    {/if}
+
+    <button type="button" class="btn btn-primary order" aria-disabled={!canOrder || busy} onclick={() => void order()}>
+      {orderLabel}
+    </button>
+  {/if}
+</main>
+
+{#if busy && payment === 'payNow'}
+  <div class="placing" role="status" transition:fade={{ duration: reduced ? 0 : 150 }}>
+    <span class="placing-icon"><Icon name="card" size={50} stroke={2} /></span>
+    <span class="disp placing-title">Confirmant el pagament…</span>
+    <span class="sub">{eur(priced.totalCents)}</span>
+  </div>
+{/if}
+
+{#if tablesOpen}
+  <TableSheet onclose={() => (tablesOpen = false)} />
+{/if}
+
+<style>
+  .back {
+    padding: 0 16px 0 12px;
+  }
+
+  .table-pill {
+    padding: 6px 12px;
+    background: var(--cat-beer);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 18px;
+  }
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 22px 18px;
+    text-align: center;
+  }
+
+  .empty h2 {
+    font-size: 26px;
+    font-weight: 800;
+  }
+
+  .empty .btn {
+    width: 100%;
+  }
+
+  .lines {
+    padding: 4px 16px;
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 0;
+    border-bottom: 2px dashed var(--line);
+  }
+
+  .what {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .name {
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+
+  .price {
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .bad {
+    color: var(--bad-text);
+  }
+
+  .stepper {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+  }
+
+  .stepper .chip:disabled {
+    text-decoration: none;
+  }
+
+  .qty {
+    min-width: 26px;
+    font-size: 20px;
+    font-weight: 800;
+    text-align: center;
+  }
+
+  .total-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 0;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .stack strong {
+    font-size: 16px;
+    font-weight: 800;
+  }
+
+  .total-label {
+    font-size: 19px;
+    font-weight: 700;
+  }
+
+  .total {
+    font-size: 32px;
+    font-weight: 800;
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  legend {
+    margin-bottom: 10px;
+    padding: 0;
+  }
+
+  .where {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .where .lbl {
+    width: 100%;
+  }
+
+  .row-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .row-wrap .chip,
+  .where > .chip {
+    font-size: 14px;
+  }
+
+  .soft {
+    color: var(--text-2);
+    font-weight: 700;
+  }
+
+  .tiny {
+    font-size: 12px;
+  }
+
+  .order {
+    min-height: 60px;
+    font-size: 18px;
+  }
+
+  .placing {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 0 24px;
+    background: color-mix(in srgb, var(--bg) 94%, transparent);
+    text-align: center;
+  }
+
+  .placing-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 104px;
+    height: 104px;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    color: var(--primary);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  .placing-title {
+    font-size: 30px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  @keyframes pulse {
+    50% {
+      transform: scale(1.06);
+    }
+  }
+</style>

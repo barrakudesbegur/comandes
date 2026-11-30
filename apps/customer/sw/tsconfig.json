@@ -1,0 +1,9 @@
+{
+  // The service worker runs in a ServiceWorkerGlobalScope, not a window: it gets the webworker lib instead of the DOM.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "webworker"],
+    "types": []
+  },
+  "include": ["sw.ts"]
+}

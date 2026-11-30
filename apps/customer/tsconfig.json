@@ -1,9 +1,10 @@
 {
-  // The browser app (src/) and its Vite and Vitest configs. svelte-check checks .svelte and .ts files with it.
+  // The browser app (src/), its tests (test/, e2e/) and its Vite, Vitest and Playwright configs. svelte-check checks
+  // .svelte and .ts files with it. The service worker has its own (sw/tsconfig.json): it runs without a DOM.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["es2024", "dom", "dom.iterable"],
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "test", "*.config.ts"]
+  "include": ["src", "test", "e2e", "scripts", "*.config.ts"]
 }

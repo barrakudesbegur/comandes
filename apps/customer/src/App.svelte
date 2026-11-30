@@ -1,44 +1,78 @@
 <script lang="ts">
-  // Placeholder from the scaffold: a themed page, until the customer app workstream builds the real one.
-  import { greeting } from './greeting.ts';
+  import { untrack } from 'svelte';
 
-  const title = 'comandes';
+  import OfflineBanner from './components/OfflineBanner.svelte';
+  import Toasts from './components/Toasts.svelte';
+  import { cart } from './lib/cart.svelte.ts';
+  import { customer } from './lib/customer.svelte.ts';
+  import { session } from './lib/event.svelte.ts';
+  import { router } from './lib/router.svelte.ts';
+  import CartPage from './routes/CartPage.svelte';
+  import EventGate from './routes/EventGate.svelte';
+  import Home from './routes/Home.svelte';
+  import LegalPage from './routes/LegalPage.svelte';
+  import MenuPage from './routes/MenuPage.svelte';
+  import NotFound from './routes/NotFound.svelte';
+  import OrderPage from './routes/OrderPage.svelte';
+  import Root from './routes/Root.svelte';
+
+  const route = $derived(router.route);
+  const slug = $derived('slug' in route ? route.slug : undefined);
+
+  // Opening reads and writes the stores' own state: only the slug and the event's id may re-run these.
+  $effect(() => {
+    if (slug === undefined) return;
+    untrack(() => {
+      session.open(slug);
+      cart.load(slug);
+    });
+  });
+
+  const eventId = $derived(session.event?.slug === slug ? session.event?.id : undefined);
+  $effect(() => {
+    if (eventId === undefined || slug === undefined) return;
+    untrack(() => {
+      customer.open(eventId, slug);
+    });
+  });
+
+  const reconnecting = $derived(
+    route.name !== 'board' && session.status === 'ready' && session.connection === 'retrying',
+  );
 </script>
 
-<main>
-  <section class="card">
-    <h1>{title}</h1>
-    <p>{greeting()}</p>
-  </section>
-</main>
+{#if route.name !== 'board'}
+  <OfflineBanner {reconnecting} />
+{/if}
 
-<style>
-  main {
-    display: grid;
-    min-height: 100dvh;
-    place-items: center;
-    padding: 24px;
-  }
+{#if route.name === 'root'}
+  <Root />
+{:else if route.name === 'notFound'}
+  <NotFound />
+{:else if route.name === 'board'}
+  {#await import('./routes/ReadyBoard.svelte') then module}
+    <module.default />
+  {/await}
+{:else if route.name === 'pay'}
+  {#await import('./routes/PayPage.svelte') then module}
+    <EventGate>
+      <module.default payToken={route.payToken} />
+    </EventGate>
+  {/await}
+{:else if route.name !== 'table'}
+  <EventGate>
+    {#if route.name === 'home'}
+      <Home />
+    {:else if route.name === 'menu'}
+      <MenuPage />
+    {:else if route.name === 'cart'}
+      <CartPage />
+    {:else if route.name === 'order'}
+      <OrderPage orderId={route.orderId} />
+    {:else}
+      <LegalPage page={route.page} />
+    {/if}
+  </EventGate>
+{/if}
 
-  .card {
-    max-width: 22rem;
-    padding: 32px 28px;
-    border-radius: var(--radius-card);
-    background: var(--cat-mix);
-    box-shadow: var(--shadow);
-    text-align: center;
-  }
-
-  h1 {
-    margin: 0 0 8px;
-    color: var(--primary);
-    font-family: var(--font-display);
-    font-size: 2.5rem;
-    font-weight: 800;
-  }
-
-  p {
-    margin: 0;
-    color: var(--text-2);
-  }
-</style>
+<Toasts />

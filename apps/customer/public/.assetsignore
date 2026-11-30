@@ -1,0 +1,2 @@
+# Not served: Vite's build manifest, read only by scripts/size.ts.
+.vite

@@ -1,0 +1,192 @@
+import { type DefaultBodyType, delay, http, HttpResponse, type PathParams } from 'msw';
+import type { z } from 'zod';
+
+import {
+  isProblemCode,
+  Menu,
+  OnlinePayment,
+  Order,
+  OrderCreated,
+  OrderCreateInput,
+  PayLink,
+  PROBLEMS,
+  PublicEvent,
+  PushSubscriptionInput,
+  Tables,
+} from '@comandes/contract';
+import type { ProblemCode } from '@comandes/domain';
+
+import { EVENT_SLUG, mockId } from './data.ts';
+import type { MockServer } from './server.ts';
+
+/**
+ * The mock API, route for route as @comandes/contract describes it. Responses are checked against the contract's
+ * schemas before they go out, so the app is tested against what the real API must send. A short random delay stands
+ * in for a crowded network.
+ */
+
+const BASE = '/v1';
+
+function problem(error: { readonly code: string; readonly [field: string]: unknown }): HttpResponse<string> {
+  const code: ProblemCode = isProblemCode(error.code) ? error.code : 'internal';
+  const { status, title } = PROBLEMS[code];
+  const { code: _code, ...extra } = error;
+  return new HttpResponse(
+    JSON.stringify({ type: `https://comandes.barrakudesbegur.org/problems/${code}`, title, status, code, ...extra }),
+    {
+      status,
+      headers: { 'Content-Type': 'application/problem+json' },
+    },
+  );
+}
+
+/** Sends a response only if the contract says it's right: a mock that drifts from the contract hides bugs. */
+function checked(schema: z.ZodType, body: unknown, status = 200): HttpResponse<string> {
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    // eslint-disable-next-line no-console -- The mock's own bug, shown to whoever runs it.
+    console.error('Mock response breaks the contract', JSON.stringify(result.error.issues.slice(0, 5)));
+    return problem({ code: 'notFound' });
+  }
+  return new HttpResponse(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+const network = () => delay(120 + Math.round(Math.random() * 260));
+
+function bearer(request: Request): string | undefined {
+  return /^Bearer (\S+)$/u.exec(request.headers.get('Authorization') ?? '')?.[1];
+}
+
+function sseResponse(
+  subscribe: (send: (event: { seq: number }) => void) => () => void,
+  request: Request,
+): HttpResponse<ReadableStream> {
+  const encoder = new TextEncoder();
+  let unsubscribe: (() => void) | undefined;
+  let keepAlive: ReturnType<typeof setInterval> | undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode('retry: 1000\n\n'));
+      unsubscribe = subscribe((event) => {
+        try {
+          controller.enqueue(encoder.encode(`id: ${String(event.seq)}\ndata: ${JSON.stringify(event)}\n\n`));
+        } catch {
+          unsubscribe?.();
+        }
+      });
+      keepAlive = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(': keep-alive\n\n'));
+        } catch {
+          clearInterval(keepAlive);
+        }
+      }, 20_000);
+      request.signal.addEventListener('abort', () => {
+        unsubscribe?.();
+        clearInterval(keepAlive);
+      });
+    },
+    cancel() {
+      unsubscribe?.();
+      clearInterval(keepAlive);
+    },
+  });
+  return new HttpResponse(stream, {
+    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' },
+  });
+}
+
+export function handlers(server: MockServer) {
+  const event = () => server.state.event;
+  return [
+    http.get(`${BASE}/events/by-slug/:slug`, async ({ params }) => {
+      await network();
+      return params['slug'] === EVENT_SLUG ? checked(PublicEvent, event()) : problem({ code: 'notFound' });
+    }),
+    http.get(`${BASE}/events/:eventId/menu`, async () => {
+      await network();
+      return checked(Menu, server.state.menu);
+    }),
+    http.get(`${BASE}/events/:eventId/tables`, async () => {
+      await network();
+      return checked(Tables, server.state.tables);
+    }),
+    http.get(`${BASE}/events/:eventId/stream`, ({ request }) => sseResponse((send) => server.onPublic(send), request)),
+    http.get<PathParams, DefaultBodyType, string | ReadableStream>(
+      `${BASE}/events/:eventId/customers/me/stream`,
+      ({ request }) => {
+        const customer = server.customerByToken(bearer(request));
+        if (customer === undefined) return problem({ code: 'notFound' });
+        return sseResponse((send) => server.onCustomer(customer.id, send), request);
+      },
+    ),
+    http.post(`${BASE}/events/:eventId/orders`, async ({ request }) => {
+      await network();
+      const key = request.headers.get('Idempotency-Key');
+      if (key === null) return problem({ code: 'idempotencyKeyMissing' });
+      const body = OrderCreateInput.safeParse(await request.json());
+      if (!body.success) return problem({ code: 'invalidSelection', issue: 'badQuantity' });
+      const result = server.createOrder(body.data, key, bearer(request));
+      return 'order' in result ? checked(OrderCreated, result, 201) : problem(result);
+    }),
+    http.get(`${BASE}/events/:eventId/orders/:orderId`, async ({ request, params }) => {
+      await network();
+      const customer = server.customerByToken(bearer(request));
+      const order = server.order(String(params['orderId']));
+      if (customer === undefined || order?.customerId !== customer.id) return problem({ code: 'notFound' });
+      return checked(Order, order);
+    }),
+    http.post(`${BASE}/events/:eventId/orders/:orderId/cancel`, async ({ request, params }) => {
+      await network();
+      const customer = server.customerByToken(bearer(request));
+      if (customer === undefined) return problem({ code: 'notFound' });
+      const version = Number((request.headers.get('If-Match') ?? '').replaceAll('"', ''));
+      const result = server.cancel(String(params['orderId']), customer.id, version);
+      return 'id' in result ? checked(Order, result) : problem(result);
+    }),
+    http.post(`${BASE}/events/:eventId/orders/:orderId/online-payment`, async ({ params }) => {
+      await network();
+      const order = server.order(String(params['orderId']));
+      if (order === undefined) return problem({ code: 'notFound' });
+      return checked(OnlinePayment, {
+        paymentId: order.payments[0]?.id ?? mockId('payment', 1),
+        clientSecret: `pi_mock_${order.id}_secret_mock`,
+        amountCents: order.money.balanceCents,
+        currency: 'eur',
+      });
+    }),
+    http.get(`${BASE}/events/:eventId/pay/:payToken`, async ({ params }) => {
+      await network();
+      const link = server.payLink(String(params['payToken']));
+      return link === undefined ? problem({ code: 'notFound' }) : checked(PayLink, link);
+    }),
+    http.post(`${BASE}/events/:eventId/pay/:payToken/online-payment`, async ({ params }) => {
+      await network();
+      const link = server.payLink(String(params['payToken']));
+      if (link === undefined) return problem({ code: 'notFound' });
+      return checked(OnlinePayment, {
+        paymentId: mockId('payment', 2),
+        clientSecret: `pi_mock_${link.orderId}_secret_mock`,
+        amountCents: link.balanceCents,
+        currency: 'eur',
+      });
+    }),
+    http.post(`${BASE}/events/:eventId/customers/me/push-subscriptions`, async ({ request }) => {
+      const body = PushSubscriptionInput.safeParse(await request.json());
+      if (!body.success) return problem({ code: 'invalidSelection', issue: 'badQuantity' });
+      return HttpResponse.json(
+        { id: mockId('pushSubscription', 1), customerId: mockId('customer', 1), createdAt: new Date().toISOString() },
+        { status: 201 },
+      );
+    }),
+    // Stripe's side, for the mock payer: what the webhook would do once Stripe.js confirms.
+    http.post('/__mock/stripe/confirm', async ({ request }) => {
+      await delay(700);
+      const body: unknown = await request.json();
+      const secret =
+        typeof body === 'object' && body !== null && 'clientSecret' in body ? String(body.clientSecret) : '';
+      const result = server.confirmPayment(secret);
+      return 'id' in result ? HttpResponse.json({ ok: true }) : problem(result);
+    }),
+  ];
+}

@@ -1,0 +1,88 @@
+import { expect, type Page, test } from '@playwright/test';
+
+import { manualMock, mock, orderIdFrom } from './mock.ts';
+
+test.beforeEach(async ({ page }) => {
+  await manualMock(page);
+});
+
+/** From the table QR to a Gin Tònica in the cart. */
+async function fillCart(page: Page): Promise<void> {
+  await page.goto('/quina-2026/t/k7m2q');
+  await expect(page).toHaveURL(/\/quina-2026$/u);
+  await expect(page.getByText('Taula 12', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: /Veure el menú i demanar/u }).click();
+  await page.getByRole('button', { name: 'Combinats' }).click();
+  await page.getByRole('button', { name: /^Combinat,/u }).click();
+
+  const sheet = page.getByRole('dialog', { name: 'Combinat' });
+  await expect(sheet).toBeVisible();
+  // The sticker follows the most specific pick: Gin + Tònica has its own.
+  await sheet.getByRole('button', { name: 'Tònica' }).click();
+  await expect(sheet.locator('img').first()).toHaveAttribute('src', /combination-combinat-gin-tonica/u);
+  await sheet.getByRole('button', { name: 'Més' }).click();
+  await sheet.getByRole('button', { name: /Afegir a la cistella · 10,00/u }).click();
+  await expect(sheet).toBeHidden();
+
+  await expect(page.getByRole('link', { name: /Veure la cistella/u })).toContainText('2 productes');
+  await page.getByRole('link', { name: /Veure la cistella/u }).click();
+  await expect(page.getByRole('heading', { name: 'La cistella' })).toBeVisible();
+}
+
+test('orders from the table, pays at handover, and follows it live to the table', async ({ page }) => {
+  await fillCart(page);
+  await expect(page.getByText(/Ven: Associació Juvenil Barrakudes · NIF/u)).toBeVisible();
+  await expect(page.getByText(/sense dret de desistiment/u)).toBeVisible();
+  await page.getByText("Pagar quan m'ho portin").click();
+  await page.getByPlaceholder('El teu nom').fill('Laia');
+  await page.getByRole('button', { name: 'Demanar · pagaré en rebre-ho' }).click();
+
+  await expect(page).toHaveURL(/\/comanda\/ord_/u);
+  const orderId = orderIdFrom(page);
+  await expect(page.getByText('A nom de Laia')).toBeVisible();
+  await expect(page.getByText('Rebuda', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/Te la portem a la taula 12/u).first()).toBeVisible();
+
+  await mock(page, 'advance', orderId);
+  await expect(page.getByText('Llesta', { exact: true }).first()).toBeVisible();
+  await mock(page, 'advance', orderId);
+  await expect(page.getByText('De camí', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/Tingues el DNI a punt/u)).toBeVisible();
+  await mock(page, 'advance', orderId);
+  await expect(page.getByText('Lliurada', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Pagada', { exact: true })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Inici' }).click();
+  await expect(page.getByRole('link', { name: /Lliurada/u })).toBeVisible();
+});
+
+test('pays now on the phone and celebrates', async ({ page }) => {
+  await fillCart(page);
+  await page.getByText('Recollir a la barra').click();
+  await page.getByRole('button', { name: /Apple Pay · 10,00/u }).click();
+  await expect(page.getByText('Pagada!')).toBeVisible();
+  await expect(page).toHaveURL(/\/comanda\/ord_/u);
+  await expect(page.getByText(/Et cridarem pel \d+/u)).toBeVisible();
+  await expect(page.getByText('Pagada', { exact: true })).toBeVisible();
+});
+
+test('cancels an order before it is ready', async ({ page }) => {
+  await fillCart(page);
+  await page.getByText("Pagar quan m'ho portin").click();
+  await page.getByRole('button', { name: 'Demanar · pagaré en rebre-ho' }).click();
+  await expect(page).toHaveURL(/\/comanda\/ord_/u);
+  await page.getByRole('button', { name: 'Cancel·lar la comanda' }).click();
+  await expect(page.getByText('No has de pagar res.')).toBeVisible();
+  await page.getByRole('button', { name: 'Sí, cancel·la-la' }).click();
+  await expect(page.getByText('Cancel·lada', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cancel·lar la comanda' })).toBeHidden();
+});
+
+test('while the bar is full, the menu shows but nothing can be ordered', async ({ page }) => {
+  await fillCart(page);
+  await mock(page, 'setPaused', true);
+  await expect(page.getByText('La barra està plena, torna-ho a provar en uns minuts')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ara no es pot demanar' })).toHaveAttribute('aria-disabled', 'true');
+  await mock(page, 'setPaused', false);
+  await expect(page.getByRole('button', { name: /Demanar i pagar 10,00/u })).toBeVisible();
+});

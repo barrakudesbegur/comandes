@@ -1,0 +1,38 @@
+import type { Page } from '@playwright/test';
+
+/** What the mock exposes on `window.__mock` (src/mocks/browser.ts). */
+interface MockControls {
+  advance: (orderId: string) => unknown;
+  setPaused: (paused: boolean) => void;
+  crowdReady: () => void;
+  crowdCollect: () => void;
+}
+
+/** Turns the mock's timers off for the page, so the test moves the bar by hand. */
+export async function manualMock(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('comandes-mock-manual', '1');
+  });
+}
+
+export async function mock<K extends keyof MockControls>(
+  page: Page,
+  control: K,
+  ...args: Parameters<MockControls[K]>
+): Promise<void> {
+  await page.evaluate(
+    ([name, values]) => {
+      const host: Window & { __mock?: Record<string, (...input: unknown[]) => unknown> } = window;
+      const fn = host.__mock?.[name];
+      if (fn === undefined) throw new Error(`No mock control ${name}`);
+      fn(...values);
+    },
+    [control, args] as const,
+  );
+}
+
+export function orderIdFrom(page: Page): string {
+  const match = /\/comanda\/(ord_[0-9a-z]+)/u.exec(page.url());
+  if (match?.[1] === undefined) throw new Error(`Not on an order page: ${page.url()}`);
+  return match[1];
+}

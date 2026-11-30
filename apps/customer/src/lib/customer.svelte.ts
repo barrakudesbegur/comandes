@@ -1,0 +1,228 @@
+import { z } from 'zod';
+
+import { OrderCreateInput as OrderCreateInputSchema } from '@comandes/contract';
+import { type CustomerToken, isToken } from '@comandes/domain';
+
+import {
+  api,
+  ApiProblem,
+  isRetryable,
+  NetworkError,
+  type Order,
+  type OrderCreated,
+  type OrderCreateInput,
+  streamCustomerOrders,
+  type StreamState,
+} from './api/index.ts';
+import type { StreamHandle } from './api/sse.ts';
+import { backoffDelay } from './api/sse.ts';
+import { errorMessage } from './errors.ts';
+import { applyCustomerEvent, NO_ORDERS, orderList, type OrdersState, upsertOrder } from './orders.ts';
+import { customerToken, readJson, writeJson } from './storage.ts';
+import { toast } from './toasts.svelte.ts';
+
+/**
+ * This phone's customer at the open event: its token, its orders (live from the customer stream), and what it does
+ * to them. Changes are optimistic: the screen moves first and rolls back with a toast if the API says no.
+ *
+ * Orders paid at handover that can't be sent (no connection) wait in an outbox on the phone, with their idempotency
+ * key, and go out when the connection comes back, even after a reload (ADR 0007). Orders paid now can't wait: paying
+ * needs the network anyway.
+ */
+
+const OutboxEntry = z.object({ key: z.string(), body: OrderCreateInputSchema, createdAt: z.string() });
+interface OutboxEntry {
+  readonly key: string;
+  readonly body: OrderCreateInput;
+  readonly createdAt: string;
+}
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+class Customer {
+  token: CustomerToken | undefined = $state();
+  orders: OrdersState = $state(NO_ORDERS);
+  connection: StreamState = $state('closed');
+  /** Orders waiting in the outbox for a connection. */
+  outbox: readonly OutboxEntry[] = $state([]);
+  /** Optimistic versions shown until the API answers. */
+  #optimistic: Readonly<Record<string, Order>> = $state({});
+
+  readonly list: readonly Order[] = $derived(
+    orderList({ ...this.orders, byId: { ...this.orders.byId, ...this.#optimistic } }),
+  );
+
+  #eventId: string | undefined;
+  #slug: string | undefined;
+  #stream: StreamHandle | undefined;
+  #flushing = false;
+
+  constructor() {
+    window.addEventListener('online', () => void this.#flushOutbox());
+  }
+
+  open(eventId: string, slug: string): void {
+    if (eventId === this.#eventId) return;
+    this.#stream?.close();
+    this.#eventId = eventId;
+    this.#slug = slug;
+    this.orders = NO_ORDERS;
+    this.#optimistic = {};
+    this.#adoptHandoff(slug);
+    this.token = customerToken.get(slug);
+    this.outbox = this.#readOutbox();
+    this.#connect();
+    void this.#flushOutbox();
+  }
+
+  order(orderId: string): Order | undefined {
+    return this.#optimistic[orderId] ?? this.orders.byId[orderId];
+  }
+
+  /** Takes an order the API returned (a REST answer can arrive before the stream's copy). */
+  receive(order: Order): void {
+    this.orders = upsertOrder(this.orders, order);
+  }
+
+  /**
+   * Places an order with its idempotency key, retrying brief failures with the same key so it's never placed
+   * twice. With `queueIfOffline`, an order that can't get through waits in the outbox instead of failing.
+   */
+  async place(
+    body: OrderCreateInput,
+    key: string,
+    options: { readonly queueIfOffline?: boolean } = {},
+  ): Promise<OrderCreated | 'queued'> {
+    const eventId = this.#eventId;
+    if (eventId === undefined) throw new Error('No event is open');
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const created = await api.createOrder(eventId, body, key, this.token);
+        this.#adopt(created);
+        return created;
+      } catch (error) {
+        if (options.queueIfOffline === true && error instanceof NetworkError) {
+          this.#queue({ key, body, createdAt: new Date().toISOString() });
+          return 'queued';
+        }
+        if (!isRetryable(error) || attempt >= 2) throw error;
+        await sleep(backoffDelay(attempt));
+      }
+    }
+  }
+
+  /** Cancels an order: it shows cancelled at once, and comes back if the API refuses. */
+  async cancel(order: Order): Promise<void> {
+    const eventId = this.#eventId;
+    const token = this.token;
+    if (eventId === undefined || token === undefined) return;
+    this.#optimistic = {
+      ...this.#optimistic,
+      [order.id]: { ...order, status: 'cancelled', cancellation: { kind: 'cancelled', by: 'customer' } },
+    };
+    try {
+      const updated = await api.cancelOrder(eventId, order.id, order.version, token);
+      this.receive(updated);
+    } finally {
+      const { [order.id]: _dropped, ...rest } = this.#optimistic;
+      this.#optimistic = rest;
+    }
+  }
+
+  /**
+   * A Home Screen app on an iPhone has its own storage, apart from Safari's, so it starts without the token. Before
+   * adding the page to the Home Screen, the order page puts the token in the URL's fragment (never sent to a server),
+   * and the Home Screen app takes it from there on its first open, then clears it from the address.
+   */
+  #adoptHandoff(slug: string): void {
+    const match = /(?:^#|&)ct=(ct_[0-9a-z]+)/u.exec(location.hash);
+    const token = match?.[1];
+    if (token === undefined || !isToken('customer', token)) return;
+    customerToken.set(slug, token);
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+
+  /** The fragment that carries the token into a Home Screen app (see `#adoptHandoff`). */
+  handoffHash(): string | undefined {
+    return this.token === undefined ? undefined : `#ct=${this.token}`;
+  }
+
+  #adopt(created: OrderCreated): void {
+    const issued = created.customer;
+    if (issued !== undefined && this.#slug !== undefined && isToken('customer', issued.token)) {
+      customerToken.set(this.#slug, issued.token);
+      this.token = issued.token;
+      this.#connect();
+    }
+    this.receive(created.order);
+  }
+
+  #connect(): void {
+    this.#stream?.close();
+    const { token } = this;
+    const eventId = this.#eventId;
+    if (token === undefined || eventId === undefined) {
+      this.connection = 'closed';
+      return;
+    }
+    this.#stream = streamCustomerOrders(eventId, token, {
+      onEvent: (event) => {
+        this.orders = applyCustomerEvent(this.orders, event);
+      },
+      onState: (state) => {
+        this.connection = state;
+      },
+      onFatal: (status) => {
+        // The API doesn't know this token (a new server, or a token from elsewhere): the next order makes a new one.
+        if (status === 401) this.token = undefined;
+      },
+    });
+  }
+
+  #readOutbox(): OutboxEntry[] {
+    const parsed = z.array(OutboxEntry).safeParse(readJson(`outbox:${this.#slug ?? ''}`));
+    return parsed.success ? parsed.data : [];
+  }
+
+  #queue(entry: OutboxEntry): void {
+    this.outbox = [...this.outbox.filter((item) => item.key !== entry.key), entry];
+    writeJson(`outbox:${this.#slug ?? ''}`, this.outbox);
+  }
+
+  #dequeue(key: string): void {
+    this.outbox = this.outbox.filter((item) => item.key !== key);
+    writeJson(`outbox:${this.#slug ?? ''}`, this.outbox.length === 0 ? undefined : this.outbox);
+  }
+
+  async #flushOutbox(): Promise<void> {
+    const eventId = this.#eventId;
+    if (this.#flushing || eventId === undefined || this.outbox.length === 0) return;
+    this.#flushing = true;
+    try {
+      for (const entry of this.outbox) {
+        try {
+          const created = await api.createOrder(eventId, entry.body, entry.key, this.token);
+          this.#adopt(created);
+          this.#dequeue(entry.key);
+          toast(
+            created.order.number === undefined ? 'Comanda enviada' : `Comanda ${String(created.order.number)} enviada`,
+            'success',
+          );
+        } catch (error) {
+          // Refused for good (sold out, paused…): it can't go through, so it leaves the outbox.
+          if (error instanceof ApiProblem && !isRetryable(error)) {
+            this.#dequeue(entry.key);
+            toast(errorMessage(error), 'error');
+          } else break;
+        }
+      }
+    } finally {
+      this.#flushing = false;
+    }
+  }
+}
+
+export const customer = new Customer();

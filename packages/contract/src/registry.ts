@@ -14,6 +14,13 @@ export interface Component {
 
 const registry = new Map<string, Component>();
 
+/**
+ * Throw on a duplicate component name except in an app's dev server, where Fast Refresh re-runs edited modules (Metro
+ * sets `__DEV__`; Vite sets `import.meta.hot`).
+ */
+const STRICT_NAMES: boolean =
+  Reflect.get(globalThis, '__DEV__') !== true && Reflect.get(import.meta, 'hot') === undefined;
+
 export interface ComponentMeta {
   readonly description?: string;
   readonly examples?: readonly unknown[];
@@ -21,7 +28,8 @@ export interface ComponentMeta {
 }
 
 export function component<T extends z.ZodType>(name: string, schema: T, meta: ComponentMeta = {}): T {
-  if (registry.has(name)) throw new Error(`Two components are named ${name}`);
+  // In a dev server a re-registration replaces the entry: Fast Refresh re-runs a module that was edited.
+  if (registry.has(name) && STRICT_NAMES) throw new Error(`Two components are named ${name}`);
   const { strategy = 'output', ...rest } = meta;
   const described =
     rest.description === undefined && rest.examples === undefined

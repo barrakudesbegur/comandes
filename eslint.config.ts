@@ -33,7 +33,9 @@ const sharedSources = ['packages/*/src/**/*.ts'];
 const memberSources = ['apps/member/**/*.{ts,tsx}'];
 const customerSources = ['apps/customer/**/*.{ts,svelte}'];
 const tests = ['**/test/**/*.ts', '**/*.test.ts'];
-const configFiles = ['**/*.config.{ts,js}', 'scripts/**/*.ts', 'packages/*/scripts/**/*.ts'];
+const configFiles = ['**/*.config.{ts,js}', 'scripts/**/*.ts', 'packages/*/scripts/**/*.ts', 'apps/*/scripts/**/*.ts'];
+/** Dev-only code: end-to-end tests and in-browser API mocks (never in a production bundle). */
+const devOnly = ['**/e2e/**/*.ts', '**/src/mocks/**/*.ts'];
 
 /** Colours come from the theme tokens (CLAUDE.md › UI), never from literals in the apps. */
 const noColourLiterals = {
@@ -181,7 +183,7 @@ export default defineConfig(
         'error',
         {
           packageDir: [...new Set([join(import.meta.dirname, dir), import.meta.dirname])],
-          devDependencies: [...tests, ...configFiles],
+          devDependencies: [...tests, ...configFiles, ...devOnly],
           includeTypes: true,
         },
       ],
@@ -279,10 +281,14 @@ export default defineConfig(
       'svelte/no-target-blank': 'error',
       'svelte/require-each-key': 'error',
       'svelte/valid-compile': ['error', { ignoreWarnings: false }],
+      // Svelte's subpath exports (svelte/motion, svelte/transition…) all resolve to one .d.ts, which import-x reads
+      // as one module imported several times. The core rule compares the specifiers instead.
+      'import-x/no-duplicates': 'off',
+      'no-duplicate-imports': ['error', { allowSeparateTypeImports: true }],
     },
   },
   {
-    files: ['apps/customer/**/*.svelte'],
+    files: ['apps/customer/**/*.svelte', 'apps/customer/**/*.svelte.ts'],
     languageOptions: {
       parserOptions: {
         parser: tseslint.parser,
@@ -305,7 +311,7 @@ export default defineConfig(
 
   // Node scripts print.
   {
-    files: ['scripts/**/*.ts', 'packages/*/scripts/**/*.ts'],
+    files: ['scripts/**/*.ts', 'packages/*/scripts/**/*.ts', 'apps/*/scripts/**/*.ts'],
     rules: { 'no-console': 'off' },
   },
 

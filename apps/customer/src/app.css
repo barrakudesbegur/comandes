@@ -1,4 +1,15 @@
-/* Base styles. Every colour, font, radius and shadow is a theme variable (virtual:comandes-theme.css). */
+/*
+ * Base styles and the shared components of the mockups (design/mockups/CustomerApp.dc.html). Every colour, font,
+ * radius and shadow is a theme variable (virtual:comandes-theme.css); the smaller radii are derived from them.
+ */
+:root {
+  --radius-tile: calc(var(--radius-card) - 4px);
+  --radius-field: calc(var(--radius-card) - 10px);
+  --page-max: 30rem;
+  --gutter: 16px;
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
 *,
 *::before,
 *::after {
@@ -8,6 +19,8 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  background: var(--bg);
 }
 
 body {
@@ -16,13 +29,501 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
+  font-size: 15px;
   font-weight: 600;
   line-height: 1.4;
+  overflow-x: clip;
+}
+
+button,
+input,
+textarea {
+  margin: 0;
+  color: var(--text);
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+img {
+  max-width: 100%;
 }
 
 :focus-visible {
   outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: 3px;
+}
+
+a {
+  color: var(--primary);
+  font-weight: 800;
+  text-underline-offset: 3px;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.disp {
+  font-family: var(--font-display);
+}
+
+.eyebrow {
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.sub {
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.38;
+}
+
+.h {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.card {
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.art {
+  display: block;
+  filter: var(--sticker-shadow);
+}
+
+.bubble {
+  position: absolute;
+  z-index: -1;
+  display: block;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+/* Buttons */
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: var(--primary-button);
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: transform 0.12s ease;
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn-primary {
+  background: var(--primary);
+  box-shadow: var(--shadow);
+  color: var(--on-primary);
+}
+
+.btn-danger {
+  color: var(--bad-text);
+}
+
+.btn[aria-disabled='true'],
+.btn:disabled {
+  background: var(--cat-off);
+  box-shadow: none;
+  color: var(--text-2);
+  cursor: not-allowed;
+}
+
+.btn-row {
+  justify-content: flex-start;
+  gap: 14px;
+  min-height: 70px;
+  padding: 10px 18px 10px 12px;
+  border-radius: calc(var(--radius-card) - 2px);
+  text-align: left;
+}
+
+.row-ico {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.arrow-disc {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--on-primary);
+  color: var(--primary);
+}
+
+/* Chips */
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.1;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.chip-soft {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.chip-icon {
+  width: var(--touch-target);
+  padding: 0;
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--primary);
+  box-shadow: var(--shadow);
+  color: var(--on-primary);
+}
+
+.chip:disabled {
+  background: var(--cat-off);
+  box-shadow: none;
+  color: var(--text-3);
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+/* Sticker badges and pills */
+.stk {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--tag-bg);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 14px;
+  transform: rotate(-4deg);
+  white-space: nowrap;
+}
+
+.stk-b {
+  transform: rotate(3deg);
+}
+
+.stk-bad {
+  color: var(--bad-text);
+}
+
+.stk-warn {
+  color: var(--warn-text);
+}
+
+.stk-off {
+  background: var(--text);
+  box-shadow: none;
+  color: var(--bg);
+}
+
+/* Badges stay light in dark, like stickers, so their text turns to the dark ground's ink (as in the mockups). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .stk:not(.stk-off) {
+    color: var(--bg);
+  }
+}
+
+[data-theme='dark'] .stk:not(.stk-off) {
+  color: var(--bg);
+}
+
+.pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.tone-ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.tone-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.tone-bad {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+
+.tone-info {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.tone-neutral {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+/* Options and fields */
+.opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 68px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--radius-tile);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  text-align: left;
+}
+
+.opt:has(input:checked) {
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+.opt:has(input:disabled) {
+  background: var(--cat-off);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.opt:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.opt input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.radio {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--text-3);
+  border-radius: 50%;
+  background: var(--surface);
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+
+.opt:has(input:checked) > .radio {
+  border-color: var(--primary);
+  background: var(--primary);
+  box-shadow: inset 0 0 0 4px var(--surface);
+}
+
+.lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.field {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+textarea.field {
+  min-height: 84px;
+  padding: 12px 16px;
+  resize: vertical;
+}
+
+.field::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.field:focus-visible {
+  border-color: var(--focus);
+  outline-offset: 1px;
+}
+
+.warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-tile);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.warn-ico {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--warn-text);
+}
+
+/* Page layout */
+.page {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: var(--page-max);
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: max(12px, env(safe-area-inset-top)) var(--gutter) calc(28px + env(safe-area-inset-bottom));
+  overflow: clip;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+}
+
+.topbar-title {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Page changes: a short slide and fade, the other way when going back. */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: 160ms ease-in both vt-out;
+  }
+
+  ::view-transition-new(root) {
+    animation: 260ms var(--ease-spring) both vt-in;
+  }
+
+  html[data-nav='back']::view-transition-old(root) {
+    animation-name: vt-out-back;
+  }
+
+  html[data-nav='back']::view-transition-new(root) {
+    animation-name: vt-in-back;
+  }
+}
+
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
+
+@keyframes vt-out-back {
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes vt-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -31,5 +532,9 @@ body {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .btn:active {
+    transform: none;
   }
 }
