@@ -15,7 +15,8 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] Production deployed and checked (deploy.md).
 - [ ] Every secret set (secrets.md); the live Stripe webhook endpoint created; the Sheets template in the shared drive.
 - [ ] The event exists as a draft: menu with prices and VAT, stations, venue map, managers, members invited.
-- [ ] Phones: production builds installed (Play internal testing; TestFlight). See mobile.md.
+- [ ] Phones: production builds installed (Play; on iPhones the TestFlight link, or the ad hoc build while TestFlight's review is pending). See mobile.md.
+- [ ] iPhone members who'll take cards: invited to Stripe as **Terminal Operator**, with the Stripe Terminal app installed ([Stripe Terminal app on iPhones](#stripe-terminal-app-on-iphones)).
 - [ ] After the rehearsal: fixes only, deployed by 24 Dec. **From opening to closing: no deploys, no `secret put`, no EAS updates.**
 
 ## Muntatge: the setup checklist (26 Dec, and again before doors)
@@ -33,7 +34,8 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] Menu and prices against the printed price list, VAT per entry, limited stock entered. «Cartró normal» and «Cartró especial» show the prices quina's cloud set (check with quina).
 - [ ] **Cash floats:** count each float with two people, note it on paper, and enter it on the box the first time it's used (the bar's box, each floor member's box).
 - [ ] **Table QRs:** printed (quina's links, `quina.barrakudesbegur.org/26/t/<tableId>`), one per table. Scan three at random: the right table label shows.
-- [ ] **Stripe Terminal location:** the event's location exists, with the venue's address (Stripe Dashboard, live mode › Terminal › Locations).
+- [ ] **Stripe Terminal location:** the event's location exists, with the venue's address (Stripe Dashboard, live mode › Terminal › Locations). Comandes makes it, named after the event, the first time someone opens Tap to Pay in Comandes on an Android phone for this event; the event's venue address must be set first. Never make one by hand.
+- [ ] **iPhones with the Stripe Terminal app:** each one signed in, on the event's Location, and one €0.50 test payment with an order number in the note: the order turns paid in Comandes. A manager refunds it in Comandes.
 - [ ] **Stripe webhook:** Dashboard › Developers › Webhooks › the Comandes endpoint shows recent deliveries succeeding.
 
 **Network**
@@ -76,6 +78,31 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - **A brief drop** (the offline banner for seconds): keep working. The app queues what you do and sends it once (ADR 0007).
 - **Card payments taken in Stripe's own app** whose note didn't match: a manager attaches them from the unmatched card payments list.
 - **Something is badly broken after a change:** Tech rolls back (deploy.md › Rolling back). Never deploy during the night unless a rollback can't fix it (deploy.md › Emergencies).
+
+## Stripe Terminal app on iPhones
+
+Comandes can't take Tap to Pay on iPhones until Apple grants the entitlement (mobile.md, the organization account). Until then, iPhone members charge cards with **Stripe's own Terminal app**, and Comandes links each payment to its order by itself.
+
+**Before (Tech or an admin, by 20 Dec)**
+- **Production has the Stripe live keys and the live webhook** (secrets.md). Without them the payments land in Stripe, but Comandes never hears of them and the orders stay unpaid.
+- **The event's Location exists** (Muntatge, above): Comandes knows a payment's event only by its Location.
+- **Each iPhone member is a Stripe team member with the Terminal Operator role, and nothing more:** Stripe Dashboard › Settings › Team › Invite, their email, role **Terminal Operator**. It takes payments in the Terminal app, but can't refund and can't open the Dashboard. Stripe emails the invitation.
+- **They install «Stripe Terminal»** from the App Store (not the «Stripe Dashboard» app), sign in with that invitation, and pick the Barrakudes account and **the Location with the event's name**.
+- **Apple's terms:** the first Tap to Pay on iPhone for the Stripe account asks to accept Apple's terms with an Apple ID linked to the business. It's once per Stripe account: an admin does it first, on their own iPhone.
+
+**Charging an order**
+1. In Comandes: place the order with "Cobrar després", and read its number.
+2. In Stripe Terminal: type the order's total, write **the order number in the note**, and the customer taps their card.
+3. Comandes marks the order paid by itself: the first whole number in the note names the order, if it still owes at least that much. Otherwise the payment waits in "Eines de responsable" › "Pagaments amb targeta", and the duty manager attaches it to the right order.
+
+**Don't, so nothing else breaks**
+- Make, rename or delete Terminal Locations in Stripe: a Location Comandes didn't make belongs to no event, and its payments are ignored.
+- Give these members any role but Terminal Operator (never Administrator or Developer).
+- Change the Terminal configuration, above all the **capture method**: it must stay automatic. With manual capture the payments never complete, and Comandes never links them.
+- Refund in the Stripe app: the duty manager refunds in Comandes, so every refund is in one place (a refund made in the Dashboard is still recorded, as an amount off the order).
+- Touch webhooks or the payment method configuration (`pmc_`): quina shares the Stripe account.
+
+The rehearsal tries all of this ([rehearsal.md](rehearsal.md) › 1.3).
 
 ## Pla B: the Sabadell terminals and cash
 
