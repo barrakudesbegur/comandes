@@ -1,0 +1,37 @@
+{
+  // The strict base every workspace extends (CLAUDE.md › Standards › Typing). Nothing is emitted: bundlers
+  // (Metro, Vite, wrangler's esbuild) and Node 26's type stripping run the TypeScript sources directly, so only
+  // erasable syntax is allowed and relative imports name their `.ts` file.
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "isolatedModules": true,
+    "libReplacement": false,
+    "types": [],
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUncheckedSideEffectImports": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "forceConsistentCasingInFileNames": true,
+
+    // Our code is checked in full. Libraries' own .d.ts files are not: workerd's runtime types, @types/node's web
+    // globals and React Native's types overlap by design, and their conflicts aren't ours to fix.
+    "skipLibCheck": true
+  }
+}

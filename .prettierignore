@@ -1,0 +1,15 @@
+# Formatting covers the code and its configs. Docs and the design files are written by hand.
+node_modules/
+dist/
+coverage/
+.expo/
+.wrangler/
+package-lock.json
+apps/api/worker-configuration.d.ts
+packages/contract/openapi.json
+apps/member/expo-env.d.ts
+apps/member/assets/
+design/
+docs/
+temp/
+*.md

@@ -1,0 +1,31 @@
+{
+  "name": "@comandes/client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The typed comandes client: fetch, plus SSE with reconnect and catch-up by seq. Framework-free, for the apps and for quina.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --max-warnings 0 --fix",
+    "format": "prettier --write . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
+    "format:check": "prettier --check . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@comandes/contract": "*",
+    "@orpc/client": "1.17.0",
+    "@orpc/contract": "1.17.0",
+    "@orpc/openapi-client": "1.17.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "msw": "3.0.8"
+  }
+}

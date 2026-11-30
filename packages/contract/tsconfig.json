@@ -1,0 +1,8 @@
+{
+  // The schemas and the contract (src/) run everywhere; scripts/ runs in Node 26 (the openapi.json build).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "test", "scripts", "*.config.ts"]
+}

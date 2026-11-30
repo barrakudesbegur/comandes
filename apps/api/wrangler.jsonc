@@ -1,0 +1,114 @@
+{
+  // comandes: one Worker for the API (/v1), with one EventRoom Durable Object per event (ADR 0003), D1 for what spans
+  // events and R2 for files. It also serves the customer app (apps/customer/dist) as static assets.
+  //
+  // The top level is local development and the tests (local D1 and R2: its ids are placeholders). `staging` and
+  // `production` repeat every binding, because Wrangler doesn't inherit bindings into environments. Their ids are
+  // the real ones (docs/ops/infra.md); everything is in the EU jurisdiction. The rate-limit namespace ids are ours
+  // to choose, unique per account.
+  // Secrets are never written here: locally they come from .dev.vars (see .dev.vars.example); live ones are set
+  // with `wrangler secret put` (docs/ops/secrets.md). `secrets.required` is only at the top level for now, for
+  // `wrangler types` and local warnings; adding it to an environment makes its deploy fail until every secret is
+  // set. After changing this file, run `npm run types`.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "comandes",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-30",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "upload_source_maps": true,
+  "observability": { "enabled": true },
+  "dev": { "port": 8787 },
+
+  "vars": {
+    "ENVIRONMENT": "development",
+  },
+  "secrets": {
+    "required": [
+      "SESSION_SIGNING_KEY",
+      "ACCESS_TEAM_DOMAIN",
+      "ACCESS_OIDC_ISSUER",
+      "ACCESS_OIDC_CLIENT_ID",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_PUBLISHABLE_KEY",
+      "STRIPE_WEBHOOK_SECRET",
+      "VAPID_PUBLIC_KEY",
+      "VAPID_PRIVATE_KEY",
+      "VAPID_SUBJECT",
+      "GOOGLE_SERVICE_ACCOUNT_KEY",
+      "GOOGLE_SHARED_DRIVE_ID",
+      "GOOGLE_SHEETS_TEMPLATE_ID",
+      "EXPO_ACCESS_TOKEN",
+    ],
+  },
+
+  // The static customer app. Only /v1/* runs the Worker first; every other path is a file, or the SPA's index.html.
+  "assets": {
+    "directory": "../customer/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/v1/*"],
+  },
+
+  "durable_objects": {
+    "bindings": [{ "name": "EVENT_ROOM", "class_name": "EventRoom" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventRoom"] }],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "comandes-dev",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "comandes-files-dev", "jurisdiction": "eu" }],
+
+  // Per-client and per-IP limits (the API decides the key). namespace_id is unique per account: placeholder.
+  "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+
+  "env": {
+    "staging": {
+      "name": "comandes-staging",
+      "routes": [{ "pattern": "comandes-staging.barrakudesbegur.org", "custom_domain": true }],
+      "vars": {
+        "ENVIRONMENT": "staging",
+      },
+      "durable_objects": {
+        "bindings": [{ "name": "EVENT_ROOM", "class_name": "EventRoom" }],
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "comandes-staging",
+          "database_id": "d4190d7d-90c7-4e6d-8726-e2c446737364",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "comandes-staging-files", "jurisdiction": "eu" }],
+      "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],
+    },
+    "production": {
+      "name": "comandes",
+      "routes": [{ "pattern": "comandes.barrakudesbegur.org", "custom_domain": true }],
+      "vars": {
+        "ENVIRONMENT": "production",
+      },
+      "durable_objects": {
+        "bindings": [{ "name": "EVENT_ROOM", "class_name": "EventRoom" }],
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "comandes-production",
+          "database_id": "d03e378f-66ee-4578-9c35-97d32512742c",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "comandes-production-files", "jurisdiction": "eu" }],
+      "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } }],
+    },
+  },
+}

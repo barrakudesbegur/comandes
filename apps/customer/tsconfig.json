@@ -1,0 +1,9 @@
+{
+  // The browser app (src/) and its Vite and Vitest configs. svelte-check checks .svelte and .ts files with it.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["vite/client", "node"]
+  },
+  "include": ["src", "test", "*.config.ts"]
+}

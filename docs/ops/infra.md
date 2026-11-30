@@ -1,0 +1,261 @@
+# Infrastructure
+
+What exists for comandes in Cloudflare, Stripe and Google, the ids, how to recreate each piece, and what needs the user. Set up on 30 Nov 2026 by the infra workstream (W0c).
+
+No secret, key, token or account id is written here. The Cloudflare account id comes from `npx wrangler whoami`; Stripe's from `stripe get /v1/account`. Resource ids, the Access client id and the team domain are fine to keep here. The secrets are listed in [secrets.md](secrets.md).
+
+Everything is on the same Cloudflare account and the same Stripe account as quina-musical (the "Barrakudes" account in both).
+
+## What exists
+
+### Cloudflare: D1
+
+| Name | Database id | Jurisdiction | Runs in | For |
+|---|---|---|---|---|
+| `comandes-staging` | `d4190d7d-90c7-4e6d-8726-e2c446737364` | `eu` | EEUR | `--env staging` |
+| `comandes-production` | `d03e378f-66ee-4578-9c35-97d32512742c` | `eu` | EEUR | `--env production` |
+
+- Both are empty (no tables yet). Read replication is off.
+- With a jurisdiction set, Cloudflare ignores location hints and picked Eastern Europe (EEUR). The data stays in the EU either way.
+- Local development uses wrangler's local D1, which needs no remote database.
+
+### Cloudflare: R2
+
+| Bucket | Jurisdiction | Location | Public access |
+|---|---|---|---|
+| `comandes-staging-files` | `eu` | EEUR | none: no `r2.dev` URL, no custom domain |
+| `comandes-production-files` | `eu` | EEUR | none: no `r2.dev` URL, no custom domain |
+
+- Files go in and out only through the Worker.
+- An EU-jurisdiction bucket needs `"jurisdiction": "eu"` on its binding, and `-J eu` on every `wrangler r2` command (`npx wrangler r2 bucket info comandes-staging-files -J eu`). Without it, wrangler looks in the default jurisdiction and says the bucket doesn't exist.
+
+**For `apps/api/wrangler.jsonc`** (its owner fills these in; the names there on 30 Nov were placeholders that don't match):
+
+```jsonc
+// env.staging
+"d1_databases": [{ "binding": "DB", "database_name": "comandes-staging", "database_id": "d4190d7d-90c7-4e6d-8726-e2c446737364", "migrations_dir": "migrations" }],
+"r2_buckets": [{ "binding": "FILES", "bucket_name": "comandes-staging-files", "jurisdiction": "eu" }],
+// env.production
+"d1_databases": [{ "binding": "DB", "database_name": "comandes-production", "database_id": "d03e378f-66ee-4578-9c35-97d32512742c", "migrations_dir": "migrations" }],
+"r2_buckets": [{ "binding": "FILES", "bucket_name": "comandes-production-files", "jurisdiction": "eu" }],
+```
+
+### Cloudflare: hostnames
+
+None of these has a DNS record yet (checked 30 Nov), so a Worker Custom Domain can take each one on its first deploy:
+
+| Hostname | What |
+|---|---|
+| `comandes.barrakudesbegur.org` | production: the API, the customer app, the ready board |
+| `comandes-staging.barrakudesbegur.org` | staging, the same, with Stripe in test mode |
+| `equip-comandes.barrakudesbegur.org` | the member app's web build, production |
+| `equip-comandes-staging.barrakudesbegur.org` | the member app's web build, staging |
+
+### Cloudflare: Workers plan
+
+The account is on the **Workers Free** plan (seen 30 Nov). The spec needs Workers Paid before the night. That's a billing change, so it's the user's (see Needs the user).
+
+### Cloudflare Access (Zero Trust)
+
+- **Team domain:** `barrakudesbegur.cloudflareaccess.com`. It's the existing team, shared with quina-musical and Fitxes.
+- **Seats:** 1 of 50 in use on 30 Nov.
+- **Login methods that exist:** Google ("Compte personal Barrakudes") and One-time PIN.
+
+**The list `comandes-external`**
+
+| Field | Value |
+|---|---|
+| List id | `a19172ac-fea3-46f2-a561-9e96501fe82e` |
+| Type | User Emails |
+| Entries | none (empty on purpose) |
+| Description | External members of comandes, who log in with a one-time email code. comandes edits this list when someone is invited or removed. |
+
+**The application `comandes`** (Access for SaaS, OIDC)
+
+| Field | Value |
+|---|---|
+| Application id | `56f829cc-87dc-4085-8786-05be10d1531b` |
+| Client id | `01bd92a881670cf97f5d912c1c11f66542f664421427b53bbad4b30801ef7dc1` |
+| Issuer | `https://barrakudesbegur.cloudflareaccess.com/cdn-cgi/access/sso/oidc/01bd92a881670cf97f5d912c1c11f66542f664421427b53bbad4b30801ef7dc1` |
+| Discovery | `<issuer>/.well-known/openid-configuration` |
+| Authorization | `<issuer>/authorization` |
+| Token | `<issuer>/token` |
+| JWKS | `<issuer>/jwks` |
+| Userinfo | `<issuer>/userinfo` |
+| Scopes | `openid`, `email`, `profile` (`groups` removed) |
+| Redirect URLs | `comandes://auth`, `https://equip-comandes.barrakudesbegur.org/auth`, `https://equip-comandes-staging.barrakudesbegur.org/auth`, `http://localhost:8081/auth` |
+| PKCE | on |
+| Allow PKCE without client secret | on (a public client: the app can't keep a secret) |
+| Client secret | **exists.** Access makes one for every OIDC app and shows it only at creation. It was not copied, and comandes doesn't need it. See Needs the user. |
+| Access token lifetime | 5 minutes (default) |
+| Refresh tokens | off. comandes uses Access only at login, then issues its own sessions (ADR 0005). |
+| Advanced OIDC flows | none (no hybrid, no implicit) |
+| Policies, in order | 1. **Is Barrakudes official email** (the existing reusable policy, id `6d79bfe9-7b90-43dd-b1ad-1e36b7d430c2`, Allow, email domain `barrakudesbegur.org`). 2. **Is in comandes-external list** (new, id `36410d4d-5c63-4c89-868f-8f023c883b63`, Allow, Include: Email list `comandes-external`). Separate Allow policies are ORed. |
+| Login methods | Google and One-time PIN, picked one by one. "Accept all available identity providers" is off, so a provider added later doesn't open this app. |
+| Instant authentication | off (there are two methods) |
+
+The discovery document, checked on 30 Nov, lists `grant_types_supported: ["authorization_code_with_pkce"]`, `token_endpoint_auth_methods: ["client_secret_basic", "client_secret_post", "none"]`, `response_types_supported: ["code"]` and RS256 ID tokens. The JWKS has two RSA keys. The ID token's `aud` is the client id and its `iss` is the issuer above.
+
+**Important for the member app's web build: the token endpoint doesn't do CORS.** A preflight `OPTIONS` to `<issuer>/token` answers 404 with no `Access-Control-*` headers, and the `POST` answers without `Access-Control-Allow-Origin` (checked 30 Nov from `https://equip-comandes.barrakudesbegur.org` and `http://localhost:8081`). So a browser can't exchange the code itself. The fix:
+- the app runs the authorization request with PKCE as planned;
+- it then sends `{ code, codeVerifier, redirectUri }` to `POST /v1/auth/session`;
+- the Worker exchanges the code at the token endpoint (server to server, no CORS), checks the ID token against the JWKS, and issues comandes' sessions.
+
+Native builds could exchange the code themselves, but one path for every platform is simpler.
+
+The same token endpoint answers errors with a `302` to the redirect URL (`?error=invalid_grant…`) rather than a JSON error body, so the Worker should not follow redirects on that call and should treat a `302` as a failed exchange.
+
+### Stripe
+
+Checked with the Stripe CLI (logged in to "Barrakudes de Begur"), in test mode and live mode.
+
+| | Test mode | Live mode |
+|---|---|---|
+| Country, currency | ES, EUR | ES, EUR |
+| Account type | Standard, non-profit | the same |
+| Charges, payouts | enabled, enabled | enabled, enabled |
+| `card_payments` capability | active | active |
+| Requirements due | none | none |
+| Terminal | a connection token was created fine; one default Terminal configuration exists | the same |
+| Terminal Locations, readers | none yet (comandes creates one Location per event) | none yet |
+| Webhook endpoints | none | none |
+
+**Payment-method domains** (ids not recorded: they contain part of the account id)
+
+| Domain | Test mode | Live mode |
+|---|---|---|
+| `comandes-staging.barrakudesbegur.org` | **registered 30 Nov by W0c.** Enabled. Apple Pay, Google Pay, Link active | not registered (staging is test mode only) |
+| `comandes.barrakudesbegur.org` | enabled; Apple Pay, Google Pay, Link active | **verified 30 Nov:** enabled; Apple Pay, Google Pay, Link active |
+| `quina.barrakudesbegur.org` | enabled; all active | enabled; all active |
+| `quina-dev.barrakudesbegur.org` | enabled; all active | **disabled** |
+| `barrakudesbegur.org` | enabled; Apple Pay **inactive** (the association file isn't served there), the rest active | enabled; all active |
+
+Stripe already shows Apple Pay active on both comandes names, although neither name resolves yet. So Stripe doesn't seem to need Apple's domain-association file on them any more. If Apple Pay doesn't show on a real iPhone once staging is up, serve the file from `/.well-known/apple-developer-merchantid-domain-association` (from `https://stripe.com/files/apple-pay/apple-developer-merchantid-domain-association`) and press "Verify" again in the Dashboard.
+
+**Webhook endpoints** aren't created yet, because the Workers aren't deployed. The commands are in [secrets.md](secrets.md) › `STRIPE_WEBHOOK_SECRET`.
+
+### Stripe Terminal: Tap to Pay requirements (Stripe's docs, read 30 Nov 2026)
+
+Sources: [iPhone](https://docs.stripe.com/terminal/payments/setup-reader/tap-to-pay?platform=ios), [Android](https://docs.stripe.com/terminal/payments/setup-reader/tap-to-pay?platform=android).
+
+**Both platforms**
+- A Terminal **Location** is required to connect (comandes makes one per event, with the venue's Spanish address).
+- Connection tokens come from the Worker (`POST /v1/terminal/connection-token`).
+- PIN entry is supported. Contactless cards above the regional limit, and some issuers' SCA requests, ask for a PIN. Wallets (Apple Pay, Google Pay) usually don't.
+- One active reader connection per device. Connect in the background at startup, and use automatic reconnection when the app returns to the foreground.
+- Testing PIN: physical test cards with amounts ending in `.03`.
+- Device and SDK minimums change. Stripe announces them on `terminal-announce@lists.stripe.com`.
+
+**iPhone (Spain: generally available)**
+- iPhone XS or later, on an iOS version from the last year (Apple's list). Not on iOS betas. PIN needs iOS 16.4 or later.
+- The Apple entitlement `com.apple.developer.proximity-reader.payment.acceptance`: first the development one, then a distribution one after internal testing (the spec's risks cover the organization account and the timings).
+- **Apple requires a "How to Tap" overlay** before review: `ProximityReaderDiscovery` (`content(for: .payment(.howToTap))`, then `presentContent`), iOS 18+, with a fallback screen for older iOS. It's new since the 29 Nov research; it matters for the member app's Tap to Pay screen.
+- iPads can't do Tap to Pay (research of 29 Nov).
+
+**Android (Spain: public preview)**
+- Android 13 or later; a security patch from the last 12 months; NFC and an ARM processor; Google Mobile Services and the Play Store app; a hardware-backed keystore (`FEATURE_HARDWARE_KEYSTORE` 100 or later); not rooted, bootloader locked, the maker's OS unmodified; **Developer options off**; a stable internet connection. Emulators don't work, and the simulated reader enforces the same device checks.
+- **The PIN screen also fails** if an accessibility service is running, the screen is being recorded, another app draws an overlay, or someone takes a screenshot (`TAP_TO_PAY_INSECURE_ENVIRONMENT`). Password managers and some launcher or battery apps register accessibility services, so a member's phone can pass the tap and fail the PIN. The member app should explain that error in a few words.
+- The `MODIFY_AUDIO_SETTINGS` permission must be in the merged manifest (the SDK declares it), so the payment sounds aren't muted.
+- Implement the update-requirements callback to warn about coming OS, patch or SDK minimums.
+- Issue #1124 (Play-installed builds) still applies: test a Play-installed build early.
+
+### Google (the reports in Google Sheets)
+
+| What | Value |
+|---|---|
+| Project | `comandes-reports` (name "comandes reports"), created 30 Nov with the personal Google account `gcloud` is logged in to. No organization. |
+| APIs enabled | Google Sheets API (`sheets.googleapis.com`), Google Drive API (`drive.googleapis.com`) |
+| Service account | `comandes-sheets@comandes-reports.iam.gserviceaccount.com` ("comandes Sheets reports") |
+| Keys | none. The user creates one (see Needs the user). |
+| IAM roles on the project | none needed. The service account gets its access from its membership in the shared drive. |
+
+No billing account is linked. The Sheets and Drive APIs don't need one.
+
+A service account has no Drive storage of its own, so every file it creates must live in the shared drive. The code copies the template with `supportsAllDrives=true` and the shared drive as the parent.
+
+## How to recreate
+
+Run these from the repo root. Each one is safe to rerun: it fails if the thing already exists.
+
+**D1**
+```sh
+npx wrangler d1 create comandes-staging --jurisdiction eu
+npx wrangler d1 create comandes-production --jurisdiction eu
+npx wrangler d1 info comandes-staging          # check: jurisdiction eu
+```
+
+**R2**
+```sh
+npx wrangler r2 bucket create comandes-staging-files --jurisdiction eu
+npx wrangler r2 bucket create comandes-production-files --jurisdiction eu
+npx wrangler r2 bucket dev-url get comandes-staging-files -J eu   # check: public access disabled
+```
+Undo: `npx wrangler r2 bucket delete <name> -J eu` (empty it first); `npx wrangler d1 delete <name>`.
+
+**The Zero Trust list** (dashboard: Zero Trust › Reusable components › Lists › Create manual list)
+- Name `comandes-external`, type **User Emails**, no entries, the description above. Save.
+- Its id is in the URL of its edit page (`…/one/reusable-components/lists/<id>`).
+
+**The Access app** (dashboard: Zero Trust › Access controls › Applications › Create new application › SaaS applications › OpenID Connect (OIDC))
+1. Application: type `comandes` and pick it as a custom name.
+2. Scopes: remove `groups`, keep `openid`, `email`, `profile`.
+3. Redirect URLs: add the four above.
+4. Turn on **Proof Key for Code Exchange (PKCE)**, then **Allow PKCE without Client Secret**.
+5. Leave Advanced settings as they are: 5-minute access tokens, refresh tokens off, no additional OIDC flows.
+6. Access policies: add the existing **Is Barrakudes official email**. Then **Create new policy**: name `Is in comandes-external list`, action Allow, Include › Email List › `comandes-external`. Save the policy.
+7. Login methods: turn off "Accept all available identity providers", then tick One-time PIN and Google. Leave instant authentication off.
+8. Save. The client id and the endpoints are on the app's page. A new app gets a **new client id**, so update `ACCESS_OIDC_CLIENT_ID` and `ACCESS_OIDC_ISSUER` (secrets.md) and the member app's config.
+
+Never make "Login method = One-time PIN" an Include rule on its own: anyone with an inbox could log in.
+
+Undo: delete the app, then the policy `Is in comandes-external list` (Access controls › Policies), then the list. Leave "Is Barrakudes official email" alone: quina-musical and Fitxes use it.
+
+**Stripe**
+```sh
+stripe get /v1/account                                    # test mode: country, capabilities
+stripe payment_method_domains create --domain-name=comandes-staging.barrakudesbegur.org   # test mode
+stripe get /v1/payment_method_domains                     # check
+stripe switch <account id> --live                         # live mode, then use `stripe get --live …`
+stripe get --live /v1/payment_method_domains
+stripe switch <account id>                                # back to test mode
+```
+
+**Google**
+```sh
+gcloud projects create comandes-reports --name="comandes reports"
+gcloud services enable sheets.googleapis.com drive.googleapis.com --project=comandes-reports
+gcloud iam service-accounts create comandes-sheets --project=comandes-reports \
+  --display-name="comandes Sheets reports" \
+  --description="Writes comandes' event reports into the organization's shared drive"
+```
+Google never reuses a deleted project's ID, so if the project is ever deleted, pick a new ID and update the service account's email everywhere.
+
+## Needs the user
+
+No sign-in, two-factor, CAPTCHA or terms screen came up during this setup. These steps are the user's because they cost money, need a secret only the user should see, or need a name only the user knows.
+
+1. **Workers Paid.** The account is on Workers Free. The spec needs Paid before the night: Dashboard › Compute › Workers plans › Paid › Upgrade (5 USD a month, plus usage).
+2. **The live Stripe restricted key, and the test one.** Creating a restricted key asks for two-factor verification. The exact permissions are in [secrets.md](secrets.md) › `STRIPE_SECRET_KEY`.
+3. **The live Stripe webhook endpoint**, once the production Worker is deployed. The lead can create the test-mode one itself (secrets.md › `STRIPE_WEBHOOK_SECRET`).
+4. **The Cloudflare API token for the Zero Trust list** (secrets.md › `ZERO_TRUST_API_TOKEN`). Cloudflare can't limit a token to one list: the only permission that edits lists is **Zero Trust: Edit**, which also edits Access apps. The secrets file explains how to keep it as narrow as possible, plus an option that needs no token at all.
+5. **The Google service account key:**
+   ```sh
+   gcloud iam service-accounts keys create ~/comandes-sheets-key.json \
+     --iam-account=comandes-sheets@comandes-reports.iam.gserviceaccount.com --project=comandes-reports
+   ```
+   Then put it into the Workers and delete the file (secrets.md › `GOOGLE_SERVICE_ACCOUNT_KEY`).
+6. **The shared drive.** Name the organization's shared drive for the reports. Then:
+   1. In Google Drive, open the shared drive › the drive name › **Manage members**.
+   2. Add `comandes-sheets@comandes-reports.iam.gserviceaccount.com` as **Contributor** (it can add and edit files, but can't delete them or change members). Untick "Notify people".
+   3. If Drive refuses an outside address: the project belongs to a personal Google account, so the service account is outside `barrakudesbegur.org`. A Workspace admin allows it in two places:
+      - Admin console › Apps › Google Workspace › Drive and Docs › Sharing settings: sharing outside the organization allowed, at least to allowlisted domains, with `comandes-reports.iam.gserviceaccount.com` on the list;
+      - the shared drive's own settings: "Allow people outside barrakudesbegur.org to access files" on.
+   4. The drive's id is the last part of its URL (`https://drive.google.com/drive/folders/<id>`). It goes into `GOOGLE_SHARED_DRIVE_ID`.
+7. **The Access client secret:** not needed, because comandes is a public client with PKCE. If a confidential client is ever wanted (only the Worker exchanges codes, so it could hold one), press **Reset secret** on the app's page, copy it once, and `npx wrangler secret put ACCESS_OIDC_CLIENT_SECRET --env production --cwd apps/api`. That would also need code to send it.
+8. **An Expo access token**, only if the Expo project turns on enhanced push security (secrets.md › `EXPO_ACCESS_TOKEN`).
+
+## Open points for the lead
+
+- **The names in `apps/api/wrangler.jsonc` don't match** what exists: it says `comandes` (production D1), `comandes-files` and `comandes-files-staging`. The real names are `comandes-production`, `comandes-production-files` and `comandes-staging-files` (the snippet above).
+- **Staging and production share the Access app and the `comandes-external` list.** That's fine for logging in, because comandes itself decides who is a member (`POST /v1/auth/session` refuses anyone who isn't). But staging removing an invitation could remove an address that production still needs. Two options: leave `ZERO_TRUST_API_TOKEN` unset on staging, so staging never edits the list, or add a second list `comandes-external-staging` as a third Allow policy and point staging's `ZERO_TRUST_LIST_ID` at it.
+- **Apple Pay and the association file:** see Stripe above. The spec's note that Apple Pay "verifies once the deployed customer app serves Apple's domain-association file" looks outdated, because Stripe already shows it active.

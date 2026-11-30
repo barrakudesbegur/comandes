@@ -1,0 +1,51 @@
+# The whole repo's check on every push to main and every pull request: typecheck, lint (zero warnings), format and
+# tests (the API's in workerd), then both web builds. No deploys and no secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install (npm workspaces)
+        run: npm ci --no-audit --no-fund
+
+      - name: 'Check: typecheck, lint, format, tests'
+        run: npm run check
+
+      - name: 'Contract: openapi.json is up to date'
+        run: |
+          npm run build -w @comandes/contract
+          git diff --exit-code -- packages/contract/openapi.json
+
+      - name: 'Build: the customer app (Vite)'
+        run: npm run build -w @comandes/customer
+
+      - name: 'Build: the member app for the web (Metro)'
+        run: npm run export:web -w @comandes/member
+
+      # TODO(oasdiff): from the API freeze (14 Dec), fail on breaking changes against the last released spec:
+      #   oasdiff breaking <last released openapi.json> packages/contract/openapi.json --fail-on ERR
+      - name: 'Contract: no breaking changes (TODO: oasdiff)'
+        run: echo "oasdiff is not set up yet (docs/plan.md › API frozen on 14 Dec)."

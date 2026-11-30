@@ -1,0 +1,33 @@
+{
+  "name": "@comandes/contract",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Zod 4 schemas and the oRPC contract of the comandes API. `npm run build` writes openapi.json.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./openapi.json": "./openapi.json"
+  },
+  "scripts": {
+    "build": "node scripts/build-openapi.ts",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --max-warnings 0 --fix",
+    "format": "prettier --write . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
+    "format:check": "prettier --check . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@comandes/domain": "*",
+    "@orpc/contract": "1.17.0",
+    "@orpc/openapi": "1.17.0",
+    "@orpc/zod": "1.17.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@seriousme/openapi-schema-validator": "2.12.0"
+  }
+}

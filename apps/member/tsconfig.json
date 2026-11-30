@@ -1,0 +1,16 @@
+{
+  // Expo's base (JSX, the react-native condition, DOM lib for web), then the repo's strict flags.
+  "extends": ["expo/tsconfig.base", "../../tsconfig.base.json"],
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "customConditions": ["react-native"],
+    "allowJs": false,
+    "types": ["expo/types"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@/assets/*": ["./assets/*"]
+    }
+  },
+  "include": ["src", "test", "*.config.ts", ".expo/types/**/*.ts", "expo-env.d.ts"]
+}

@@ -1,0 +1,8 @@
+{
+  // Framework-free: runs in browsers, React Native and Node, so it relies only on fetch and the web platform.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"]
+  },
+  "include": ["src", "test", "*.config.ts"]
+}

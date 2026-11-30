@@ -1,0 +1,5 @@
+{
+  // Pure rules, shared by the Worker, React Native and the browser: no DOM, no Node, no Workers types.
+  "extends": "../../tsconfig.base.json",
+  "include": ["src", "test", "*.config.ts"]
+}

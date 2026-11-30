@@ -1,0 +1,24 @@
+{
+  "name": "@comandes/domain",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pure TypeScript rules shared by the API and the apps: pricing, the order state machine, order numbers, change, permissions, illustration resolution.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --max-warnings 0 --fix",
+    "format": "prettier --write . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
+    "format:check": "prettier --check . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
+  }
+}

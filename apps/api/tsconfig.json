@@ -1,0 +1,9 @@
+{
+  // The Worker and its tests in workerd. Runtime and binding types come from `wrangler types`
+  // (worker-configuration.d.ts, generated from wrangler.jsonc: run `npm run types` after changing it).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["./worker-configuration.d.ts", "node", "@cloudflare/vitest-plugin/types"]
+  },
+  "include": ["src", "test", "*.config.ts", "worker-configuration.d.ts"]
+}
