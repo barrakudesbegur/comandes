@@ -1,0 +1,46 @@
+/**
+ * The data layer (ARCHITECTURE.md › Data). Screens import from here, never from @comandes/client or a deeper file:
+ * - `api`: the typed client, shaped like the contract (`api.orders.list({ params: { eventId } })`);
+ * - the query options (`menuQuery(eventId)`…) and key factories (`keys`);
+ * - `defineMutation` and `useOptimisticMutation` for every change;
+ * - the live socket's hooks, the online state, and the session helpers.
+ */
+export {
+  adoptSession,
+  api,
+  noticeSessionError,
+  devSignIn,
+  deviceInput,
+  getActingMember,
+  setActingMember,
+  signOutLocally,
+  toApiError,
+  type Api,
+} from './client.ts';
+export { apiBase, apiOrigin, devLoginEnabled, transport } from './config.ts';
+export { ApiError, errorMessage, isApiError, isRetryable } from './errors.ts';
+export { keys, type LiveResource, type OrderListFilters } from './keys.ts';
+export { isOpenOrder, upsertOrder } from './live-apply.ts';
+export { reconnectLive, useLiveConnection, useLiveMessages, useLiveStatus, type LiveStatus } from './live.ts';
+export {
+  defineMutation,
+  newIdempotencyKey,
+  optimisticUpdate,
+  restoreSnapshot,
+  takeSnapshot,
+  useOptimisticMutation,
+  type MutationDefinition,
+} from './mutations.ts';
+export { ApiProvider, useOnline, usePendingChanges } from './provider.tsx';
+export {
+  authConfigQuery,
+  eventQuery,
+  meQuery,
+  menuQuery,
+  openOrdersQuery,
+  orderListQuery,
+  orderQuery,
+  tablesQuery,
+} from './queries.ts';
+export { clearCache, queryClient } from './query-client.ts';
+export type * from './types.ts';

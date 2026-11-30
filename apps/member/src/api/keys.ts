@@ -1,0 +1,41 @@
+import type { LIVE_RESOURCES } from '@comandes/contract';
+import type { EventId, OrderId } from '@comandes/domain';
+
+/**
+ * Query keys, one factory per resource. Everything about one event sits under `['event', eventId]`, so leaving an
+ * event (or signing out) can drop it in one call: `queryClient.removeQueries({ queryKey: keys.event.all(id) })`.
+ *
+ * Add a resource here before querying it; never write a key inline.
+ */
+export type LiveResource = (typeof LIVE_RESOURCES)[number];
+
+export interface OrderListFilters {
+  readonly mine?: boolean;
+  readonly tableId?: string;
+  readonly stationId?: string;
+}
+
+export const keys = {
+  authConfig: () => ['auth', 'config'] as const,
+  me: () => ['me'] as const,
+  event: {
+    all: (eventId: EventId) => ['event', eventId] as const,
+    /** The event as members see it (settings, managers, status). */
+    detail: (eventId: EventId) => ['event', eventId, 'detail'] as const,
+    menu: (eventId: EventId) => ['event', eventId, 'menu'] as const,
+    tables: (eventId: EventId) => ['event', eventId, 'tables'] as const,
+    roster: (eventId: EventId) => ['event', eventId, 'roster'] as const,
+    /** Where the live socket got to: the last `seq` applied to this cache. Persisted with it, so they agree. */
+    liveCursor: (eventId: EventId) => ['event', eventId, 'live-cursor'] as const,
+    /** A resource the socket only says changed (`changed`), refetched on demand. */
+    resource: (eventId: EventId, resource: LiveResource) => ['event', eventId, 'resource', resource] as const,
+  },
+  orders: {
+    all: (eventId: EventId) => ['event', eventId, 'orders'] as const,
+    /** The open orders (placed and ready), kept live by the socket. Lists filter it on the device. */
+    open: (eventId: EventId) => ['event', eventId, 'orders', 'open'] as const,
+    detail: (eventId: EventId, orderId: OrderId) => ['event', eventId, 'orders', 'detail', orderId] as const,
+    /** A list the server filters (closed orders, history): not live, refetched on focus. */
+    list: (eventId: EventId, filters: OrderListFilters) => ['event', eventId, 'orders', 'list', filters] as const,
+  },
+} as const;

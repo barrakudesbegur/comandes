@@ -1,4 +1,4 @@
-import type { PaymentMethod, PaymentState, PaymentStatus, RefundRoute, RefundStatus } from './enums.ts';
+import type { PaymentMethod, PaymentState, PaymentStatus, RefundReason, RefundRoute, RefundStatus } from './enums.ts';
 import type { LineId, PaymentId, RefundId } from './ids.ts';
 import { type Cents, cents, maxCents, minCents, sumCents, ZERO_CENTS } from './money.ts';
 import type { Order, OrderLine, Timestamp } from './order.ts';
@@ -30,13 +30,26 @@ export interface RefundRecord {
   readonly amountCents: Cents;
   readonly status: RefundStatus;
   readonly lineIds: readonly LineId[];
+  /** `overpaid` gives back money paid beyond what was due, so it never lowers what the order owes. */
+  readonly reason?: RefundReason;
+}
+
+/**
+ * A refund of an amount takes that amount off what the order owes (a goodwill refund, a mistake). An `overpaid`
+ * refund doesn't: it only returns money paid beyond what was due.
+ */
+function lowersDue(refund: RefundRecord): boolean {
+  return refund.status !== 'failed' && refund.lineIds.length === 0 && refund.reason !== 'overpaid';
 }
 
 export interface OrderMoney {
   /** Every active line at its price, give-aways included. */
   readonly itemsCents: Cents;
   readonly giveAwayCents: Cents;
-  /** What the order owes: its lines, less removed lines, give-aways and refunds. 0 once cancelled or expired. */
+  /**
+   * What the order owes: its lines, less removed lines, give-aways and refunds (an `overpaid` refund aside). 0 once
+   * cancelled or expired.
+   */
   readonly dueCents: Cents;
   /** Succeeded payments minus succeeded refunds. */
   readonly paidCents: Cents;
@@ -84,9 +97,7 @@ export function orderMoney(
   const giveAwayCents = sumCents(active.filter((line) => line.giveAway !== undefined).map((line) => line.totalCents));
   const chargeable = chargeableLines(order, refunds);
   const linesDue = sumCents(chargeable.map((line) => line.totalCents));
-  const amountRefunds = sumCents(
-    refunds.filter((refund) => refund.status !== 'failed' && refund.lineIds.length === 0).map((r) => r.amountCents),
-  );
+  const amountRefunds = sumCents(refunds.filter(lowersDue).map((refund) => refund.amountCents));
   const closedUnsold = order.status === 'cancelled' || order.status === 'expired';
   const dueCents = closedUnsold ? ZERO_CENTS : maxCents(ZERO_CENTS, cents(linesDue - amountRefunds));
   const succeeded = sumCents(payments.filter((p) => p.status === 'succeeded').map((p) => p.amountCents));

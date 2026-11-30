@@ -1,0 +1,73 @@
+import { useEffect, useRef } from 'react';
+import {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+  ReduceMotion,
+} from 'react-native-reanimated';
+
+import { PRESS_SCALE, springs } from './springs.ts';
+
+/**
+ * The press-scale spring every tappable surface uses (Button, Card, Chip, the tab bar's "+"):
+ *
+ *     const press = usePressScale();
+ *     <Pressable onPressIn={press.onPressIn} onPressOut={press.onPressOut}>
+ *       <Animated.View style={press.style}>…</Animated.View>
+ *     </Pressable>
+ */
+export function usePressScale(scaleTo: number = PRESS_SCALE) {
+  const scale = useSharedValue(1);
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
+  return {
+    style,
+    scale,
+    onPressIn: () => {
+      scale.set(withSpring(scaleTo, springs.press));
+    },
+    onPressOut: () => {
+      scale.set(withSpring(1, springs.press));
+    },
+  };
+}
+
+/**
+ * A bump when a value goes up: the cart bar when a product is added, a tab's badge when a new order arrives.
+ *
+ *     const bump = useBump(cartCount);
+ *     <Animated.View style={bump}>…</Animated.View>
+ */
+export function useBump(value: number, amount = 0.14) {
+  const scale = useSharedValue(1);
+  const previousRef = useRef(value);
+  useEffect(() => {
+    if (value > previousRef.current) {
+      scale.set(withSequence(withSpring(1 + amount, springs.press), withSpring(1, springs.bouncy)));
+    }
+    previousRef.current = value;
+  }, [value, amount, scale]);
+  return useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
+}
+
+/** A shake for a wrong PIN or a refused value. Call `shake()`; spread `style` on the view. */
+export function useShake() {
+  const offset = useSharedValue(0);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }));
+  const step = { duration: 45, reduceMotion: ReduceMotion.System };
+  return {
+    style,
+    shake: () => {
+      offset.set(
+        withSequence(
+          withTiming(-10, step),
+          withTiming(10, step),
+          withTiming(-7, step),
+          withTiming(7, step),
+          withTiming(0, step),
+        ),
+      );
+    },
+  };
+}

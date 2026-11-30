@@ -1,0 +1,128 @@
+import NetInfo from '@react-native-community/netinfo';
+import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
+import { focusManager, MutationCache, onlineManager, QueryCache, QueryClient } from '@tanstack/react-query';
+import type { PersistedClient, PersistQueryClientOptions } from '@tanstack/react-query-persist-client';
+import Constants from 'expo-constants';
+import { AppState, Platform } from 'react-native';
+import { z } from 'zod';
+
+import { storage, storageKeys } from '@/platform/storage';
+
+import { noticeSessionError } from './client.ts';
+import { isRetryable, type ApiError } from './errors.ts';
+
+declare module '@tanstack/react-query' {
+  interface Register {
+    /** Every query and mutation fails with an `ApiError` (the query functions and mutation runners convert). */
+    defaultError: ApiError;
+  }
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * The app's one QueryClient.
+ * - Queries are `offlineFirst`: cached data shows at once and is refetched when it's stale and there's a connection.
+ * - Mutations are `online`: offline they pause, and resume by themselves when the connection comes back.
+ * - The cache, paused mutations included, persists for a day (ADR 0007), so a member who loses signal, or whose app
+ *   is killed, keeps what's on screen and the taps they made.
+ */
+export const queryClient = new QueryClient({
+  // A 401 that got this far ends the session (src/api/client.ts › noticeSessionError).
+  queryCache: new QueryCache({ onError: noticeSessionError }),
+  mutationCache: new MutationCache({ onError: noticeSessionError }),
+  defaultOptions: {
+    queries: {
+      networkMode: 'offlineFirst',
+      gcTime: DAY,
+      staleTime: 30_000,
+      retry: (failureCount, error) => isRetryable(error) && failureCount < 3,
+    },
+    mutations: {
+      networkMode: 'online',
+      gcTime: DAY,
+    },
+  },
+});
+
+// Online and focus ------------------------------------------------------------------------------------------------
+
+/**
+ * Online means NetInfo sees a network that may reach the internet. `isInternetReachable` is null until it has
+ * checked, which counts as online, so a slow check never pauses the app.
+ */
+onlineManager.setEventListener((setOnline) =>
+  NetInfo.addEventListener((state) => {
+    setOnline(state.isConnected !== false && state.isInternetReachable !== false);
+  }),
+);
+
+if (Platform.OS !== 'web') {
+  // The web's focus events already drive it; native apps tell it when they come to the foreground.
+  focusManager.setEventListener((setFocused) => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      setFocused(state === 'active');
+    });
+    return () => {
+      subscription.remove();
+    };
+  });
+}
+
+// Persistence -------------------------------------------------------------------------------------------------------
+
+/** The persisted envelope, checked on the way in. Its contents were the API's validated answers when saved. */
+const PersistedEnvelope = z.looseObject({
+  timestamp: z.number(),
+  buster: z.string(),
+  clientState: z.looseObject({ queries: z.array(z.unknown()), mutations: z.array(z.unknown()) }),
+});
+
+function deserialize(raw: string): PersistedClient {
+  const value: unknown = JSON.parse(raw);
+  const parsed = PersistedEnvelope.safeParse(value);
+  if (!parsed.success) throw new Error('The persisted cache has an unknown shape');
+  // The envelope was checked just above; its queries and mutations are TanStack's own dehydrated state.
+  return value as PersistedClient;
+}
+
+const persister = createAsyncStoragePersister({
+  storage: {
+    getItem: (key) => storage.getString(key) ?? null,
+    setItem: (key, value) => {
+      storage.set(key, value);
+    },
+    removeItem: (key) => {
+      storage.remove(key);
+    },
+  },
+  key: storageKeys.queryCache,
+  throttleTime: 1000,
+  deserialize,
+});
+
+/** A new app version drops the old cache, whose shapes may have changed. */
+const buster = `${Constants.expoConfig?.version ?? '0'}+1`;
+
+export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
+  persister,
+  maxAge: DAY,
+  buster,
+  dehydrateOptions: {
+    // Successful queries (unless their meta says `persist: false`), and the mutations paused while offline.
+    shouldDehydrateQuery: (query) => query.state.status === 'success' && query.meta?.['persist'] !== false,
+    shouldDehydrateMutation: (mutation) => mutation.state.isPaused,
+  },
+};
+
+/** Once the cache is back: run what was paused, then refresh what's on screen. */
+export async function onCacheRestored(): Promise<void> {
+  await queryClient.resumePausedMutations();
+  await queryClient.invalidateQueries();
+}
+
+/** Signing out: nothing of this member's stays on the device. */
+export async function clearCache(): Promise<void> {
+  queryClient.clear();
+  await persister.removeClient();
+}

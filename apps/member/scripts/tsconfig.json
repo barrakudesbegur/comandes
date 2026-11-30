@@ -1,0 +1,8 @@
+{
+  // The app's Node scripts (asset sync). They run with Node 26's type stripping, outside Metro.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["*.ts"]
+}

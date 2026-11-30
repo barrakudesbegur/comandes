@@ -1,23 +1,32 @@
-import { createContext, use, useState, type ReactNode } from 'react';
+import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, useColorScheme, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
 
-import { radii, sizes, themes, type Theme, type ThemeName } from '@comandes/theme';
+import { motion, radii, sizes, stickerTilt, themes, type Theme, type ThemeName } from '@comandes/theme';
+
+import { applyNativeAppearance, loadThemePreference, saveThemePreference, type ThemePreference } from './preference.ts';
 
 /**
  * Light and dark come from @comandes/theme, the single source of the tokens. Styling is plain StyleSheet plus this
  * context (not Unistyles): no native module or Babel plugin, the same code on web, and the React Compiler memoizes
  * the rest. A theme change re-renders the tree, which happens only when the device or the override flips.
  */
-export type ThemePreference = 'system' | ThemeName;
+export type { ThemePreference };
 
 export interface AppTheme extends Theme {
   readonly radii: typeof radii;
   readonly sizes: typeof sizes;
+  readonly motion: typeof motion;
+  readonly stickerTilt: typeof stickerTilt;
+  /** Spacing steps, in px: the gaps and paddings the mockups use. */
+  readonly space: typeof space;
 }
 
+/** The mockups' spacing, so screens share one rhythm. */
+const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32 } as const;
+
 const appThemes: Readonly<Record<ThemeName, AppTheme>> = {
-  light: { ...themes.light, radii, sizes },
-  dark: { ...themes.dark, radii, sizes },
+  light: { ...themes.light, radii, sizes, motion, stickerTilt, space },
+  dark: { ...themes.dark, radii, sizes, motion, stickerTilt, space },
 };
 
 interface ThemeContextValue {
@@ -30,15 +39,33 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 interface ThemeProviderProps {
   readonly children: ReactNode;
-  /** The override kept on this device ("Jo"), once the app has loaded it. Follows the device by default. */
-  readonly initialPreference?: ThemePreference;
+  /** Forces a theme for this subtree, whatever the device or the override say (the component gallery uses it). */
+  readonly forced?: ThemeName;
 }
 
-export function ThemeProvider({ children, initialPreference = 'system' }: ThemeProviderProps): ReactNode {
+export function ThemeProvider({ children, forced }: ThemeProviderProps): ReactNode {
   const scheme = useColorScheme();
-  const [preference, setPreference] = useState<ThemePreference>(initialPreference);
-  const name: ThemeName = preference === 'system' ? (scheme === 'dark' ? 'dark' : 'light') : preference;
-  const value: ThemeContextValue = { theme: appThemes[name], preference, setPreference };
+  const [preference, setPreference] = useState<ThemePreference>(loadThemePreference);
+
+  useEffect(() => {
+    applyNativeAppearance(preference);
+  }, [preference]);
+
+  const choose = (next: ThemePreference): void => {
+    saveThemePreference(next);
+    setPreference(next);
+  };
+
+  const followed: ThemeName = preference === 'system' ? (scheme === 'dark' ? 'dark' : 'light') : preference;
+  const name = forced ?? followed;
+  const value: ThemeContextValue = { theme: appThemes[name], preference, setPreference: choose };
+  return <ThemeContext value={value}>{children}</ThemeContext>;
+}
+
+/** A subtree in one theme, inside an app that may show the other (the gallery's side-by-side columns). */
+export function ThemeScope({ name, children }: { readonly name: ThemeName; readonly children: ReactNode }): ReactNode {
+  const parent = useThemeContext();
+  const value: ThemeContextValue = { ...parent, theme: appThemes[name] };
   return <ThemeContext value={value}>{children}</ThemeContext>;
 }
 

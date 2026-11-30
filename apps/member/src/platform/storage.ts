@@ -1,0 +1,50 @@
+import { createMMKV } from 'react-native-mmkv';
+import type { z } from 'zod';
+
+/**
+ * The app's key-value storage: MMKV (react-native-mmkv 4, on Nitro modules). It's synchronous, so the theme override
+ * and the cached queries are there on the first frame, with no flash and no spinner; and it's the fastest store on
+ * React Native. On the web it's backed by localStorage. expo-sqlite's kv-store was the alternative, but its web build
+ * needs cross-origin isolation headers (COOP/COEP) that the member web build doesn't want.
+ *
+ * Secrets never go here: session tokens live in expo-secure-store (src/auth/session.ts).
+ *
+ * Every read is validated with Zod (CLAUDE.md › Typing): storage is a boundary, and an old build may have written
+ * another shape. A value that doesn't parse is dropped.
+ */
+export const storage = createMMKV({ id: 'comandes' });
+
+export function readJson<T extends z.ZodType>(key: string, schema: T): z.output<T> | undefined {
+  const raw = storage.getString(key);
+  if (raw === undefined) return undefined;
+  try {
+    const parsed = schema.safeParse(JSON.parse(raw));
+    if (parsed.success) return parsed.data;
+  } catch {
+    // Not JSON: fall through and drop it.
+  }
+  storage.remove(key);
+  return undefined;
+}
+
+export function writeJson(key: string, value: unknown): void {
+  storage.set(key, JSON.stringify(value));
+}
+
+export function readString<T extends z.ZodType<string>>(key: string, schema: T): z.output<T> | undefined {
+  const raw = storage.getString(key);
+  if (raw === undefined) return undefined;
+  const parsed = schema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  storage.remove(key);
+  return undefined;
+}
+
+/** The keys the app uses, in one place so two features never collide. */
+export const storageKeys = {
+  themePreference: 'theme.preference',
+  queryCache: 'query.cache',
+  liveSeq: (eventId: string) => `live.seq.${eventId}`,
+  pinSkipped: (memberId: string) => `pin.skipped.${memberId}`,
+  lastEvent: 'events.last',
+} as const;

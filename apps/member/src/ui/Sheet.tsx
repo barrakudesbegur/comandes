@@ -1,0 +1,258 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
+import Animated, {
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
+
+import { boxShadow } from '@comandes/theme';
+
+import { springs } from '@/motion';
+import { t } from '@/strings';
+import { useTheme, withAlpha } from '@/theme';
+
+import { IconButton } from './IconButton.tsx';
+import { Text } from './Text.tsx';
+
+export interface SheetProps {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  /** The heading (`.pa-sheet` title, 26–30 px). Leave it out to draw your own header in `children`. */
+  readonly title?: string;
+  /** Something next to the title instead of plain text, e.g. a big order number with its table. */
+  readonly header?: ReactNode;
+  readonly children: ReactNode;
+  /**
+   * Heights it can rest at, as fractions of the window (`[0.5, 0.92]`). Without them it fits its content, up to
+   * 92 % of the window, and scrolls beyond that. Dragging the handle moves between them; down past the lowest closes.
+   */
+  readonly snapPoints?: readonly number[];
+  /** A footer that stays put while the content scrolls (the product sheet's «Afegir» button). */
+  readonly footer?: ReactNode;
+  /** Whether tapping the scrim closes it. Off for sheets with a half-done action, like a payment. */
+  readonly dismissible?: boolean;
+  readonly accessibilityLabel?: string;
+}
+
+const MAX_FRACTION = 0.92;
+const CLOSE_DISTANCE = 120;
+const CLOSE_VELOCITY = 900;
+
+/**
+ * A bottom sheet (`.pa-sheet`): 28 px top corners, a grab handle, a tinted scrim. It springs up, follows the finger
+ * on its handle, snaps between its snap points and closes when flung down. Drawn by the app (a transparent Modal,
+ * Reanimated and Gesture Handler) so it's the same on iOS, Android and the web.
+ *
+ * For a sheet that's a whole route (an order's detail on a phone), Expo Router's `presentation: 'formSheet'` with
+ * `sheetAllowedDetents` gives the native one instead; see ARCHITECTURE.md › Sheets.
+ */
+export function Sheet({
+  open,
+  onClose,
+  title,
+  header,
+  children,
+  snapPoints,
+  footer,
+  dismissible = true,
+  accessibilityLabel,
+}: SheetProps): ReactNode {
+  const theme = useTheme();
+  const { colors } = theme;
+  const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
+  const reduced = useReducedMotion();
+  const [mounted, setMounted] = useState(open);
+
+  const maxHeight = window.height * MAX_FRACTION;
+  const stops = (snapPoints ?? [])
+    .map((fraction) => Math.min(maxHeight, window.height * fraction))
+    .sort((a, b) => a - b);
+  const top = stops.at(-1);
+  // How far down the sheet sits at each stop: 0 is fully open (its highest stop, or all of its content).
+  const restOffsets = top === undefined ? [0] : stops.map((stop) => top - stop);
+  const lowestOffset = Math.max(...restOffsets);
+
+  const offset = useSharedValue(window.height);
+  const dragStart = useSharedValue(0);
+
+  if (open && !mounted) setMounted(true);
+
+  const hide = (): void => {
+    setMounted(false);
+  };
+
+  useEffect(() => {
+    if (!mounted) return;
+    if (open) {
+      offset.set(reduced ? withTiming(0, { duration: 0 }) : withSpring(0, springs.gentle));
+    } else {
+      offset.set(
+        withTiming(window.height, { duration: reduced ? 0 : 220 }, (finished) => {
+          if (finished === true) scheduleOnRN(hide);
+        }),
+      );
+    }
+  }, [open, mounted, offset, reduced, window.height]);
+
+  const close = (): void => {
+    onClose();
+  };
+
+  const pan = usePanGesture({
+    onBegin: () => {
+      'worklet';
+      dragStart.set(offset.get());
+    },
+    onUpdate: (event) => {
+      'worklet';
+      offset.set(Math.max(0, dragStart.get() + event.translationY));
+    },
+    onDeactivate: (event) => {
+      'worklet';
+      const at = offset.get();
+      if (event.velocityY > CLOSE_VELOCITY || at - lowestOffset > CLOSE_DISTANCE) {
+        scheduleOnRN(close);
+        return;
+      }
+      let nearest = restOffsets[0] ?? 0;
+      for (const candidate of restOffsets) {
+        if (Math.abs(candidate - at) < Math.abs(nearest - at)) nearest = candidate;
+      }
+      offset.set(withSpring(nearest, springs.gentle));
+    },
+  });
+
+  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: offset.get() }] }));
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(offset.get(), [0, window.height], [1, 0], 'clamp'),
+  }));
+
+  if (!mounted) return null;
+  const scrim = theme.name === 'dark' ? withAlpha(colors.bg, 0.74) : withAlpha(colors.text, 0.42);
+
+  return (
+    <Modal
+      transparent
+      visible
+      animationType="none"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={close}
+    >
+      <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: scrim }, scrimStyle]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityRole="button"
+            accessibilityLabel={t.common.close}
+            onPress={dismissible ? close : undefined}
+          />
+        </Animated.View>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.anchor}
+          pointerEvents="box-none"
+        >
+          <Animated.View
+            accessibilityViewIsModal
+            aria-modal
+            role="dialog"
+            accessibilityLabel={accessibilityLabel ?? title}
+            style={[
+              {
+                height: top,
+                maxHeight,
+                width: '100%',
+                maxWidth: 640,
+                alignSelf: 'center',
+                borderTopLeftRadius: theme.radii.sheet,
+                borderTopRightRadius: theme.radii.sheet,
+                backgroundColor: colors.surface,
+                boxShadow: boxShadow(theme.shadows.card),
+                paddingBottom: insets.bottom + 18,
+              },
+              sheetStyle,
+            ]}
+          >
+            <GestureDetector gesture={pan}>
+              <View style={styles.handleArea}>
+                <View style={[styles.grab, { backgroundColor: colors.line }]} />
+                {title === undefined && header === undefined ? null : (
+                  <View style={styles.header}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      {header ?? (
+                        <Text variant="heading" accessibilityRole="header">
+                          {title}
+                        </Text>
+                      )}
+                    </View>
+                    <IconButton glyph="close" accessibilityLabel={t.common.close} onPress={close} />
+                  </View>
+                )}
+              </View>
+            </GestureDetector>
+            <ScrollView
+              style={{ flexGrow: 0, flexShrink: 1 }}
+              contentContainerStyle={styles.content}
+              keyboardShouldPersistTaps="handled"
+            >
+              {children}
+            </ScrollView>
+            {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  anchor: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  handleArea: {
+    paddingTop: 10,
+    paddingHorizontal: 18,
+    gap: 12,
+  },
+  grab: {
+    alignSelf: 'center',
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingBottom: 4,
+  },
+  content: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 8,
+    gap: 16,
+  },
+  footer: {
+    paddingHorizontal: 18,
+    paddingTop: 8,
+  },
+});

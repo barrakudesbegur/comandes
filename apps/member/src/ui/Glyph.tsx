@@ -1,0 +1,219 @@
+import type { ReactNode } from 'react';
+import Svg, { Circle, Path } from 'react-native-svg';
+
+/**
+ * The UI's line symbols (plus, close, back, the tab icons, the payment methods…), drawn as in the mockups' inline
+ * SVGs: a 24-unit grid, round caps and joins, stroked in the text colour. They're tiny, so they're vectors
+ * (react-native-svg) rather than images. For the hand-drawn drink-token icons, use `<Icon>`.
+ */
+type Shape =
+  | { readonly kind: 'path'; readonly d: string }
+  | { readonly kind: 'circle'; readonly cx: number; readonly cy: number; readonly r: number }
+  | {
+      readonly kind: 'rect';
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+      readonly rx: number;
+    };
+
+interface GlyphDefinition {
+  readonly strokeWidth: number;
+  readonly shapes: readonly Shape[];
+}
+
+const path = (d: string): Shape => ({ kind: 'path', d });
+const circle = (cx: number, cy: number, r: number): Shape => ({ kind: 'circle', cx, cy, r });
+const rect = (x: number, y: number, width: number, height: number, rx: number): Shape => ({
+  kind: 'rect',
+  x,
+  y,
+  width,
+  height,
+  rx,
+});
+
+const glyphs = {
+  plus: { strokeWidth: 2.6, shapes: [path('M12 5v14M5 12h14')] },
+  plusBold: { strokeWidth: 3, shapes: [path('M12 5.5v13M5.5 12h13')] },
+  minus: { strokeWidth: 2.8, shapes: [path('M5 12h14')] },
+  close: { strokeWidth: 2.6, shapes: [path('M6 6l12 12M18 6L6 18')] },
+  back: { strokeWidth: 2.6, shapes: [path('M15 5.5L8.5 12l6.5 6.5')] },
+  chevronRight: { strokeWidth: 2.6, shapes: [path('M9 6l6 6-6 6')] },
+  chevronDown: { strokeWidth: 2.6, shapes: [path('M6 9l6 6 6-6')] },
+  arrowRight: { strokeWidth: 2.6, shapes: [path('M5 12h13M13 6.5l5.5 5.5-5.5 5.5')] },
+  check: { strokeWidth: 3, shapes: [path('M5 12.5l4.5 4.5L19 7.5')] },
+  orders: {
+    strokeWidth: 2,
+    shapes: [path('M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z'), path('M9 8h6M9 12h6M9 16h3.5')],
+  },
+  deliver: {
+    strokeWidth: 2,
+    shapes: [path('M4.5 16.5a7.5 7.5 0 0 1 15 0'), path('M2.5 16.5h19M5 19.5h14M12 9V7M10.5 6.5h3')],
+  },
+  me: { strokeWidth: 2, shapes: [circle(12, 8, 3.6), path('M5 20a7 7 0 0 1 14 0')] },
+  more: { strokeWidth: 2.6, shapes: [circle(5, 12, 1.3), circle(12, 12, 1.3), circle(19, 12, 1.3)] },
+  pin: {
+    strokeWidth: 2.4,
+    shapes: [path('M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z'), circle(12, 9.5, 2.5)],
+  },
+  pickup: { strokeWidth: 2.4, shapes: [path('M5 8h14l-1.2 12H6.2L5 8z'), path('M9 8V6.5a3 3 0 0 1 6 0V8')] },
+  onTheSpot: { strokeWidth: 2.4, shapes: [path('M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z')] },
+  table: { strokeWidth: 2.4, shapes: [path('M3 9h18M6 9v10M18 9v10M9 14h6')] },
+  take: { strokeWidth: 2.4, shapes: [path('M4 10h16l-1.6 9.5H5.6L4 10z'), path('M8.5 10L12 4.5l3.5 5.5')] },
+  tapToPay: {
+    strokeWidth: 2.2,
+    shapes: [path('M8.5 7.5a6 6 0 0 1 0 9M12 5a9.5 9.5 0 0 1 0 14M15.5 2.5a13 13 0 0 1 0 19'), circle(4.5, 12, 1.6)],
+  },
+  cash: { strokeWidth: 2.2, shapes: [rect(2.5, 6, 19, 12, 2.5), circle(12, 12, 2.6), path('M6 9.5v5M18 9.5v5')] },
+  terminal: {
+    strokeWidth: 2.2,
+    shapes: [
+      rect(5, 2.5, 14, 19, 3),
+      path('M8.5 7h7'),
+      path('M9 12h.01M12 12h.01M15 12h.01M9 15.5h.01M12 15.5h.01M15 15.5h.01'),
+    ],
+  },
+  qr: {
+    strokeWidth: 2.2,
+    shapes: [
+      rect(3.5, 3.5, 6.5, 6.5, 1.2),
+      rect(14, 3.5, 6.5, 6.5, 1.2),
+      rect(3.5, 14, 6.5, 6.5, 1.2),
+      path('M14 14h2.5v2.5H14zM18 18h2.5v2.5H18z'),
+    ],
+  },
+  gift: {
+    strokeWidth: 2.2,
+    shapes: [
+      rect(3.5, 9, 17, 11.5, 2),
+      path('M3.5 13h17M12 9v11.5'),
+      path('M12 9c-1.5-3.5-5.5-4-5.5-1.5S10 9 12 9zM12 9c1.5-3.5 5.5-4 5.5-1.5S14 9 12 9z'),
+    ],
+  },
+  backspace: {
+    strokeWidth: 2.2,
+    shapes: [path('M9 5.5h10.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9L3 12l6-6.5z'), path('M12.5 9.5l5 5M17.5 9.5l-5 5')],
+  },
+  bell: {
+    strokeWidth: 2.4,
+    shapes: [path('M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15L6 16z'), path('M10 20.5a2 2 0 0 0 4 0')],
+  },
+  lock: { strokeWidth: 2.4, shapes: [rect(5, 11, 14, 10, 2), path('M8 11V8a4 4 0 0 1 8 0v3')] },
+  undo: { strokeWidth: 2.6, shapes: [path('M9 14L4 9l5-5'), path('M4 9h10a6 6 0 0 1 0 12h-3')] },
+  idCard: {
+    strokeWidth: 2,
+    shapes: [
+      rect(2.5, 5, 19, 14, 2.5),
+      circle(8.5, 11, 2.2),
+      path('M5.2 16.2c.8-1.4 1.9-2 3.3-2s2.5.6 3.3 2M14.5 10h4M14.5 13.5h3'),
+    ],
+  },
+  clock: { strokeWidth: 2.4, shapes: [circle(12, 12, 9), path('M12 7v5l3 2')] },
+  info: { strokeWidth: 2.6, shapes: [circle(12, 12, 9), path('M12 11v5M12 7.5v.5')] },
+  warning: { strokeWidth: 2.6, shapes: [path('M12 3l10 18H2L12 3z'), path('M12 10v4M12 17.5v.5')] },
+  search: { strokeWidth: 2.6, shapes: [circle(11, 11, 6.5), path('M16 16l4.5 4.5')] },
+  shield: { strokeWidth: 2.4, shapes: [path('M12 3l8 3v6c0 4.5-3.4 8-8 9c-4.6-1-8-4.5-8-9V6l8-3z')] },
+  offline: {
+    strokeWidth: 2.4,
+    shapes: [
+      path('M2.5 8.8a14 14 0 0 1 19 0M5.8 12.3a9.3 9.3 0 0 1 12.4 0M9.2 15.8a4.6 4.6 0 0 1 5.6 0'),
+      path('M12 19.5h.01M3.5 3.5l17 17'),
+    ],
+  },
+  mail: { strokeWidth: 2.2, shapes: [rect(3, 5, 18, 14, 2.5), path('M4 7.5l8 5.8 8-5.8')] },
+  key: { strokeWidth: 2.4, shapes: [circle(8, 15, 4), path('M11 12l8.5-8.5M16 7l2.5 2.5M14 9l2 2')] },
+  calendar: {
+    strokeWidth: 2.4,
+    shapes: [
+      path('M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z'),
+      path('M3 10h18M8 3v4M16 3v4'),
+    ],
+  },
+  logout: {
+    strokeWidth: 2.4,
+    shapes: [path('M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4'), path('M10 16l-4-4 4-4M6 12h10')],
+  },
+  chart: { strokeWidth: 2.4, shapes: [path('M4 20V10M10 20V4M16 20v-7M21 20H3')] },
+  settings: {
+    strokeWidth: 2.2,
+    shapes: [
+      circle(12, 12, 3),
+      path(
+        'M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1',
+      ),
+    ],
+  },
+} as const satisfies Record<string, GlyphDefinition>;
+
+/** A rounded rectangle as a path (the mockups' `<rect rx>`). */
+function roundedRect(shape: Extract<Shape, { kind: 'rect' }>): string {
+  const { x, y, width, height, rx } = shape;
+  return [
+    `M${String(x + rx)} ${String(y)}`,
+    `h${String(width - 2 * rx)}`,
+    `a${String(rx)} ${String(rx)} 0 0 1 ${String(rx)} ${String(rx)}`,
+    `v${String(height - 2 * rx)}`,
+    `a${String(rx)} ${String(rx)} 0 0 1 ${String(-rx)} ${String(rx)}`,
+    `h${String(-(width - 2 * rx))}`,
+    `a${String(rx)} ${String(rx)} 0 0 1 ${String(-rx)} ${String(-rx)}`,
+    `v${String(-(height - 2 * rx))}`,
+    `a${String(rx)} ${String(rx)} 0 0 1 ${String(rx)} ${String(-rx)}`,
+    'z',
+  ].join('');
+}
+
+export type GlyphName = keyof typeof glyphs;
+function isGlyphName(name: string): name is GlyphName {
+  return Object.hasOwn(glyphs, name);
+}
+
+export const GLYPH_NAMES: readonly GlyphName[] = Object.keys(glyphs).filter(isGlyphName);
+
+export interface GlyphProps {
+  readonly name: GlyphName;
+  /** A colour from the theme. */
+  readonly color: string;
+  readonly size?: number;
+  /** Overrides the glyph's own stroke weight. */
+  readonly strokeWidth?: number;
+}
+
+/** A decorative symbol: it's hidden from screen readers, so the control it sits in carries the label. */
+export function Glyph({ name, color, size = 24, strokeWidth }: GlyphProps): ReactNode {
+  const definition: GlyphDefinition = glyphs[name];
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth={strokeWidth ?? definition.strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      {definition.shapes.map((shape) => {
+        switch (shape.kind) {
+          case 'path':
+            return <Path key={shape.d} d={shape.d} />;
+          case 'circle':
+            return (
+              <Circle
+                key={`c${String(shape.cx)},${String(shape.cy)},${String(shape.r)}`}
+                cx={shape.cx}
+                cy={shape.cy}
+                r={shape.r}
+              />
+            );
+          case 'rect': {
+            const d = roundedRect(shape);
+            return <Path key={d} d={d} />;
+          }
+        }
+      })}
+    </Svg>
+  );
+}

@@ -237,6 +237,23 @@ describe('what an order owes', () => {
     expect(overpaidCents({ dueCents: cents(600), paidCents: cents(600) })).toBe(0);
   });
 
+  it('gives back an overpayment without lowering what is due', () => {
+    const order = placeOrder([cervesa], [line(cervesa, 2)]);
+    const cash = payment(600);
+    const phone = payment(600, 'customerPhone');
+    const raced = orderMoney(order, [cash, phone], []);
+    expect(raced).toMatchObject({ dueCents: 600, paidCents: 1200 });
+    expect(overpaidCents(raced)).toBe(600);
+    const back = refund(phone, 600, { reason: 'overpaid' });
+    const settled = orderMoney(order, [cash, phone], [back]);
+    expect(settled).toMatchObject({ dueCents: 600, paidCents: 600, balanceCents: 0, paymentState: 'paid' });
+    expect(settled.vat).toEqual([{ vatRate: 10, grossCents: 600, baseCents: 545, vatCents: 55 }]);
+    expect(overpaidCents(settled)).toBe(0);
+    // Any other refund of an amount still takes it off what is due.
+    const goodwill = refund(cash, 200, { reason: 'complaint' });
+    expect(orderMoney(order, [cash, phone], [back, goodwill])).toMatchObject({ dueCents: 400, paidCents: 400 });
+  });
+
   it('refunds by the method it was paid with', () => {
     expect(refundRouteFor('customerPhone')).toBe('stripe');
     expect(refundRouteFor('tapToPay')).toBe('stripe');
