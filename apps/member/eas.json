@@ -74,16 +74,12 @@
     "preview": {
       "ios": {
         "bundleIdentifier": "org.barrakudesbegur.comandes.preview",
-        "ascAppId": "6841015174",
-        "ascApiKeyPath": "$ASC_PERSONAL_API_KEY_PATH",
-        "ascApiKeyId": "$ASC_PERSONAL_API_KEY_ID",
-        "ascApiKeyIssuerId": "$ASC_PERSONAL_API_KEY_ISSUER_ID"
+        "ascAppId": "6841015174"
       }
     },
     "preview-play": {
       "android": {
         "applicationId": "org.barrakudesbegur.comandes.preview",
-        "serviceAccountKeyPath": "../../.secrets/play-service-account.json",
         "track": "internal",
         "releaseStatus": "completed"
       }
@@ -93,15 +89,11 @@
     },
     "production": {
       "ios": {
-        "bundleIdentifier": "org.barrakudesbegur.comandes",
-        "ascApiKeyPath": "$ASC_ORG_API_KEY_PATH",
-        "ascApiKeyId": "$ASC_ORG_API_KEY_ID",
-        "ascApiKeyIssuerId": "$ASC_ORG_API_KEY_ISSUER_ID"
+        "bundleIdentifier": "org.barrakudesbegur.comandes"
       },
       "android": {
         "applicationId": "org.barrakudesbegur.comandes",
-        "serviceAccountKeyPath": "../../.secrets/play-service-account.json",
-        "track": "internal",
+        "track": "production",
         "releaseStatus": "completed"
       }
     }

@@ -14,7 +14,7 @@ Run every `eas` command through the root script, which pins eas-cli and runs it 
 | `development-simulator` | the same, for the iOS Simulator | the same | Simulator build | – | `development` |
 | `preview` | staging tests, 4–17 Dec | staging | `org.barrakudesbegur.comandes.preview`, the personal Apple account, **TestFlight** | APK from the EAS link, `….preview` | `preview` |
 | `preview-play` | staging from Play, for Tap to Pay on Android against Stripe test mode | staging | (not used) | AAB, `….preview`, the «comandes prova» app, **Play internal testing** | `preview` |
-| `production` | the night, and the 22 Dec rehearsal | production | `org.barrakudesbegur.comandes`, the **organization** Apple account (once it exists), TestFlight | AAB, `org.barrakudesbegur.comandes`, **Play internal testing** | `production` |
+| `production` | the night, and the 22 Dec rehearsal | production | `org.barrakudesbegur.comandes`, the **organization** Apple account (once it exists), TestFlight | AAB, `org.barrakudesbegur.comandes`, **Play production** | `production` |
 | `production-personal` | iPhones on the night if the organization account isn't ready: production's API, name and icon in the personal account's TestFlight app (`APPLE_ACCOUNT=personal`), Tap to Pay off | production | `org.barrakudesbegur.comandes.preview`, the personal Apple account, TestFlight | (not used) | `production` |
 
 - **The temporary iOS id** `….preview` exists because a bundle id registered on the personal account can't move to the organization account later. The real id stays free for the organization.
@@ -78,7 +78,7 @@ npm run eas -- env:list --environment production
 ```
 When W6 turns Tap to Pay on, its switches go here too (`env:set production --name TAP_TO_PAY_ANDROID --value 1 …`), never in `eas.json`.
 
-On 30 Nov the only variable on EAS is `GOOGLE_SERVICES_JSON` (step 8, in `preview` and `production`): the two `EXPO_PUBLIC_API_ORIGIN` above are still to set, before the first `eas update`.
+Both `EXPO_PUBLIC_API_ORIGIN` are set (30 Nov, plaintext), next to `GOOGLE_SERVICES_JSON` (step 8). The production workflow also reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from `production` (Releases, below).
 
 ### 4. The App Store Connect API key (the personal Apple account)
 **Done 30 Nov:** a Team key, Key ID `3JV8WF5B4S`, role Admin. The `.p8` is `~/.appstoreconnect/private_keys/AuthKey_3JV8WF5B4S.p8` (600), the issuer id is in the repo's gitignored `.secrets/asc-issuer-id`, and `~/.config/comandes/eas.env` (600) holds both sets of names below: `ASC_PERSONAL_*` for `eas.json`'s submit profile, and `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID`, `EXPO_ASC_ISSUER_ID`, `EXPO_APPLE_TEAM_ID=QWUV9H4A3G` and `EXPO_APPLE_TEAM_TYPE=INDIVIDUAL`, which let eas-cli itself talk to Apple (bundle ids, certificates, profiles, TestFlight groups) without an Apple ID login. Another laptop: copy the `.p8`, `.secrets/asc-issuer-id` and `eas.env`. The steps, for the organization account later:
@@ -97,8 +97,13 @@ EAS Submit uploads to TestFlight with it, without an Apple ID password or two-fa
    ASC_PERSONAL_API_KEY_ID=<KEY ID>
    ASC_PERSONAL_API_KEY_ISSUER_ID=<ISSUER ID>
    ```
-   Load it with `set -a; source ~/.config/comandes/eas.env; set +a`. `eas.json` reads these names (`$ASC_PERSONAL_API_KEY_PATH` and so on). Play needs nothing here: its key is a file in the repo's gitignored `.secrets/` (step 7).
-6. When the organization account exists, repeat 1–4 there, and add `ASC_ORG_API_KEY_PATH`, `ASC_ORG_API_KEY_ID` and `ASC_ORG_API_KEY_ISSUER_ID` (the `production` submit profile reads those).
+   Load it with `set -a; source ~/.config/comandes/eas.env; set +a`. eas-cli reads the `EXPO_ASC_*` names to talk to Apple for builds. Submissions no longer read the `ASC_PERSONAL_*` names: `eas.json` names no key, so `eas submit` (on a laptop and in the workflows) uses the key stored on EAS, next step.
+6. **Put the key on EAS for EAS Submit** (once per bundle id). The workflows submit from Expo's servers, which never see your laptop's files:
+   ```sh
+   npm run eas -- credentials -p ios
+   ```
+   Pick `preview` › «Do you want to log in to your Apple account?» **n** › App Store Connect: Manage your API Key › Set up your project to use an API Key for EAS Submit › «Generate a new…?» **n** › Team key › the path `~/.appstoreconnect/private_keys/AuthKey_3JV8WF5B4S.p8`, Key ID `3JV8WF5B4S`, and the issuer id from `.secrets/asc-issuer-id`. Or the same in expo.dev › the project › Credentials › iOS › `org.barrakudesbegur.comandes.preview` › App Store Connect API Key for Expo Submit › Add. Check: that page shows the key. **Still to do on 30 Nov**: under the agent's terminal the CLI's path prompt hung, so this is yours.
+7. When the organization account exists, repeat 1–4 there, then 6 for `org.barrakudesbegur.comandes` (profile `production`).
 
 ### 5. The first iPhone build and the TestFlight app (done 30 Nov, except the testers)
 Everything on the personal Apple team `QWUV9H4A3G` (individual):
@@ -167,8 +172,10 @@ Both apps live on the user's **personal** Play Console developer account. Each i
 
 ### 7. The Play service account (done 30 Nov)
 - **Google Cloud project** `comandes-play` (new), with the **Google Play Android Developer API** enabled.
-- **Service account** `comandes-play@comandes-play.iam.gserviceaccount.com`. Its JSON key is `.secrets/play-service-account.json` at the repo root (gitignored, `chmod 600`). `eas.json` › `submit.production.android` and `submit.preview-play.android` point at it as `../../.secrets/play-service-account.json` (eas runs in `apps/member`), with `track: internal` and `releaseStatus: completed`.
-- **Play Console › Users and permissions:** the service account, on «comandes» and «comandes prova» only, with View app information, Edit and delete draft apps, Release apps to testing tracks, and Manage testing tracks and edit tester lists. No admin, no financial data, no production releases. While the apps are drafts, that's enough to commit store listing edits (done 30 Nov); once they're published, listing edits through the API may also need «Manage store presence».
+- **Service account** `comandes-play@comandes-play.iam.gserviceaccount.com`. Its JSON key is `.secrets/play-service-account.json` at the repo root (gitignored, `chmod 600`).
+- **On EAS (30 Nov):** the same key is uploaded to EAS and assigned for Play Store submissions to both packages (`eas credentials -p android` › a profile › Google Service Account › Manage your Google Service Account Key for Play Store Submissions › Set up; for the second package, «Choose an existing key»). `eas.json` names no key file, so `eas submit` uses the one on EAS, on a laptop and in the workflows. `submit.preview-play.android` sends to `track: internal`, `submit.production.android` to `track: production`, both `releaseStatus: completed`. Check: expo.dev › Credentials › Android › each package › Service credentials.
+- **Play Console › Users and permissions:** the service account, on «comandes» and «comandes prova» only, with View app information, Edit and delete draft apps, Release apps to testing tracks, and Manage testing tracks and edit tester lists. No admin, no financial data. While the apps are drafts, that's enough to commit store listing edits (done 30 Nov); once they're published, listing edits through the API may also need «Manage store presence».
+- **For the production workflow** (Releases, below) it also needs **Release to production, exclude devices, and use Play App Signing** on «comandes» only: Play Console › Users and permissions › the service account › App permissions › «Comandes Barrakudes» › tick it › Apply › Save. Without it, `submit_android` fails with a permissions error and nothing reaches production.
 - **Checked:** both first uploads went through `eas submit` with it, and an API edit opened and deleted on both apps.
 - **Another laptop:** copy the key file to the same path. **Rotate it:**
   ```sh
@@ -204,9 +211,56 @@ Expo Push reaches Android through Firebase Cloud Messaging (FCM v1). Everything 
 ### 9. Expo push security
 Expo's «Enhanced security for push notifications» (expo.dev › barrakudesbegur › Settings › Access tokens) is **off** (30 Nov), so Expo accepts pushes for our tokens without an access token, and the API's push sender runs without `EXPO_ACCESS_TOKEN` (it's optional in `apps/api/src/env.ts`). To turn it on: add a robot user with an access token there, set it on both Workers ([secrets.md](secrets.md#expo_access_token)), deploy, and only then flip the switch: in the other order, every push fails.
 
+## Releases
+
+The stores get new versions on their own, through **EAS Workflows** on Expo's servers: `apps/member/.eas/workflows/` (next to `eas.json`, as Expo requires). They run from the GitHub repo, which is linked to the EAS project (expo.dev › the project › GitHub: `barrakudesbegur/comandes`, base directory `apps/member`). GitHub Actions (`ci.yml`, `deploy.yml`) are unchanged and know nothing of them. Runs: expo.dev › the project › Workflows, or `npm run eas -- workflow:runs`.
+
+Both workflows decide the same way. The **fingerprint** of each platform ([Updates, channels and the fingerprint](#updates-channels-and-the-fingerprint)) is looked up among the finished builds of the profile:
+- a build matches: the change is JavaScript only, so an **EAS Update** goes to the channel, and phones take it at the next cold start or when idle on the event picker, never mid-sale;
+- no build matches: the native side changed, so a **new build** goes to the store. Its build number goes up on its own (`autoIncrement`).
+
+### `prova.yml`: «Comandes prova», on every push to main
+- **When:** every push to `main` that touches `apps/member/**` or `packages/**`, except tests, Markdown and the workflows themselves.
+- **Update:** channel `preview`, environment `preview`, one update per platform, with the commit message.
+- **Build:** Android `preview-play`, submitted to Play **internal testing** of «Comandes Barrakudes (prova)»; iOS `preview`, submitted to **TestFlight** («comandes prova», the internal group gets every build).
+- One run at a time: a newer push waits, and replaces any run already waiting.
+- By hand: `npm run eas -- workflow:run .eas/workflows/prova.yml --ref main`.
+
+### `production.yml`: «Comandes Barrakudes», on a tag or by hand
+- **When:** a pushed tag `v*`, or by hand, never on a plain push. By hand, always with `--ref` so it runs a commit on GitHub, not your working tree:
+  ```sh
+  npm run eas -- workflow:run .eas/workflows/production.yml --ref main
+  ```
+- **First, the guard:** `node scripts/deploy.ts guard production`, the deploys' own check ([deploy.md](deploy.md#the-guard-no-deploys-while-an-event-is-open)). While an event is open in production, or when it can't tell, the run stops there: no update, no build, no submission. In an emergency, a manager agrees first, then run it by hand with `-F deploy_during_event=<slugs>` (deploy.md › Emergencies).
+- **Android:** an update to channel `production`, or a `production` build submitted to Play's **production** track (Google reviews each one; it reaches phones when the review passes).
+- **iOS:** an update for the builds on channel `production` (today the `production-personal` ones, built by hand). No iOS build or submission yet: that waits for the organization Apple account (the TODO in `production.yml`).
+
+**One-time setup** (all on EAS, nothing in the repo):
+- **Done 30 Nov:** the GitHub repo linked, base directory `apps/member`; the Play key on EAS for both packages (step 7); `EXPO_PUBLIC_API_ORIGIN` in the `preview` and `production` environments (step 3).
+- **The user, still:**
+  1. The App Store Connect API key on EAS for `….preview` (step 4 › 6). Until then the iOS submission fails; builds and updates don't need it.
+  2. The guard's Cloudflare token, read-only. Cloudflare dashboard › Manage Account › Account API Tokens › Create Token › Custom token: name `comandes EAS guard`, permission **Account › D1 › Read** only, Account resources › Include › Barrakudes, no IP filter, TTL until 31 Mar 2027. Then (copy each value, run the line; it clears the clipboard):
+     ```sh
+     ! pbpaste | npm run eas -- env:set production --name CLOUDFLARE_API_TOKEN --value "$(cat)" --visibility secret --non-interactive && pbcopy < /dev/null
+     ! npx wrangler whoami   # copy the account id
+     ! pbpaste | npm run eas -- env:set production --name CLOUDFLARE_ACCOUNT_ID --value "$(cat)" --visibility sensitive --non-interactive && pbcopy < /dev/null
+     ```
+     Without them the guard refuses, so `production.yml` releases nothing.
+  3. Play's production permission for the service account (step 7).
+
+### How to ship
+- **A JavaScript fix** (screens, texts, logic, assets): merge to `main`. `prova.yml` sends it to the prova apps as an update within minutes. Check it on a prova phone (close the app fully and reopen it), then cut production, below. Nothing to build.
+- **A native change** (a new native module or config plugin, an Expo SDK bump, anything in `app.config.ts` that the fingerprint sees): merge to `main`. `prova.yml` sees the new fingerprint, builds both platforms and submits them; testers install the new version from Play or TestFlight. Until they do, their old builds get no more updates (the fingerprints differ), so phones never run JavaScript their native side can't carry.
+- **A production release:** first deploy the API if it changed ([deploy.md](deploy.md): the API, then the web build, then the phones). Then, with no event open:
+  ```sh
+  git tag v0.1.1 && git push origin v0.1.1   # or by hand, as above
+  ```
+  An update reaches the production phones at their next cold start; a native change becomes a Play production release and waits for Google's review.
+- **Never while an event is open** ([deploy.md › Phone updates](deploy.md#phone-updates-never-while-an-event-is-open)). The guard enforces it for production. Prova has no guard: staging events are tests. A Play production release can also update the app under a member at an event (Play's auto-update), so don't tag one in the days before an event unless it must go.
+
 ## The commands
 
-Load the Apple keys first for any iPhone build or TestFlight submission: `set -a; source ~/.config/comandes/eas.env; set +a` (step 4). Play submissions only need `.secrets/play-service-account.json`.
+Load the Apple keys first for any iPhone build: `set -a; source ~/.config/comandes/eas.env; set +a` (step 4). Submissions, iOS and Play, use the keys on EAS (steps 4 › 6 and 7).
 
 **Builds**
 ```sh
@@ -218,7 +272,7 @@ npm run eas -- build --profile preview --platform ios --auto-submit --non-intera
 npm run eas -- build --profile preview --platform android            # APK: install from the link or QR eas prints
 npm run eas -- build --profile preview-play --platform android --auto-submit       # → «comandes prova», Play internal testing (staging)
 
-npm run eas -- build --profile production --platform android --auto-submit        # → «comandes», Play internal testing
+npm run eas -- build --profile production --platform android --auto-submit        # → «comandes», Play production (prefer production.yml: it runs the guard)
 npm run eas -- build --profile production --platform ios --auto-submit            # once the organization account exists
 npm run eas -- build --profile production-personal --platform ios --auto-submit   # the night, without it
 ```

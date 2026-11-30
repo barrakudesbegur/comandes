@@ -1,0 +1,137 @@
+# Production: the real «Comandes Barrakudes». Only on a `v*` tag or by hand, never on every push
+# (docs/ops/mobile.md › Releases).
+# 1. The deploys' guard (scripts/deploy.ts): nothing goes out while an event is open in production, and if it can't
+#    tell, nothing goes out either. It reads D1 with CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, secrets of the
+#    `production` EAS environment.
+# 2. The fingerprint says whether the native side changed.
+#    - Android, unchanged: an EAS Update to the `production` channel. Changed: a `production` build, submitted to
+#      Play's production track.
+#    - iOS, unchanged: an update for the builds already on the `production` channel (`production-personal` ones in the
+#      personal account's TestFlight app). Changed: nothing yet (TODO below).
+# By hand, always from a commit on GitHub, never from local files:
+#   npm run eas -- workflow:run .eas/workflows/production.yml --ref main
+name: Production
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      deploy_during_event:
+        type: string
+        required: false
+        default: ''
+        description: >-
+          Emergencies only (docs/ops/deploy.md › Emergencies): the open events' slugs, comma-separated in slug order,
+          to go ahead while they're open. Leave empty.
+
+# Production releases never overlap, and a running one is never cut short.
+concurrency:
+  group: production-release
+  cancel_in_progress: false
+
+defaults:
+  tools:
+    node: 26.13.0
+
+jobs:
+  guard:
+    name: 'Guard: no event open'
+    environment: production
+    env:
+      COMANDES_DEPLOY_DURING_EVENT: ${{ inputs.deploy_during_event || '' }}
+    steps:
+      - uses: eas/checkout
+      - name: Cloudflare credentials
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo 'CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are missing from the production EAS environment,'
+            echo 'so the guard cannot tell whether an event is open, and nothing is released. docs/ops/mobile.md › Releases.'
+            exit 1
+          fi
+      - uses: eas/install_node_modules
+      - name: 'scripts/deploy.ts guard production'
+        run: node ../../scripts/deploy.ts guard production
+
+  fingerprint:
+    name: Fingerprint
+    needs: [guard]
+    type: fingerprint
+    environment: production
+    env:
+      APP_VARIANT: production
+
+  get_android_build:
+    name: Android build for this fingerprint?
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: android
+      profile: production
+      fingerprint_hash: ${{ needs.fingerprint.outputs.android_fingerprint_hash }}
+      wait_for_in_progress: true
+
+  get_ios_build:
+    name: iOS build for this fingerprint?
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: ios
+      # Any build on the channel: `production-personal` today, `production` once the organization account exists.
+      channel: production
+      fingerprint_hash: ${{ needs.fingerprint.outputs.ios_fingerprint_hash }}
+      wait_for_in_progress: true
+
+  # Android ---------------------------------------------------------------------------------------------------------
+
+  build_android:
+    name: Build Android (production)
+    needs: [get_android_build]
+    if: ${{ !needs.get_android_build.outputs.build_id }}
+    type: build
+    params:
+      platform: android
+      profile: production
+
+  submit_android:
+    name: Submit to Play production
+    needs: [build_android]
+    type: submit
+    params:
+      build_id: ${{ needs.build_android.outputs.build_id }}
+      profile: production
+
+  update_android:
+    name: Update the Android production builds
+    needs: [get_android_build]
+    if: ${{ needs.get_android_build.outputs.build_id }}
+    type: update
+    environment: production
+    # The same variables as eas.json › build.production.env: the bundle inlines the API origin.
+    env:
+      APP_VARIANT: production
+      EXPO_PUBLIC_API_ORIGIN: https://comandes.barrakudesbegur.org
+    params:
+      channel: production
+      platform: android
+      message: ${{ github.commit_message || github.ref_name || 'Production (manual run)' }}
+
+  # iOS -------------------------------------------------------------------------------------------------------------
+  # TODO(organization Apple account): once it exists and holds `org.barrakudesbegur.comandes`, add `build_ios`
+  # (profile `production`, if no build matches) and `submit_ios` (submit profile `production`, its App Store Connect
+  # API key uploaded to EAS with `eas credentials -p ios`), as prova.yml does. Until then iPhones run
+  # `production-personal` builds, made by hand (docs/ops/mobile.md › The commands), which this updates.
+
+  update_ios:
+    name: Update the iOS production builds
+    needs: [get_ios_build]
+    if: ${{ needs.get_ios_build.outputs.build_id }}
+    type: update
+    environment: production
+    env:
+      APP_VARIANT: production
+      EXPO_PUBLIC_API_ORIGIN: https://comandes.barrakudesbegur.org
+    params:
+      channel: production
+      platform: ios
+      message: ${{ github.commit_message || github.ref_name || 'Production (manual run)' }}

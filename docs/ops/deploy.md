@@ -95,6 +95,7 @@ npm run update:production -- --message "<what changed>"
 ```
 - It runs the deploys' guard first (`node scripts/deploy.ts guard production`) and refuses while any event is open, or when it can't tell.
 - Never call `npm run eas -- update --channel production` directly.
+- The release workflow (`apps/member/.eas/workflows/production.yml`, on a `v*` tag or by hand; mobile.md › [Releases](mobile.md#releases)) runs the same guard first, on Expo's servers, and releases nothing while an event is open or when it can't tell.
 - `npm run update:preview -- --message "…"` publishes to the staging builds, with no guard.
 
 **Emergency.** As for deploys, a manager agrees first. Then:

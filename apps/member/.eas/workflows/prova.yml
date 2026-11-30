@@ -1,0 +1,129 @@
+# Prova: every push to main that touches the member app or a shared package reaches «Comandes prova» on its own
+# (docs/ops/mobile.md › Releases).
+# - The fingerprint (apps/member/fingerprint.config.cjs) says whether the native side changed.
+# - Unchanged: an EAS Update to the `preview` channel. Phones take it at the next cold start, or when idle on the
+#   event picker (src/platform/updates.ts), never mid-sale.
+# - Changed: new builds, auto-submitted. Android is the Play bundle (`preview-play`, Play internal testing); iOS is
+#   `preview` (TestFlight, the personal Apple account).
+# Submit credentials live on EAS (the Play service account key and the App Store Connect API key), never in the repo.
+# Run it by hand: `npm run eas -- workflow:run .eas/workflows/prova.yml --ref main`.
+name: Prova
+
+on:
+  push:
+    branches: ['main']
+    # From the repo root. Tests, docs and the workflows themselves don't change the app.
+    paths:
+      - 'apps/member/**'
+      - 'packages/**'
+      - '!apps/member/.eas/**'
+      - '!apps/member/test/**'
+      - '!packages/*/test/**'
+      - '!**/*.md'
+
+# One run at a time. A newer push waits for the running one (a build is never cut short) and replaces any run
+# still waiting.
+concurrency:
+  group: prova
+  cancel_in_progress: false
+
+defaults:
+  tools:
+    # The repo's engines refuse anything older (.nvmrc); the build profiles pin the same version.
+    node: 26.13.0
+
+jobs:
+  fingerprint:
+    name: Fingerprint
+    type: fingerprint
+    # The build profiles' EAS environment, so the hash sees the same variables the builds do.
+    environment: preview
+    env:
+      APP_VARIANT: preview
+
+  get_android_build:
+    name: Android build for this fingerprint?
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: android
+      profile: preview-play
+      fingerprint_hash: ${{ needs.fingerprint.outputs.android_fingerprint_hash }}
+      wait_for_in_progress: true
+
+  get_ios_build:
+    name: iOS build for this fingerprint?
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: ios
+      profile: preview
+      fingerprint_hash: ${{ needs.fingerprint.outputs.ios_fingerprint_hash }}
+      wait_for_in_progress: true
+
+  # Native change: build and submit -------------------------------------------------------------------------------
+
+  build_android:
+    name: Build Android (preview-play)
+    needs: [get_android_build]
+    if: ${{ !needs.get_android_build.outputs.build_id }}
+    type: build
+    params:
+      platform: android
+      profile: preview-play
+
+  submit_android:
+    name: Submit to Play internal testing
+    needs: [build_android]
+    type: submit
+    params:
+      build_id: ${{ needs.build_android.outputs.build_id }}
+      profile: preview-play
+
+  build_ios:
+    name: Build iOS (preview)
+    needs: [get_ios_build]
+    if: ${{ !needs.get_ios_build.outputs.build_id }}
+    type: build
+    params:
+      platform: ios
+      profile: preview
+
+  submit_ios:
+    name: Submit to TestFlight
+    needs: [build_ios]
+    type: submit
+    params:
+      build_id: ${{ needs.build_ios.outputs.build_id }}
+      profile: preview
+
+  # JavaScript only: an update --------------------------------------------------------------------------------------
+
+  update_android:
+    name: Update the Android prova builds
+    needs: [get_android_build]
+    if: ${{ needs.get_android_build.outputs.build_id }}
+    type: update
+    environment: preview
+    # The same variables as eas.json › build.preview.env: the bundle inlines the API origin.
+    env:
+      APP_VARIANT: preview
+      EXPO_PUBLIC_API_ORIGIN: https://comandes-staging.barrakudesbegur.org
+    params:
+      channel: preview
+      platform: android
+      message: ${{ github.commit_message || 'Prova (manual run)' }}
+
+  update_ios:
+    name: Update the iOS prova builds
+    needs: [get_ios_build]
+    if: ${{ needs.get_ios_build.outputs.build_id }}
+    type: update
+    environment: preview
+    env:
+      APP_VARIANT: preview
+      EXPO_PUBLIC_API_ORIGIN: https://comandes-staging.barrakudesbegur.org
+    params:
+      channel: preview
+      platform: ios
+      message: ${{ github.commit_message || 'Prova (manual run)' }}
