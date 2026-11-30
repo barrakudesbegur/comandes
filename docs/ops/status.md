@@ -1,55 +1,52 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the first build session, as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+Written on 30 Nov 2026, at the end of the second session (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
 ## Live
 
 | What | Where | State |
 |---|---|---|
-| API and customer app | comandes.barrakudesbegur.org | Deployed. Both events loaded as drafts, with the real menu and shared stock |
-| Member app, web | equip-comandes.barrakudesbegur.org | Deployed |
-| Staging, both | comandes-staging… and equip-comandes-staging… | Deployed, with Stripe in test mode |
+| API and customer app | comandes.barrakudesbegur.org | Deployed at fabd651. **«Assaig» is open on production**, so the deploy guard refused this session's work (bb45aaa) there: deploy it once the event is closed (below) |
+| Member app, web | equip-comandes.barrakudesbegur.org | Deployed at fabd651, same as above |
+| Staging, both | comandes-staging… and equip-comandes-staging… | Deployed at bb45aaa (the member picker), with Stripe in test mode |
 | Android | Play, «Comandes Barrakudes» | Published. «Comandes Barrakudes (prova)» is on internal testing, pointing at staging |
-| iPhone | TestFlight, «comandes prova» | Build 0.1.0 is up. 18 members invited, waiting for them to accept |
-| CI | EAS Workflows, `apps/member/.eas/workflows/` | Pushed. The first runs were queued in Expo's free tier |
+| iPhone, production | TestFlight app «Comandes Barrakudes» (`org.barrakudesbegur.comandes.personal`, personal Apple team), public link https://testflight.apple.com/join/3SDTK6Nu | Build `0.1.0 (2)` built from c602cb0 and submitted to TestFlight. The link works once Beta App Review passes, which **waits on the review contact's phone** (below) |
+| iPhone, prova | TestFlight app «Comandes Barrakudes (prova)», internal testing only | `0.1.0 (1)`. 18 team invitations still pending (none accepted), to withdraw once the link works |
+| CI | EAS Workflows, `apps/member/.eas/workflows/` | Running. Prova's first run sent updates to both platforms; the App Store Connect key is on EAS for both iPhone apps |
 
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
-## Done at the very end of the session
+## Done in the second session
 
-The tree is clean. Everything is committed (fabd651) and deployed to staging and production:
-- collaborators for give-aways;
-- the capitalised product name;
-- the health guard;
-- Android Tap to Pay switched on;
-- the director made a manager of both production events.
+- **iPhones (plan.md › 2026-11-30 · iPhone):** production has its own TestFlight app, «Comandes Barrakudes», apart from prova, so a phone never mixes staging and production builds. It has an external group «Membres Barrakudes» with a public link, test information in Catalan, Spanish and English, and review notes answered like Play's. docs/ops/mobile.md › 5b has every id.
+- **The member picker (plan.md › 2026-11-30 · people):** wherever a person is added («Fer responsable» and «Convidar algú» in «Persones», «Algú altre» in assigned tables, the admin's «Afegir un membre» and invitations). It shows everyone comandes knows, with photos, searched on the phone without accents, plus «Convidar …» for a new email. `GET /events/{eventId}/known-members` serves it to managers and admins. An invitation for someone already known takes effect at once. Checked in the browser against the local API.
+- **The sticker crossfade** on the product sheet (customer app and member app), asked by the user through quina's session. quina's next session changes quina's player.
+- docs/ops/infra.md and production.md now say Tap to Pay is on for Android in the Workers.
 
-Still to check:
+## First tasks for the next session
+
+1. **Beta App Review for the public link.** It needs the review contact's phone, from the user, never in git. Then, with the App Store Connect API (the key and how to sign a request are in `~/.config/comandes/invite-testers.mjs`):
+   - `PATCH /v1/betaAppReviewDetails/6841124800` with `contactFirstName`, `contactLastName`, `contactEmail` (the account holder's, from `/v1/users`) and `contactPhone`. Apple refuses the contact without the phone.
+   - Once the build `0.1.0 (2)` shows `processingState: VALID` (`/v1/builds?filter[app]=6841124800`): `POST /v1/betaBuildLocalizations` (ca, «What to Test»), add it to the group `dedd0612-60a6-40ed-b53f-6af13786ae11` (`POST /v1/betaGroups/{id}/relationships/builds`), then `POST /v1/betaAppReviewSubmissions`.
+   - When it's approved: share the link in the group chat, then `node ~/.config/comandes/invite-testers.mjs --withdraw` withdraws the 18 team invitations.
+2. **Deploy bb45aaa to production once «Assaig» is closed** (it was open on 30 Nov in the evening): `npm run deploy:production`, then `npm run deploy:member-web:production`. Then a production phone release (a `v*` tag, deploy.md), so the iPhone and Android production apps get the picker and the crossfade as an update.
+3. **Tell quina** (session `Quina app support comandes`, which had closed): the crossfade is done in comandes; nothing changed in quina's contract subset (`members.read` is a new action, but quina sees actions only as strings). And production's «Assaig» is open (below, «What quina needs» › 3), if that was meant.
+
+Still to check, from the first session:
 - **The director's manager role** was written straight into D1, and each event's room caches the manager list. Edit both production events once in the app (save the venue address or a start time) to re-sync them, then check that she has manager rights there. The venue address was written the same way, so check it too.
-- **docs/ops/infra.md** may still say Tap to Pay is off in the Workers. Fix that line.
-
-## First tasks for the next session (asked by the user)
-
-1. **Set everything up for iPhone users.** Today iOS is TestFlight-only («Comandes Barrakudes (prova)», App Store Connect id 6841015174, personal Apple team), and 18 members have pending team invitations (`~/.config/comandes/invite-testers.mjs`).
-   - The user wants **one link to share in the group chat**: a TestFlight **public link**, which needs an external testing group and one Beta App Review. Apple asks for a review contact (name, email and **phone**, from the user) and sign-in details. Answer them like Play: sign-in required, no credentials given; Play approved it that way.
-   - Once the link works, withdraw the 18 team invitations, so members aren't on the personal Apple team.
-   - Decide whether iPhones use «prova» (staging) or need a production iOS build. The production iOS app waits for the Barrakudes organization Apple account, so until then a production-pointing TestFlight build may be the practical choice for the rehearsal and the night: check `production-personal` in eas.json.
-   - Check that the CI's prova workflow submits iOS builds to TestFlight; its App Store Connect key is on EAS.
-2. **A member picker for adding people to events.** Adding people is inconvenient today. The app already knows everyone who has signed in (D1 `members`: name, email, Google photo), so wherever a person is added (event managers in «Persones», assigned tables, invitations, the admin's «Membres»), offer a searchable picker of known members, with photos and names, plus a fallback to type an email for someone new. Domain and contract first, then the API (a member search or list endpoint, manager or admin only), then the member app. Short Catalan, optimistic.
 
 ## Next
 
-1. Re-sync both production events (above), and add TestFlight testers as they accept (below).
+1. Re-sync both production events (above).
 2. Tell quina the new menu ids and the give-away enum values it will see.
-3. TestFlight testers: as members accept Apple's team invitation, add them to the «Membres Barrakudes» group with `node ~/.config/comandes/invite-testers.mjs --group`, and rerun it until everyone is in. The App Store Connect app is named «Comandes Barrakudes (prova)»; its icon only shows in the app list once a build is attached to an App Store version, so the placeholder there is expected.
-4. Real devices: Tap to Pay on an unrooted Android phone with the Play build (Stripe refuses rooted phones), and TestFlight on an iPhone.
-5. The 22 Dec rehearsal, following `docs/ops/rehearsal.md`, then the night, following `docs/ops/runbook.md`.
+3. Real devices: Tap to Pay on an unrooted Android phone with the Play build (Stripe refuses rooted phones), and «Comandes Barrakudes» from the TestFlight link on an iPhone.
+4. The 22 Dec rehearsal, following `docs/ops/rehearsal.md`, then the night, following `docs/ops/runbook.md`.
 
 ## Waiting on the user
 
 - The Stripe **live** restricted key and the publishable key (`docs/ops/secrets.md`), then the live webhook and the live payment-method configuration.
-- The App Store Connect API key uploaded to EAS, for iOS submissions (`docs/ops/mobile.md`).
+- The review contact's phone for TestFlight's Beta App Review (above).
 - Apple's organization account, then the Tap to Pay entitlement for iPhone.
 - The organizers' answers: Red Bull alone at 2,00 € but +1,00 € in a combinat? Vermut? Any more spirits? The Nutella bikini at 3,50 €?
 - Real prices confirmed, the venue map drawn, and the members invited.

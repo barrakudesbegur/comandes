@@ -2,6 +2,8 @@ import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 
 import { useMe } from '@/auth/session';
+import { tb } from '@/features/bar/strings';
+import { openTabletMode, useCanBeTablet } from '@/features/bar/TabletModeBanner';
 import { useCurrentEvent, useEventEyebrow } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
@@ -13,6 +15,7 @@ export function MoreScreen(): ReactNode {
   const eyebrow = useEventEyebrow();
   const { me } = useMe();
   const { colors } = useTheme();
+  const canBeTablet = useCanBeTablet();
   return (
     <Screen title={t.titles.mes} {...(eyebrow === undefined ? {} : { eyebrow })}>
       <Card padding={16} style={{ paddingVertical: 4 }}>
@@ -22,7 +25,7 @@ export function MoreScreen(): ReactNode {
           onPress={() => {
             router.push({ pathname: '/[eventId]/metrics', params: { eventId: event.id } });
           }}
-          divider={event.manager || me?.member.admin === true || __DEV__}
+          divider={event.manager || canBeTablet || me?.member.admin === true || __DEV__}
         />
         {event.manager ? (
           <ListRow
@@ -30,6 +33,17 @@ export function MoreScreen(): ReactNode {
             leading={<Glyph name="shield" color={colors.text2} />}
             onPress={() => {
               router.push({ pathname: '/[eventId]/manage', params: { eventId: event.id } });
+            }}
+            divider={canBeTablet || me?.member.admin === true || __DEV__}
+          />
+        ) : null}
+        {canBeTablet ? (
+          <ListRow
+            title={tb.tabletMode.row}
+            subtitle={tb.tabletMode.rowDetail}
+            leading={<Glyph name="tablet" color={colors.text2} />}
+            onPress={() => {
+              openTabletMode(event.id);
             }}
             divider={me?.member.admin === true || __DEV__}
           />

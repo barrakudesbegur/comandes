@@ -53,4 +53,6 @@ export const storageKeys = {
   barActing: (eventId: string) => `bar.acting.${eventId}`,
   barStation: (eventId: string) => `bar.station.${eventId}`,
   barStruck: (eventId: string, stationId: string) => `bar.struck.${eventId}.${stationId}`,
+  /** «Ara no» on the offer to make this wide screen a station's tablet: it doesn't show again on this device. */
+  tabletModeDismissed: 'bar.tabletMode.dismissed',
 } as const;

@@ -103,6 +103,9 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
 **Més (more)**
 - Metrics.
 - For managers, the manager tools (below).
+- For managers on a wide screen, «Mode tauleta»: make this device a station's tablet (the enrolment, below).
+
+**Tablet mode offer:** on a wide screen, a manager (or an admin) signed in on their own device sees a banner in «Nova» while the event isn't closed: «Aquesta pantalla pot ser la tauleta de la barra», with «Activar» (the enrolment) and «Ara no». «Ara no» hides it on that device for good, and a toast says where it lives: «Ho trobaràs a Més › Mode tauleta».
 
 ## Bar view (the member app on a tablet)
 

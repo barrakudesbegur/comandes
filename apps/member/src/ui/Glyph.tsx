@@ -168,6 +168,8 @@ const glyphs = {
     strokeWidth: 2.2,
     shapes: [path('M9 4L3 6.5v13.5L9 17.5l6 2.5 6-2.5V4l-6 2.5L9 4z'), path('M9 4v13.5M15 6.5V20')],
   },
+  // A tablet on its side: the bar's shared device.
+  tablet: { strokeWidth: 2.2, shapes: [rect(2.5, 5, 19, 14, 2.5), path('M10 15.5h4')] },
   station: {
     strokeWidth: 2.2,
     shapes: [path('M3 10h18M5 10v10M19 10v10M3 20h18'), path('M7 10V6.5a5 5 0 0 1 10 0V10')],

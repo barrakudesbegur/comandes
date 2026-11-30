@@ -174,6 +174,17 @@ export const tb = {
     cancel: 'Ara no',
   },
 
+  /** The offer on a wide screen (TabletModeBanner.tsx), and its row in «Més». */
+  tabletMode: {
+    title: 'Aquesta pantalla pot ser la tauleta de la barra',
+    detail: "Les comandes hi arriben soles, i cada membre s'hi tria amb un toc.",
+    enable: 'Activar',
+    later: 'Ara no',
+    laterA11y: 'Ara no: amagar aquest avís',
+    where: 'Ho trobaràs a Més › Mode tauleta',
+    row: 'Mode tauleta',
+    rowDetail: "Fer d'aquest dispositiu la tauleta d'una estació",
+  },
   enrol: {
     newTablet: 'Tauleta nova',
     title: 'Configurar aquesta tauleta',

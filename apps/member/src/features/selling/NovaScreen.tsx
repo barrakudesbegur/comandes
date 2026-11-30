@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatEur, parseId, type EventId, type MenuEntry, type OrderId } from '@comandes/domain';
 
 import { newIdempotencyKey, useOnline, useOptimisticMutation } from '@/api';
+import { TabletModeBanner } from '@/features/bar/TabletModeBanner';
 import { fade } from '@/motion';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
@@ -141,6 +142,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
     <Screen
       title={title}
       {...(eyebrow === undefined ? {} : { eyebrow })}
+      toolbar={<TabletModeBanner />}
       scroll={view !== 'menu'}
       overlay={
         showCart ? (
