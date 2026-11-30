@@ -145,5 +145,9 @@ export default defineConfig(({ mode }) => ({
     manifest: true,
     // Small images (the placeholder sticker) are inlined; the product stickers come from the API's URLs.
     assetsInlineLimit: 4096,
+    // Hex hashes since 30 Nov 2026: changing the alphabet renamed every hashed file once, so a browser (or this app's
+    // service worker) that kept index.html under a bundle's name, before the Worker answered missing /assets/* with
+    // a 404, asks for new names (docs/ops/deploy.md › Hashed assets).
+    rolldownOptions: { output: { hashCharacters: 'hex' } },
   },
 }));

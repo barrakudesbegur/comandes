@@ -136,7 +136,7 @@ Know before you roll back:
 
 ## The member web build
 
-`apps/member-web/wrangler.jsonc` is an assets-only Worker: no script, `not_found_handling: single-page-application` (so `/auth?code=…` after sign-in loads the app), on its own hostname so member sessions never share an origin with customer pages.
+`apps/member-web/wrangler.jsonc` is a static-assets Worker with `not_found_handling: single-page-application` (so `/auth?code=…` after sign-in loads the app), on its own hostname so member sessions never share an origin with customer pages. Its small script (`apps/api/src/member-web.ts`) runs only for the hashed paths: see [Hashed assets](#hashed-assets-a-missing-file-is-a-404).
 
 `scripts/deploy.ts` writes `dist/_headers` for the environment it deploys:
 - **CSP:** `default-src 'self'`; scripts only from the site; styles also inline (react-native-web and expo-font insert `<style>` elements); images also from the API origin (illustrations), `data:`/`blob:`, and `https://*.googleusercontent.com` (members' Google profile photos); `connect-src` only the site and that environment's API (`https://…` and `wss://…`); no objects, no `<base>`, no forms, no frames; `frame-ancestors 'none'`; `upgrade-insecure-requests`.
@@ -145,6 +145,32 @@ Know before you roll back:
 - **No `Cross-Origin-Opener-Policy`:** sign-in opens Access in a popup, and COOP would cut the popup off from the page that opened it.
 
 Checked on 30 Nov in Chrome against an export of the app: it renders with no CSP report except one `script-src 'eval'` from Zod's own feature probe (`new Function("")` in a `try`). Zod then works without it. `z.config({ jitless: true })` in the member app would silence the report.
+
+## Hashed assets: a missing file is a 404
+
+**The bug (production, 30 Nov).** With `not_found_handling: single-page-application`, any path with no file gets `index.html` with 200, and `_headers` gives it the requested path's headers. So a bundle name that wasn't there, `/assets/index-abc.js` or `/_expo/static/js/web/entry-abc.js`, came back as HTML marked `Cache-Control: public, max-age=31536000, immutable`. That happens during every deploy: a page from the new version asks an edge still on the old one for the new bundle, or the other way round. The browser, and the customer app's service worker (cache-first for `/assets/`), then kept HTML under a JS name for a year, and the app stayed blank.
+
+**The fix.** Both Workers run their script first for the hashed paths (`assets.run_worker_first`): `/assets/*` on the API Worker, `/_expo/static/*` and `/assets/*` on the member web one. The script (`apps/api/src/http/assets.ts`) asks `env.ASSETS` for the file:
+- a file comes back unchanged, with the `_headers` (immutable) the binding already applied;
+- an HTML answer is the SPA fallback (a hashed file is never HTML), so it answers **404 with `Cache-Control: no-store`**;
+- a 304 is checked again without validators, so a browser holding the bad copy can't have it confirmed.
+
+`/v1/*` is unchanged; every other path is still plain static assets, with no Worker invocation. Tests: `apps/api/test/assets.test.ts`.
+
+**Recovering browsers that kept the bad copy.** Server-side purges can't reach a browser cache or a service worker, so the files had to get new names. The customer app builds with hex hashes since this fix (`apps/customer/vite.config.ts`, `hashCharacters`), which renamed every file once; the member web build's entry and common chunks changed name with the same deploy. The zone's cache was purged by prefix too (dashboard › Caching › Configuration › Custom Purge › Prefix, the six prefixes below), though Workers static assets aren't cached by URL there.
+
+**Check after a deploy** (both environments):
+```sh
+for host in comandes comandes-staging; do
+  curl -sI https://$host.barrakudesbegur.org/assets/nope.js | grep -iE '^(HTTP|cache-control)'   # 404, no-store
+done
+for host in equip-comandes equip-comandes-staging; do
+  curl -sI https://$host.barrakudesbegur.org/_expo/static/js/web/nope.js | grep -iE '^(HTTP|cache-control)'   # 404, no-store
+done
+# A real file: 200 and immutable. Take a name from the page.
+curl -sI "https://comandes.barrakudesbegur.org$(curl -s https://comandes.barrakudesbegur.org/ | grep -oE '/assets/index-[^"]+\.js')" | grep -iE '^(HTTP|cache-control)'
+```
+Purged prefixes: `comandes.barrakudesbegur.org/assets`, `comandes-staging.barrakudesbegur.org/assets`, and `/_expo/static` and `/assets` on `equip-comandes` and `equip-comandes-staging`.
 
 ## From GitHub Actions
 
