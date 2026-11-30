@@ -43,15 +43,29 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - Copying from an earlier event copies its menu, stations and venue map.
 
 **Catalog**
-- **Category:** `name`, sort order.
+- **Category:** `name`, sort order, an optional `icon`. The starter icons are the hand-drawn drink-token icons in `design/icons/`.
+- **Tokens** (big parties) are ordinary products, e.g. "Fitxa cervesa". Selling them uses the normal order, payment, cash-box and report flow. The swap at the bar isn't recorded in comandes; Barrakudes' Fitxes app keeps tracking the tokens themselves with its NFC scans and counts.
 - **Product:**
-  - `name`, `description`, `categoryId`, `photo`
+  - `name`, `description`, `categoryId`, `illustration`
   - `alcohol` (boolean), `defaultVatRate` (default 10%), `customerVisible` (default)
   - `archived`
   - purchase-price history: `amount`, `from`, `setBy`. The current purchase price is the latest entry.
 - **Variant:** `name` and `defaultPrice`, at least one per product. A product with only one variant doesn't show it.
 - **Option group:** `name`, `min`, `max` (null means unlimited), plus its **options**, each with a `name` and a `defaultPriceDelta`.
 - The catalog holds the default prices. The prices actually charged come from each event's menu entries.
+- **Illustrations** (SVG, PNG or WebP, stored in R2). Each level can carry its own:
+  - the product;
+  - each variant;
+  - each option;
+  - **combination illustrations**: a variant and/or a set of options, plus the illustration, e.g. Combinat · Gin + Tònica → the gin tonic.
+- **Which illustration shows:** the most specific match wins:
+  1. a combination whose variant and options are all among those picked (the one matching the most picks wins);
+  2. then an option picked, in the option groups' order;
+  3. then the variant;
+  4. then the product;
+  5. then a neutral placeholder.
+
+  `packages/domain` has the rule, so every app picks the same one. The product sheet updates the illustration as choices change. Each order line keeps the illustration it showed.
 
 **API client**
 - `name`, `publishableKey`, `secretKeyHash`, `allowedOrigins[]` (for CORS)
@@ -73,13 +87,18 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - `prices`: the price for each variant, and the price change for each option. Copied from the catalog when the entry is created, then edited per event. Every price change records who made it and when.
 - `vatRate`: copied from the product, can be changed
 - `alcohol`: copied from the product
-- `availability`: `available` | `soldOut` | `limited`, with `remaining`
+- `availability`: `available` | `soldOut` | `limited` (with `remaining`) | `unavailable` (with an optional short reason such as «Durant la quina»)
+  - `unavailable` means "not on sale right now" and is never shown as «Esgotat».
+  - quina's cloud uses it while a round is being played by that card type.
 - `soldOutOptions[]`
 - What an outside app may change (quina's cloud: the price and availability of the card entries) is set by that client's scopes.
 
 **Venue map**
 - One document per event, with a `version`, made of:
   - **tables:** `id`, `label` (short free text, unique in the event), shape (`round` | `rect`), position, size, rotation, `areaId`
+    - A table's `id` is a short code: 5 lowercase Crockford base32 characters (no i, l, o or u), e.g. `k7m2q`.
+    - It's unique within the event and **kept when the map is copied to another event**. So a QR printed once (on a table, or on a corn-seed bowl) keeps working at the rehearsal, next year, and any event that copies the map.
+    - Labels can change; ids never do.
   - **landmarks:** `label`, position, an optional icon
   - **areas:** `label`, rectangle
 - **Assigned tables:** pairs of member and table, changeable at any time.
@@ -103,7 +122,7 @@ Who placed it:
 
 Handover:
 - `kind`: `pickup` | `delivery` | `onTheSpot`
-- the destination, for a delivery: a `tableId`, or a free-text `place`. A label from a table QR that matches a table becomes that table's `tableId`. Otherwise it's kept as a place.
+- the destination, for a delivery: a `tableId` (from a table QR, or picked from the event's tables), or a free-text `place`. The order also keeps the table's label as it was when placed.
 - `paymentChoice`: `payNow` | `atHandover` (customer orders only)
 
 Progress:
@@ -310,3 +329,4 @@ stateDiagram-v2
   The purchase-price history on products is the first piece.
 - **Invoices:** Verifactu-compliant simplified invoices (ADR 0008).
 - **Bizum**, tips, combos, and moving cash between boxes.
+- **Recording token swaps at the bar**, by a tap per type or by scanning the token's NFC tag, linked with Fitxes' scan log. The report would then show tokens sold against tokens swapped for each type. For now, tokens are only sold (see Catalog).

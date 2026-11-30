@@ -1,0 +1,114 @@
+{
+  "combination-combinat-gin-tonica": {
+    "file": "combination-combinat-gin-tonica.svg",
+    "asset": "/_blob/d65921a46f8dfffa96c5b4bb7775a733"
+  },
+  "option-combinat-coca-cola": {
+    "file": "option-combinat-coca-cola.svg",
+    "asset": "/_blob/67255dc112d22348c199fd393c99d653"
+  },
+  "option-combinat-llimona": {
+    "file": "option-combinat-llimona.svg",
+    "asset": "/_blob/9aabfa1d15ee769442aa8f08b6f8d1a6"
+  },
+  "option-combinat-red-bull": {
+    "file": "option-combinat-red-bull.svg",
+    "asset": "/_blob/e06edea7b64a0f5d1e3b15fa2c04124f"
+  },
+  "option-combinat-tonica": {
+    "file": "option-combinat-tonica.svg",
+    "asset": "/_blob/1537769b329cd7678a554c2e2f1e0b2c"
+  },
+  "placeholder": {
+    "file": "placeholder.svg",
+    "asset": "/_blob/9565f28e0317af16b59af2365c58f7da"
+  },
+  "product-aigua": {
+    "file": "product-aigua.svg",
+    "asset": "/_blob/225d542cfb84472ce696253f33963c3b"
+  },
+  "product-cartro-especial": {
+    "file": "product-cartro-especial.svg",
+    "asset": "/_blob/d33cd48d8f8801243658d9623c5c7d0b"
+  },
+  "product-cartro-normal": {
+    "file": "product-cartro-normal.svg",
+    "asset": "/_blob/27854a16fa9362c0866cb61a78aa1615"
+  },
+  "product-cervesa": {
+    "file": "product-cervesa.svg",
+    "asset": "/_blob/96b5f72f42ca8222ade8833a04b2ea6f"
+  },
+  "product-clara": {
+    "file": "product-clara.svg",
+    "asset": "/_blob/b3815302a9c48254044d984d9cac2bdf"
+  },
+  "product-combinat": {
+    "file": "product-combinat.svg",
+    "asset": "/_blob/f79782cf602d83b3e2cb3692f4954834"
+  },
+  "product-crispetes": {
+    "file": "product-crispetes.svg",
+    "asset": "/_blob/fae9b6e60615c60053d5ccfcd9103766"
+  },
+  "product-free-damm": {
+    "file": "product-free-damm.svg",
+    "asset": "/_blob/e6eb4ec4af3b04e3fd71f65cd5e7534e"
+  },
+  "product-fruits-secs": {
+    "file": "product-fruits-secs.svg",
+    "asset": "/_blob/dd1910f4be0a6e9ff0dbc70b37d3d8d8"
+  },
+  "product-patates-xips": {
+    "file": "product-patates-xips.svg",
+    "asset": "/_blob/064e61e5854f3612e2533fb48be12430"
+  },
+  "product-refresc": {
+    "file": "product-refresc.svg",
+    "asset": "/_blob/91edaec99909ea425b6277a2541c6f8a"
+  },
+  "product-tall-de-pizza": {
+    "file": "product-tall-de-pizza.svg",
+    "asset": "/_blob/57f9e2dc11af5756ca20e96a8d4ea043"
+  },
+  "product-vi-blanc": {
+    "file": "product-vi-blanc.svg",
+    "asset": "/_blob/98a5e5101a8abdfbddb7f01b2d43678f"
+  },
+  "product-xarrup": {
+    "file": "product-xarrup.svg",
+    "asset": "/_blob/560cba3ded939f81b3c300b1fbee5c68"
+  },
+  "variant-pizza-formatges": {
+    "file": "variant-pizza-formatges.svg",
+    "asset": "/_blob/53150a0d1eac94285ea3b88f6e9861a4"
+  },
+  "variant-pizza-pernil-i-formatge": {
+    "file": "variant-pizza-pernil-i-formatge.svg",
+    "asset": "/_blob/fb89c8cb917d63a5f6a9d62bb365f6f5"
+  },
+  "variant-refresc-aquarius": {
+    "file": "variant-refresc-aquarius.svg",
+    "asset": "/_blob/bbe61c63431e44db8b41244b705cf8f4"
+  },
+  "variant-refresc-coca-cola": {
+    "file": "variant-refresc-coca-cola.svg",
+    "asset": "/_blob/a62b65b0bfc17e5a06b2dee56dd2a0ff"
+  },
+  "variant-refresc-coca-cola-zero": {
+    "file": "variant-refresc-coca-cola-zero.svg",
+    "asset": "/_blob/187d0abe6f31f334b63e33527d8f0f35"
+  },
+  "variant-refresc-fanta-llimona": {
+    "file": "variant-refresc-fanta-llimona.svg",
+    "asset": "/_blob/c2b580589e5ff6c62eb29420680be61f"
+  },
+  "variant-refresc-fanta-taronja": {
+    "file": "variant-refresc-fanta-taronja.svg",
+    "asset": "/_blob/b1a3bd0a9dd9d29a758c27f6e38d7352"
+  },
+  "variant-refresc-nestea": {
+    "file": "variant-refresc-nestea.svg",
+    "asset": "/_blob/1a8851820b0397aac91f7b5a5d68f3ae"
+  }
+}

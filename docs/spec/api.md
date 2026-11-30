@@ -9,7 +9,8 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 - JSON with camelCase field names.
 - Money is in integer cents (`priceCents`, `amountCents`), in EUR, VAT included.
 - Times are ISO 8601 in UTC.
-- IDs are prefixed ULIDs: `evt_`, `ord_`, `lin_`, `pay_`, `ref_`, `mem_`, `prd_`, `var_`, `opt_`, `ent_`, `tbl_`, `sta_`, `box_`, `dev_`, `cus_`, `cli_`. Clients treat them as opaque.
+- IDs are prefixed ULIDs: `evt_`, `ord_`, `lin_`, `pay_`, `ref_`, `mem_`, `prd_`, `var_`, `opt_`, `ent_`, `sta_`, `box_`, `dev_`, `cus_`, `cli_`. Clients treat them as opaque.
+- The exception is table ids, which go into printed QR links. They're short codes of 5 lowercase Crockford base32 characters (e.g. `k7m2q`), kept when a venue map is copied (domain.md › Venue map).
 
 **Errors**
 - Errors use problem+json (RFC 9457), with a stable `code` and the extra fields that code needs:
@@ -50,10 +51,10 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 | Method and path | What it does |
 |---|---|
 | `GET /events/{eventId}` | The event's public info: name, whether it's open, whether customer ordering is paused, the unpaid-order limits, the seller's identity and notices (consumer law, 18+), and `stripe: { publishableKey }`. A test-mode environment hands out the test key, so clients follow it without separate configuration. |
-| `GET /events/{eventId}/menu` | Categories and customer-visible menu entries, with variants, option groups, prices, availability, sold-out options, the alcohol flag and whether notes are allowed. |
-| `GET /events/{eventId}/tables` | Table labels and areas, for pickers. |
+| `GET /events/{eventId}/menu` | Categories and customer-visible menu entries, with variants, option groups, prices, availability, sold-out options, the alcohol flag, whether notes are allowed, and the illustrations at every level (product, variant, option, combinations) as URLs. Clients pick which one to show with the rule in [domain.md](domain.md) › Catalog. |
+| `GET /events/{eventId}/tables` | Tables (`id`, `label`, `areaId`) and areas, for pickers and for showing the label of a saved table id. |
 | `POST /events/{eventId}/customers` | Creates a customer and returns `{ customerId, token }`. Clients may skip this, because the first order creates one. |
-| `POST /events/{eventId}/orders` | Places a customer order. Body: `lines[]` (`menuEntryId`, `variantId`, `options[]`, `quantity`, `note?`), `handover` (`pickup`, or `delivery` with `tableLabel` or `place`), `paymentChoice` (`payNow` \| `atHandover`), `customerName?`, `expectedTotalCents`. Returns the order, plus the customer token if a customer was just created. With `payNow` it also returns `payment: { clientSecret, amountCents }` for Stripe.js. |
+| `POST /events/{eventId}/orders` | Places a customer order. Body: `lines[]` (`menuEntryId`, `variantId`, `options[]`, `quantity`, `note?`), `handover` (`pickup`, or `delivery` with `tableId` or `place`), `paymentChoice` (`payNow` \| `atHandover`), `customerName?`, `expectedTotalCents`. Returns the order, plus the customer token if a customer was just created. With `payNow` it also returns `payment: { clientSecret, amountCents }` for Stripe.js. |
 | `GET /events/{eventId}/orders` (customer token) | This customer's orders. |
 | `GET /events/{eventId}/orders/{orderId}` (customer token) | One of this customer's orders. |
 | `POST /events/{eventId}/orders/{orderId}/cancel` (customer token) | Cancels the order. Allowed until it's ready. |

@@ -56,9 +56,17 @@ _Avoid_: Option, size, format
 A choice offered with a product, such as "Amb què?" for a combinat, with a minimum and maximum number of picks. Each pick may change the price.
 _Avoid_: Modifier, extra, add-on
 
+**Illustration**:
+The drawing that shows a product in the apps. A variant, an option or a specific combination of them can have its own, and the most specific one that matches what was picked is shown.
+_Avoid_: Photo, image, picture, icon
+
 **Station**:
 A place at an event where orders are prepared, such as the bar. Each product goes to one station.
 _Avoid_: Kitchen, prep area, partida
+
+**Token**:
+A 3D-printed coin, used at big parties, that someone buys and then swaps at the bar for one drink of its kind (aigua, refresc, cervesa, xarrup, copa, combinat, Red Bull). In comandes a token is sold like any other product; the swap at the bar happens without the app.
+_Avoid_: Fitxa (in docs; it's the word in the Catalan UI), coin, voucher, tiquet
 
 **Menu**:
 The menu entries on sale at one event. A new event's menu starts as a copy of an earlier one.

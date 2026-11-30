@@ -2,6 +2,30 @@
 
 The screens each app needs, and what's on them. This is the input for the mockups, so it says what each screen does, not how it looks. The UI is in Catalan, informal and natural. Words in quotes are on-screen text, and they're examples only.
 
+**Illustrations** are in the Barrakudes ninos doodle style: round blobby shapes, a flat colour per product, two oval eyes, and no brand logos. Each is a sticker, an ink drawing with a white die-cut rim, so the same file works on light and dark themes with no plate behind it. The rules for drawing more are in `design/illustrations/README.md`.
+- **Where they appear:**
+  - large in the customer menu and product sheet;
+  - in the member menu grid and product sheet;
+  - on cart, checkout and order-detail lines;
+  - as small thumbnails on the bar view's tickets.
+- **Not** on the ready board.
+- The product sheet changes the illustration as the choices change, e.g. Red Bull shows the cubata with its can.
+- The starter set is in `design/illustrations/`. Admins replace any of them in the catalog editor.
+
+**Fonts:** Londrina Solid's "×" glyph renders broken, so write "×" in the text font even next to a big Londrina number.
+
+**Light and dark themes:** every app has both.
+- It follows the device's setting by default.
+- The member app can override it in "Jo", and the override is kept per device, so a bar tablet can stay dark in a dark tent.
+- All colours come from theme tokens, never hard-coded values.
+- Illustrations are the same files in both themes, with no plate. They're drawn to read on both.
+- Category icons switch to a light stroke.
+
+**Look:** "Pastel", chosen on 30 Nov 2026 (mockups canvas › Looks).
+- Light: soft candy-coloured cards by category on lilac, Bricolage Grotesque for titles, names and prices, Nunito for text, a grape primary, a floating rounded tab bar.
+- Dark: the same, on a neutral near-black ground (not purple), with deep versions of the category colours.
+- The full definition, with tokens for both themes, is in `design/theme/` (README.md and tokens.css).
+
 **Throughout:**
 - Sizable tap targets.
 - The fewest possible taps for the common path.
@@ -84,7 +108,7 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
 - The connection state.
 
 **Queue**
-- One card per station ticket, oldest first.
+- One card per station ticket, oldest first, in a **masonry layout**: columns where each ticket goes into the shortest column so far, so long tickets leave no gaps.
 - Each card shows:
   - its number, handover kind and table or place;
   - the customer name, if any;
@@ -131,7 +155,8 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
 ## Admin (member app, or the web build on a laptop)
 - **Members:** the list, disabling a member, making a member an admin.
 - **Invitations:** invite to any event, or permanently.
-- **Catalog:** categories, products, variants, option groups and options, purchase-price history, photos, archiving.
+- **Catalog:** categories, products, variants, option groups and options, purchase-price history, archiving.
+- **Illustrations,** in the catalog: one for the product, each variant and each option, plus a list of combination illustrations ("Gin + Tònica"). A preview shows which one each pick would show.
 - **Events:** create one, copy from another, set the venue address.
 - **API clients:** keys, allowed origins, scopes, webhook endpoints with a "Send test" button, and recent deliveries.
 - **Audit log:** filter by event, member and action. Entries chosen without verification on a shared device are marked.

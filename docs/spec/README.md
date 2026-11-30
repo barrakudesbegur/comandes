@@ -12,6 +12,7 @@ comandes takes and tracks orders and payments at Barrakudes' events. This spec i
 ## Scope
 
 - **One organization, many events** (ADR 0001). The first event is the Quina Musical, on 27 Dec 2026.
+- **Token parties:** at big parties, comandes sells the drink tokens like any other product, at the till. The swap at the bar stays physical, and Barrakudes' Fitxes app keeps tracking the tokens. Recording swaps is for later (domain.md › Not in v1).
 - **The full scope is for that night.** The user wants it all, and some parts are switched off if their approval doesn't arrive in time.
 - **Apps:**
   - the **member app**: Expo, for iOS, Android and the web, with a phone layout and the tablet **bar view** (ADR 0006);
@@ -79,7 +80,7 @@ flowchart LR
 
 ### Hostnames (a proposal; easy to change)
 - **`comandes.barrakudesbegur.org`:**
-  - the customer app, with table links such as `/<event>/t/<label>` and pay links;
+  - the customer app, with table links such as `/<event>/t/<tableId>` and pay links;
   - the ready board, at `/<event>/llestes`;
   - the API at `/v1`, its docs at `/v1/docs`, and `/v1/openapi.json`.
 - **The member app's web build:** on a hostname of its own, so its sessions never share an origin with customer pages. The name is still to pick, e.g. `equip-comandes.barrakudesbegur.org`.
@@ -134,7 +135,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
   - `card_present` PaymentIntents confirmed on the device;
   - Tap to Pay on Android and on iPhone, each switched on per platform when allowed.
 - **Online:** PaymentIntents with automatic payment methods (cards, Apple Pay, Google Pay).
-- **Payment-method domains:** `quina.barrakudesbegur.org` is registered (Apple Pay waits on quina serving Apple's file). `comandes.barrakudesbegur.org` must be added.
+- **Payment-method domains:** `quina.barrakudesbegur.org` is registered, and Stripe shows Apple Pay and Google Pay active on it (30 Nov 2026). `comandes.barrakudesbegur.org` was registered by the user on 30 Nov 2026. Apple Pay on it verifies once the deployed customer app serves Apple's domain-association file.
 - **Webhooks:** payment intents, refunds, and payments from Stripe's own Terminal app, matched by note.
 - **The stopgap if iPhone Tap to Pay isn't approved in time:** members use Stripe's Terminal app with the **Terminal Operator** role, which can take payments only, with no refunds and no Dashboard.
 
@@ -156,7 +157,11 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 **quina-musical** (ADR 0004)
 - **Card entries:** two menu entries, «Cartró normal» and «Cartró especial», because availability is set per entry. Normal cards stop being sold before the Especial, while the special card sells all night. quina's cloud sets their price and availability with a secret key whose scope is limited to them. Members can override both.
 - **Webhooks:** quina's cloud receives order webhooks and sends the pushes.
-- **Table QRs:** quina's links (under `/26/…`) save the table label on the phone, and the player sends it with each order.
+- **Table QRs:** quina's links are `quina.barrakudesbegur.org/26/t/<tableId>`.
+  - The phone saves the table id and shows the label from `GET /events/{id}/tables`.
+  - The player sends `tableId` with each delivery order.
+  - Table ids are short and survive copying the venue map, so QRs printed for the Quina also work at the Assaig rehearsal and at later events that copy the map.
+- **When cards can be sold:** never during a round, except a card type that doesn't play that round. Between rounds, a card sells at the coming round's price. quina's cloud sets this with the `unavailable` availability.
 - **Customers:** the player stores the customer token in localStorage, plus a cookie copy.
 
 ## Dates (a proposal; the user will adjust them)

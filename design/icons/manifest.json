@@ -1,0 +1,9 @@
+{
+  "icon-aigua": { "file": "icon-aigua.svg", "asset": "/_blob/ebc1fad10edf2f19e31c40dd61429f55" },
+  "icon-cervesa": { "file": "icon-cervesa.svg", "asset": "/_blob/d937b5bce08f09f3b855fc0fd20e7766" },
+  "icon-combinat": { "file": "icon-combinat.svg", "asset": "/_blob/672ff6ba43b53c50010bd1528c355de1" },
+  "icon-copa": { "file": "icon-copa.svg", "asset": "/_blob/f6f8d20d48b3b441836c13cf8c37c82d" },
+  "icon-redbull": { "file": "icon-redbull.svg", "asset": "/_blob/6194c39d7690b7f179f1d0ae5c54c758" },
+  "icon-refresc": { "file": "icon-refresc.svg", "asset": "/_blob/3380784807afc9158ff29aa8b283773f" },
+  "icon-xarrup": { "file": "icon-xarrup.svg", "asset": "/_blob/05ce9aaceffa65ebc222bc52722c9830" }
+}
