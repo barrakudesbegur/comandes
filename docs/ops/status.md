@@ -16,18 +16,22 @@ Written on 30 Nov 2026, at the end of the first build session, as the handover t
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
-## Unfinished work in the tree
+## Done at the very end of the session
 
-Several agents were writing when the session ended. Run `git status`, read each diff, and finish or drop it. Nothing below is committed:
+The tree is clean. Everything is committed (fabd651) and deployed to staging and production:
+- collaborators for give-aways;
+- the capitalised product name;
+- the health guard;
+- Android Tap to Pay switched on;
+- the director made a manager of both production events.
 
-- **Collaborators:** free drinks for an event's collaborators (DJ, band, crew, town hall). New ids, give-away reasons `collaborator` and `customer`, `/events/{id}/collaborators`, a «Col·laboradors» manager screen, an «A qui?» step on Invitació, and report breakdowns. It spans `packages/domain`, `packages/contract`, `apps/api` and `apps/member`.
-- **The name «Comandes», capitalised** wherever it's the product's name, left lowercase where Catalan `comandes` means orders. Also three member-app typecheck errors from the collaborators work: the give-away reason labels in `features/metrics/strings.ts`, `ReportView.tsx` and `orders/EditSheet.tsx`.
-- **Done since:** `openEvents` on `GET /v1/health` and Android Tap to Pay switched on (`TAP_TO_PAY_PLATFORMS: "android"`) are committed (eed23b2, df91e32) and live on staging and production. docs/ops/infra.md still says the switch is off: fix that line when you commit the name sweep, which also touches that file. Staging reports 2 open events on purpose (its test events); only production's release workflow checks that number.
-- **The director as a manager** of both production events. It was written straight into D1, so each event's room still caches the old manager list: edit both production events once in the app (save the venue address or a start time) to re-sync them, and check that she really has manager rights there. The venue address was written the same way, so it needs the same check.
+Still to check:
+- **The director's manager role** was written straight into D1, and each event's room caches the manager list. Edit both production events once in the app (save the venue address or a start time) to re-sync them, then check that she has manager rights there. The venue address was written the same way, so check it too.
+- **docs/ops/infra.md** may still say Tap to Pay is off in the Workers. Fix that line.
 
 ## Next
 
-1. Get the tree green (`npm run check`), commit it in sensible pieces, and deploy staging and production from a clean worktree.
+1. Re-sync both production events (above), and add TestFlight testers as they accept (below).
 2. Tell quina the new menu ids and the give-away enum values it will see.
 3. TestFlight testers: as members accept Apple's team invitation, add them to the «Membres Barrakudes» group with `node ~/.config/comandes/invite-testers.mjs --group`, and rerun it until everyone is in. The App Store Connect app is named «Comandes Barrakudes (prova)»; its icon only shows in the app list once a build is attached to an App Store version, so the placeholder there is expected.
 4. Real devices: Tap to Pay on an unrooted Android phone with the Play build (Stripe refuses rooted phones), and TestFlight on an iPhone.
