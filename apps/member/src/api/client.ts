@@ -32,9 +32,11 @@ import { clearTokens, readTokens, saveSessionTokens, saveTokens } from '@/auth/t
 
 import { apiBase, transport } from './config.ts';
 import { ApiError } from './errors.ts';
+import { strictClient, type StrictClient } from './strict.ts';
 import type { DeviceInput, Session } from './types.ts';
 
-export type Api = ComandesClient;
+/** The client as the app uses it: every output parsed strictly with the contract's schema (strict.ts). */
+export type Api = StrictClient;
 
 // The session ------------------------------------------------------------------------------------------------------
 
@@ -82,13 +84,19 @@ export function getActingMember(): MemberId | undefined {
   return actingMember;
 }
 
-export const api: Api = createComandesClient({
+/**
+ * `@comandes/client` itself, which reads responses leniently. Only the live socket (live.ts) uses it directly, and
+ * reads each message strictly itself; everything else goes through `api`.
+ */
+export const lenientClient: ComandesClient = createComandesClient({
   baseUrl: apiBase,
   auth: transport === 'cookie' ? { kind: 'memberCookie' } : { kind: 'member', tokens: tokenStore },
   retry: false,
   actingMember: () => actingMember,
   newIdempotencyKey: randomUUID,
 });
+
+export const api: Api = strictClient(lenientClient);
 
 /** Whatever a call threw, as an `ApiError`. */
 export function toApiError(error: unknown): ApiError {

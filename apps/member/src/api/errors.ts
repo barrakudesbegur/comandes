@@ -7,9 +7,10 @@ import { t } from '@/strings';
  * Every failure the data layer surfaces, whichever client produced it:
  * - `problem`: the API answered with problem+json (`problem.code` is stable, switch on it);
  * - `network`: no answer (offline, DNS, a dropped connection, a timeout);
+ * - `outdated`: an answer from an API newer than this app (a value or a kind it doesn't know): «Actualitza l'app»;
  * - `unexpected`: an answer we couldn't read, or a bug.
  */
-export type ApiErrorKind = 'problem' | 'network' | 'unexpected';
+export type ApiErrorKind = 'problem' | 'network' | 'outdated' | 'unexpected';
 
 export class ApiError extends Error {
   override readonly name = 'ApiError';
@@ -47,6 +48,7 @@ export function isApiError(value: unknown): value is ApiError {
  */
 export function isRetryable(error: ApiError): boolean {
   if (error.kind === 'network') return true;
+  if (error.kind === 'outdated') return false;
   if (error.kind === 'unexpected') return error.status !== undefined && error.status >= 500;
   const status = error.status ?? 0;
   return status >= 500 || status === 429 || error.is('idempotencyKeyInUse');
@@ -55,6 +57,7 @@ export function isRetryable(error: ApiError): boolean {
 /** A short Catalan message for a toast. Features with something better to say pass their own. */
 export function errorMessage(error: ApiError): string {
   if (error.kind === 'network') return t.errors.network;
+  if (error.kind === 'outdated') return t.errors.outdated;
   const problem = error.problem;
   if (problem === undefined) return t.errors.generic;
   switch (problem.code) {

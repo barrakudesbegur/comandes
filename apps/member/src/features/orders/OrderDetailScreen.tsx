@@ -1,11 +1,436 @@
-import type { ReactNode } from 'react';
+import { router } from 'expo-router';
+import { useState, type ReactNode } from 'react';
+import { View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
-import type { OrderId } from '@comandes/domain';
+import { cents, formatEur, type MemberId, type OrderId } from '@comandes/domain';
 
-import { Placeholder } from '@/shell/Placeholder';
+import { useOptimisticMutation, useUnreadableOrders, type Order } from '@/api';
+import { ChargeSheet } from '@/features/selling';
+import { fade } from '@/motion';
+import { haptics } from '@/platform/haptics';
+import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
+import { useTheme } from '@/theme';
+import { BackChip, Button, Card, OrderStatusPill, PaymentPill, Pill, Screen, SkeletonCard, Text, toast } from '@/ui';
 
-/** An order's detail: lines, payments, history, and its actions («Lliurar», «Cobrar»…). W7 builds it. */
+import { EditSheet, type EditKind } from './EditSheet.tsx';
+import { HandoverSheet } from './HandoverSheet.tsx';
+import { useOrder, useRoster } from './hooks.ts';
+import { activeLines, alcoholLines, clockTime } from './model.ts';
+import { handOver } from './mutations.ts';
+import { lineTag, LineRow, OrderNumber, WhereLabel } from './parts.tsx';
+import { s } from './strings.ts';
+
+/**
+ * An order's detail (screens.md › Comandes; MemberOrders › DETAIL): its number, status and payment badge, where it
+ * goes, «Cobrar» and «Lliurar», its lines with their stickers, payments and history, and «Treure línia», «Invitar
+ * línia», «Cancel·lar». It follows the order live; a closed one stays readable here.
+ */
+type SheetKind = 'handover' | 'charge' | EditKind;
+
 export function OrderDetailScreen({ orderId }: { readonly orderId: OrderId }): ReactNode {
-  return <Placeholder title={`${t.titles.comandes} · ${orderId.slice(-4)}`} owner="W7" />;
+  const eventId = useEventId();
+  const eyebrow = useEventEyebrow();
+  const { order, loading } = useOrder(orderId);
+  const unreadable = useUnreadableOrders(eventId).find((candidate) => candidate.id === orderId);
+  const title = s.orderTitle(order?.number ?? unreadable?.number);
+
+  const back = (): void => {
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/[eventId]/comandes', params: { eventId } });
+  };
+
+  return (
+    <Screen title={title} {...(eyebrow === undefined ? {} : { eyebrow })}>
+      <BackChip label={s.detail.back} onPress={back} />
+      {order !== undefined ? (
+        <OrderDetail order={order} />
+      ) : loading ? (
+        <>
+          <SkeletonCard />
+          <SkeletonCard />
+        </>
+      ) : (
+        <Card padding={18} variant="flat">
+          <Text variant="body" tone="secondary">
+            {unreadable === undefined ? s.detail.notFound : t.errors.outdated}
+          </Text>
+        </Card>
+      )}
+    </Screen>
+  );
+}
+
+function OrderDetail({ order }: { readonly order: Order }): ReactNode {
+  const eventId = useEventId();
+  const { colors } = useTheme();
+  const roster = useRoster();
+  const deliver = useOptimisticMutation(handOver);
+  const [sheet, setSheet] = useState<SheetKind | undefined>();
+  const live = order.status === 'placed' || order.status === 'ready';
+  const owes = order.money.balanceCents > 0;
+  const canHandOver = order.status === 'ready';
+  const placedAt = clockTime(order.placedAt ?? order.createdAt);
+  const placedBy = order.placedBy === undefined ? undefined : roster.name(order.placedBy.memberId);
+  const takenBy = order.taken === undefined ? undefined : (roster.name(order.taken.memberId) ?? '…');
+  const active = activeLines(order);
+  const close = (): void => {
+    setSheet(undefined);
+  };
+
+  const lliurar = (): void => {
+    if (!canHandOver) return;
+    if (alcoholLines(order).length > 0) {
+      setSheet('handover');
+      return;
+    }
+    deliver.mutate({ eventId, orderId: order.id });
+    haptics.success();
+    toast.show({ message: s.handover.done(order.number) });
+  };
+
+  const closedNote =
+    order.status === 'cancelled'
+      ? {
+          text:
+            order.cancellation?.reason === undefined
+              ? s.detail.cancelled
+              : s.detail.cancelledReason(order.cancellation.reason),
+          background: colors.badBg,
+          color: colors.badText,
+        }
+      : order.status === 'expired'
+        ? { text: s.detail.expired, background: colors.surface2, color: colors.text2 }
+        : order.status === 'handedOver'
+          ? owes
+            ? { text: s.detail.closedOwing, background: colors.warnBg, color: colors.warnText }
+            : { text: s.detail.closedPaid, background: colors.okBg, color: colors.okText }
+          : undefined;
+
+  const paidIn = cents(order.money.paidCents + order.money.refundedCents);
+
+  return (
+    <>
+      <Card padding={16} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <OrderNumber number={order.number} size={58} minWidth={64} />
+        <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            <OrderStatusPill status={order.status} takenBy={takenBy} size="md" />
+            <PaymentPill
+              state={order.paymentState}
+              owed={order.money.balanceCents}
+              refunded={order.refunded}
+              size="md"
+            />
+          </View>
+          <WhereLabel order={order} size={18} />
+          <Text variant="sub">
+            {placedBy === undefined ? s.detail.byCustomer(placedAt) : s.detail.byMember(placedBy, placedAt)}
+          </Text>
+          {order.customerName === undefined ? null : (
+            <Text variant="sub">{s.detail.customerName(order.customerName)}</Text>
+          )}
+        </View>
+      </Card>
+
+      {closedNote === undefined ? null : (
+        <Animated.View
+          entering={fade.entering}
+          style={{
+            borderRadius: 22,
+            paddingVertical: 14,
+            paddingHorizontal: 16,
+            backgroundColor: closedNote.background,
+          }}
+        >
+          <Text variant="bodyStrong" color={closedNote.color}>
+            {closedNote.text}
+          </Text>
+        </Animated.View>
+      )}
+
+      {owes || live ? (
+        <View style={{ gap: 8 }}>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            {owes ? (
+              <Button
+                label={s.detail.charge}
+                variant="primary"
+                trailing={
+                  <Text variant="amount" size={19} color={colors.onPrimary}>
+                    {formatEur(order.money.balanceCents)}
+                  </Text>
+                }
+                accessibilityLabel={s.deliver.charge(order.money.balanceCents)}
+                onPress={() => {
+                  setSheet('charge');
+                }}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+            {live ? (
+              <Button
+                label={s.detail.deliver}
+                variant="ok"
+                haptic={false}
+                disabled={!canHandOver}
+                onPress={lliurar}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+          </View>
+          {live && !canHandOver ? (
+            <Text variant="sub" style={{ paddingHorizontal: 6 }}>
+              {s.detail.notReady}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      <View style={{ gap: 8 }}>
+        <Text variant="h" accessibilityRole="header" style={{ paddingHorizontal: 4 }}>
+          {s.detail.lines}
+        </Text>
+        <Card style={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 8 }}>
+          {order.lines.map((line) => (
+            <LineRow key={line.id} line={line} tag={lineTag(line)} showAlcohol={live} />
+          ))}
+          <Total label={s.detail.total} value={formatEur(order.money.dueCents)} size={26} />
+          {paidIn > 0 ? <Total label={s.detail.paid} value={formatEur(paidIn)} size={20} /> : null}
+          {order.money.refundedCents > 0 ? (
+            <Total
+              label={s.detail.refunded}
+              value={`−${formatEur(order.money.refundedCents)}`}
+              size={20}
+              color={colors.badText}
+            />
+          ) : null}
+          {owes ? <Total label={s.detail.owed} value={formatEur(order.money.balanceCents)} size={20} /> : null}
+        </Card>
+        {live && active.length > 0 ? (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Button
+              label={s.detail.removeLine}
+              onPress={() => {
+                setSheet('remove');
+              }}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label={s.detail.giveAwayLine}
+              disabled={active.every((line) => line.giveAway !== undefined)}
+              onPress={() => {
+                setSheet('giveAway');
+              }}
+              style={{ flex: 1 }}
+            />
+          </View>
+        ) : null}
+      </View>
+
+      <Payments order={order} />
+      <History order={order} />
+
+      {live ? (
+        <Button
+          label={s.detail.cancel}
+          variant="danger"
+          onPress={() => {
+            setSheet('cancel');
+          }}
+          style={{ width: '100%' }}
+        />
+      ) : null}
+
+      {sheet === 'handover' ? (
+        <HandoverSheet
+          orderId={order.id}
+          open
+          onClose={close}
+          onCharge={() => {
+            setSheet(undefined);
+            setTimeout(() => {
+              setSheet('charge');
+            }, 260);
+          }}
+        />
+      ) : null}
+      <ChargeSheet open={sheet === 'charge'} onClose={close} order={order} />
+      {sheet === 'remove' || sheet === 'giveAway' || sheet === 'cancel' ? (
+        <EditSheet key={sheet} kind={sheet} order={order} open onClose={close} />
+      ) : null}
+    </>
+  );
+}
+
+function Total({
+  label,
+  value,
+  size,
+  color,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly size: number;
+  readonly color?: string;
+}): ReactNode {
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingTop: 8,
+        paddingBottom: 2,
+      }}
+    >
+      <Text variant="bodyStrong" size={16}>
+        {label}
+      </Text>
+      <Text variant="amount" size={size} {...(color === undefined ? {} : { color })}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+/** Who took a payment: the member on the phone or at the terminal; nobody for the customer's own phone. */
+function takenByOf(payment: Order['payments'][number]): MemberId | undefined {
+  switch (payment.method) {
+    case 'customerPhone':
+      return undefined;
+    case 'tapToPay':
+      return payment.takenBy?.memberId;
+    case 'externalTerminal':
+    case 'cash':
+      return payment.takenBy.memberId;
+  }
+}
+
+function Payments({ order }: { readonly order: Order }): ReactNode {
+  const roster = useRoster();
+  const payments = order.payments.filter((payment) => payment.status === 'succeeded' || payment.status === 'pending');
+  const rows = [
+    ...payments.map((payment) => {
+      const who = roster.name(takenByOf(payment));
+      return {
+        key: payment.id,
+        kind: payment.status === 'pending' ? s.detail.pendingKind : s.detail.paidKind,
+        tone: payment.status === 'pending' ? ('warn' as const) : ('ok' as const),
+        text: [
+          `${s.methods[payment.method]} ${formatEur(payment.amountCents)}`,
+          clockTime(payment.succeededAt ?? payment.createdAt),
+          ...(who === undefined ? [] : [who]),
+        ].join(' · '),
+      };
+    }),
+    ...order.refunds
+      .filter((refund) => refund.status !== 'failed')
+      .map((refund) => {
+        const who = refund.memberId === undefined ? undefined : roster.name(refund.memberId);
+        const approver = refund.approverId === undefined ? undefined : roster.name(refund.approverId);
+        return {
+          key: refund.id,
+          kind: s.detail.refundKind,
+          tone: 'bad' as const,
+          text: [
+            `${formatEur(refund.amountCents)} ${s.refundVia[refund.route]}`,
+            clockTime(refund.succeededAt ?? refund.createdAt),
+            ...(who === undefined ? [] : [approver === undefined ? who : `${who} (${s.detail.approvedBy(approver)})`]),
+          ].join(' · '),
+        };
+      }),
+  ];
+  return (
+    <View style={{ gap: 8 }}>
+      <Text variant="h" accessibilityRole="header" style={{ paddingHorizontal: 4 }}>
+        {s.detail.payments}
+      </Text>
+      <Card style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+        {rows.length === 0 ? (
+          <Text variant="body" tone="secondary" style={{ paddingVertical: 12 }}>
+            {s.detail.noPayments}
+          </Text>
+        ) : (
+          rows.map((row) => (
+            <View key={row.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 }}>
+              <Pill label={row.kind} tone={row.tone} />
+              <Text variant="body" style={{ flex: 1 }}>
+                {row.text}
+              </Text>
+            </View>
+          ))
+        )}
+      </Card>
+    </View>
+  );
+}
+
+function History({ order }: { readonly order: Order }): ReactNode {
+  const { colors } = useTheme();
+  const roster = useRoster();
+  const entries = order.history ?? [];
+  if (entries.length === 0) return null;
+  return (
+    <View style={{ gap: 8 }}>
+      <Text variant="h" accessibilityRole="header" style={{ paddingHorizontal: 4 }}>
+        {s.detail.history}
+      </Text>
+      <Card padding={16}>
+        {entries.map((entry, index) => {
+          const last = index === entries.length - 1;
+          const labels: Readonly<Partial<Record<string, string>>> = s.history;
+          const label = labels[entry.type] ?? s.historyOther;
+          const name = entry.memberId === undefined ? undefined : roster.name(entry.memberId);
+          const approver = entry.approverId === undefined ? undefined : roster.name(entry.approverId);
+          const who =
+            name === undefined
+              ? entry.type === 'order.placed' && order.channel === 'customer'
+                ? s.fromCustomer
+                : undefined
+              : approver === undefined
+                ? name
+                : `${name} · ${s.detail.approvedBy(approver)}`;
+          return (
+            <View key={entry.seq} style={{ flexDirection: 'row', gap: 12 }}>
+              <View style={{ width: 18, alignItems: 'center' }}>
+                <View
+                  style={{
+                    width: 18,
+                    height: 18,
+                    borderRadius: 9,
+                    backgroundColor: last ? colors.primary : colors.surface,
+                    borderWidth: last ? 0 : 3,
+                    borderColor: colors.primary,
+                    outlineColor: colors.primarySoft,
+                    outlineWidth: last ? 4 : 0,
+                    outlineStyle: 'solid',
+                  }}
+                />
+                {last ? null : <View style={{ flex: 1, width: 3, borderRadius: 2, backgroundColor: colors.line }} />}
+              </View>
+              <View
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  paddingBottom: last ? 0 : 16,
+                }}
+              >
+                <Text variant="bodyStrong" style={{ flexShrink: 1 }}>
+                  {label}
+                  {who === undefined ? null : <Text tone="secondary">{` · ${who}`}</Text>}
+                </Text>
+                <Text variant="label" size={14}>
+                  {clockTime(entry.at)}
+                </Text>
+              </View>
+            </View>
+          );
+        })}
+      </Card>
+    </View>
+  );
 }

@@ -10,6 +10,8 @@ import { MemberPushData } from '@comandes/contract';
 import { api, type MemberPushData as PushData } from '@/api';
 import { t } from '@/strings';
 
+import { storage, storageKeys } from './storage.ts';
+
 /**
  * Push for members (domain.md › Notifications): «La comanda 12 de la taula 🌵 està llesta» to the members of its
  * tables, low stock to managers, new orders to a station's tablet.
@@ -70,12 +72,35 @@ export async function registerForPush(): Promise<boolean> {
   return true;
 }
 
-/** Where a push takes you. W7 and W8 can point these at more precise screens as they build them. */
+/** Jo › Avisos: on unless this device turned them off. */
+export function pushEnabled(): boolean {
+  return storage.getBoolean(storageKeys.pushEnabled) !== false;
+}
+
+/**
+ * Turns this device's pushes on (asks for permission and registers the token) or off (unregisters it, so Expo stops
+ * delivering to it). Resolves to whether pushes are on now.
+ */
+export async function setPushEnabled(on: boolean): Promise<boolean> {
+  storage.set(storageKeys.pushEnabled, on);
+  if (!pushAvailable()) return false;
+  if (!on) {
+    await Notifications.unregisterForNotificationsAsync().catch(() => undefined);
+    return false;
+  }
+  const granted = await registerForPush().catch(() => false);
+  if (!granted) storage.set(storageKeys.pushEnabled, false);
+  return granted;
+}
+
+/**
+ * Where a push takes you. A ready delivery opens Per portar with that order picked (W7); a new order the bar view.
+ */
 export function pushDestination(data: PushData): Href {
   switch (data.kind) {
     case 'order.ready':
     case 'order.taken':
-      return { pathname: '/[eventId]/per-portar', params: { eventId: data.eventId } };
+      return { pathname: '/[eventId]/per-portar', params: { eventId: data.eventId, orderId: data.orderId } };
     case 'order.placed':
       return { pathname: '/[eventId]/bar', params: { eventId: data.eventId } };
     case 'stock.low':
@@ -98,9 +123,11 @@ function route(response: Notifications.NotificationResponse | null | undefined):
 export function usePushNotifications(enabled: boolean): void {
   useEffect(() => {
     if (!enabled || !pushAvailable()) return undefined;
-    void registerForPush().catch(() => {
-      // No permission or no network: pushes are a bonus; the live socket still updates the app while it's open.
-    });
+    if (pushEnabled()) {
+      void registerForPush().catch(() => {
+        // No permission or no network: pushes are a bonus; the live socket still updates the app while it's open.
+      });
+    }
     route(Notifications.getLastNotificationResponse());
     const subscription = Notifications.addNotificationResponseReceivedListener(route);
     return () => {

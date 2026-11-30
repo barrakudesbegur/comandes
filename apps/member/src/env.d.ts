@@ -4,9 +4,21 @@ declare namespace NodeJS {
   interface ProcessEnv {
     /** The comandes origin the app talks to, e.g. https://comandes-staging.barrakudesbegur.org. */
     readonly EXPO_PUBLIC_API_ORIGIN?: string;
+    /** Dev builds only: `1` runs the app on an in-memory fake of the API (src/features/orders/dev/fake-api.ts). */
+    readonly EXPO_PUBLIC_FAKE_API?: string;
+    /** Dev builds only: `1` runs the manager tools, admin and metrics on an in-memory fake (W9, features/manage/data). */
+    readonly EXPO_PUBLIC_FAKE_MANAGE?: string;
+    /** Dev builds only: `1` runs selling (Nova, the charge sheet) on an in-memory fake of the API (W6, features/selling/fake). */
+    readonly EXPO_PUBLIC_SELLING_FAKE?: string;
+    /** Dev builds only: `1` connects Tap to Pay to Stripe's simulated reader (test mode). */
+    readonly EXPO_PUBLIC_TAP_TO_PAY_SIMULATED?: string;
     /** app.config.ts only (build time): the EAS project, once it exists. */
     readonly EAS_PROJECT_ID?: string;
     /** app.config.ts only (build time): `1` adds Stripe Terminal's plugin and the Tap to Pay entitlement. */
     readonly TAP_TO_PAY?: string;
+    /** app.config.ts only (build time): `1` turns Tap to Pay on in the iPhone build alone (W6). */
+    readonly TAP_TO_PAY_IOS?: string;
+    /** app.config.ts only (build time): `1` turns Tap to Pay on in the Android build alone (W6). */
+    readonly TAP_TO_PAY_ANDROID?: string;
   }
 }

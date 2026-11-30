@@ -1,9 +1,11 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import { OPEN_ORDER_STATUSES, type EventId } from '@comandes/domain';
+import { isId, OPEN_ORDER_STATUSES, type EventId } from '@comandes/domain';
 
 import { keys } from './keys.ts';
-import type { Menu, MenuEntry, MemberSocketMessage, Order } from './types.ts';
+import { forgetUnreadableOrder } from './outdated.ts';
+import type { StrictSocketMessage } from './strict.ts';
+import type { Event, Menu, MenuEntry, MemberSocketMessage, Order } from './types.ts';
 
 /**
  * How the member WebSocket's messages land in the query cache. Pure (no socket, no React Native), so it's unit
@@ -24,6 +26,11 @@ export function readCursor(client: QueryClient, eventId: EventId): number | unde
 
 function writeCursor(client: QueryClient, eventId: EventId, seq: number): void {
   client.setQueryData<LiveCursor>(keys.event.liveCursor(eventId), { seq });
+}
+
+/** Follows a message's `seq` without applying it (one this version can't read): the resume starts after it. */
+export function advanceCursor(client: QueryClient, eventId: EventId, seq: number): void {
+  writeCursor(client, eventId, seq);
 }
 
 export function forgetCursor(client: QueryClient, eventId: EventId): void {
@@ -59,6 +66,34 @@ export function upsertOrder(client: QueryClient, order: Order): void {
   const detailKey = keys.orders.detail(order.eventId, order.id);
   const current = client.getQueryData<Order>(detailKey);
   if (isNewer(current)) client.setQueryData<Order>(detailKey, order);
+  forgetUnreadableOrder(order.eventId, order.id);
+}
+
+/** Takes an order out of the caches: it changed into something this version can't read (outdated.ts). */
+export function removeOrder(client: QueryClient, eventId: EventId, orderId: string): void {
+  client.setQueryData<Order[]>(keys.orders.open(eventId), (orders) => orders?.filter((order) => order.id !== orderId));
+  if (isId('order', orderId)) client.removeQueries({ queryKey: keys.orders.detail(eventId, orderId), exact: true });
+}
+
+/** A snapshot's parts, each one only when this version could read it. */
+export function applySnapshotParts(
+  client: QueryClient,
+  eventId: EventId,
+  parts: {
+    readonly seq: number;
+    readonly event: Event | undefined;
+    readonly menu: Menu | undefined;
+    readonly orders: readonly Order[];
+  },
+): void {
+  if (parts.event !== undefined) client.setQueryData(keys.event.detail(eventId), parts.event);
+  if (parts.menu !== undefined) client.setQueryData(keys.event.menu(eventId), parts.menu);
+  client.setQueryData<Order[]>(keys.orders.open(eventId), parts.orders.filter(isOpenOrder));
+  for (const order of parts.orders) {
+    client.setQueryData(keys.orders.detail(eventId, order.id), order);
+    forgetUnreadableOrder(eventId, order.id);
+  }
+  writeCursor(client, eventId, parts.seq);
 }
 
 function upsertMenuEntry(menu: Menu, entry: MenuEntry): Menu {
@@ -82,11 +117,7 @@ export function applyLiveMessage(
 ): ApplyResult {
   const checkChain = options.checkChain ?? true;
   if (message.type === 'snapshot') {
-    client.setQueryData(keys.event.detail(eventId), message.event);
-    client.setQueryData(keys.event.menu(eventId), message.menu);
-    client.setQueryData<Order[]>(keys.orders.open(eventId), message.orders.filter(isOpenOrder));
-    for (const order of message.orders) client.setQueryData(keys.orders.detail(eventId, order.id), order);
-    writeCursor(client, eventId, message.seq);
+    applySnapshotParts(client, eventId, message);
     return 'applied';
   }
   const cursor = readCursor(client, eventId);
@@ -120,4 +151,33 @@ export function applyLiveMessage(
   }
   writeCursor(client, eventId, message.seq);
   return 'applied';
+}
+
+/**
+ * Applies a socket message as read strictly (strict.ts): what parsed lands in the cache, an order that changed into
+ * something unreadable leaves it, and anything else only moves the cursor (refetching the menu or the event when that
+ * was what changed). Returns the message to pass on to listeners, when there's one.
+ */
+export function applySocketMessage(
+  client: QueryClient,
+  eventId: EventId,
+  strict: StrictSocketMessage,
+): MemberSocketMessage | undefined {
+  switch (strict.kind) {
+    case 'message':
+      applyLiveMessage(client, eventId, strict.message, { checkChain: false });
+      return strict.message;
+    case 'partialSnapshot':
+      applySnapshotParts(client, eventId, strict);
+      return undefined;
+    case 'unreadableOrder':
+      removeOrder(client, eventId, strict.orderId);
+      writeCursor(client, eventId, strict.seq);
+      return undefined;
+    case 'skip':
+      if (strict.seq !== undefined) writeCursor(client, eventId, strict.seq);
+      if (strict.refetch === 'menu') void client.invalidateQueries({ queryKey: keys.event.menu(eventId) });
+      if (strict.refetch === 'event') void client.invalidateQueries({ queryKey: keys.event.detail(eventId) });
+      return undefined;
+  }
 }

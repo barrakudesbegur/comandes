@@ -1,0 +1,358 @@
+/**
+ * The orders feature's texts (Comandes, Per portar, the handover, Jo), in short, informal Catalan, with GLOSSARY.md's
+ * words: «comanda», «membre», «responsable», «lliurar». Plurals and amounts are functions. The order statuses and
+ * payment pills are in src/strings.ts (`t.orders`), shared with the bar view.
+ */
+import {
+  formatEur,
+  type Cents,
+  type EventLogEntryType,
+  type GiveAwayReason,
+  type PaymentMethod,
+  type RefundRoute,
+} from '@comandes/domain';
+
+import { withArticle } from '@/strings';
+
+import type { Destination, OrderFilter } from './model.ts';
+
+function plural(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}
+
+/** «10, 11, 12 i 🌵». */
+export function joinCa(items: readonly string[]): string {
+  if (items.length < 2) return items.join('');
+  return `${items.slice(0, -1).join(', ')} i ${items.at(-1) ?? ''}`;
+}
+
+const eur = (amount: Cents): string => formatEur(amount);
+
+function capitalized(text: string): string {
+  return text.charAt(0).toLocaleUpperCase('ca') + text.slice(1);
+}
+
+/** «torna 3,00 € de la teva caixa», inside a sentence. */
+function refundPhrase(route: RefundRoute, amount: Cents, ownBox: boolean): string {
+  switch (route) {
+    case 'cashBox':
+      return `torna ${eur(amount)} ${ownBox ? 'de la teva caixa' : 'de la caixa'}`;
+    case 'externalTerminal':
+      return `fes la devolució de ${eur(amount)} al datàfon`;
+    case 'stripe':
+      return `es retornen ${eur(amount)} a la targeta del client`;
+  }
+}
+
+/** «Comanda 12», or «Comanda ara» for one handed over on the spot. */
+function orderTitle(n: number | undefined): string {
+  return n === undefined ? 'Comanda ara' : `Comanda ${String(n)}`;
+}
+
+/** «la comanda 12», inside a sentence. */
+function theOrder(n: number | undefined): string {
+  return n === undefined ? 'la comanda' : `la comanda ${String(n)}`;
+}
+
+export const s = {
+  number: (n: number | undefined) => (n === undefined ? '—' : String(n)),
+  orderTitle,
+  theOrder,
+
+  where: (destination: Destination): string => {
+    switch (destination.kind) {
+      case 'table':
+        return `Taula ${destination.label}`;
+      case 'place':
+        return destination.place;
+      case 'pickup':
+        return 'Recollida';
+      case 'onTheSpot':
+        return 'Ara';
+    }
+  },
+
+  filters: {
+    label: 'Filtres',
+    names: { all: 'Totes', mine: 'Meves', unpaid: 'Sense pagar', byTable: 'Per taula' } satisfies Record<
+      OrderFilter,
+      string
+    >,
+  },
+
+  list: {
+    empty: 'No hi ha cap comanda oberta amb aquest filtre.',
+    emptyAll: 'No hi ha cap comanda oberta.',
+    emptyDetail: 'Les noves sortiran aquí al moment.',
+    noLines: 'Sense línies',
+    open: (n: number | undefined, where: string) =>
+      n === undefined ? `Obrir la comanda d'ara, ${where}` : `Obrir la comanda ${String(n)}, ${where}`,
+    loading: 'Carregant les comandes…',
+    failed: "No s'han pogut carregar.",
+  },
+
+  detail: {
+    back: 'Comandes',
+    byMember: (name: string, time: string) => `Feta per ${name} a les ${time}`,
+    byCustomer: (time: string) => `Des del mòbil del client a les ${time}`,
+    customerName: (name: string) => `Es diu ${name}`,
+    cancelled: 'Cancel·lada. Ja no surt a la llista de comandes obertes.',
+    cancelledReason: (reason: string) => `Cancel·lada: ${reason}`,
+    closedPaid: 'Lliurada i pagada. Ja no surt a la llista de comandes obertes.',
+    closedOwing: "Ja està lliurada, però encara s'ha de cobrar.",
+    expired: 'Caducada: no es va pagar a temps.',
+    charge: 'Cobrar',
+    deliver: 'Lliurar',
+    notReady: 'Encara no està llesta: la podràs lliurar quan la barra la marqui.',
+    lines: 'Línies',
+    payments: 'Pagaments',
+    history: 'Historial',
+    noPayments: "Encara no s'ha cobrat res.",
+    total: 'Total',
+    paid: 'Pagat',
+    refunded: 'Retornat',
+    owed: 'Falta cobrar',
+    removeLine: 'Treure línia',
+    giveAwayLine: 'Invitar línia',
+    cancel: 'Cancel·lar la comanda',
+    removedTag: (reason: string) => `Treta · ${reason}`,
+    giveAwayTag: (reason: string) => `Invitació · ${reason}`,
+    paidKind: 'Cobrat',
+    pendingKind: 'Pendent',
+    refundKind: 'Retornat',
+    notFound: 'No trobem aquesta comanda.',
+    approvedBy: (name: string) => `aprovat per ${name}`,
+  },
+
+  methods: {
+    customerPhone: 'Al mòbil del client',
+    tapToPay: 'Tap to Pay',
+    externalTerminal: 'Datàfon',
+    cash: 'Efectiu',
+  } satisfies Record<PaymentMethod, string>,
+
+  /** «Pagada amb Tap to Pay». */
+  paidWith: {
+    customerPhone: 'amb el mòbil del client',
+    tapToPay: 'amb Tap to Pay',
+    externalTerminal: 'amb el datàfon',
+    cash: 'en efectiu',
+  } satisfies Record<PaymentMethod, string>,
+
+  refundVia: {
+    stripe: 'a la targeta del client',
+    cashBox: 'de la caixa',
+    externalTerminal: 'al datàfon',
+  },
+
+  removalReasons: {
+    idCheckFailed: 'sense DNI',
+    cancelled: 'no la vol',
+    mistake: 'error',
+    other: 'un altre motiu',
+  },
+
+  giveAwayReasons: {
+    member: 'Membre',
+    prize: 'Premi',
+    invitation: 'Invitació',
+    other: 'Una altra',
+  } satisfies Record<GiveAwayReason, string>,
+
+  history: {
+    'order.created': 'Creada',
+    'order.placed': 'Rebuda',
+    'order.ticket_ready': 'Llesta a la barra',
+    'order.ticket_unready': 'Desfet «Llest»',
+    'order.ready': 'Llesta',
+    'order.unready': 'Torna a preparació',
+    'order.taken': 'De camí',
+    'order.handed_over': 'Lliurada',
+    'order.cancelled': 'Cancel·lada',
+    'order.expired': 'Caducada',
+    'order.line_removed': 'Línia treta',
+    'order.line_given_away': 'Línia invitada',
+    'order.payment_updated': 'Pagament',
+    'payment.created': 'Cobrament',
+    'payment.updated': 'Cobrada',
+    'refund.created': 'Retorn',
+    'refund.updated': 'Retornada',
+  } satisfies Partial<Record<EventLogEntryType, string>>,
+  historyOther: 'Canvi',
+  fromCustomer: 'des del mòbil del client',
+
+  // Sheets ----------------------------------------------------------------------------------------------------------
+
+  handover: {
+    title: (n: number | undefined) => `Lliurar ${theOrder(n)}`,
+    yours: 'Te la portes tu',
+    takenBy: (name: string) => `La porta ${name}`,
+    askId: 'Demana el DNI',
+    askIdDetail: (lines: readonly string[]) =>
+      `Porta alcohol: ${joinCa(lines)}. Si no en té 18, no li donis l'alcohol.`,
+    askIdShort: '+18 · Demana el DNI',
+    delivered: 'Lliurat',
+    failedId: 'No ha passat el DNI',
+    nothingLeft: 'Fet, no queda res per lliurar',
+    paidInfo: (method: string, total: Cents) => `Pagada ${method} · ${eur(total)}`,
+    chargeOnHandover: 'Es cobra en lliurar-la',
+    total: 'Total',
+    totalWithoutAlcohol: "Total sense l'alcohol",
+    removedTag: 'Treta · sense DNI',
+    refundCash: (amount: Cents, own: boolean) => `Torna ${eur(amount)} ${own ? 'de la teva caixa' : 'de la caixa'}`,
+    refundCashDetail: 'Dona-li els diners en mà. Queda apuntat a la caixa, i no cal cap responsable.',
+    refundCard: (amount: Cents) => `Es retornen ${eur(amount)} a la targeta del client`,
+    refundCardDetail: 'Es fa sol, i no cal cap responsable.',
+    refundTerminal: (amount: Cents) => `Fes la devolució de ${eur(amount)} al datàfon`,
+    refundTerminalDetail: 'Queda apuntada, i no cal cap responsable.',
+    notPaid: 'No estava pagada: no cal tornar res',
+    notPaidDetail: (owed: Cents) => (owed > 0 ? `Ara només cal cobrar ${eur(owed)}.` : 'No queda res per cobrar.'),
+    rest: (lines: readonly string[]) => `Lliura-li la resta: ${joinCa(lines)}.`,
+    restNone: 'No queda res per lliurar.',
+    chargeAndDeliver: 'En cobrar-la, queda lliurada.',
+    notReady: 'Encara no està llesta. Quan la barra la marqui, la podràs lliurar.',
+    done: (n: number | undefined) => `${orderTitle(n)} lliurada.`,
+    doneWithoutAlcohol: (n: number | undefined) => `${orderTitle(n)} lliurada sense l'alcohol.`,
+    doneNothingLeft: (n: number | undefined) => `${orderTitle(n)}: no quedava res per lliurar.`,
+    charged: (n: number | undefined) => `${orderTitle(n)} cobrada i lliurada.`,
+    alcoholRemoved: "S'ha tret l'alcohol.",
+  },
+
+  edit: {
+    removeTitle: 'Treure una línia',
+    giveAwayTitle: 'Invitar una línia',
+    cancelTitle: (n: number | undefined) => `Cancel·lar ${theOrder(n)}`,
+    whichLine: 'Quina línia?',
+    why: 'Per què?',
+    whyGiveAway: 'Per què la invites?',
+    note: 'Nota',
+    notePlaceholder: 'Explica-ho en poques paraules',
+    removeReasons: {
+      idCheckFailed: 'No ha passat el DNI',
+      cancelled: 'El client no la vol',
+      mistake: 'Ens hem equivocat',
+      other: 'Una altra',
+    },
+    cancelReasons: {
+      customer: 'El client ja no la vol',
+      duplicate: 'Està repetida',
+      other: 'Una altra',
+    },
+    cancelReasonText: { customer: 'el client ja no la vol', duplicate: 'repetida' },
+    pickLine: 'Tria quina línia',
+    remove: (line: string) => `Treure ${line}`,
+    giveAway: (line: string) => `Invitar ${line}`,
+    cancel: (n: number | undefined) => `Cancel·lar ${theOrder(n)}`,
+    approveRemove: 'Aprovar i treure-la',
+    approveGiveAway: 'Aprovar i invitar',
+    approveCancel: 'Aprovar i cancel·lar',
+    noManagerNeeded: (refund: string) => `No cal cap responsable: ${refund}.`,
+    giveAwayInfo: (amount: Cents) => `No compta com a cobrament: la comanda baixa ${eur(amount)}.`,
+    cancelFree: 'No està pagada ni llesta: la pots cancel·lar sense cap responsable.',
+    whyPaid: (refund: string) => `Ja està pagada: ${refund}.`,
+    whyCancelPaid: (refund: string) => `Està pagada: en cancel·lar-la, ${refund}.`,
+    whyReady: 'Ja està llesta per lliurar.',
+    removed: 'Línia treta.',
+    givenAway: (reason: string) => `Línia invitada (${reason.toLocaleLowerCase('ca')}).`,
+    cancelled: 'Comanda cancel·lada.',
+  },
+
+  refundPhrase,
+  /** «torna 3,00 € de la teva caixa i es retornen 2,00 € a la targeta del client». */
+  refundSentence: (routes: readonly { readonly route: RefundRoute; readonly amountCents: Cents }[], ownBox: boolean) =>
+    joinCa(routes.map((route) => refundPhrase(route.route, route.amountCents, ownBox))),
+  capitalized,
+
+  approval: {
+    title: 'Cal un responsable',
+    who: 'Qui ho aprova?',
+    ask: (name: string) => `Que ${withArticle(name)} hi posi el seu PIN`,
+    ready: 'PIN posat. Ja pots confirmar.',
+    none: 'Cap responsable té PIN. Demana a un responsable que en posi un a Jo.',
+    offline: 'Cal connexió per comprovar el PIN.',
+  },
+
+  conflict: 'Algú ho ha canviat abans. Ho hem actualitzat.',
+
+  // Per portar --------------------------------------------------------------------------------------------------------
+
+  deliver: {
+    carrying: 'Les que portes',
+    carryingDetail: "La resta ja veu que les portes tu. Toca'n una per obrir-la.",
+    myTables: 'Les meves taules',
+    myTablesDetail: (labels: readonly string[]) =>
+      labels.length === 1 ? `Tens assignada la ${labels.join('')}` : `Tens assignades la ${joinCa(labels)}`,
+    myTablesEmpty: 'Ara no hi ha res llest a les teves taules.',
+    others: 'Altres taules',
+    othersDetail: 'Si et queden de pas, també te les pots endur.',
+    othersEmpty: 'Res més per portar.',
+    all: 'Llestes per portar',
+    allDetail: "Tria les que t'emportes.",
+    nothing: 'Res per portar',
+    nothingDetail: 'Quan la barra marqui una comanda a taula com a llesta, sortirà aquí.',
+    readyNow: 'llesta ara',
+    readyAgo: (minutes: number) => `llesta fa ${String(minutes)} min`,
+    takenBy: (name: string) => `La porta ${name}`,
+    take: (n: number) => `M'ho emporto (${String(n)})`,
+    takeLabel: (n: number) => `M'emporto ${String(n)} ${plural(n, 'comanda', 'comandes')}`,
+    taken: (n: number) =>
+      n === 1
+        ? "Te l'emportes. Ja surt com a teva per a tothom."
+        : `Te n'emportes ${String(n)}. Ja surten com a teves per a tothom.`,
+    select: (n: number | undefined, where: string) =>
+      n === undefined ? `Triar la comanda, ${where}` : `Triar la comanda ${String(n)}, ${where}`,
+    openCarried: (n: number | undefined, where: string) =>
+      n === undefined ? `Obrir la comanda, ${where}` : `Obrir la comanda ${String(n)}, ${where}`,
+    charge: (amount: Cents) => `Cobrar ${eur(amount)}`,
+    delivered: 'Lliurat',
+    done: 'Fet',
+    mapLabel: (table: string) => `Mapa del recinte amb la taula ${table} marcada`,
+    placeLabel: (place: string) => `Lloc: ${place}`,
+    somewhere: 'Aquí',
+  },
+
+  // Jo ----------------------------------------------------------------------------------------------------------------
+
+  me: {
+    cashBox: 'La meva caixa',
+    stationBox: (label: string) => `Caixa de ${label}`,
+    expected: 'Hi hauria de tenir',
+    cashBoxDetail: (float: Cents, payments: Cents, refunds: Cents) =>
+      [
+        ...(float > 0 ? [`Fons ${eur(float)}`] : []),
+        `Cobrat en efectiu ${eur(payments)}`,
+        ...(refunds > 0 ? [`Retornat ${eur(refunds)}`] : []),
+      ].join(' · '),
+    cashBoxNone: 'Encara no has cobrat res en efectiu.',
+    counted: (amount: Cents) => `Comptada: ${eur(amount)}`,
+    activity: 'Fet al teu nom',
+    activityDetail: 'El que han fet amb el teu nom a les tauletes compartides.',
+    activityEmpty: 'Ningú ha fet res al teu nom.',
+    selected: 'Triat',
+    selectedHint: 'Et van triar a la llista de noms, sense PIN',
+    verified: 'Amb PIN',
+    verifiedHint: 'Amb el teu PIN',
+    onDevice: (device: string) => `a ${device}`,
+    more: 'Veure més',
+    pin: 'El meu PIN',
+    pinSet: 'Canviar el PIN',
+    pinMissing: 'Posar un PIN',
+    pinLocked: 'Bloquejat. Torna a posar-lo.',
+    pinHint: 'Serveix per aprovar coses a la tauleta.',
+    pinNew: 'Tria un PIN nou',
+    pinRepeat: 'Repeteix-lo',
+    pinMismatch: 'No coincideixen. Torna-hi.',
+    pinSaved: 'PIN desat',
+    notifications: 'Avisos',
+    notificationsDetail: 'Quan una comanda de les teves taules estigui llesta.',
+    notificationsWeb: 'Al web no hi ha avisos. Fes servir l’app.',
+    notificationsDenied: 'Activa els avisos de comandes a la configuració del mòbil.',
+    notificationsOn: 'Avisos activats',
+    notificationsOff: 'Avisos desactivats',
+    tapToPay: 'Tap to Pay',
+    tapToPayDetail: 'Com es cobra amb el mòbil',
+  },
+} as const;
+
+export type RemovalChoice = keyof typeof s.edit.removeReasons;
+export type CancelChoice = keyof typeof s.edit.cancelReasons;

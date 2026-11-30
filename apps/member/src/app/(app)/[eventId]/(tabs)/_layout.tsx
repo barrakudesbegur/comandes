@@ -1,10 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
 import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import type { ReactNode } from 'react';
 
-import { openOrdersQuery } from '@/api';
-import { useMe } from '@/auth/session';
-import { useEventId } from '@/shell/event-context';
+import { useOrderBadges } from '@/features/orders/badges';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import { BottomClearance, TAB_BAR_CLEARANCE, TabBar, useToastOffset, type GlyphName, type TabItem } from '@/ui';
@@ -29,23 +26,8 @@ const tabs: Readonly<
   mes: { label: t.tabs.mes, glyph: 'more' },
 };
 
-/** The counts on the tabs: my open orders, and ready deliveries nobody has taken yet. */
-function useBadges(): Readonly<Record<string, number>> {
-  const eventId = useEventId();
-  const { me } = useMe();
-  const orders = useQuery(openOrdersQuery(eventId)).data ?? [];
-  const memberId = me?.member.id;
-  return {
-    comandes: orders.filter((order) => order.placedBy?.memberId === memberId || order.taken?.memberId === memberId)
-      .length,
-    'per-portar': orders.filter(
-      (order) => order.status === 'ready' && order.handover.kind === 'delivery' && order.taken === undefined,
-    ).length,
-  };
-}
-
 function AppTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps): ReactNode {
-  const badges = useBadges();
+  const badges: Readonly<Record<string, number>> = useOrderBadges();
   const items: TabItem[] = state.routes.flatMap((route, index) => {
     const meta = tabs[route.name];
     if (meta === undefined || descriptors[route.key] === undefined) return [];

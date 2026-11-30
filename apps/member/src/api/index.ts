@@ -3,7 +3,8 @@
  * - `api`: the typed client, shaped like the contract (`api.orders.list({ params: { eventId } })`);
  * - the query options (`menuQuery(eventId)`…) and key factories (`keys`);
  * - `defineMutation` and `useOptimisticMutation` for every change;
- * - the live socket's hooks, the online state, and the session helpers.
+ * - the live socket's hooks, the online state, and the session helpers;
+ * - orders this version can't read (`useUnreadableOrders`), shown read-only with «Actualitza l'app» (strict.ts).
  */
 export {
   adoptSession,
@@ -20,7 +21,8 @@ export {
 export { apiBase, apiOrigin, devLoginEnabled, transport } from './config.ts';
 export { ApiError, errorMessage, isApiError, isRetryable } from './errors.ts';
 export { keys, type LiveResource, type OrderListFilters } from './keys.ts';
-export { isOpenOrder, upsertOrder } from './live-apply.ts';
+export { isOpenOrder, removeOrder, upsertOrder } from './live-apply.ts';
+export { isUnreadableOrder, useUnreadableOrders, type UnreadableOrder } from './outdated.ts';
 export { reconnectLive, useLiveConnection, useLiveMessages, useLiveStatus, type LiveStatus } from './live.ts';
 export {
   defineMutation,

@@ -27,6 +27,8 @@ export const keys = {
     roster: (eventId: EventId) => ['event', eventId, 'roster'] as const,
     /** Where the live socket got to: the last `seq` applied to this cache. Persisted with it, so they agree. */
     liveCursor: (eventId: EventId) => ['event', eventId, 'live-cursor'] as const,
+    /** «Fet al teu nom»: what was done in my name on shared devices at this event (`GET /me/activity`). */
+    activity: (eventId: EventId) => ['event', eventId, 'activity'] as const,
     /** A resource the socket only says changed (`changed`), refetched on demand. */
     resource: (eventId: EventId, resource: LiveResource) => ['event', eventId, 'resource', resource] as const,
   },
@@ -35,6 +37,8 @@ export const keys = {
     /** The open orders (placed and ready), kept live by the socket. Lists filter it on the device. */
     open: (eventId: EventId) => ['event', eventId, 'orders', 'open'] as const,
     detail: (eventId: EventId, orderId: OrderId) => ['event', eventId, 'orders', 'detail', orderId] as const,
+    /** Orders handed over that still owe money: they stay on Comandes until someone charges them. */
+    owing: (eventId: EventId) => ['event', eventId, 'orders', 'owing'] as const,
     /** A list the server filters (closed orders, history): not live, refetched on focus. */
     list: (eventId: EventId, filters: OrderListFilters) => ['event', eventId, 'orders', 'list', filters] as const,
   },

@@ -48,6 +48,7 @@ Signed out, only `(auth)` exists; signed in, only `(app)` (`Stack.Protected` in 
 ## Data (`src/api/`)
 
 - **Client.** `api` is `@comandes/client` (typed from the contract), configured in `client.ts`, the only file that knows the transport: bearer tokens in the secure store on native, the httpOnly cookie on the web, refresh on 401, the acting member on shared devices. Idempotency-Key, If-Match and approvals are call options: `api.orders.cancel({ params, body }, { idempotencyKey, ifMatch: order, approval })`. Errors become `ApiError` (`kind`, `status`, `problem`; `errorMessage(error)` gives the Catalan toast).
+- **Strict reading.** `@comandes/client` returns lenient values (a newer API's enum values pass through); `api` parses every output once more with the contract's schema (`src/api/strict.ts`), so features only see `z.output` types. What doesn't parse is `ApiError('outdated')` («Actualitza l'app»); an order that doesn't is left out of the caches and listed by `useUnreadableOrders(eventId)`, to show read-only.
 - **Queries.** TanStack Query 5, one `queryOptions` per resource in `queries.ts`, keys from `keys.ts` (everything of an event under `['event', id]`). Queries are `offlineFirst`; failures retry only when retrying can help.
 - **Persistence.** The cache, paused mutations included, is persisted to MMKV for a day (synchronous, so the theme and the cache are there on the first frame; localStorage on the web). Every storage read is checked with Zod.
 - **Mutations.** Every change goes through `defineMutation` (in the feature's `mutations.ts`, listed in `src/features/mutations.ts`) and `useOptimisticMutation`:
@@ -91,6 +92,6 @@ Colours, fonts, radii and shadows come from `useTheme()` (the @comandes/theme to
 ## Commands
 
 - `npm run check -w @comandes/member`: typecheck (app and scripts), lint, format, tests.
-- `npm run dev -w @comandes/member`, then `w` for the web. Against `wrangler dev` on :8787 by default; `EXPO_PUBLIC_API_ORIGIN` picks another API.
+- `npm run dev -w @comandes/member`, then `w` for the web. Against `wrangler dev` on :8787 by default; `EXPO_PUBLIC_API_ORIGIN` picks another API. `EXPO_PUBLIC_FAKE_API=1` runs it on an in-memory fake instead (src/features/orders/dev/; sign in with «Entrada de prova»; any PIN but 0000 approves).
 - `npm run sync-assets -w @comandes/member` after changing design/illustrations or design/icons, then `npm run format -w @comandes/member`.
 - Build switches (app.config.ts): `EAS_PROJECT_ID` (push and updates), `TAP_TO_PAY=1` (Stripe Terminal's plugin and the entitlement).

@@ -1,0 +1,576 @@
+import {
+  ApprovalInput,
+  GiveAwayInput,
+  OrderReason,
+  PaymentInput,
+  PinInput,
+  PROBLEMS,
+  RemoveLineInput,
+  TakeInput,
+  toProblemBody,
+} from '@comandes/contract';
+import {
+  calculateChange,
+  cents,
+  handsOverOnPayment,
+  isId,
+  isWeakPin,
+  newToken,
+  planRefund,
+  type Cents,
+  type EventLogEntryType,
+  type LineId,
+  type MemberId,
+  type ProblemCode,
+  type RefundReason,
+} from '@comandes/domain';
+
+import { apiBase, type Order } from '@/api';
+
+import {
+  changeRule,
+  optimisticCancel,
+  optimisticGiveAway,
+  optimisticHandOver,
+  optimisticRemoveLine,
+  optimisticTake,
+  withMoney,
+  type ManagedChange,
+} from '../model.ts';
+import {
+  activity,
+  assignments,
+  at,
+  BAR,
+  cashBoxes,
+  event,
+  EVENT_ID,
+  fixtureId,
+  LAIA,
+  LIVE_CUSTOMERS,
+  makeOrder,
+  me,
+  menu,
+  orders as fixtureOrders,
+  roster,
+  setFixtureClock,
+  tables,
+  venueMap,
+} from './fixtures.ts';
+
+/**
+ * A fake of the comandes API for dev builds, so the member app's orders screens run with no Worker: start Expo with
+ * `EXPO_PUBLIC_FAKE_API=1` and sign in with «Entrada de prova». It answers the API's routes the member app uses (sign-in,
+ * me, the event, its menu, venue and roster, orders and their commands, payments, cash boxes, «Fet al teu nom»,
+ * approvals), and the member WebSocket, with the Quina's night from the mockups (fixtures.ts). Every answer has the
+ * contract's shape, and the app checks it strictly like any other.
+ *
+ * The bar plays itself: every 25 s it marks the oldest placed order ready, and three new customer orders arrive, a
+ * little apart, so the lists show arrivals. Any PIN approves except 0000, which is wrong.
+ *
+ * It patches the global `fetch` and `WebSocket` for the API's URLs only (Metro's own sockets go through). Release
+ * builds never install it (install.ts).
+ */
+
+const now = (): string => new Date().toISOString();
+
+interface State {
+  readonly orders: Map<string, Order>;
+  seq: number;
+  cashIn: number;
+  cashOut: number;
+  arrivals: number;
+}
+
+let state: State | undefined;
+
+function fresh(): State {
+  setFixtureClock(Date.now() - 12 * 60_000);
+  const orders = new Map<string, Order>(fixtureOrders().map((order) => [order.id, order]));
+  return { orders, seq: 2000, cashIn: 650, cashOut: 0, arrivals: 0 };
+}
+
+function db(): State {
+  state ??= fresh();
+  return state;
+}
+
+// Answers -------------------------------------------------------------------------------------------------------------
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(status === 204 ? null : JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+}
+
+/** A problem+json answer, as the Worker encodes it. */
+function problem(failure: { readonly code: ProblemCode } & Readonly<Record<string, unknown>>, instance?: string) {
+  const { code, ...data } = failure;
+  const definition = PROBLEMS[code];
+  const error = { code, status: definition.status, message: definition.title, data };
+  return new Response(JSON.stringify(toProblemBody(error, instance === undefined ? {} : { instance })), {
+    status: definition.status,
+    headers: { 'content-type': 'application/problem+json' },
+  });
+}
+
+const notFound = (path: string): Response => problem({ code: 'notFound' }, path);
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function invalid(order: Order, command: string, lineId?: LineId): Response {
+  return problem({
+    code: 'invalidTransition',
+    orderId: order.id,
+    orderStatus: order.status,
+    command,
+    ...(lineId === undefined ? {} : { lineId }),
+  });
+}
+
+// The socket ------------------------------------------------------------------------------------------------------
+
+const sockets = new Set<FakeLiveSocket>();
+
+class FakeLiveSocket {
+  readyState = 0;
+  onopen: ((event: unknown) => void) | null = null;
+  onmessage: ((event: { readonly data: string }) => void) | null = null;
+  onclose: ((event: { readonly code: number; readonly reason: string }) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  private lastSeq = 0;
+
+  constructor() {
+    setTimeout(() => {
+      this.readyState = 1;
+      sockets.add(this);
+      this.onopen?.({});
+      const data = db();
+      const open = [...data.orders.values()].filter((order) => order.status === 'placed' || order.status === 'ready');
+      this.deliver({ type: 'snapshot', seq: data.seq, at: now(), event: event(), menu: menu(), orders: open });
+    }, 150);
+  }
+
+  deliver(message: { readonly seq: number } & Record<string, unknown>): void {
+    if (this.readyState !== 1) return;
+    const body = message['type'] === 'snapshot' ? message : { ...message, prevSeq: this.lastSeq };
+    this.lastSeq = message.seq;
+    this.onmessage?.({ data: JSON.stringify(body) });
+  }
+
+  send(data: string): void {
+    if (data === 'ping') {
+      setTimeout(() => {
+        this.onmessage?.({ data: 'pong' });
+      }, 20);
+    }
+  }
+
+  close(code = 1000): void {
+    if (this.readyState >= 2) return;
+    this.readyState = 3;
+    sockets.delete(this);
+    this.onclose?.({ code, reason: '' });
+  }
+}
+
+/** Saves a changed order with the next `seq`, and tells every open socket. */
+function save(order: Order, type: EventLogEntryType, memberId?: MemberId): Order {
+  const data = db();
+  data.seq += 1;
+  const entry: NonNullable<Order['history']>[number] = {
+    seq: data.seq,
+    type,
+    at: now(),
+    ...(memberId === undefined ? {} : { memberId, identification: 'session' as const }),
+  };
+  const saved: Order = { ...order, seq: data.seq, updatedAt: now(), history: [...(order.history ?? []), entry] };
+  data.orders.set(saved.id, saved);
+  for (const socket of sockets) {
+    socket.deliver({
+      type: 'order.upserted',
+      seq: data.seq,
+      at: now(),
+      order: saved,
+      change: { type, ...(memberId === undefined ? {} : { memberId, identification: 'session' }) },
+    });
+  }
+  return saved;
+}
+
+/** The bar marks the oldest placed order ready; now and then a customer orders. */
+function playTheBar(): void {
+  const data = db();
+  if (data.arrivals < LIVE_CUSTOMERS.length && Math.random() < 0.6) {
+    const spec = LIVE_CUSTOMERS[data.arrivals];
+    data.arrivals += 1;
+    if (spec !== undefined) {
+      const order = makeOrder({ ...spec, minutes: 12 + data.arrivals });
+      save({ ...order, placedAt: now(), createdAt: now() }, 'order.placed');
+      return;
+    }
+  }
+  const placed = [...data.orders.values()]
+    .filter((order) => order.status === 'placed')
+    .sort((a, b) => (a.placedAt ?? a.createdAt).localeCompare(b.placedAt ?? b.createdAt))[0];
+  if (placed === undefined) return;
+  save(
+    {
+      ...placed,
+      status: 'ready',
+      readyAt: now(),
+      version: placed.version + 1,
+      tickets: placed.tickets.map((ticket) => ({ ...ticket, status: 'ready', readyAt: now() })),
+    },
+    'order.ready',
+  );
+}
+
+// Orders ------------------------------------------------------------------------------------------------------------
+
+function ifMatch(request: Request): number | undefined {
+  const value = request.headers.get('if-match');
+  if (value === null) return undefined;
+  const match = /^"?(\d+)"?$/u.exec(value);
+  return match?.[1] === undefined ? undefined : Number(match[1]);
+}
+
+/** Refund records for an amount, newest payment first, as the API makes them. */
+function refunds(order: Order, amountCents: Cents, reason: RefundReason, lineIds: readonly LineId[]): Order['refunds'] {
+  const plan = planRefund(order.payments, order.refunds, amountCents);
+  if (!plan.ok) return [];
+  const data = db();
+  return plan.value.map((allocation, index) => {
+    if (allocation.route === 'cashBox') data.cashOut += allocation.amountCents;
+    return {
+      id: fixtureId('refund', data.seq * 10 + index),
+      orderId: order.id,
+      paymentId: allocation.paymentId,
+      method: allocation.method,
+      route: allocation.route,
+      amountCents: allocation.amountCents,
+      status: 'succeeded',
+      lineIds: [...lineIds],
+      reason,
+      memberId: LAIA,
+      ...(allocation.route === 'cashBox' ? { cashBoxId: fixtureId('cashBox', 1) } : {}),
+      createdAt: now(),
+      succeededAt: now(),
+    };
+  });
+}
+
+function guard(request: Request, order: Order, change: ManagedChange): Response | undefined {
+  const version = ifMatch(request);
+  if (version === undefined) return problem({ code: 'preconditionRequired' });
+  if (version !== order.version) return problem({ code: 'versionConflict', currentVersion: order.version });
+  const rule = changeRule(order, change);
+  if (rule.manager && request.headers.get('comandes-approval') === null) {
+    return problem({ code: 'approvalRequired', action: rule.action ?? 'order.cancelPaidOrReady' });
+  }
+  return undefined;
+}
+
+async function body(request: Request): Promise<unknown> {
+  const text = await request.text();
+  return text === '' ? undefined : JSON.parse(text);
+}
+
+async function orderCommand(request: Request, order: Order, command: string, lineId: string | undefined) {
+  const live = order.status === 'placed' || order.status === 'ready';
+  switch (command) {
+    case 'hand-over': {
+      if (order.status !== 'ready') return invalid(order, 'handOver');
+      return json(save(optimisticHandOver(order, now()), 'order.handed_over', LAIA));
+    }
+    case 'cancel': {
+      if (!live) return invalid(order, 'cancel');
+      const denied = guard(request, order, { kind: 'cancel' });
+      if (denied !== undefined) return denied;
+      const input = OrderReason.safeParse((await body(request)) ?? {});
+      const reason = input.success ? input.data.reason : undefined;
+      const paid = order.money.paidCents;
+      const cancelled = optimisticCancel(order, reason, LAIA, now());
+      const back = paid > 0 ? refunds(order, cents(paid), 'orderCancelled', []) : [];
+      return json(save(withMoney({ ...cancelled, refunds: [...order.refunds, ...back] }), 'order.cancelled', LAIA));
+    }
+    case 'remove':
+    case 'give-away': {
+      const line = order.lines.find((candidate) => candidate.id === lineId);
+      if (!live || line === undefined || line.removed !== undefined) return invalid(order, 'removeLine');
+      const raw = await body(request);
+      const removal = RemoveLineInput.safeParse(raw);
+      const gift = GiveAwayInput.safeParse(raw);
+      let change: ManagedChange;
+      let note: string | undefined;
+      if (command === 'remove' && removal.success) {
+        change = { kind: 'removeLine', lineId: line.id, reason: removal.data.reason };
+        note = removal.data.note;
+      } else if (command === 'give-away' && gift.success) {
+        change = { kind: 'giveAwayLine', lineId: line.id, reason: gift.data.reason };
+        note = gift.data.note;
+      } else {
+        return problem({ code: 'validation', issues: [{ path: [], message: 'Bad body' }] });
+      }
+      const idCheck = change.kind === 'removeLine' && change.reason === 'idCheckFailed';
+      if (idCheck && !line.alcohol) return invalid(order, 'removeLine', line.id);
+      const denied = idCheck
+        ? ifMatch(request) === order.version
+          ? undefined
+          : problem({ code: 'versionConflict', currentVersion: order.version })
+        : guard(request, order, change);
+      if (denied !== undefined) return denied;
+      const refundCents = changeRule(order, change).refundCents;
+      const changed =
+        change.kind === 'removeLine'
+          ? optimisticRemoveLine(
+              order,
+              { lineId: line.id, reason: change.reason, ...(note === undefined ? {} : { note }) },
+              LAIA,
+              now(),
+            )
+          : optimisticGiveAway(
+              order,
+              { lineId: line.id, reason: change.reason, ...(note === undefined ? {} : { note }) },
+              LAIA,
+              now(),
+            );
+      const reason: RefundReason =
+        change.kind === 'giveAwayLine'
+          ? 'givenAway'
+          : change.reason === 'idCheckFailed'
+            ? 'idCheckFailed'
+            : 'lineRemoved';
+      const back = refundCents > 0 ? refunds(order, refundCents, reason, [line.id]) : [];
+      const saved = save(
+        withMoney({ ...changed, refunds: [...order.refunds, ...back] }),
+        change.kind === 'removeLine' ? 'order.line_removed' : 'order.line_given_away',
+        LAIA,
+      );
+      return json({ order: saved, refunds: back });
+    }
+    case 'payments': {
+      const parsed = PaymentInput.safeParse(await body(request));
+      if (!parsed.success) return problem({ code: 'validation', issues: [{ path: [], message: 'Bad body' }] });
+      const input = parsed.data;
+      if (input.method === 'tapToPay') return problem({ code: 'featureDisabled', feature: 'tapToPay' });
+      if (input.amountCents > order.money.balanceCents) {
+        return problem({ code: 'amountTooHigh', balanceCents: order.money.balanceCents });
+      }
+      const data = db();
+      const id = fixtureId('payment', data.seq + 1);
+      const base = {
+        id,
+        orderId: order.id,
+        amountCents: input.amountCents,
+        status: 'succeeded' as const,
+        createdAt: now(),
+        succeededAt: now(),
+      };
+      const takenBy = { memberId: LAIA, deviceId: fixtureId('device', 1) };
+      const tendered = input.method === 'cash' ? (input.tenderedCents ?? input.amountCents) : input.amountCents;
+      const change = input.method === 'cash' ? calculateChange(input.amountCents, tendered) : undefined;
+      const payment: Order['payments'][number] =
+        input.method === 'cash'
+          ? {
+              ...base,
+              method: 'cash',
+              tenderedCents: tendered,
+              changeCents: change?.changeCents ?? cents(0),
+              cashBoxId: fixtureId('cashBox', 1),
+              takenBy,
+            }
+          : { ...base, method: 'externalTerminal', takenBy };
+      if (input.method === 'cash') data.cashIn += input.amountCents;
+      const paid = withMoney({ ...order, version: order.version + 1, payments: [...order.payments, payment] });
+      const settled = handsOverOnPayment(order, order, paid) ? optimisticHandOver(paid, now()) : paid;
+      save(settled, 'order.payment_updated', LAIA);
+      return json(
+        {
+          payment,
+          ...(change === undefined ? {} : { change: { changeCents: change.changeCents, pieces: change.pieces } }),
+        },
+        201,
+      );
+    }
+    default:
+      return notFound(request.url);
+  }
+}
+
+function listOrders(url: URL): Response {
+  const values = (name: string): string[] =>
+    [...url.searchParams.entries()]
+      .filter(([key]) => key === name || key.startsWith(`${name}[`))
+      .map(([, value]) => value);
+  const statuses = values('status');
+  const paymentStates = values('paymentState');
+  const mine = url.searchParams.get('mine') === 'true';
+  const items = [...db().orders.values()].filter(
+    (order) =>
+      (statuses.length === 0 || statuses.includes(order.status)) &&
+      (paymentStates.length === 0 || paymentStates.includes(order.paymentState)) &&
+      (!mine || order.placedBy?.memberId === LAIA || order.taken?.memberId === LAIA),
+  );
+  return json({ items });
+}
+
+// Routing -------------------------------------------------------------------------------------------------------------
+
+const random = (length: number): Uint8Array => Uint8Array.from({ length }, () => Math.floor(Math.random() * 256));
+
+function session(transport: string): unknown {
+  const profile = me();
+  const times = {
+    accessExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    refreshExpiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    member: profile.member,
+    device: profile.device,
+  };
+  return transport === 'cookie'
+    ? { transport: 'cookie', ...times }
+    : {
+        transport: 'bearer',
+        accessToken: newToken('access', random),
+        refreshToken: newToken('refresh', random),
+        ...times,
+      };
+}
+
+async function route(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/^.*?\/v1(?=\/)/u, '');
+  const method = request.method.toUpperCase();
+  const data = db();
+
+  if (method === 'POST' && path === '/auth/dev-session') {
+    const input = await body(request);
+    const transport = isRecord(input) ? input['transport'] : undefined;
+    return json(session(typeof transport === 'string' ? transport : 'cookie'));
+  }
+  if (method === 'POST' && path === '/auth/refresh') return json(session('bearer'));
+  if (method === 'POST' && path === '/auth/logout') return json(undefined, 204);
+  if (method === 'GET' && path === '/auth/config') {
+    return json({ issuer: 'https://example.cloudflareaccess.com', clientId: 'fake' });
+  }
+  if (method === 'GET' && path === '/me') return json(me());
+  if (method === 'PUT' && path === '/me/pin') {
+    const input = PinInput.safeParse(await body(request));
+    if (!input.success || isWeakPin(input.data.pin)) {
+      return problem({ code: 'validation', issues: [{ path: ['pin'], message: 'Too easy' }] });
+    }
+    return json(undefined, 204);
+  }
+  if (method === 'PUT' && path === '/me/push-token') return json(undefined, 204);
+  if (method === 'GET' && path === '/me/activity') return json({ items: activity() });
+  if (method === 'POST' && path === '/stream-tickets') {
+    return json(
+      { ticket: newToken('streamTicket', random), expiresAt: new Date(Date.now() + 60_000).toISOString() },
+      201,
+    );
+  }
+  if (method === 'POST' && path === '/approvals') {
+    const input = ApprovalInput.safeParse(await body(request));
+    if (!input.success) return problem({ code: 'validation', issues: [{ path: [], message: 'Bad body' }] });
+    if (input.data.pin === '0000') return problem({ code: 'pinIncorrect', attemptsLeft: 4 });
+    return json(
+      {
+        approval: newToken('approval', random),
+        approverId: input.data.memberId,
+        action: input.data.action,
+        expiresAt: new Date(Date.now() + 120_000).toISOString(),
+      },
+      201,
+    );
+  }
+
+  const scoped = /^\/events\/([^/]+)(\/.*)?$/u.exec(path);
+  if (scoped?.[1] !== EVENT_ID) return notFound(path);
+  const rest = scoped[2] ?? '';
+
+  if (method === 'GET') {
+    switch (rest) {
+      case '':
+      case '/settings':
+        return json(event());
+      case '/menu':
+        return json(menu());
+      case '/tables':
+        return json(tables());
+      case '/venue-map':
+        return json(venueMap(), 200, { etag: `"${String(venueMap().version)}"` });
+      case '/assignments':
+        return json(assignments());
+      case '/roster':
+        return json({ members: roster });
+      case '/stations':
+        return json({
+          items: [{ id: BAR, name: 'Barra', sortOrder: 1, cashBoxId: fixtureId('cashBox', 2), createdAt: at(-600) }],
+        });
+      case '/cash-boxes':
+        return json({ items: cashBoxes(data.cashIn, data.cashOut) });
+      case '/orders':
+        return listOrders(url);
+      default:
+        break;
+    }
+    const one = /^\/orders\/([^/]+)$/u.exec(rest);
+    const order = one?.[1] === undefined ? undefined : data.orders.get(one[1]);
+    return order === undefined ? notFound(path) : json(order);
+  }
+
+  if (method === 'POST' && rest === '/orders/take') {
+    const input = TakeInput.safeParse(await body(request));
+    if (!input.success) return problem({ code: 'validation', issues: [{ path: [], message: 'Bad body' }] });
+    const picked = input.data.orderIds.flatMap((id) => {
+      const order = data.orders.get(id);
+      return order === undefined ? [] : [order];
+    });
+    if (picked.length !== input.data.orderIds.length) return notFound(path);
+    const blocked = picked.find((order) => order.status !== 'ready');
+    if (blocked !== undefined) return invalid(blocked, 'take');
+    const taken = picked.map((order) => save(optimisticTake(order, LAIA, now()), 'order.taken', LAIA));
+    return json({ orders: taken });
+  }
+
+  const command = /^\/orders\/([^/]+)\/(?:lines\/([^/]+)\/)?(hand-over|cancel|remove|give-away|payments)$/u.exec(rest);
+  if (method === 'POST' && command !== null) {
+    const orderId = command[1];
+    const order = orderId !== undefined && isId('order', orderId) ? data.orders.get(orderId) : undefined;
+    if (order === undefined) return notFound(path);
+    return orderCommand(request, order, command[3] ?? '', command[2]);
+  }
+  return notFound(path);
+}
+
+// Installing ----------------------------------------------------------------------------------------------------------
+
+let installed = false;
+
+export function installFakeApi(): void {
+  if (installed) return;
+  installed = true;
+  const realFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!url.startsWith(apiBase)) return realFetch(input, init);
+    await new Promise((resolve) => setTimeout(resolve, 120 + Math.random() * 180));
+    return route(new Request(url, init));
+  };
+  const RealWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = new Proxy(RealWebSocket, {
+    construct(target, args: unknown[]) {
+      const [url] = args;
+      const href = typeof url === 'string' ? url : url instanceof URL ? url.href : '';
+      if (href.includes('/v1/events/') && href.includes('/live')) return new FakeLiveSocket();
+      const protocols = args[1];
+      return typeof protocols === 'string' || Array.isArray(protocols)
+        ? new target(href, typeof protocols === 'string' ? protocols : protocols.filter((p) => typeof p === 'string'))
+        : new target(href);
+    },
+  });
+  setInterval(playTheBar, 25_000);
+}

@@ -5,9 +5,10 @@ import { AppState } from 'react-native';
 import { connectMemberSocket, type MemberSocket, type MemberSocketStatus } from '@comandes/client';
 import type { EventId } from '@comandes/domain';
 
-import { api } from './client.ts';
-import { applyLiveMessage, readCursor } from './live-apply.ts';
+import { lenientClient } from './client.ts';
+import { applySocketMessage, readCursor } from './live-apply.ts';
 import { queryClient } from './query-client.ts';
+import { strictSocketMessage } from './strict.ts';
 import type { MemberSocketMessage as Message } from './types.ts';
 
 /**
@@ -42,12 +43,13 @@ class LiveConnection {
 
   start(): void {
     const lastEventId = readCursor(this.client, this.eventId);
-    this.socket = connectMemberSocket(api, {
+    this.socket = connectMemberSocket(lenientClient, {
       eventId: this.eventId,
       ...(lastEventId === undefined ? {} : { lastEventId }),
-      onMessage: (message) => {
-        applyLiveMessage(this.client, this.eventId, message, { checkChain: false });
-        publishMessage(this.eventId, message);
+      onMessage: (lenient) => {
+        // The client reads messages leniently; the app applies only what this version reads strictly (strict.ts).
+        const message = applySocketMessage(this.client, this.eventId, strictSocketMessage(lenient));
+        if (message !== undefined) publishMessage(this.eventId, message);
       },
       onStatus: (status) => {
         publishStatus(this.eventId, statusOf(status));
