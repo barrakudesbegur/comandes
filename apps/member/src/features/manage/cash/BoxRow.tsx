@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { boxShadow } from '@comandes/theme';
 
 import { useTheme } from '@/theme';
-import { Glyph, Pill, PressableScale, Text } from '@/ui';
+import { Glyph, Pill, PressableScale, readAs, Text } from '@/ui';
 
 import type { CashBox } from '../data/types.ts';
 import { differenceLabel, differenceOf } from './count.ts';
@@ -102,8 +102,7 @@ export function BoxRow({
   return onPress === undefined ? (
     <View
       style={[shell, { minHeight: 84, gap: 12, paddingVertical: 12, paddingLeft: 12, paddingRight: 14 }]}
-      accessible
-      accessibilityLabel={label}
+      {...readAs(label)}
     >
       {content}
       {footer}

@@ -9,7 +9,7 @@ import { boxShadow, light } from '@comandes/theme';
 
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { fontFamily } from '@/theme';
-import { BackChip, Banner, Button, Chip, EmptyState, Screen, Skeleton, Text } from '@/ui';
+import { BackChip, Banner, Button, Chip, drawing, EmptyState, Screen, Skeleton, Text } from '@/ui';
 
 import { NotAllowed } from '../components.tsx';
 import { eventSettingsQuery, venueMapQuery } from '../data/queries.ts';
@@ -130,8 +130,7 @@ function TableCard({
   return (
     <View
       nativeID={`w9-card-${table.id}`}
-      accessible
-      accessibilityLabel={m.print.qr(table.label)}
+      {...drawing(m.print.qr(table.label))}
       style={{
         width: 224,
         alignItems: 'center',

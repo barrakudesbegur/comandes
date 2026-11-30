@@ -7,7 +7,7 @@ import { boxShadow } from '@comandes/theme';
 
 import { listItem } from '@/motion';
 import { fontFamily, useTheme } from '@/theme';
-import { Button, Divider, Pill, Sticker, Text, type StickerSource } from '@/ui';
+import { Button, Divider, Pill, readAs, Sticker, Text, type StickerSource } from '@/ui';
 
 import { useNow } from './clock.ts';
 import { ageMinutes, type CountRow, type ShelfItem } from './model.ts';
@@ -64,8 +64,7 @@ export function Sidebar({
                 layout={listItem.layout}
               >
                 <View
-                  accessible
-                  accessibilityLabel={tb.sidebar.countAria(row.name, row.quantity)}
+                  {...readAs(tb.sidebar.countAria(row.name, row.quantity))}
                   style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 42, paddingVertical: 3 }}
                 >
                   <Sticker source={stickerFor(row)} size={28} />

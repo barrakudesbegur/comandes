@@ -17,9 +17,10 @@ import {
   Banner,
   Button,
   Card,
-  Screen,
   entrySticker,
   Glyph,
+  readAs,
+  Screen,
   SegmentedControl,
   SkeletonCard,
   Sticker,
@@ -321,8 +322,7 @@ function LimitedStock({
           return (
             <View
               key={row.menuEntryId}
-              accessible
-              accessibilityLabel={ms.leftAria(row.name, row.remaining)}
+              {...readAs(ms.leftAria(row.name, row.remaining))}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
             >
               <Sticker source={entry === undefined ? undefined : entrySticker(entry)} size={52} />

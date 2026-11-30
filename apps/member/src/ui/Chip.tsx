@@ -78,6 +78,7 @@ export function Chip({
         justifyContent: 'center',
         gap: theme.space.sm,
         minHeight: size === 'lg' ? 48 : theme.sizes.touchTarget,
+        minWidth: theme.sizes.touchTarget,
         paddingLeft: hasLead ? 7 : font === 'text' ? 16 : 18,
         paddingRight: font === 'text' ? 16 : 18,
         paddingVertical: font === 'text' ? 8 : 0,

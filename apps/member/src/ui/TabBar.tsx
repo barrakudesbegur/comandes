@@ -10,6 +10,7 @@ import { haptics } from '@/platform/haptics';
 import { PHONE_CONTENT_MAX_WIDTH } from '@/platform/layout';
 import { useTheme } from '@/theme';
 
+import { stateProps } from './a11y-state.ts';
 import { Glyph, type GlyphName } from './Glyph.tsx';
 import { Badge } from './Pill.tsx';
 import { Text } from './Text.tsx';
@@ -49,7 +50,7 @@ function Tab({ item }: { readonly item: TabItem }): ReactNode {
   return (
     <Pressable
       accessibilityRole="tab"
-      accessibilityState={{ selected: item.focused }}
+      {...stateProps('tab', { selected: item.focused })}
       accessibilityLabel={item.accessibilityLabel}
       // The label is capped at 1.3×; with the largest text sizes, a long press shows it big (iOS).
       accessibilityShowsLargeContentViewer

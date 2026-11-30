@@ -143,6 +143,7 @@ export function VenueMapView({
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ flexGrow: 0 }}
+      role="group"
       accessibilityLabel={s.table.map}
     >
       <View style={{ width, height, borderRadius: 22, backgroundColor: colors.surface2 }}>

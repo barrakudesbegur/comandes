@@ -7,6 +7,7 @@ import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
 
+import { stateProps } from './a11y-state.ts';
 import { Text } from './Text.tsx';
 
 const TRACK_WIDTH = 52;
@@ -78,7 +79,7 @@ export function SwitchRow({
   return (
     <Pressable
       accessibilityRole="switch"
-      accessibilityState={{ checked: value, disabled }}
+      {...stateProps('switch', { checked: value, disabled })}
       accessibilityLabel={label}
       {...(hint === undefined ? {} : { accessibilityHint: hint })}
       disabled={disabled}

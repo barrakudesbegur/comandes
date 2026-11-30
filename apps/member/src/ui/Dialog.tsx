@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useRef, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Platform, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn } from 'react-native-reanimated';
 
@@ -8,6 +8,7 @@ import { springs } from '@/motion';
 import { t } from '@/strings';
 import { useTheme, withAlpha } from '@/theme';
 
+import { useInitialFocusOnWeb } from './a11y-state.ts';
 import { Button } from './Button.tsx';
 import { Text } from './Text.tsx';
 import { ToastHost } from './Toast.tsx';
@@ -44,6 +45,8 @@ export function Dialog({
 }: DialogProps): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
+  const cardRef = useRef<ComponentRef<typeof Animated.View>>(null);
+  useInitialFocusOnWeb(cardRef, open);
   if (!open) return null;
   const scrim = theme.name === 'dark' ? withAlpha(colors.bg, 0.74) : withAlpha(colors.text, 0.42);
   return (
@@ -74,9 +77,11 @@ export function Dialog({
           onResponderRelease={onCancel}
         />
         <Animated.View
+          ref={cardRef}
           entering={enter}
-          {...(Platform.OS === 'web' ? {} : { role: 'alertdialog' as const, 'aria-modal': true })}
-          accessibilityLabel={title}
+          {...(Platform.OS === 'web'
+            ? {}
+            : { role: 'alertdialog' as const, 'aria-modal': true, accessibilityLabel: title })}
           onAccessibilityEscape={onCancel}
           style={{
             width: '100%',

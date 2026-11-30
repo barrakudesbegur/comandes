@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { exampleId } from '@comandes/contract';
-import { light, rgba } from '@comandes/theme';
+import { dark, light, rgba } from '@comandes/theme';
 
 import designIcons from '../../../design/icons/manifest.json';
 import designIllustrations from '../../../design/illustrations/manifest.json';
@@ -9,7 +9,7 @@ import { ICON_KEYS } from '../src/art/icons.ts';
 import { ILLUSTRATION_KEYS } from '../src/art/illustrations.ts';
 import { layoutFor, masonryColumns } from '../src/platform/layout-rules.ts';
 import { categoryTone } from '../src/theme/category.ts';
-import { withAlpha } from '../src/theme/color.ts';
+import { fieldBorder, mix, withAlpha } from '../src/theme/color.ts';
 import { bundledKeyFor, entrySticker, stickerSource } from '../src/ui/illustration.ts';
 import { moneyEntryCents, nextMoneyEntry, type KeypadKey } from '../src/ui/money-entry.ts';
 
@@ -54,6 +54,16 @@ describe('theme helpers', () => {
 
   it('adds an alpha to a token colour', () => {
     expect(withAlpha(light.colors.text, 0.42)).toBe(rgba({ r: 42, g: 33, b: 64, a: 0.42 }));
+  });
+
+  it('mixes two token colours like CSS color-mix', () => {
+    expect(mix(light.colors.text, light.colors.surface, 0.25)).toBe(rgba({ r: 202, g: 200, b: 207, a: 1 }));
+    expect(mix(light.colors.text, light.colors.bg, 1)).toBe(rgba({ r: 42, g: 33, b: 64, a: 1 }));
+  });
+
+  it("draws a field's edge at 3:1 or more in both themes (text3 75 % into line)", () => {
+    expect(fieldBorder(light.colors)).toBe(rgba({ r: 137, g: 129, b: 161, a: 1 }));
+    expect(fieldBorder(dark.colors)).toBe(rgba({ r: 153, g: 150, b: 162, a: 1 }));
   });
 });
 

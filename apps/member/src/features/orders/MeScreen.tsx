@@ -22,6 +22,7 @@ import {
   ListRow,
   Pill,
   PinPad,
+  readAs,
   Screen,
   SegmentedControl,
   Sheet,
@@ -160,7 +161,7 @@ function MyCashBox({ me }: { readonly me: Me }): ReactNode {
           {s.me.cashBoxNone}
         </Text>
       ) : (
-        <View accessible accessibilityLabel={`${s.me.expected}: ${formatEur(box.expectedCents)}`} style={{ gap: 2 }}>
+        <View {...readAs(`${s.me.expected}: ${formatEur(box.expectedCents)}`)} style={{ gap: 2 }}>
           <Text variant="label">{s.me.expected}</Text>
           <Text variant="amount" size={44}>
             {formatEur(box.expectedCents)}
@@ -195,13 +196,12 @@ function ActivityRow({ entry, divider }: { readonly entry: ActivityEntry; readon
         <Text variant="sub">{`${clockTime(entry.at)}${where}`}</Text>
       </View>
       {entry.identification === 'session' ? null : (
-        <View accessible accessibilityLabel={verified ? s.me.verifiedHint : s.me.selectedHint}>
-          <Pill
-            label={verified ? s.me.verified : s.me.selected}
-            tone={verified ? 'ok' : 'warn'}
-            glyph={verified ? 'lock' : 'me'}
-          />
-        </View>
+        <Pill
+          label={verified ? s.me.verified : s.me.selected}
+          accessibilityLabel={verified ? s.me.verifiedHint : s.me.selectedHint}
+          tone={verified ? 'ok' : 'warn'}
+          glyph={verified ? 'lock' : 'me'}
+        />
       )}
     </View>
   );

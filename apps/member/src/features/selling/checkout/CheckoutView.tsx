@@ -273,11 +273,12 @@ function LineRow({
         haptic="selection"
         accessibilityLabel={`${String(line.quantity)} × ${name}, ${totalLabel}`}
         accessibilityHint={s.checkout.change}
+        accessibilityState={{ expanded: editing }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
           <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'placeholder'} size={40} />
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-            <Text numberOfLines={1}>
+            <Text numberOfLines={2}>
               <Text variant="bodyStrong">{`${String(line.quantity)} × `}</Text>
               <Text variant="name" size={16}>
                 {name}

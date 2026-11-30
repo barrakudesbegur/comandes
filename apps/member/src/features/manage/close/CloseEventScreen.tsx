@@ -23,6 +23,7 @@ import {
   Divider,
   Glyph,
   Pill,
+  readAs,
   Screen,
   SkeletonCard,
   Sticker,
@@ -114,8 +115,7 @@ function StepPills({ step }: { readonly step: Step }): ReactNode {
         return (
           <View
             key={label}
-            accessible
-            accessibilityLabel={`${String(n)}. ${label}${done ? `, ${s.stepDone}` : current ? `, ${s.stepNow}` : ''}`}
+            {...readAs(`${String(n)}. ${label}${done ? `, ${s.stepDone}` : current ? `, ${s.stepNow}` : ''}`)}
             style={{
               flex: 1,
               minWidth: 0,
@@ -437,8 +437,7 @@ function Final({ name, onBack }: { readonly name: string; readonly onBack: () =>
           {rows.map((row, index) => (
             <View key={row.label}>
               <View
-                accessible
-                accessibilityLabel={`${row.label}: ${row.value}`}
+                {...readAs(`${row.label}: ${row.value}`)}
                 style={{
                   flexDirection: 'row',
                   justifyContent: 'space-between',

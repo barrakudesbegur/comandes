@@ -15,6 +15,7 @@ import { landmarkIcon, LANDMARK_ICONS, type LandmarkIcon } from '@comandes/domai
 import { boxShadow } from '@comandes/theme';
 
 import { fontFamily, useTheme, withAlpha } from '@/theme';
+import { drawing } from '@/ui';
 
 import {
   GRID,
@@ -221,8 +222,7 @@ export function MapCanvas({
   return (
     <View
       ref={containerRef}
-      accessible
-      accessibilityLabel={accessibilityLabel}
+      {...drawing(accessibilityLabel)}
       onLayout={(event) => {
         const next = { width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height };
         setSize(next);

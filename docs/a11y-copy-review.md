@@ -114,6 +114,8 @@ Every pair in use passes in both themes; the computed ratios are in the table be
 
 Every line number was checked against the tree on 30 Nov. The paths are under `apps/member/src/`.
 
+**Status:** all of the accessibility items below and the copy items (except 1, the glossary) were fixed on 30 Nov, and the [Consistency](#consistency) list was applied. The glossary proposal is at the end, in [Catalan UI words](#catalan-ui-words-proposal-for-glossarymd). Checked on the web in Chrome: modals are named, focus starts on their first control and goes back to the opener on close or Esc, states are exposed, toasts and announcements land inside open modals, and every target is 44 px or more. axe-core couldn't be loaded into the page this time, so those checks were made with a DOM script.
+
 What's already good:
 - **Reduced motion:** every Reanimated preset and spring passes `ReduceMotion.System`, and `Sheet`, `Skeleton` and `SuccessCheck` also check `useReducedMotion`.
 - **Colours:** there's no hex outside `theme/` and `art/`.

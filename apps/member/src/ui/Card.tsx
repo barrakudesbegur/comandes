@@ -34,7 +34,7 @@ export function Card({
   children,
   tone,
   variant = 'raised',
-  selected = false,
+  selected,
   padding,
   onPress,
   onLongPress,
@@ -53,7 +53,9 @@ export function Card({
       variant === 'well' ? colors.surface2 : tone === undefined ? colors.surface : cardColor(colors, tone),
     boxShadow: variant === 'raised' && !off ? boxShadow(shadows.card) : undefined,
     ...(padding === undefined ? {} : { padding }),
-    ...(selected ? { outlineColor: colors.primary, outlineWidth: 3, outlineStyle: 'solid', outlineOffset: 3 } : {}),
+    ...(selected === true
+      ? { outlineColor: colors.primary, outlineWidth: 3, outlineStyle: 'solid', outlineOffset: 3 }
+      : {}),
   };
   if (onPress === undefined) {
     return (
@@ -73,7 +75,8 @@ export function Card({
       disabled={disabled === true}
       {...(accessibilityLabel === undefined ? {} : { accessibilityLabel })}
       {...(accessibilityHint === undefined ? {} : { accessibilityHint })}
-      accessibilityState={{ selected }}
+      // Only a card that can be picked says whether it is.
+      {...(selected === undefined ? {} : { accessibilityState: { selected } })}
       style={[look, style]}
     >
       {children}

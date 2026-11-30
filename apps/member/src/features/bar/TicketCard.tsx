@@ -6,7 +6,7 @@ import { boxShadow } from '@comandes/theme';
 
 import { haptics } from '@/platform/haptics';
 import { fontFamily, useTheme } from '@/theme';
-import { Button, Divider, Glyph, Pill, Sticker, Text, type GlyphName, type PillTone } from '@/ui';
+import { Button, Divider, Glyph, Pill, stateProps, Sticker, Text, type GlyphName, type PillTone } from '@/ui';
 
 import { useNow } from './clock.ts';
 import { ageLevel, ageMinutes, isNewTicket, type AgeLevel, type Handover, type StationTicket } from './model.ts';
@@ -122,7 +122,7 @@ export function TicketCard({
             <View key={line.key}>
               <Pressable
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: isStruck }}
+                {...stateProps('checkbox', { checked: isStruck })}
                 accessibilityLabel={tb.ticket.lineAria(line.quantity, line.name, line.options, line.note)}
                 accessibilityHint={tb.ticket.lineHint}
                 onPress={() => {

@@ -43,10 +43,10 @@ export function useAnnounceChange(
   message: string | undefined,
   { assertive = false, liveRegion = true }: AnnounceOptions = {},
 ): void {
-  const previous = useRef(message);
+  const previousRef = useRef(message);
   useEffect(() => {
-    if (message !== undefined && message !== previous.current) announce(message, { assertive, liveRegion });
-    previous.current = message;
+    if (message !== undefined && message !== previousRef.current) announce(message, { assertive, liveRegion });
+    previousRef.current = message;
   }, [message, assertive, liveRegion]);
 }
 
@@ -68,8 +68,7 @@ const webTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function announceOnWeb(message: string, assertive: boolean): void {
   if (typeof document === 'undefined') return;
-  const modals = document.querySelectorAll('[aria-modal="true"]');
-  const host = modals.item(modals.length - 1) ?? document.body;
+  const host = [...document.querySelectorAll('[aria-modal="true"]')].at(-1) ?? document.body;
   const kind = assertive ? 'assertive' : 'polite';
   let region = host.querySelector<HTMLElement>(`:scope > [data-announcer="${kind}"]`);
   if (region === null) {

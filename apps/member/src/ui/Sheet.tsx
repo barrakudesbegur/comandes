@@ -5,7 +5,7 @@ import {
   Modal,
   Platform,
   ScrollView,
-  Text as NativeText,
+  type Text as NativeText,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -190,8 +190,9 @@ export function Sheet({
         >
           <Animated.View
             accessibilityViewIsModal
-            {...(Platform.OS === 'web' ? {} : { role: 'dialog' as const, 'aria-modal': true })}
-            accessibilityLabel={accessibilityLabel ?? title}
+            {...(Platform.OS === 'web'
+              ? {}
+              : { role: 'dialog' as const, 'aria-modal': true, accessibilityLabel: accessibilityLabel ?? title })}
             onAccessibilityEscape={close}
             style={[
               {

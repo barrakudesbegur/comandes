@@ -4,7 +4,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 
 import { springs } from '@/motion';
 import { useTheme } from '@/theme';
-import { Text } from '@/ui';
+import { readAs, Text } from '@/ui';
 
 import { barWidths, percentLabel, shares } from './format.ts';
 
@@ -64,8 +64,7 @@ export function BarList({ rows, gap = 12 }: { readonly rows: readonly BarRow[]; 
       {rows.map((row, index) => (
         <View
           key={row.key}
-          accessible
-          accessibilityLabel={[row.label, row.valueLabel, row.aside].filter((part) => part !== undefined).join(', ')}
+          {...readAs([row.label, row.valueLabel, row.aside].filter((part) => part !== undefined).join(', '))}
           style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
         >
           {row.leading}
@@ -203,11 +202,7 @@ export function Figure({
   readonly tone?: 'warn' | 'bad' | 'ok';
 }): ReactNode {
   return (
-    <View
-      accessible
-      accessibilityLabel={[label, value, hint].filter((part) => part !== undefined).join(', ')}
-      style={{ gap: 4 }}
-    >
+    <View {...readAs([label, value, hint].filter((part) => part !== undefined).join(', '))} style={{ gap: 4 }}>
       <Text variant="label">{label}</Text>
       <Text
         variant="amount"
@@ -239,8 +234,7 @@ export function SummaryLine({
 }): ReactNode {
   return (
     <View
-      accessible
-      accessibilityLabel={`${label}: ${value}`}
+      {...readAs(`${label}: ${value}`)}
       style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, minHeight: 28 }}
     >
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>

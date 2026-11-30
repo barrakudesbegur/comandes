@@ -13,6 +13,8 @@ import { usePressScale } from '@/motion';
 import { haptics, type HapticKind } from '@/platform/haptics';
 import { useTheme } from '@/theme';
 
+import { stateProps } from './a11y-state.ts';
+
 export interface PressableScaleProps extends Omit<PressableProps, 'style' | 'children'> {
   /** The look: background, radius, padding. It scales under the finger. */
   readonly style?: StyleProp<ViewStyle>;
@@ -47,12 +49,13 @@ export function PressableScale({
   const press = usePressScale(scaleTo);
   const [focused, setFocused] = useState(false);
   const isDisabled = disabled === true;
+  const role = rest.accessibilityRole ?? rest.role ?? 'button';
   return (
     <Pressable
       accessibilityRole="button"
       {...rest}
       disabled={isDisabled}
-      accessibilityState={{ ...accessibilityState, disabled: isDisabled }}
+      {...stateProps(role, { ...accessibilityState, disabled: isDisabled })}
       style={containerStyle}
       onPressIn={(event: GestureResponderEvent) => {
         press.onPressIn();

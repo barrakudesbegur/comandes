@@ -15,7 +15,7 @@ import {
 import type { AuditEntry } from '@/features/manage/data/types';
 import { listItem } from '@/motion';
 import { useTheme } from '@/theme';
-import { Card, Chip, Divider, Glyph, Pill, SearchField, Text, type PillTone } from '@/ui';
+import { Card, Chip, Divider, Glyph, Pill, type PillTone, readAs, SearchField, Text } from '@/ui';
 
 import { shortDateTime } from './format.ts';
 import { FieldGroup, Loaded } from './parts.tsx';
@@ -183,16 +183,11 @@ function AuditRow({
         borderRadius: 14,
         backgroundColor: selected ? colors.warnBg : 'transparent',
       }}
-      accessible
-      accessibilityLabel={[
-        shortDateTime(entry.at),
-        actor,
-        entry.action,
-        selected ? a.audit.selected : '',
-        entry.reason ?? '',
-      ]
-        .filter((part) => part !== '')
-        .join(', ')}
+      {...readAs(
+        [shortDateTime(entry.at), actor, entry.action, selected ? a.audit.selected : '', entry.reason ?? '']
+          .filter((part) => part !== '')
+          .join(', '),
+      )}
     >
       <Text variant="label" style={wide ? { width: 92 } : undefined}>
         {shortDateTime(entry.at)}

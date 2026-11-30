@@ -8,6 +8,7 @@ import { springs } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useTheme } from '@/theme';
 
+import { stateProps } from './a11y-state.ts';
 import { Text } from './Text.tsx';
 
 export interface Segment<V extends string> {
@@ -77,7 +78,7 @@ export function SegmentedControl<V extends string>({
           <Pressable
             key={segment.value}
             accessibilityRole="radio"
-            accessibilityState={{ checked: selected }}
+            {...stateProps('radio', { checked: selected })}
             accessibilityLabel={segment.label}
             onPress={() => {
               if (selected) return;

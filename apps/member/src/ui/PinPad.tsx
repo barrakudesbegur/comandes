@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, View } from 'react-native';
+import { useEffect, useEffectEvent, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Platform, StyleSheet, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { boxShadow } from '@comandes/theme';
 
 import { useShake } from '@/motion';
-import { announce } from '@/platform/announce';
+import { announce, useAnnounceChange } from '@/platform/announce';
 import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
@@ -28,10 +28,14 @@ export interface PinPadProps {
 }
 
 const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'backspace'] as const;
+type Key = (typeof digits)[number];
 
 /**
- * A manager's PIN pad: the dots, the message, and the keys. It never shows the digits. On the web the keyboard's
- * digits and backspace type too.
+ * A manager's PIN pad: the dots, the message, and the keys. It never shows the digits.
+ *
+ * Screen readers hear how many digits are in («2 de 4 xifres»), never which. On the web it also takes the keyboard:
+ * the dots are a hidden PIN field that has the focus when the pad appears (digits, Backspace, and Enter, which says
+ * what's missing), and digits typed while a key has the focus go in too.
  */
 export function PinPad({
   onComplete,
@@ -44,8 +48,12 @@ export function PinPad({
   const theme = useTheme();
   const { colors } = theme;
   const [pin, setPin] = useState('');
+  const [fieldFocused, setFieldFocused] = useState(false);
+  const fieldRef = useRef<ComponentRef<typeof TextInput>>(null);
   const shake = useShake();
   const lastErrorRef = useRef(error);
+  const web = Platform.OS === 'web';
+  const disabled = locked || busy;
 
   useEffect(() => {
     if (error !== undefined && error !== lastErrorRef.current) {
@@ -57,68 +65,121 @@ export function PinPad({
     lastErrorRef.current = error;
   }, [error, shake]);
 
-  const press = (key: (typeof digits)[number]): void => {
-    if (locked || busy || key === '') return;
-    if (key === 'backspace') {
-      setPin((current) => current.slice(0, -1));
-      return;
-    }
-    const next = `${pin}${key}`;
+  // How many digits are in, after each one (not when it clears itself after the last). Android reads the dots' label
+  // from their live region; iOS and the web are told.
+  useAnnounceChange(pin.length === 0 ? undefined : t.pin.dots(pin.length, length), { liveRegion: !web });
+
+  // The web's PIN field has the focus whenever the pad can be typed on.
+  useEffect(() => {
+    if (web && !disabled) fieldRef.current?.focus();
+  }, [web, disabled]);
+
+  const type = (next: string): void => {
+    if (disabled) return;
     if (next.length < length) {
       setPin(next);
       return;
     }
     setPin('');
-    onComplete(next);
+    onComplete(next.slice(0, length));
   };
 
+  const press = (key: Key): void => {
+    if (key === '') return;
+    type(key === 'backspace' ? pin.slice(0, -1) : `${pin}${key}`);
+  };
+
+  // Digits typed while a key (or nothing) has the focus on the web. The field handles its own typing.
+  const onDocumentKey = useEffectEvent((event: KeyboardEvent): void => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Backspace') {
+      event.preventDefault();
+      press('backspace');
+    } else if (/^[0-9]$/u.test(event.key)) {
+      event.preventDefault();
+      type(`${pin}${event.key}`);
+    }
+  });
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    const onKey = (event: KeyboardEvent): void => {
-      const target = event.target;
-      // Not while typing somewhere else, nor with a modifier (a shortcut).
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.key === 'Backspace') {
-        event.preventDefault();
-        press('backspace');
-      } else if (/^[0-9]$/u.test(event.key)) {
-        event.preventDefault();
-        press(event.key as (typeof digits)[number]); // A single digit, checked just above.
-      }
+    if (!web || typeof document === 'undefined') return;
+    const listener = (event: KeyboardEvent): void => {
+      onDocumentKey(event);
     };
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', listener);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', listener);
     };
-  }, [press]);
+  }, [web]);
 
   const keySize = size === 'large' ? 80 : 48;
   return (
     <View style={{ alignItems: 'center', gap: size === 'large' ? 12 : 10, width: '100%' }}>
-      <Animated.View
-        style={[{ flexDirection: 'row', gap: 18, paddingVertical: 4 }, shake.style]}
-        accessible
-        accessibilityRole="text"
-        accessibilityLabel={t.pin.dots(pin.length, length)}
-      >
-        {Array.from({ length }, (_, index) => {
-          const on = index < pin.length;
-          return (
-            <View
-              key={index}
-              style={{
-                width: 24,
-                height: 24,
-                borderRadius: 12,
-                backgroundColor: on ? colors.primary : colors.surface2,
-                borderWidth: 3,
-                borderColor: on ? colors.primary : colors.text3,
-              }}
-            />
-          );
-        })}
-      </Animated.View>
+      <View>
+        <Animated.View
+          style={[
+            { flexDirection: 'row', gap: 18, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 999 },
+            shake.style,
+            fieldFocused
+              ? { outlineColor: colors.focus, outlineWidth: 3, outlineStyle: 'solid', outlineOffset: 3 }
+              : null,
+          ]}
+          // On the web the field below is what screen readers meet; on native, the dots say how many are in.
+          {...(web
+            ? { 'aria-hidden': true }
+            : {
+                accessible: true,
+                accessibilityRole: 'text' as const,
+                accessibilityLabel: t.pin.dots(pin.length, length),
+                accessibilityLiveRegion: 'polite' as const,
+              })}
+        >
+          {Array.from({ length }, (_, index) => {
+            const on = index < pin.length;
+            return (
+              <View
+                key={index}
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 12,
+                  backgroundColor: on ? colors.primary : colors.surface2,
+                  borderWidth: 3,
+                  borderColor: on ? colors.primary : colors.text3,
+                }}
+              />
+            );
+          })}
+        </Animated.View>
+        {web ? (
+          <TextInput
+            ref={fieldRef}
+            value={pin}
+            onChangeText={(text) => {
+              type(text.replace(/\D/gu, ''));
+            }}
+            onSubmitEditing={() => {
+              announce(t.pin.missing(length - pin.length));
+            }}
+            onFocus={() => {
+              setFieldFocused(true);
+            }}
+            onBlur={() => {
+              setFieldFocused(false);
+            }}
+            editable={!disabled}
+            secureTextEntry
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={length}
+            submitBehavior="submit"
+            accessibilityLabel={t.pin.field}
+            caretHidden
+            style={[StyleSheet.absoluteFill, { opacity: 0, outlineWidth: 0 }]}
+          />
+        ) : null}
+      </View>
       <View
         collapsable={false}
         accessibilityLiveRegion="assertive"
@@ -162,7 +223,7 @@ export function PinPad({
           >
             {key === '' ? null : (
               <PressableScale
-                disabled={locked || busy}
+                disabled={disabled}
                 accessibilityLabel={key === 'backspace' ? t.keypad.backspace : key}
                 onPress={() => {
                   press(key);

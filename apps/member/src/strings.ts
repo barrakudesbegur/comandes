@@ -118,6 +118,8 @@ export const t = {
     skipHint: "Si no has de ser responsable, te'l pots saltar.",
     enter: (name: string) => `${name}, posa el teu PIN`,
     dots: (filled: number, length: number) => `${String(filled)} de ${String(length)} xifres`,
+    field: 'PIN',
+    missing: (n: number) => (n === 1 ? 'Falta 1 xifra' : `Falten ${String(n)} xifres`),
   },
 
   tabs: {

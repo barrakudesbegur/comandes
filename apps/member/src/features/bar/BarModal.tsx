@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Platform, StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeOut, ReduceMotion } from 'react-native-reanimated';
 
@@ -7,7 +7,7 @@ import { boxShadow } from '@comandes/theme';
 import { springs } from '@/motion';
 import { t } from '@/strings';
 import { useTheme, withAlpha } from '@/theme';
-import { IconButton, Text, ToastHost } from '@/ui';
+import { IconButton, Text, ToastHost, useInitialFocusOnWeb } from '@/ui';
 
 /**
  * A centred card over the bar view (BarView › `.dlg` on `.scrim`): the name picker, the PIN pad, the station picker,
@@ -55,6 +55,8 @@ export function BarModal({
 }: BarModalProps): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
+  const cardRef = useRef<ComponentRef<typeof Animated.View>>(null);
+  useInitialFocusOnWeb(cardRef, open);
   if (!open) return null;
   const scrim = withAlpha(colors.bg, 0.72);
   const label = accessibilityLabel ?? title;
@@ -95,9 +97,15 @@ export function BarModal({
           onResponderRelease={close}
         />
         <Animated.View
+          ref={cardRef}
           entering={enter}
-          {...(Platform.OS === 'web' ? {} : { role: 'dialog' as const, 'aria-modal': true })}
-          {...(label === undefined ? {} : { accessibilityLabel: label })}
+          {...(Platform.OS === 'web'
+            ? {}
+            : {
+                role: 'dialog' as const,
+                'aria-modal': true,
+                ...(label === undefined ? {} : { accessibilityLabel: label }),
+              })}
           onAccessibilityEscape={close}
           style={{
             width,

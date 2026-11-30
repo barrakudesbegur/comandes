@@ -41,6 +41,13 @@
         "buildType": "apk"
       }
     },
+    "preview-play": {
+      "extends": "preview",
+      "android": {
+        "distribution": "store",
+        "buildType": "app-bundle"
+      }
+    },
     "production": {
       "distribution": "store",
       "channel": "production",
@@ -72,6 +79,14 @@
         "ascApiKeyIssuerId": "$ASC_PERSONAL_API_KEY_ISSUER_ID"
       }
     },
+    "preview-play": {
+      "android": {
+        "applicationId": "org.barrakudesbegur.comandes.preview",
+        "serviceAccountKeyPath": "../../.secrets/play-service-account.json",
+        "track": "internal",
+        "releaseStatus": "completed"
+      }
+    },
     "production-personal": {
       "extends": "preview"
     },
@@ -84,7 +99,7 @@
       },
       "android": {
         "applicationId": "org.barrakudesbegur.comandes",
-        "serviceAccountKeyPath": "$PLAY_SERVICE_ACCOUNT_KEY_PATH",
+        "serviceAccountKeyPath": "../../.secrets/play-service-account.json",
         "track": "internal",
         "releaseStatus": "completed"
       }
