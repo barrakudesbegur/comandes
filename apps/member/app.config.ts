@@ -37,7 +37,7 @@ import { dark, light } from '@comandes/theme';
  * organization's slug). Neither is secret: the id is in every update URL. Empty, the app builds and runs without push
  * tokens or updates.
  */
-const EAS_PROJECT = { id: '', owner: '' };
+const EAS_PROJECT = { id: '617d4c56-3e84-4d89-80dc-2a596791282c', owner: 'barrakudesbegur' };
 
 const flag = z.enum(['', '0', '1']).optional();
 const Env = z.object({
