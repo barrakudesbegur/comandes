@@ -120,7 +120,9 @@ Checked with the Stripe CLI (logged in to "Barrakudes de Begur"), in test mode a
 | `card_payments` capability | active | active |
 | Requirements due | none | none |
 | Terminal | a connection token was created fine; one default Terminal configuration exists | the same |
-| Terminal Locations, readers | none yet (Comandes creates one Location per event) | none yet |
+| Terminal Locations, readers | none yet (Comandes creates one Location per event) | **1 Dec:** one Location per production event («Assaig», «Quina Musical»), made the way the API makes them (plan.md › 2026-12-01 · Terminal); ids in D1 `events.stripe_location_id`. No readers yet |
+| Team, for the Terminal app | | **1 Dec:** one member invited as Terminal Operator, for an iPhone (runbook.md › Stripe Terminal app on iPhones) |
+| Apple's Tap to Pay terms | | **not accepted, as far as we know** (1 Dec). An admin accepts them once, on the web, from a Terminal onboarding link (`POST /v1/terminal/onboarding_links`, `link_type=apple_terms_and_conditions`) with an Apple ID tied to the association |
 | Webhook endpoints | none | none |
 
 **Payment-method domains** (ids not recorded: they contain part of the account id)
@@ -175,7 +177,7 @@ Sources: [iPhone](https://docs.stripe.com/terminal/payments/setup-reader/tap-to-
 - Stripe's Tap to Pay page lists **ES under "Availability in (Public preview)"**, and the regional page lists Tap to Pay on Android and on iPhone as readers for ES. Public preview here is a country rollout, not an account gate: the docs name no request form, no waiting list and no support ticket. (A request form exists only for *private* previews, which this isn't.)
 - **No account capability to switch on.** `GET /v1/accounts/<id>` in test mode and in live mode returns the same list (`card_payments` active, charges and payouts enabled, no requirements due, none pending) and has **no `card_present_payments` capability at all**: that one only shows on Connect connected accounts. A standard account takes Terminal payments without it.
 - **No dashboard switch anywhere.** Checked in live mode: Settings › Terminal settings has only "Hardware orders" and "Encryption"; Settings › Account features lists four unrelated flags; Settings › Product previews has one unrelated preview (Global Payouts). Terminal › Overview redirects to a "Sell in person with Stripe" wizard that only picks between ready-made apps and custom software — comandes needs neither, since it calls the API directly.
-- **Terminal configuration:** one default per mode (live `tmc_…MeW`, test `tmc_test_…O7k`), both empty, no Tap to Pay or reader-type fields. No Locations and no readers in either mode.
+- **Terminal configuration:** one default per mode (live `tmc_…MeW`, test `tmc_test_…O7k`), both empty, no Tap to Pay or reader-type fields. No Locations and no readers in either mode (on 30 Nov; live mode got the events' Locations on 1 Dec, above).
 - **The flow comandes uses was tried end to end in test mode:** a Location with the Begur address (`country: ES`) was created and deleted again; a connection token scoped to that Location works (also checked on 30 Nov by W0c); and a `card_present` PaymentIntent of 250 cents in EUR with `capture_method: automatic` — exactly what `payments.ts` sends — came back `requires_payment_method`, ready for the SDK to confirm on the device. The rest needs a real phone: emulators are refused, and the **simulated** reader enforces the same device checks.
 - **SDK:** `@stripe/stripe-terminal-react-native` 6.0.0 pulls `com.stripe:stripeterminal-taptopay:6.0.0` (its `taptopay.enabled` is on by default), which is the version the docs ask for.
 - **On for Android in the Workers (30 Nov):** `TAP_TO_PAY_PLATFORMS` is `android` in `wrangler.jsonc` for staging and production (local dev has `android,ios`). iPhones get `notApproved` until Apple's entitlement and the organization account. The live-mode test of issue #1124 runs on a Play-installed build.
