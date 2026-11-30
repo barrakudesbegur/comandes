@@ -1,0 +1,28 @@
+import type { AnyCommand, AnyQuery } from '../../room/framework.ts';
+import * as commands from './commands.ts';
+import * as online from './online.ts';
+import { outboxResult } from './outbox.ts';
+import * as stripe from './stripe.ts';
+
+/**
+ * W2a's payment commands and queries, by room name. Registered in src/features/index.ts. W3's Stripe webhook calls
+ * `payments.stripeIntentUpdated`, `payments.stripeRefundUpdated` and `payments.terminalAppPayment` as the system.
+ */
+export const PAYMENT_COMMANDS = {
+  'payments.create': commands.create,
+  'payments.cancel': commands.cancel,
+  'payments.refund': commands.refund,
+  'payments.createOnline': online.createOnline,
+  'payments.createPayLink': online.createPayLink,
+  'payments.payPayLink': online.payPayLink,
+  'payments.stripeIntentUpdated': stripe.stripeIntentUpdated,
+  'payments.stripeRefundUpdated': stripe.stripeRefundUpdated,
+  'payments.terminalAppPayment': stripe.terminalAppPayment,
+  'payments.attachUnmatched': stripe.attachUnmatched,
+  'payments.outboxResult': outboxResult,
+} satisfies Record<string, AnyCommand>;
+
+export const PAYMENT_QUERIES = {
+  'payments.getPayLink': online.getPayLink,
+  'payments.listUnmatched': stripe.listUnmatched,
+} satisfies Record<string, AnyQuery>;

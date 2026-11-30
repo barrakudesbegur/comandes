@@ -399,11 +399,12 @@ export const createPushSubscription = operation({
   summary: 'Save a Web Push subscription',
   description:
     'For apps that use comandes’ own push (the customer app; `PublicEvent.webPush` has the VAPID key). The quina ' +
-    'player app gets its pushes from quina’s cloud instead. Saving the same endpoint again returns the same one.',
+    'player app gets its pushes from quina’s cloud instead. Saving the same endpoint again returns the same one. ' +
+    '`featureDisabled` (`webPush`) when comandes’ Web Push is off, or the calling app doesn’t use it.',
   tag: 'Customers',
   auth: ['customer'],
   successStatus: 201,
-  problems: [],
+  problems: ['featureDisabled'],
 })
   .input(z.object({ params: eventParams, body: PushSubscriptionInput }))
   .output(PushSubscription);

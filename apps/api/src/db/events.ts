@@ -1,0 +1,187 @@
+import { z } from 'zod';
+
+import {
+  CustomerOrdering,
+  CustomerRateLimits,
+  EventId as EventIdSchema,
+  EventNotices,
+  UnpaidOrderLimits,
+  VatRate,
+} from '@comandes/contract';
+import {
+  DEFAULT_CUSTOMER_RATE_LIMITS,
+  DEFAULT_UNPAID_ORDER_LIMITS,
+  DEFAULT_VAT_RATE,
+  EVENT_STATUSES,
+  type EventId,
+  type EventStatus,
+  type MemberId,
+} from '@comandes/domain';
+
+import { all, first, json, nullableText, orNull, run } from './sql.ts';
+
+/** The event registry (D1). An event's contents live in its EventRoom; status here mirrors the room's. */
+
+export const EventSettings = z.object({
+  unpaidOrderLimits: UnpaidOrderLimits,
+  customerRateLimits: CustomerRateLimits,
+  notices: EventNotices.exactOptional(),
+  customerOrdering: CustomerOrdering,
+});
+export type EventSettings = z.output<typeof EventSettings>;
+
+export const DEFAULT_NOTICES: z.output<typeof EventNotices> = {
+  ageRestriction: 'No venem alcohol a menors de 18 anys.',
+  noWithdrawal: 'No hi ha dret de desistiment: el que demanes es prepara a l’acte.',
+  notAnInvoice: 'Això no és una factura.',
+};
+
+export function defaultSettings(): EventSettings {
+  return {
+    unpaidOrderLimits: DEFAULT_UNPAID_ORDER_LIMITS,
+    customerRateLimits: DEFAULT_CUSTOMER_RATE_LIMITS,
+    customerOrdering: { paused: false },
+  };
+}
+
+const EventRow = z
+  .object({
+    id: EventIdSchema,
+    slug: z.string(),
+    name: z.string(),
+    status: z.enum(EVENT_STATUSES),
+    starts_at: nullableText,
+    ends_at: nullableText,
+    venue_address: nullableText,
+    stripe_location_id: nullableText,
+    default_vat_rate: VatRate,
+    settings: json(EventSettings),
+    sheet_url: nullableText,
+    copied_from_event_id: EventIdSchema.nullable().transform((value) => value ?? undefined),
+    opened_at: nullableText,
+    closed_at: nullableText,
+    created_at: z.string(),
+    updated_at: z.string(),
+  })
+  .transform((row) => ({
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    status: row.status,
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    venueAddress: row.venue_address,
+    stripeLocationId: row.stripe_location_id,
+    defaultVatRate: row.default_vat_rate,
+    settings: row.settings,
+    sheetUrl: row.sheet_url,
+    copiedFromEventId: row.copied_from_event_id,
+    openedAt: row.opened_at,
+    closedAt: row.closed_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+export type EventRecord = z.output<typeof EventRow>;
+
+const COLUMNS =
+  'id, slug, name, status, starts_at, ends_at, venue_address, stripe_location_id, default_vat_rate, settings, ' +
+  'sheet_url, copied_from_event_id, opened_at, closed_at, created_at, updated_at';
+
+export function getEvent(db: D1Database, id: EventId): Promise<EventRecord | undefined> {
+  return first(db, EventRow, `SELECT ${COLUMNS} FROM events WHERE id = ?`, [id]);
+}
+
+export function getEventBySlug(db: D1Database, slug: string): Promise<EventRecord | undefined> {
+  return first(db, EventRow, `SELECT ${COLUMNS} FROM events WHERE slug = ?`, [slug]);
+}
+
+export function listEvents(db: D1Database, options: { readonly status?: EventStatus } = {}): Promise<EventRecord[]> {
+  return options.status === undefined
+    ? all(db, EventRow, `SELECT ${COLUMNS} FROM events ORDER BY coalesce(starts_at, created_at) DESC`)
+    : all(
+        db,
+        EventRow,
+        `SELECT ${COLUMNS} FROM events WHERE status = ? ORDER BY coalesce(starts_at, created_at) DESC`,
+        [options.status],
+      );
+}
+
+export interface NewEvent {
+  readonly id: EventId;
+  readonly slug: string;
+  readonly name: string;
+  readonly startsAt?: string;
+  readonly endsAt?: string;
+  readonly venueAddress?: string;
+  readonly defaultVatRate?: number;
+  readonly settings: EventSettings;
+  readonly copiedFromEventId?: EventId;
+  readonly createdBy?: MemberId;
+}
+
+export async function insertEvent(db: D1Database, input: NewEvent, now: string): Promise<EventRecord> {
+  await run(
+    db,
+    `INSERT INTO events (id, slug, name, status, starts_at, ends_at, venue_address, default_vat_rate, settings,
+       copied_from_event_id, created_at, updated_at, created_by)
+     VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      input.id,
+      input.slug,
+      input.name,
+      orNull(input.startsAt),
+      orNull(input.endsAt),
+      orNull(input.venueAddress),
+      input.defaultVatRate ?? DEFAULT_VAT_RATE,
+      JSON.stringify(input.settings),
+      orNull(input.copiedFromEventId),
+      now,
+      now,
+      orNull(input.createdBy),
+    ],
+  );
+  const event = await getEvent(db, input.id);
+  if (event === undefined) throw new Error('The event just created is missing');
+  return event;
+}
+
+export interface EventUpdate {
+  readonly slug?: string;
+  readonly name?: string;
+  readonly startsAt?: string | null;
+  readonly endsAt?: string | null;
+  readonly venueAddress?: string | null;
+  readonly stripeLocationId?: string | null;
+  readonly defaultVatRate?: number;
+  readonly settings?: EventSettings;
+  readonly status?: EventStatus;
+  readonly openedAt?: string;
+  readonly closedAt?: string | null;
+  readonly sheetUrl?: string | null;
+}
+
+export async function updateEvent(db: D1Database, id: EventId, update: EventUpdate, now: string): Promise<void> {
+  const sets: string[] = [];
+  const params: (string | number | null)[] = [];
+  const add = (column: string, value: string | number | null | undefined) => {
+    if (value === undefined) return;
+    sets.push(`${column} = ?`);
+    params.push(value);
+  };
+  add('slug', update.slug);
+  add('name', update.name);
+  add('starts_at', update.startsAt);
+  add('ends_at', update.endsAt);
+  add('venue_address', update.venueAddress);
+  add('stripe_location_id', update.stripeLocationId);
+  add('default_vat_rate', update.defaultVatRate);
+  add('settings', update.settings === undefined ? undefined : JSON.stringify(update.settings));
+  add('status', update.status);
+  add('opened_at', update.openedAt);
+  add('closed_at', update.closedAt);
+  add('sheet_url', update.sheetUrl);
+  if (sets.length === 0) return;
+  sets.push('updated_at = ?');
+  params.push(now);
+  await run(db, `UPDATE events SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
+}

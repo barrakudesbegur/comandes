@@ -1,33 +1,36 @@
-# Copy to .dev.vars for `wrangler dev` and the tests. Never commit .dev.vars, and never put real values here.
-# Live values are set with `wrangler secret put <NAME> --env <staging|production>` (docs/ops/secrets.md).
-# Every name here is listed in wrangler.jsonc › secrets.required, which is what `wrangler types` reads.
+# Copy to .dev.vars for `wrangler dev`. Never commit .dev.vars, and never put real values here. The tests don't read
+# it: vitest.config.ts sets its own values. Live values are set with `wrangler secret put <NAME> --env <staging|production>`
+# (docs/ops/secrets.md). Every name here is listed in wrangler.jsonc › secrets.required, which `wrangler types` reads.
+# A missing value, or the word `disabled`, switches that integration off (src/env.ts).
 
-# comandes' own tokens (member sessions, stream tickets): a long random secret.
-SESSION_SIGNING_KEY=dev-only-change-me
+# Keys for comandes' own tokens and PINs: at least 32 random characters each (`openssl rand -base64 32`).
+# SESSION_PEPPER keys the hashes of every opaque token (sessions, devices, secret keys, customer tokens, tickets,
+# approvals). PIN_PEPPER keys the PIN hashes. Changing either invalidates what it hashed.
+SESSION_PEPPER=dev-only-session-pepper-0123456789abcdef
+PIN_PEPPER=dev-only-pin-pepper-0123456789abcdef
 
-# Cloudflare Access for SaaS (OIDC, public client with PKCE): ADR 0005.
-ACCESS_TEAM_DOMAIN=https://example.cloudflareaccess.com
-ACCESS_OIDC_ISSUER=https://example.cloudflareaccess.com/cdn-cgi/access/sso/oidc/placeholder
-ACCESS_OIDC_CLIENT_ID=placeholder
-
-# The Zero Trust list "comandes-external" is edited by the separate `comandes-access-sync` Worker, reached through
-# a service binding: this Worker never holds that token (docs/plan.md › Decisions log). Its own variables are
-# ZERO_TRUST_API_TOKEN, ZERO_TRUST_ACCOUNT_ID and ZERO_TRUST_LIST_ID.
+# Cloudflare Access for SaaS (OIDC, public client with PKCE): ADR 0005. Locally, sign in with
+# POST /v1/auth/dev-session instead (ENVIRONMENT=local only).
+ACCESS_OIDC_ISSUER=disabled
+ACCESS_OIDC_CLIENT_ID=disabled
 
 # Stripe (test mode locally): API key, publishable key handed to clients, webhook signing secret.
-STRIPE_SECRET_KEY=sk_test_placeholder
-STRIPE_PUBLISHABLE_KEY=pk_test_placeholder
-STRIPE_WEBHOOK_SECRET=whsec_placeholder
+STRIPE_SECRET_KEY=disabled
+STRIPE_PUBLISHABLE_KEY=disabled
+STRIPE_WEBHOOK_SECRET=disabled
 
 # Web Push for the customer app (VAPID). The subject is a mailto: or https: URL.
-VAPID_PUBLIC_KEY=placeholder
-VAPID_PRIVATE_KEY=placeholder
+VAPID_PUBLIC_KEY=disabled
+VAPID_PRIVATE_KEY=disabled
 VAPID_SUBJECT=https://comandes.barrakudesbegur.org
 
 # Google Sheets: the service account's JSON key (one line), the shared drive and the template spreadsheet.
-GOOGLE_SERVICE_ACCOUNT_KEY={}
-GOOGLE_SHARED_DRIVE_ID=placeholder
-GOOGLE_SHEETS_TEMPLATE_ID=placeholder
+GOOGLE_SERVICE_ACCOUNT_KEY=disabled
+GOOGLE_SHARED_DRIVE_ID=disabled
+GOOGLE_SHEETS_TEMPLATE_ID=disabled
 
 # Expo Push (the member app), with enhanced push security.
-EXPO_ACCESS_TOKEN=placeholder
+EXPO_ACCESS_TOKEN=disabled
+
+# The seed's token (`npm run seed:local`): POST /v1/internal/seed answers only with it, and never in production.
+SEED_TOKEN=dev-only-seed-token-0123456789abcdef

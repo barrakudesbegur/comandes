@@ -4,12 +4,13 @@
   //
   // The top level is local development and the tests (local D1 and R2: its ids are placeholders). `staging` and
   // `production` repeat every binding, because Wrangler doesn't inherit bindings into environments. Their ids are
-  // the real ones (docs/ops/infra.md); everything is in the EU jurisdiction. The rate-limit namespace ids are ours
-  // to choose, unique per account.
+  // the real ones (docs/ops/infra.md); everything is in the EU jurisdiction (EventRoom: `jurisdiction('eu')` in
+  // src/room/stub.ts). The rate-limit namespace ids are ours to choose, unique per account (71xx staging, 72xx
+  // production).
   // Secrets are never written here: locally they come from .dev.vars (see .dev.vars.example); live ones are set
-  // with `wrangler secret put` (docs/ops/secrets.md). `secrets.required` is only at the top level for now, for
-  // `wrangler types` and local warnings; adding it to an environment makes its deploy fail until every secret is
-  // set. After changing this file, run `npm run types`.
+  // with `wrangler secret put` (docs/ops/secrets.md). `secrets.required` is only at the top level, for
+  // `wrangler types` and local warnings; the API parses its env with Zod (src/env.ts) and switches an integration
+  // off when its secrets are missing or `disabled`. After changing this file, run `npm run types`.
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "comandes",
   "main": "src/index.ts",
@@ -21,13 +22,19 @@
   "observability": { "enabled": true },
   "dev": { "port": 8787 },
 
+  // PUBLIC_ORIGIN: this Worker's own origin (illustration URLs, same-origin customer app). MEMBER_WEB_ORIGINS: the
+  // member app's web builds, the only origins that get credentialed CORS and session cookies.
   "vars": {
-    "ENVIRONMENT": "development",
+    "ENVIRONMENT": "local",
+    "PUBLIC_ORIGIN": "http://localhost:8787",
+    "MEMBER_WEB_ORIGINS": "http://localhost:8081",
+    // Tap to Pay's runtime switch, per platform (W3's getTerminal). Empty until Apple and Stripe approve.
+    "TAP_TO_PAY_PLATFORMS": "android,ios",
   },
   "secrets": {
     "required": [
-      "SESSION_SIGNING_KEY",
-      "ACCESS_TEAM_DOMAIN",
+      "SESSION_PEPPER",
+      "PIN_PEPPER",
       "ACCESS_OIDC_ISSUER",
       "ACCESS_OIDC_CLIENT_ID",
       "STRIPE_SECRET_KEY",
@@ -40,6 +47,7 @@
       "GOOGLE_SHARED_DRIVE_ID",
       "GOOGLE_SHEETS_TEMPLATE_ID",
       "EXPO_ACCESS_TOKEN",
+      "SEED_TOKEN",
     ],
   },
 
@@ -66,8 +74,19 @@
   ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "comandes-files-dev", "jurisdiction": "eu" }],
 
-  // Per-client and per-IP limits (the API decides the key). namespace_id is unique per account: placeholder.
-  "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+  // Cloudflare counts per location over 10 or 60 s; the API picks the key (src/http/rate-limit.ts).
+  // RL_IP: every request, per IP: a flood ceiling, high because hundreds of phones share carrier IPs (CGNAT).
+  // RL_AUTH: sign-in, refresh and PIN approvals, per IP. RL_CUSTOMER: per customer token. RL_SECRET: per secret key.
+  // RL_ORDERS_CUSTOMER, RL_ORDERS_IP, RL_CUSTOMERS_IP: the default customer limits (domain › customers.ts).
+  "ratelimits": [
+    { "name": "RL_IP", "namespace_id": "7001", "simple": { "limit": 3000, "period": 60 } },
+    { "name": "RL_AUTH", "namespace_id": "7002", "simple": { "limit": 30, "period": 60 } },
+    { "name": "RL_CUSTOMER", "namespace_id": "7003", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_SECRET", "namespace_id": "7004", "simple": { "limit": 600, "period": 60 } },
+    { "name": "RL_ORDERS_CUSTOMER", "namespace_id": "7005", "simple": { "limit": 5, "period": 60 } },
+    { "name": "RL_ORDERS_IP", "namespace_id": "7006", "simple": { "limit": 300, "period": 60 } },
+    { "name": "RL_CUSTOMERS_IP", "namespace_id": "7007", "simple": { "limit": 120, "period": 60 } },
+  ],
 
   "env": {
     "staging": {
@@ -75,6 +94,9 @@
       "routes": [{ "pattern": "comandes-staging.barrakudesbegur.org", "custom_domain": true }],
       "vars": {
         "ENVIRONMENT": "staging",
+        "PUBLIC_ORIGIN": "https://comandes-staging.barrakudesbegur.org",
+        "MEMBER_WEB_ORIGINS": "https://equip-comandes-staging.barrakudesbegur.org,http://localhost:8081",
+        "TAP_TO_PAY_PLATFORMS": "",
       },
       "durable_objects": {
         "bindings": [{ "name": "EVENT_ROOM", "class_name": "EventRoom" }],
@@ -88,14 +110,28 @@
         },
       ],
       "r2_buckets": [{ "binding": "FILES", "bucket_name": "comandes-staging-files", "jurisdiction": "eu" }],
-      "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],
+      "ratelimits": [
+        { "name": "RL_IP", "namespace_id": "7101", "simple": { "limit": 3000, "period": 60 } },
+        { "name": "RL_AUTH", "namespace_id": "7102", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RL_CUSTOMER", "namespace_id": "7103", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RL_SECRET", "namespace_id": "7104", "simple": { "limit": 600, "period": 60 } },
+        { "name": "RL_ORDERS_CUSTOMER", "namespace_id": "7105", "simple": { "limit": 5, "period": 60 } },
+        { "name": "RL_ORDERS_IP", "namespace_id": "7106", "simple": { "limit": 300, "period": 60 } },
+        { "name": "RL_CUSTOMERS_IP", "namespace_id": "7107", "simple": { "limit": 120, "period": 60 } },
+      ],
     },
     "production": {
       "name": "comandes",
       "routes": [{ "pattern": "comandes.barrakudesbegur.org", "custom_domain": true }],
       "vars": {
         "ENVIRONMENT": "production",
+        "PUBLIC_ORIGIN": "https://comandes.barrakudesbegur.org",
+        "MEMBER_WEB_ORIGINS": "https://equip-comandes.barrakudesbegur.org",
+        "TAP_TO_PAY_PLATFORMS": "",
       },
+      // The Zero Trust list Worker (apps/access-sync, W3). Staging gets its binding once that Worker is deployed:
+      // a binding to a missing Worker fails the deploy.
+      "services": [{ "binding": "ACCESS_SYNC", "service": "comandes-access-sync", "entrypoint": "AccessSync" }],
       "durable_objects": {
         "bindings": [{ "name": "EVENT_ROOM", "class_name": "EventRoom" }],
       },
@@ -108,7 +144,15 @@
         },
       ],
       "r2_buckets": [{ "binding": "FILES", "bucket_name": "comandes-production-files", "jurisdiction": "eu" }],
-      "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } }],
+      "ratelimits": [
+        { "name": "RL_IP", "namespace_id": "7201", "simple": { "limit": 3000, "period": 60 } },
+        { "name": "RL_AUTH", "namespace_id": "7202", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RL_CUSTOMER", "namespace_id": "7203", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RL_SECRET", "namespace_id": "7204", "simple": { "limit": 600, "period": 60 } },
+        { "name": "RL_ORDERS_CUSTOMER", "namespace_id": "7205", "simple": { "limit": 5, "period": 60 } },
+        { "name": "RL_ORDERS_IP", "namespace_id": "7206", "simple": { "limit": 300, "period": 60 } },
+        { "name": "RL_CUSTOMERS_IP", "namespace_id": "7207", "simple": { "limit": 120, "period": 60 } },
+      ],
     },
   },
 }

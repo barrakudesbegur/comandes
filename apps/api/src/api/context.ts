@@ -1,0 +1,366 @@
+import { idempotencyKeyValue } from '@comandes/contract';
+import {
+  type Action,
+  approvalCovers,
+  type Authorized,
+  authorize,
+  type EventId,
+  isAction,
+  isId,
+  isToken,
+  type MemberAccess,
+  type RequestId,
+} from '@comandes/domain';
+
+import type { Caller } from '../auth/caller.ts';
+import { hashToken } from '../auth/crypto.ts';
+import { audit } from '../db/audit.ts';
+import { type DeviceRecord, type SessionRecord, getApproval, useApproval } from '../db/devices.ts';
+import { type EventRecord, getEvent } from '../db/events.ts';
+import { idempotent } from '../db/idempotency.ts';
+import { getMember, isManager, type MemberRecord, memberAccess } from '../db/members.ts';
+import type { Config } from '../env.ts';
+import { ApiProblem } from '../http/problem.ts';
+import type { CommandName } from '../room/handlers/index.ts';
+import { callRoom, type CommandInput, type CommandOutput, type RoomResult } from '../room/stub.ts';
+import type { ApprovalGrant, RoomCaller } from '../room/types.ts';
+
+/** What every oRPC procedure gets. */
+export interface ApiContext {
+  readonly env: Env;
+  readonly config: Config;
+  readonly request: Request;
+  readonly requestId: RequestId;
+  readonly caller: Caller;
+  readonly now: Date;
+  /** Headers to add to the response (cookies, Location). */
+  readonly resHeaders: Headers;
+  readonly waitUntil: (promise: Promise<unknown>) => void;
+}
+
+export function nowIso(ctx: ApiContext): string {
+  return ctx.now.toISOString();
+}
+
+// Members ------------------------------------------------------------------------------------------------------------
+
+export interface MemberActor {
+  readonly session: SessionRecord;
+  readonly device: DeviceRecord;
+  /** Who acts: the session's member, or on a shared device the acting member it names. */
+  readonly member: MemberRecord;
+  /** The session's account: the member, or the manager who enrolled the shared device. */
+  readonly account: MemberRecord;
+  readonly shared: boolean;
+}
+
+const ACTING_MEMBER_HEADER = 'comandes-acting-member';
+const APPROVAL_HEADER = 'comandes-approval';
+
+/**
+ * The member behind a request. On a shared device that's the acting member (`Comandes-Acting-Member`), who must be
+ * able to work at the device's event; without one, `requireActing: false` falls back to the device's account.
+ */
+export async function requireMember(
+  ctx: ApiContext,
+  options: { readonly requireActing?: boolean } = {},
+): Promise<MemberActor> {
+  const { credential } = ctx.caller;
+  if (credential.kind !== 'session') throw new ApiProblem('unauthorized', {}, 'A member session is needed.');
+  const shared = credential.device.kind === 'shared';
+  if (!shared) {
+    return {
+      session: credential.session,
+      device: credential.device,
+      member: credential.account,
+      account: credential.account,
+      shared,
+    };
+  }
+  const acting = ctx.request.headers.get(ACTING_MEMBER_HEADER);
+  if (acting === null) {
+    if (options.requireActing === false) {
+      return {
+        session: credential.session,
+        device: credential.device,
+        member: credential.account,
+        account: credential.account,
+        shared,
+      };
+    }
+    throw new ApiProblem('forbidden', {}, 'A shared device must name the acting member (`Comandes-Acting-Member`).');
+  }
+  if (!isId('member', acting)) {
+    throw new ApiProblem('validation', { issues: [{ path: ['comandes-acting-member'], message: 'Not a member id' }] });
+  }
+  const member = await getMember(ctx.env.DB, acting);
+  const eventId = credential.device.eventId;
+  if (member?.status !== 'active' || eventId === undefined) {
+    throw new ApiProblem('forbidden', {}, 'That member can’t act here.');
+  }
+  const access = await memberAccess(ctx.env.DB, member);
+  if (!(
+    access.admin ||
+    access.kind === 'barrakudes' ||
+    access.invitedTo === 'permanent' ||
+    (access.invitedTo?.includes(eventId) ?? false)
+  )) {
+    throw new ApiProblem('forbidden', {}, 'That member can’t work at this event.');
+  }
+  return { session: credential.session, device: credential.device, member, account: credential.account, shared };
+}
+
+/** The approval a request carries, checked against D1 (not yet used, not expired, made on this device). */
+async function approvalFromHeader(
+  ctx: ApiContext,
+  actor: MemberActor,
+  target: {
+    readonly action: Action;
+    readonly eventId?: EventId;
+    readonly targetId?: string;
+    readonly anyTarget?: boolean;
+  },
+): Promise<ApprovalGrant | undefined> {
+  const header = ctx.request.headers.get(APPROVAL_HEADER);
+  if (header === null) return undefined;
+  if (!isToken('approval', header)) {
+    throw new ApiProblem('validation', { issues: [{ path: ['comandes-approval'], message: 'Not an approval token' }] });
+  }
+  const hash = await hashToken(ctx.config.sessionPepper, header);
+  const approval = await getApproval(ctx.env.DB, hash);
+  if (approval === undefined || approval.usedAt !== undefined || approval.deviceId !== actor.device.id) {
+    return undefined;
+  }
+  if (!isAction(approval.action)) return undefined;
+  const covers = approvalCovers(
+    {
+      approverId: approval.approverId,
+      action: approval.action,
+      ...(approval.eventId === undefined ? {} : { eventId: approval.eventId }),
+      ...(approval.targetId === undefined ? {} : { targetId: approval.targetId }),
+      expiresAt: approval.expiresAt,
+    },
+    {
+      action: target.action,
+      now: nowIso(ctx),
+      ...(target.eventId === undefined ? {} : { eventId: target.eventId }),
+      // In a room, the room compares the approval's target with the command's (`access.target`).
+      ...(target.anyTarget === true
+        ? approval.targetId === undefined
+          ? {}
+          : { targetId: approval.targetId }
+        : target.targetId === undefined
+          ? {}
+          : { targetId: target.targetId }),
+    },
+  );
+  if (!covers) return undefined;
+  const approver = await getMember(ctx.env.DB, approval.approverId);
+  if (approver?.status !== 'active') return undefined;
+  const approverIsManager =
+    target.eventId === undefined ? false : await isManager(ctx.env.DB, target.eventId, approver.id);
+  return {
+    approverId: approver.id,
+    approverIsManager,
+    approverIsAdmin: approver.admin,
+    action: approval.action,
+    ...(approval.targetId === undefined ? {} : { targetId: approval.targetId }),
+    hash,
+  };
+}
+
+export interface AuthorizedMember {
+  readonly actor: MemberActor;
+  readonly access: MemberAccess;
+  readonly authorized: Authorized;
+  readonly event?: EventRecord;
+}
+
+/**
+ * Authorizes a member action that the Worker carries out itself (D1: members, the catalog, events, API clients),
+ * with the domain's `authorize()`. Event-scoped work in a room is authorized by the room instead (`roomCaller`).
+ * Denials are audited; an approval that was needed is used up.
+ */
+export async function authorizeMember(
+  ctx: ApiContext,
+  action: Action,
+  options: { readonly eventId?: EventId; readonly targetId?: string } = {},
+): Promise<AuthorizedMember> {
+  const actor = await requireMember(ctx);
+  const access = await memberAccess(ctx.env.DB, actor.member);
+  let event: EventRecord | undefined;
+  if (options.eventId !== undefined) {
+    event = await getEvent(ctx.env.DB, options.eventId);
+    if (event === undefined) throw new ApiProblem('notFound');
+  }
+  const manager = event === undefined ? false : await isManager(ctx.env.DB, event.id, actor.member.id);
+  const approval = await approvalFromHeader(ctx, actor, { action, ...options });
+  const result = authorize({
+    action,
+    member: access,
+    device: { kind: actor.device.kind },
+    ...(event === undefined ? {} : { event: { id: event.id, status: event.status } }),
+    isManager: manager,
+    ...(approval === undefined ? {} : { approval }),
+  });
+  if (!result.ok) {
+    ctx.waitUntil(
+      audit(
+        ctx.env.DB,
+        {
+          action: 'request.denied',
+          outcome: 'denied',
+          actor: { kind: 'member', memberId: actor.member.id, identification: actor.shared ? 'selected' : 'session' },
+          requestId: ctx.requestId,
+          deviceId: actor.device.id,
+          ...(event === undefined ? {} : { eventId: event.id }),
+          reason: action,
+        },
+        nowIso(ctx),
+      ),
+    );
+    const { code, ...data } = result.error;
+    throw new ApiProblem(code, data);
+  }
+  if (result.value.approverId !== undefined && approval !== undefined) {
+    if (!(await useApproval(ctx.env.DB, approval.hash, nowIso(ctx)))) {
+      throw new ApiProblem('approvalRequired', { action });
+    }
+  }
+  return { actor, access, authorized: result.value, ...(event === undefined ? {} : { event }) };
+}
+
+/** The audit actor of an authorized member action. */
+export function auditActor(authorized: AuthorizedMember) {
+  return {
+    kind: 'member' as const,
+    memberId: authorized.authorized.memberId,
+    identification: authorized.authorized.identification,
+  };
+}
+
+// Rooms --------------------------------------------------------------------------------------------------------------
+
+/**
+ * The caller as an event's room sees it. For a member: what the domain's permission check needs (their access,
+ * whether they manage this event, an approval the request carries). The room decides with its own status.
+ */
+export async function roomCaller(ctx: ApiContext, eventId: EventId, approvalAction?: Action): Promise<RoomCaller> {
+  const { caller } = ctx;
+  const { credential } = caller;
+  switch (credential.kind) {
+    case 'session': {
+      const actor = await requireMember(ctx);
+      if (actor.shared && actor.device.eventId !== eventId) {
+        throw new ApiProblem('forbidden', {}, 'This shared device belongs to another event.');
+      }
+      const [access, manager] = await Promise.all([
+        memberAccess(ctx.env.DB, actor.member),
+        isManager(ctx.env.DB, eventId, actor.member.id),
+      ]);
+      const approval =
+        approvalAction === undefined
+          ? undefined
+          : await approvalFromHeader(ctx, actor, { action: approvalAction, eventId, anyTarget: true });
+      return {
+        kind: 'member',
+        member: access,
+        isManager: manager,
+        device: {
+          id: actor.device.id,
+          kind: actor.device.kind,
+          ...(actor.device.stationId === undefined ? {} : { stationId: actor.device.stationId }),
+        },
+        sessionId: actor.session.id,
+        ...(approval === undefined ? {} : { approval }),
+      };
+    }
+    case 'secret':
+      return { kind: 'secret', apiClientId: credential.client.id, scopes: credential.client.scopes };
+    case 'customer':
+      return {
+        kind: 'customer',
+        tokenHash: credential.tokenHash,
+        ip: caller.ip,
+        ...(caller.client === undefined ? {} : { apiClientId: caller.client.id }),
+      };
+    case 'pay':
+      return {
+        kind: 'pay',
+        tokenHash: credential.tokenHash,
+        ...(caller.client === undefined ? {} : { apiClientId: caller.client.id }),
+      };
+    case 'none':
+      if (caller.client === undefined) throw new ApiProblem('unauthorized', {}, 'Send `Comandes-Client` or sign in.');
+      return { kind: 'client', apiClientId: caller.client.id, ip: caller.ip };
+  }
+}
+
+/** The request's `Idempotency-Key`, unquoted, if it has one. */
+export function idempotencyKeyOf(ctx: ApiContext): string | undefined {
+  const header = ctx.request.headers.get('idempotency-key');
+  return header === null ? undefined : idempotencyKeyValue(header);
+}
+
+/**
+ * Runs a room command for this request: builds the room caller, passes the Idempotency-Key, and uses up the approval
+ * if the room used it. This is what W2's procedures call.
+ */
+export async function runInRoom<N extends CommandName>(
+  ctx: ApiContext,
+  eventId: EventId,
+  command: N,
+  input: CommandInput<N>,
+  options: { readonly approvalAction?: Action } = {},
+): Promise<RoomResult<CommandOutput<N>>> {
+  const caller = await roomCaller(ctx, eventId, options.approvalAction);
+  const key = idempotencyKeyOf(ctx);
+  const result = await callRoom(ctx.env, eventId, command, input, {
+    caller,
+    requestId: ctx.requestId,
+    ...(key === undefined ? {} : { idempotencyKey: key }),
+  });
+  if (result.approvalUsed && caller.kind === 'member' && caller.approval !== undefined && !result.replayed) {
+    await useApproval(ctx.env.DB, caller.approval.hash, nowIso(ctx));
+  }
+  return result;
+}
+
+/**
+ * Honours `Idempotency-Key` for work the Worker does itself (D1): the first request runs, a retry gets its output.
+ * `required` for creates, as the contract says (`idempotencyKeyMissing`).
+ */
+export async function once<T>(
+  ctx: ApiContext,
+  operation: string,
+  input: unknown,
+  work: () => Promise<T>,
+  options: { readonly required?: boolean } = {},
+): Promise<T> {
+  const header = ctx.request.headers.get('idempotency-key');
+  if (header === null) {
+    if (options.required === true) throw new ApiProblem('idempotencyKeyMissing');
+    return work();
+  }
+  return idempotent(
+    ctx.env.DB,
+    { scope: `${idempotencyScopeOf(ctx)}:${operation}`, header, fingerprint: { operation, input } },
+    work,
+  );
+}
+
+function idempotencyScopeOf(ctx: ApiContext): string {
+  const { credential, client } = ctx.caller;
+  switch (credential.kind) {
+    case 'session':
+      return `dev:${credential.device.id}`;
+    case 'secret':
+      return `sec:${credential.client.id}`;
+    case 'customer':
+      return `cus:${credential.tokenHash}`;
+    case 'pay':
+      return `pay:${credential.tokenHash}`;
+    case 'none':
+      return client === undefined ? `ip:${ctx.caller.ip}` : `cli:${client.id}`;
+  }
+}

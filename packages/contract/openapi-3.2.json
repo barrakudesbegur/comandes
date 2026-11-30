@@ -14951,7 +14951,7 @@
       "post": {
         "operationId": "createPushSubscription",
         "summary": "Save a Web Push subscription",
-        "description": "For apps that use comandes’ own push (the customer app; `PublicEvent.webPush` has the VAPID key). The quina player app gets its pushes from quina’s cloud instead. Saving the same endpoint again returns the same one.\n\n**Auth:** a client key and a customer token.",
+        "description": "For apps that use comandes’ own push (the customer app; `PublicEvent.webPush` has the VAPID key). The quina player app gets its pushes from quina’s cloud instead. Saving the same endpoint again returns the same one. `featureDisabled` (`webPush`) when comandes’ Web Push is off, or the calling app doesn’t use it.\n\n**Auth:** a client key and a customer token.",
         "tags": ["Customers"],
         "parameters": [
           {
@@ -15058,6 +15058,16 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`featureDisabled`: That feature is switched off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureDisabledProblem"
                 }
               }
             }

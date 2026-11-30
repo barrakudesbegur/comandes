@@ -1,0 +1,359 @@
+import { z } from 'zod';
+
+import {
+  CashBoxId,
+  DeviceId,
+  MemberId,
+  NonNegativeCents,
+  OrderHistoryEntry,
+  OrderId as OrderIdSchema,
+  Order as OrderSchema,
+  type OrderMoney as OrderMoneySchema,
+  type OrderSummary,
+  PaymentId,
+  PaymentMethod,
+  type Payment as PaymentSchema,
+  PaymentStatus,
+  PositiveCents,
+  Refund as RefundSchema,
+  StationId as StationIdSchema,
+  Timestamp,
+} from '@comandes/contract';
+import {
+  type CustomerId,
+  liveTickets,
+  type OrderId,
+  orderMoney,
+  type OrderMoney,
+  type RefundRecord,
+  type StationId,
+  TAP_TO_PAY_SOURCES,
+  TICKET_STATUSES,
+  ticketLines,
+} from '@comandes/domain';
+
+import { docColumn } from '../../room/sql.ts';
+import type { RoomState } from '../../room/state.ts';
+import { orderViews, type OrderView, type ReadyBoardView } from '../../room/views.ts';
+import { byKey, opt } from './util.ts';
+
+/**
+ * The event's orders, as the room stores them: one row per order in `orders`, whose `doc` is the whole aggregate
+ * (lines, station tickets, marks) WITH its payments and refunds embedded, so taking a payment writes one row, not two.
+ * The `payments` and `refunds` tables stay empty.
+ *
+ * Every order is also kept in memory (`room.memo`, dropped when a command rolls back or the room wakes): numbering,
+ * the open orders, the ready board, the alarm and W2b's metrics read it without reading rows. A night is ~400 orders.
+ *
+ * The rules are the domain's (`@comandes/domain`): the doc is a domain `Order` plus what the API adds.
+ */
+
+const TakenBy = z.object({ memberId: MemberId, deviceId: DeviceId });
+
+/** A payment, as stored: the contract's Payment fields for every method, flat, plus what only the room needs. */
+export const PaymentDoc = z.object({
+  id: PaymentId,
+  orderId: OrderIdSchema,
+  method: PaymentMethod,
+  amountCents: PositiveCents,
+  status: PaymentStatus,
+  createdAt: Timestamp,
+  succeededAt: Timestamp.exactOptional(),
+  failureReason: z.string().exactOptional(),
+  stripePaymentIntentId: z.string().exactOptional(),
+  /** The PaymentIntent's client secret, to hand it out again ("creates or reuses"). Never in a view or the log. */
+  clientSecret: z.string().exactOptional(),
+  source: z.enum(TAP_TO_PAY_SOURCES).exactOptional(),
+  tenderedCents: PositiveCents.exactOptional(),
+  changeCents: NonNegativeCents.exactOptional(),
+  cashBoxId: CashBoxId.exactOptional(),
+  takenBy: TakenBy.exactOptional(),
+  /** A PaymentIntent the outbox still has to cancel at Stripe (`pending`), or did (`done`). */
+  stripeCancel: z.enum(['pending', 'done']).exactOptional(),
+  /** Failed attempts to cancel it at Stripe, and when the outbox may try again (ms). */
+  attempts: z.int().min(0).exactOptional(),
+  retryAt: z.int().exactOptional(),
+  /** Paid from a member's pay QR. */
+  viaPayLink: z.boolean().exactOptional(),
+  cardBrand: z.string().exactOptional(),
+  last4: z.string().exactOptional(),
+});
+export type PaymentDoc = z.output<typeof PaymentDoc>;
+
+/** A refund, as stored: the contract's Refund plus the outbox's bookkeeping for Stripe refunds. */
+export const RefundDoc = RefundSchema.extend({
+  failureReason: z.string().exactOptional(),
+  /** Failed attempts to reach Stripe, and when the outbox may try again (ms). */
+  attempts: z.int().min(0).exactOptional(),
+  retryAt: z.int().exactOptional(),
+});
+export type RefundDoc = z.output<typeof RefundDoc>;
+
+/** A station ticket as stored: its lines are worked out from the order's lines when shown. */
+export const StoredTicket = z.object({
+  stationId: StationIdSchema,
+  status: z.enum(TICKET_STATUSES),
+  readyAt: Timestamp.exactOptional(),
+});
+
+export const OrderDoc = OrderSchema.omit({
+  tickets: true,
+  paymentState: true,
+  refunded: true,
+  money: true,
+  payments: true,
+  refunds: true,
+  history: true,
+}).extend({
+  tickets: z.array(StoredTicket),
+  payments: z.array(PaymentDoc),
+  refunds: z.array(RefundDoc),
+  history: z.array(OrderHistoryEntry),
+  /** When it got its number (a log seq), so the next number follows the last one issued. */
+  placedSeq: z.int().min(1).exactOptional(),
+});
+export type OrderDoc = z.output<typeof OrderDoc>;
+
+// The cache -------------------------------------------------------------------------------------------------------
+
+interface OrderIndex {
+  readonly byId: Map<OrderId, OrderDoc>;
+  /** PaymentIntent id → order. */
+  readonly byIntent: Map<string, OrderId>;
+  /** Our refund id, and Stripe's, → order. */
+  readonly byRefund: Map<string, OrderId>;
+}
+
+const Row = z.object({ doc: docColumn(OrderDoc) });
+
+function indexDoc(index: OrderIndex, doc: OrderDoc): void {
+  index.byId.set(doc.id, doc);
+  for (const payment of doc.payments) {
+    if (payment.stripePaymentIntentId !== undefined) index.byIntent.set(payment.stripePaymentIntentId, doc.id);
+  }
+  for (const refund of doc.refunds) {
+    index.byRefund.set(refund.id, doc.id);
+    if (refund.stripeRefundId !== undefined) index.byRefund.set(refund.stripeRefundId, doc.id);
+  }
+}
+
+function orderIndex(room: RoomState): OrderIndex {
+  return room.memo('orders', () => {
+    const index: OrderIndex = { byId: new Map(), byIntent: new Map(), byRefund: new Map() };
+    for (const { doc } of room.sql.all(Row, 'SELECT doc FROM orders')) indexDoc(index, doc);
+    return index;
+  });
+}
+
+/** Every order of the event, from memory. */
+export function orders(room: RoomState): ReadonlyMap<OrderId, OrderDoc> {
+  return orderIndex(room).byId;
+}
+
+export function findOrder(room: RoomState, id: OrderId): OrderDoc | undefined {
+  return orderIndex(room).byId.get(id);
+}
+
+export function orderByIntent(room: RoomState, paymentIntentId: string): OrderDoc | undefined {
+  const id = orderIndex(room).byIntent.get(paymentIntentId);
+  return id === undefined ? undefined : findOrder(room, id);
+}
+
+export function orderByRefund(room: RoomState, refundId: string): OrderDoc | undefined {
+  const id = orderIndex(room).byRefund.get(refundId);
+  return id === undefined ? undefined : findOrder(room, id);
+}
+
+/** Writes an order (one row) and keeps the cache in step. Inside a command's transaction. */
+export function putOrder(room: RoomState, doc: OrderDoc): void {
+  room.sql.exec(
+    `INSERT INTO orders (id, status, customer_id, number, updated_at, doc) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET status = excluded.status, customer_id = excluded.customer_id,
+       number = excluded.number, updated_at = excluded.updated_at, doc = excluded.doc`,
+    doc.id,
+    doc.status,
+    doc.customerId ?? null,
+    doc.number ?? null,
+    doc.updatedAt,
+    JSON.stringify(doc),
+  );
+  indexDoc(orderIndex(room), doc);
+}
+
+/** Whether any order has a line prepared at this station (W2b refuses to delete it then). */
+export function stationHasOrders(room: RoomState, stationId: StationId): boolean {
+  for (const doc of orders(room).values()) {
+    if (doc.lines.some((line) => line.kind === 'menuEntry' && line.stationId === stationId)) return true;
+  }
+  return false;
+}
+
+// Money -----------------------------------------------------------------------------------------------------------
+
+/** What the order owes and has paid, by the domain's rule, with refunds as they stand. */
+export function moneyOf(doc: OrderDoc): OrderMoney {
+  return orderMoney(doc, doc.payments, doc.refunds);
+}
+
+/**
+ * Refunds as decisions must see them: a Stripe refund still pending is money already promised back, so it counts as
+ * returned. Without this, a second removal while the first refund is on its way would refund the same money twice.
+ */
+export function committedRefunds(doc: Pick<OrderDoc, 'refunds'>): readonly RefundRecord[] {
+  return doc.refunds.map((refund) => (refund.status === 'pending' ? { ...refund, status: 'succeeded' } : refund));
+}
+
+/** The payments and refunds a domain rule decides with (see `committedRefunds`). */
+export function decisionContext(doc: OrderDoc): {
+  readonly payments: OrderDoc['payments'];
+  readonly refunds: readonly RefundRecord[];
+} {
+  return { payments: doc.payments, refunds: committedRefunds(doc) };
+}
+
+/** The money a decision works with: pending Stripe refunds count as returned. */
+export function decisionMoney(doc: OrderDoc): OrderMoney {
+  return orderMoney(doc, doc.payments, committedRefunds(doc));
+}
+
+// Views -----------------------------------------------------------------------------------------------------------
+
+export type PaymentView = z.output<typeof PaymentSchema>;
+export type RefundView = z.output<typeof RefundSchema>;
+export type MoneyView = z.output<typeof OrderMoneySchema>;
+export type OrderSummaryView = z.output<typeof OrderSummary>;
+export type Audience = 'member' | 'customer';
+
+export function paymentView(payment: PaymentDoc): PaymentView {
+  const base = {
+    id: payment.id,
+    orderId: payment.orderId,
+    amountCents: payment.amountCents,
+    status: payment.status,
+    createdAt: payment.createdAt,
+    ...opt('succeededAt', payment.succeededAt),
+    ...opt('failureReason', payment.failureReason),
+  };
+  switch (payment.method) {
+    case 'customerPhone':
+      return { ...base, method: 'customerPhone', ...opt('stripePaymentIntentId', payment.stripePaymentIntentId) };
+    case 'tapToPay':
+      return {
+        ...base,
+        method: 'tapToPay',
+        source: payment.source ?? 'memberApp',
+        stripePaymentIntentId: payment.stripePaymentIntentId ?? '',
+        ...opt('takenBy', payment.takenBy),
+      };
+    case 'externalTerminal':
+      if (payment.takenBy === undefined) throw new Error(`Payment ${payment.id} has no takenBy`);
+      return { ...base, method: 'externalTerminal', takenBy: payment.takenBy };
+    case 'cash':
+      if (payment.takenBy === undefined || payment.cashBoxId === undefined) {
+        throw new Error(`Cash payment ${payment.id} has no box or member`);
+      }
+      return {
+        ...base,
+        method: 'cash',
+        tenderedCents: payment.tenderedCents ?? payment.amountCents,
+        changeCents: payment.changeCents ?? NonNegativeCents.parse(0),
+        cashBoxId: payment.cashBoxId,
+        takenBy: payment.takenBy,
+      };
+  }
+}
+
+export function refundView(refund: RefundDoc): RefundView {
+  const { failureReason: _failureReason, attempts: _attempts, retryAt: _retryAt, ...view } = refund;
+  return view;
+}
+
+export function moneyView(money: OrderMoney): MoneyView {
+  return {
+    itemsCents: money.itemsCents,
+    giveAwayCents: money.giveAwayCents,
+    dueCents: money.dueCents,
+    paidCents: money.paidCents < 0 ? NonNegativeCents.parse(0) : money.paidCents,
+    balanceCents: money.balanceCents,
+    refundedCents: money.refundedCents,
+    pendingCents: money.pendingCents,
+    vat: [...money.vat],
+  };
+}
+
+/** The contract's Order. Members also get its history; customers never see orders' internals. */
+export function orderView(doc: OrderDoc, audience: Audience): OrderView {
+  const { tickets: _tickets, payments, refunds, history, placedSeq: _placedSeq, ...rest } = doc;
+  const money = moneyOf(doc);
+  return {
+    ...rest,
+    tickets: liveTickets(doc).map((ticket) => ({
+      ...ticket,
+      lineIds: ticketLines(doc, ticket.stationId).map((line) => line.id),
+    })),
+    paymentState: money.paymentState,
+    refunded: money.refunded,
+    money: moneyView(money),
+    payments: payments.map(paymentView),
+    refunds: refunds.map(refundView),
+    ...(audience === 'member' ? { history } : {}),
+  };
+}
+
+/** What webhooks carry about an order: never a token, never personal data. */
+export function orderSummary(doc: OrderDoc): OrderSummaryView {
+  const money = moneyOf(doc);
+  return {
+    id: doc.id,
+    ...opt('number', doc.number),
+    status: doc.status,
+    channel: doc.channel,
+    ...opt('customerId', doc.customerId),
+    ...opt('apiClientId', doc.apiClientId),
+    handover: doc.handover,
+    paymentState: money.paymentState,
+    refunded: money.refunded,
+    totalCents: money.dueCents,
+    balanceCents: money.balanceCents,
+    ...opt('takenAt', doc.taken?.at),
+    ...opt('reason', doc.cancellation?.reason),
+    updatedAt: doc.updatedAt,
+    version: doc.version,
+  };
+}
+
+/** The pickup numbers ready and still being prepared, oldest first. Deliveries are never on it. */
+export function readyBoard(room: RoomState): ReadyBoardView {
+  const pickups = [...orders(room).values()].filter(
+    (doc) => doc.handover.kind === 'pickup' && doc.number !== undefined,
+  );
+  const numbers = (status: 'placed' | 'ready', at: (doc: OrderDoc) => string) =>
+    pickups
+      .filter((doc) => doc.status === status)
+      .sort(byKey(at))
+      .flatMap((doc) => (doc.number === undefined ? [] : [doc.number]));
+  return {
+    ready: numbers('ready', (doc) => doc.readyAt ?? doc.updatedAt),
+    preparing: numbers('placed', (doc) => doc.placedAt ?? doc.createdAt),
+  };
+}
+
+/** The open orders members see (placed and ready), oldest first. */
+export function openOrderDocs(room: RoomState): OrderDoc[] {
+  return [...orders(room).values()]
+    .filter((doc) => doc.status === 'placed' || doc.status === 'ready')
+    .sort(byKey((doc) => doc.placedAt ?? doc.createdAt));
+}
+
+/** One customer's orders, newest first. */
+export function customerOrderDocs(room: RoomState, customerId: CustomerId): OrderDoc[] {
+  return [...orders(room).values()]
+    .filter((doc) => doc.customerId === customerId)
+    .sort(byKey((doc) => doc.id))
+    .reverse();
+}
+
+orderViews.openOrders = (room) => openOrderDocs(room).map((doc) => orderView(doc, 'member'));
+orderViews.customerOrders = (room, customerId) =>
+  customerOrderDocs(room, customerId).map((doc) => orderView(doc, 'customer'));
+orderViews.readyBoard = readyBoard;

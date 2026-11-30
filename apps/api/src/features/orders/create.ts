@@ -1,0 +1,297 @@
+import type { z } from 'zod';
+
+import { type HandoverInput, OrderCreateInput } from '@comandes/contract';
+import {
+  type Cents,
+  checkCustomerOrder,
+  createOrder,
+  type CustomerId,
+  type EventLogEntryType,
+  type Handover,
+  type LineInput,
+  type NewOrderLine,
+  type OrderChannel,
+  type OrderId,
+  type PaymentId,
+  type PricedOrder,
+  priceOrder,
+  STRIPE_MINIMUM_CENTS,
+  ZERO_CENTS,
+} from '@comandes/domain';
+
+import { newId } from '../../auth/crypto.ts';
+import { ApiProblem, fromDomainProblem } from '../../http/problem.ts';
+import { defineCommand } from '../../room/framework.ts';
+import {
+  type CustomerDoc,
+  customerByTokenHash,
+  insertCustomer,
+  type NewCustomerToken,
+  prepareCustomer,
+  requireCustomer,
+} from '../../room/handlers/customers.ts';
+import type { RoomState } from '../../room/state.ts';
+import type { RoomCaller } from '../../room/types.ts';
+import { paymentsGateway } from '../payments/gateway.ts';
+import { readVenue } from '../venue/venue.ts';
+import { applyCommand, nextOrderNumber, toDoc } from './apply.ts';
+import { commitOrder } from './emit.ts';
+import { takeStock } from './stock.ts';
+import { customerOrderDocs, moneyOf, type OrderDoc, type PaymentDoc, orderView } from './store.ts';
+import { opt } from './util.ts';
+
+/**
+ * `POST /events/{eventId}/orders`: a member's order, a customer's (the customer app, or an app such as quina's with
+ * its client key), all through the domain's rules:
+ * - customers: the event open, ordering not paused, not blocked, and an order paid at handover within the unpaid
+ *   limits (domain › checkCustomerOrder); prices always computed here, against the `expectedTotalCents` the app
+ *   showed (`priceChanged`, `soldOut`, `optionSoldOut`, `unavailable`);
+ * - stock reserved all or nothing, the number from the domain's allocator, the station tickets;
+ * - `payNow`: a PaymentIntent for the total, created in `prepare` (Stripe is the network), the order awaiting payment
+ *   with no number until Stripe's webhook says it succeeded (`payments.stripeIntentUpdated`).
+ *
+ * Rows written: the order, the log row, the Idempotency-Key, plus one per limited entry whose stock moved and one for
+ * a new customer.
+ */
+
+type CreateInput = z.output<typeof OrderCreateInput>;
+type HandoverIn = z.output<typeof HandoverInput>;
+
+interface Prepared {
+  readonly orderId: OrderId;
+  readonly customer?: NewCustomerToken;
+  readonly intent?: {
+    readonly paymentId: PaymentId;
+    readonly id: string;
+    readonly clientSecret: string;
+    readonly amountCents: Cents;
+  };
+}
+
+function channelOf(caller: RoomCaller): OrderChannel {
+  return caller.kind === 'member' ? 'member' : 'customer';
+}
+
+function lineInputs(input: CreateInput): LineInput[] {
+  return input.lines.map((line): LineInput => {
+    const giveAway = line.giveAway === undefined ? undefined : { reason: line.giveAway.reason, ...opt('note', line.giveAway.note) };
+    return line.kind === 'customAmount'
+      ? { kind: 'customAmount', description: line.description, amountCents: line.amountCents, ...opt('giveAway', giveAway) }
+      : {
+          kind: 'menuEntry',
+          menuEntryId: line.menuEntryId,
+          variantId: line.variantId,
+          optionIds: line.optionIds,
+          quantity: line.quantity,
+          ...opt('note', line.note),
+          ...opt('giveAway', giveAway),
+        };
+  });
+}
+
+/** Where the order goes. A table must be on the venue map; the order keeps its label as it is now. */
+function resolveHandover(room: RoomState, handover: HandoverIn): Handover {
+  if (handover.kind !== 'delivery') return handover;
+  const { destination } = handover;
+  if (destination.kind === 'place') return { kind: 'delivery', destination: { kind: 'place', place: destination.place } };
+  const table = readVenue(room.sql).doc.tables.find((candidate) => candidate.id === destination.tableId);
+  if (table === undefined) throw new ApiProblem('unknownTable', { tableId: destination.tableId });
+  return { kind: 'delivery', destination: { kind: 'table', tableId: table.id, tableLabel: table.label } };
+}
+
+/** What a customer's open orders paid at handover still owe: the unpaid limits count them. */
+function openUnpaidBalances(room: RoomState, customerId: CustomerId | undefined): Cents[] {
+  if (customerId === undefined) return [];
+  return customerOrderDocs(room, customerId)
+    .filter((doc) => (doc.status === 'placed' || doc.status === 'ready') && doc.paymentChoice !== 'payNow')
+    .map((doc) => moneyOf(doc).balanceCents)
+    .filter((balance) => balance > 0);
+}
+
+/**
+ * Everything that decides whether the order can be placed, without writing: run in `prepare` (so a refused order
+ * never reaches Stripe) and again in `run` (the state may have moved meanwhile).
+ */
+function plan(
+  room: RoomState,
+  input: CreateInput,
+  channel: OrderChannel,
+  customer: CustomerDoc | undefined,
+): { readonly priced: PricedOrder; readonly handover: Handover } {
+  if (channel === 'customer') {
+    if (input.paymentChoice === undefined) {
+      throw new ApiProblem('validation', { issues: [{ path: ['paymentChoice'], message: 'Required for customers' }] });
+    }
+    if (input.expectedTotalCents === undefined) {
+      throw new ApiProblem('validation', {
+        issues: [{ path: ['expectedTotalCents'], message: 'Required for customers' }],
+      });
+    }
+    // The event, pausing and blocking come first, before anything about the cart.
+    const gate = checkCustomerOrder({
+      eventStatus: room.status,
+      customerOrderingPaused: room.customerOrdering.paused,
+      customerBlocked: customer?.blocked ?? false,
+      limits: room.event.unpaidOrderLimits,
+      openUnpaidBalances: [],
+      paymentChoice: 'payNow',
+      totalCents: ZERO_CENTS, // Not used for an order paid now.
+    });
+    if (!gate.ok) throw fromDomainProblem(gate.error);
+    if (input.handover.kind === 'onTheSpot') {
+      throw new ApiProblem('validation', { issues: [{ path: ['handover', 'kind'], message: 'Members only' }] });
+    }
+  }
+  const priced = priceOrder((id) => room.entry(id), lineInputs(input), {
+    channel,
+    defaultVatRate: room.event.defaultVatRate,
+    ...opt('expectedTotalCents', channel === 'customer' ? input.expectedTotalCents : undefined),
+  });
+  if (!priced.ok) throw fromDomainProblem(priced.error);
+  if (channel === 'customer' && input.paymentChoice !== undefined) {
+    const limits = checkCustomerOrder({
+      eventStatus: room.status,
+      customerOrderingPaused: room.customerOrdering.paused,
+      customerBlocked: customer?.blocked ?? false,
+      limits: room.event.unpaidOrderLimits,
+      openUnpaidBalances: openUnpaidBalances(room, customer?.id),
+      paymentChoice: input.paymentChoice,
+      totalCents: priced.value.totalCents,
+    });
+    if (!limits.ok) throw fromDomainProblem(limits.error);
+    if (
+      input.paymentChoice === 'payNow' &&
+      priced.value.totalCents > 0 &&
+      priced.value.totalCents < STRIPE_MINIMUM_CENTS
+    ) {
+      throw new ApiProblem('amountTooLow', { minimumCents: STRIPE_MINIMUM_CENTS });
+    }
+  }
+  return { priced: priced.value, handover: resolveHandover(room, input.handover) };
+}
+
+function existingCustomer(room: RoomState, caller: RoomCaller): CustomerDoc | undefined {
+  return caller.kind === 'customer' ? customerByTokenHash(room.sql, caller.tokenHash) : undefined;
+}
+
+export const create = defineCommand({
+  input: OrderCreateInput,
+  access: { callers: ['member', 'customer', 'client'], action: 'order.place' },
+  idempotent: true,
+  async prepare(ctx, input): Promise<Prepared> {
+    const orderId = newId('order');
+    const channel = channelOf(ctx.caller);
+    const customer = ctx.caller.kind === 'client' ? await prepareCustomer(ctx.config.sessionPepper) : undefined;
+    if (channel !== 'customer' || input.paymentChoice !== 'payNow') return { orderId, ...opt('customer', customer) };
+    if (ctx.caller.kind === 'customer' && existingCustomer(ctx.room, ctx.caller) === undefined) {
+      throw new ApiProblem('unauthorized', {}, 'Unknown customer token for this event.');
+    }
+    const { priced } = plan(ctx.room, input, channel, existingCustomer(ctx.room, ctx.caller));
+    if (priced.totalCents === 0) return { orderId, ...opt('customer', customer) };
+    const gateway = paymentsGateway(ctx.env, ctx.config);
+    if (gateway === undefined) {
+      throw new ApiProblem('paymentProviderUnavailable', {}, 'Online payments are not set up for this environment.');
+    }
+    const paymentId = newId('payment');
+    const intent = await gateway.createOnlineIntent({
+      eventId: ctx.room.eventId,
+      orderId,
+      paymentId,
+      amountCents: priced.totalCents,
+      description: `${ctx.room.event.name} · comanda`,
+      idempotencyKey: paymentId,
+    });
+    return {
+      orderId,
+      ...opt('customer', customer),
+      intent: { paymentId, id: intent.id, clientSecret: intent.clientSecret, amountCents: priced.totalCents },
+    };
+  },
+  run(ctx, input) {
+    const { caller } = ctx;
+    const channel = channelOf(caller);
+    const prepared = ctx.prepared;
+    let customer: CustomerDoc | undefined;
+    if (caller.kind === 'customer') customer = requireCustomer(ctx);
+    const { priced, handover } = plan(ctx.room, input, channel, customer);
+    let issued: { readonly customerId: CustomerId; readonly token: NewCustomerToken['token'] } | undefined;
+    if (caller.kind === 'client') {
+      if (prepared.customer === undefined) throw new Error('A client order without a prepared customer');
+      customer = insertCustomer(ctx, prepared.customer, caller.apiClientId);
+      issued = { customerId: prepared.customer.id, token: prepared.customer.token };
+    }
+    const member = ctx.actor.kind === 'member' ? ctx.actor : undefined;
+    const apiClientId = caller.kind === 'customer' || caller.kind === 'client' ? caller.apiClientId : undefined;
+    const lines: NewOrderLine[] = priced.lines.map((line, index) => {
+      const giveAway = input.lines[index]?.giveAway;
+      return {
+        ...line,
+        id: newId('line'),
+        ...(giveAway === undefined || member === undefined
+          ? {}
+          : { giveAway: { reason: giveAway.reason, ...opt('note', giveAway.note), memberId: member.memberId, at: ctx.now } }),
+      };
+    });
+    const created = createOrder({
+      id: prepared.orderId,
+      eventId: ctx.room.eventId,
+      channel,
+      ...opt('apiClientId', apiClientId),
+      ...opt('customerId', customer?.id),
+      ...opt('customerName', input.customerName),
+      ...(member?.deviceId === undefined ? {} : { placedBy: { memberId: member.memberId, deviceId: member.deviceId } }),
+      handover,
+      ...opt('paymentChoice', channel === 'customer' ? input.paymentChoice : undefined),
+      lines,
+      now: ctx.now,
+    });
+    if (!created.ok) throw fromDomainProblem(created.error);
+    takeStock(ctx, priced.stock);
+
+    let doc: OrderDoc = toDoc(created.value.order, {
+      payments: [],
+      refunds: [],
+      history: [],
+      updatedAt: ctx.now,
+      seq: ctx.nextSeq(),
+    });
+    let types: EventLogEntryType[] = [];
+    for (const effect of created.value.effects) {
+      if (effect.kind === 'assignNumber') doc = { ...doc, number: nextOrderNumber(ctx.room, doc.id), placedSeq: ctx.nextSeq() };
+      if (effect.kind === 'log') types.push(effect.type);
+    }
+
+    let payment: { paymentId: PaymentId; clientSecret: string; amountCents: Cents; currency: 'eur' } | undefined;
+    if (doc.status === 'awaitingPayment') {
+      const { intent } = prepared;
+      if (priced.totalCents === 0) {
+        // Nothing to pay: it's placed straight away.
+        const settled = applyCommand(ctx, doc, { kind: 'settlePayment' });
+        doc = settled.doc;
+        types = [...types, ...settled.types];
+      } else {
+        if (intent?.amountCents !== priced.totalCents) {
+          throw new ApiProblem('priceChanged', { totalCents: priced.totalCents, expectedTotalCents: intent?.amountCents ?? 0 });
+        }
+        const pending: PaymentDoc = {
+          id: intent.paymentId,
+          orderId: doc.id,
+          method: 'customerPhone',
+          amountCents: intent.amountCents,
+          status: 'pending',
+          createdAt: ctx.now,
+          stripePaymentIntentId: intent.id,
+          clientSecret: intent.clientSecret,
+        };
+        doc = { ...doc, payments: [pending] };
+        payment = { paymentId: intent.paymentId, clientSecret: intent.clientSecret, amountCents: intent.amountCents, currency: 'eur' };
+      }
+    }
+    doc = commitOrder(ctx, { before: undefined, after: doc, types, action: 'order.place' });
+    return {
+      order: orderView(doc, channel === 'member' ? 'member' : 'customer'),
+      ...opt('customer', issued),
+      ...opt('payment', payment),
+    };
+  },
+});

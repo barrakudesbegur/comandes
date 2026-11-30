@@ -1,0 +1,80 @@
+import { z } from 'zod';
+
+import { idempotencyKeyValue } from '@comandes/contract';
+
+import { canonicalJson, sha256Hex } from '../auth/crypto.ts';
+import { ApiProblem } from '../http/problem.ts';
+import { first, run } from './sql.ts';
+
+/**
+ * `Idempotency-Key` for requests that don't go to an EventRoom (draft-ietf-httpapi-idempotency-key-header): the first
+ * request with a key runs and its output is kept 24 h; a retry with the same key and body gets that output again;
+ * the same key with another body gets `idempotencyKeyReused`, and one still running `idempotencyKeyInUse`.
+ * EventRoom commands keep their keys in the room, in the same transaction as their writes (src/room/idempotency.ts).
+ */
+
+export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
+const KeyRow = z.object({
+  request_hash: z.string(),
+  status: z.enum(['pending', 'done']),
+  response: z.string().nullable(),
+  expires_at: z.string(),
+});
+
+export interface IdempotencyRequest {
+  /** Who is asking: a session, a device or an API client. */
+  readonly scope: string;
+  /** The `Idempotency-Key` header as sent (quotes allowed). */
+  readonly header: string;
+  /** What identifies the request: the operation and its input. */
+  readonly fingerprint: unknown;
+}
+
+/**
+ * Runs `work` once per key. Its output must be JSON-serializable; a replay returns the stored copy. A failure
+ * releases the key, so a retry runs again.
+ */
+export async function idempotent<T>(db: D1Database, request: IdempotencyRequest, work: () => Promise<T>): Promise<T> {
+  const key = idempotencyKeyValue(request.header);
+  const hash = await sha256Hex(canonicalJson(request.fingerprint));
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresAt = new Date(now.getTime() + IDEMPOTENCY_TTL_MS).toISOString();
+  await run(db, 'DELETE FROM idempotency_keys WHERE scope = ? AND key = ? AND expires_at < ?', [
+    request.scope,
+    key,
+    nowIso,
+  ]);
+  const claimed = await run(
+    db,
+    `INSERT INTO idempotency_keys (scope, key, request_hash, status, created_at, expires_at) VALUES (?, ?, ?, 'pending', ?, ?)
+     ON CONFLICT DO NOTHING`,
+    [request.scope, key, hash, nowIso, expiresAt],
+  );
+  if (claimed === 0) {
+    const existing = await first(
+      db,
+      KeyRow,
+      'SELECT request_hash, status, response, expires_at FROM idempotency_keys WHERE scope = ? AND key = ?',
+      [request.scope, key],
+    );
+    if (existing === undefined) return idempotent(db, request, work);
+    if (existing.request_hash !== hash) throw new ApiProblem('idempotencyKeyReused');
+    if (existing.status === 'pending' || existing.response === null) throw new ApiProblem('idempotencyKeyInUse');
+    const stored: unknown = JSON.parse(existing.response);
+    return stored as T; // Stored by this function from a `T` (JSON round trip of the same operation's output).
+  }
+  try {
+    const result = await work();
+    await run(db, `UPDATE idempotency_keys SET status = 'done', response = ? WHERE scope = ? AND key = ?`, [
+      JSON.stringify(result ?? null),
+      request.scope,
+      key,
+    ]);
+    return result;
+  } catch (error) {
+    await run(db, 'DELETE FROM idempotency_keys WHERE scope = ? AND key = ?', [request.scope, key]);
+    throw error;
+  }
+}

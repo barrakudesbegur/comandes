@@ -1,15 +1,46 @@
-import { cloudflareTest } from '@cloudflare/vitest-plugin';
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { defineProject } from 'vitest/config';
 
-// The Worker and EventRoom, tested inside workerd with the real wrangler.jsonc (top level: local bindings).
-export default defineProject({
-  plugins: [
-    cloudflareTest({
-      wrangler: { configPath: './wrangler.jsonc' },
-    }),
-  ],
-  test: {
-    name: 'api',
-    include: ['test/**/*.test.ts'],
-  },
+// The Worker and EventRoom, tested inside workerd with the real wrangler.jsonc (top level: local bindings). The
+// secrets are test values set here, so the tests never read .dev.vars. D1 migrations are applied by test/setup.ts.
+const TEST_ACCESS_ISSUER = 'https://access.test/cdn-cgi/access/sso/oidc/test-client';
+
+export default defineProject(async () => {
+  const migrations = await readD1Migrations('./migrations');
+  return {
+    plugins: [
+      cloudflareTest({
+        wrangler: { configPath: './wrangler.jsonc' },
+        miniflare: {
+          bindings: {
+            TEST_MIGRATIONS: migrations,
+            ENVIRONMENT: 'local',
+            PUBLIC_ORIGIN: 'http://localhost:8787',
+            MEMBER_WEB_ORIGINS: 'http://localhost:8081',
+            TAP_TO_PAY_PLATFORMS: 'android,ios',
+            SESSION_PEPPER: 'test-session-pepper-0123456789abcdef',
+            PIN_PEPPER: 'test-pin-pepper-0123456789abcdef0123',
+            ACCESS_OIDC_ISSUER: TEST_ACCESS_ISSUER,
+            ACCESS_OIDC_CLIENT_ID: 'test-client',
+            STRIPE_SECRET_KEY: 'disabled',
+            STRIPE_PUBLISHABLE_KEY: 'disabled',
+            STRIPE_WEBHOOK_SECRET: 'disabled',
+            VAPID_PUBLIC_KEY: 'disabled',
+            VAPID_PRIVATE_KEY: 'disabled',
+            VAPID_SUBJECT: 'disabled',
+            GOOGLE_SERVICE_ACCOUNT_KEY: 'disabled',
+            GOOGLE_SHARED_DRIVE_ID: 'disabled',
+            GOOGLE_SHEETS_TEMPLATE_ID: 'disabled',
+            EXPO_ACCESS_TOKEN: 'disabled',
+            SEED_TOKEN: 'test-seed-token-0123456789abcdef0123',
+          },
+        },
+      }),
+    ],
+    test: {
+      name: 'api',
+      include: ['test/**/*.test.ts'],
+      setupFiles: ['./test/setup.ts'],
+    },
+  };
 });

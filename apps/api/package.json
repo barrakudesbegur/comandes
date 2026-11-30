@@ -16,11 +16,15 @@
     "format:check": "prettier --check . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
     "test": "vitest run",
     "deploy:staging": "npm run build -w @comandes/customer && wrangler deploy --env staging",
-    "deploy:production": "npm run build -w @comandes/customer && wrangler deploy --env production"
+    "deploy:production": "npm run build -w @comandes/customer && wrangler deploy --env production",
+    "seed:local": "node scripts/seed.ts local",
+    "seed:staging": "node scripts/seed.ts staging"
   },
   "dependencies": {
     "@comandes/contract": "*",
     "@comandes/domain": "*",
+    "@orpc/contract": "1.17.0",
+    "@orpc/json-schema": "1.17.0",
     "@orpc/openapi": "1.17.0",
     "@orpc/server": "1.17.0",
     "@orpc/zod": "1.17.0",

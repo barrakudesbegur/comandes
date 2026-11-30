@@ -1,0 +1,356 @@
+import { env } from 'cloudflare:workers';
+import { generateKeyPair } from 'jose';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { type FakeAccess, fakeAccess } from './access.ts';
+import {
+  admin,
+  call,
+  createEvent,
+  devLogin,
+  expectStatus,
+  field,
+  fillOrganization,
+  idempotencyKey,
+  MEMBER_WEB_ORIGIN,
+  text,
+  unique,
+} from './helpers.ts';
+
+let access: FakeAccess;
+
+beforeAll(async () => {
+  access = await fakeAccess();
+});
+
+afterAll(() => {
+  access.restore();
+});
+
+const device = { platform: 'ios', name: 'iPhone de prova' };
+
+async function signIn(
+  identity: { email: string; name?: string; nonce?: string },
+  headers: Record<string, string> = {},
+) {
+  const grant = access.authorize(identity);
+  return call('/auth/session', {
+    method: 'POST',
+    headers,
+    json: { ...grant, device, ...(identity.nonce === undefined ? {} : { nonce: identity.nonce }) },
+  });
+}
+
+describe('signing in through Cloudflare Access', () => {
+  it('exchanges the code, checks the ID token and makes a @barrakudesbegur.org member', async () => {
+    const email = `${unique('laia')}@barrakudesbegur.org`;
+    const result = await signIn({ email, name: 'Laia Prova' });
+    expectStatus(result, 201);
+    expect(field(result.body, 'transport')).toBe('bearer');
+    expect(text(result.body, 'accessToken')).toMatch(/^mat_/u);
+    expect(text(result.body, 'refreshToken')).toMatch(/^rtk_/u);
+    expect(field(result.body, 'member')).toMatchObject({
+      email,
+      name: 'Laia Prova',
+      shortName: 'Laia',
+      kind: 'barrakudes',
+    });
+
+    const me = await call('/me', { headers: { authorization: `Bearer ${text(result.body, 'accessToken')}` } });
+    expectStatus(me, 200);
+    expect(field(me.body, 'member', 'email')).toBe(email);
+    expect(field(me.body, 'device', 'kind')).toBe('personal');
+  });
+
+  it('refuses an external email without an invitation, and accepts one with', async () => {
+    const email = `${unique('extern')}@example.org`;
+    const refused = await signIn({ email });
+    expectStatus(refused, 403);
+
+    const owner = await admin();
+    const event = await createEvent(owner);
+    const invited = await call('/invitations', {
+      method: 'POST',
+      headers: { ...owner.auth, 'idempotency-key': idempotencyKey() },
+      json: { email, name: 'Pau Extern', access: { kind: 'events', eventIds: [event.id] } },
+    });
+    expectStatus(invited, 201);
+    expect(field(invited.body, 'status')).toBe('pending');
+
+    const accepted = await signIn({ email });
+    expectStatus(accepted, 201);
+    expect(field(accepted.body, 'member')).toMatchObject({ kind: 'external', name: 'Pau Extern' });
+    const invitation = await call(`/invitations?eventId=${event.id}`, { headers: owner.auth });
+    expect(field(invitation.body, 'items', 0, 'status')).toBe('accepted');
+  });
+
+  it('treats a 302 from the token endpoint as a failed exchange', async () => {
+    const grant = access.authorize({ email: `${unique('x')}@barrakudesbegur.org` });
+    const result = await call('/auth/session', {
+      method: 'POST',
+      json: { ...grant, codeVerifier: `${grant.codeVerifier}-wrong`, device },
+    });
+    expectStatus(result, 401);
+    expect(field(result.body, 'code')).toBe('unauthorized');
+  });
+
+  it('refuses ID tokens with another key, another audience, or a nonce that doesn’t match', async () => {
+    const email = `${unique('y')}@barrakudesbegur.org`;
+    const other = await generateKeyPair('RS256');
+    access.nextIdToken(await access.idToken({ email }, { key: other.privateKey }));
+    expectStatus(await signIn({ email }), 401);
+    access.nextIdToken(await access.idToken({ email }, { audience: 'someone-else' }));
+    expectStatus(await signIn({ email }), 401);
+    access.nextIdToken(await access.idToken({ email, nonce: 'another' }));
+    expectStatus(await signIn({ email, nonce: 'mine' }), 401);
+    expect((await signIn({ email, nonce: 'mine' })).status).toBe(201);
+  });
+});
+
+describe('sessions', () => {
+  it('rotate the refresh token, and the old one stops working', async () => {
+    const member = await devLogin(`${unique('r')}@barrakudesbegur.org`);
+    const refreshed = await call('/auth/refresh', { method: 'POST', json: { refreshToken: member.refreshToken } });
+    expectStatus(refreshed, 200);
+    const newAccess = text(refreshed.body, 'accessToken');
+    expect(newAccess).not.toBe(member.token);
+    // The old access token is gone with the rotation; the new one works.
+    expectStatus(await call('/me', { headers: member.auth }), 401);
+    expectStatus(await call('/me', { headers: { authorization: `Bearer ${newAccess}` } }), 200);
+    // Within the grace period the old refresh token is a retry after a lost response: it rotates again, and the
+    // tokens of the lost response stop working.
+    const retried = await call('/auth/refresh', { method: 'POST', json: { refreshToken: member.refreshToken } });
+    expectStatus(retried, 200);
+    expectStatus(await call('/me', { headers: { authorization: `Bearer ${text(retried.body, 'accessToken')}` } }), 200);
+    expectStatus(await call('/me', { headers: { authorization: `Bearer ${newAccess}` } }), 401);
+  });
+
+  it('end at once when a refresh token is reused after the grace period (it was copied)', async () => {
+    const member = await devLogin(`${unique('s')}@barrakudesbegur.org`);
+    const refreshed = await call('/auth/refresh', { method: 'POST', json: { refreshToken: member.refreshToken } });
+    const newAccess = text(refreshed.body, 'accessToken');
+    await env.DB.prepare(`UPDATE sessions SET rotated_at = '2026-01-01T00:00:00.000Z' WHERE device_id = ?`)
+      .bind(member.deviceId)
+      .run();
+    expectStatus(await call('/auth/refresh', { method: 'POST', json: { refreshToken: member.refreshToken } }), 401);
+    expect((await call('/me', { headers: { authorization: `Bearer ${newAccess}` } })).status).toBe(401);
+  });
+
+  it('end at logout, and when an admin disables the member', async () => {
+    const member = await devLogin(`${unique('t')}@barrakudesbegur.org`);
+    expectStatus(await call('/auth/logout', { method: 'POST', headers: member.auth }), 204);
+    expectStatus(await call('/me', { headers: member.auth }), 401);
+
+    const other = await devLogin(`${unique('u')}@barrakudesbegur.org`);
+    const owner = await admin();
+    const disabled = await call(`/members/${other.id}`, {
+      method: 'PATCH',
+      headers: owner.auth,
+      json: { status: 'disabled' },
+    });
+    expectStatus(disabled, 200);
+    expect((await call('/me', { headers: other.auth })).status).toBe(401);
+  });
+
+  it('use httpOnly cookies on the member web build, with the CSRF header on changes', async () => {
+    const email = `${unique('web')}@barrakudesbegur.org`;
+    const result = await call('/auth/dev-session', {
+      method: 'POST',
+      headers: { origin: MEMBER_WEB_ORIGIN },
+      json: { email, device: { platform: 'web' } },
+    });
+    expectStatus(result, 201);
+    expect(field(result.body, 'transport')).toBe('cookie');
+    expect(result.body).not.toHaveProperty('accessToken');
+    const cookies = result.headers.getSetCookie();
+    expect(
+      cookies.some(
+        (cookie) =>
+          cookie.startsWith('__Secure-comandes-session=mat_') &&
+          cookie.includes('HttpOnly') &&
+          cookie.includes('SameSite=Strict') &&
+          cookie.includes('Secure'),
+      ),
+    ).toBe(true);
+    const session = cookies.find((cookie) => cookie.startsWith('__Secure-comandes-session='))?.split(';')[0] ?? '';
+    const refresh = cookies.find((cookie) => cookie.startsWith('__Secure-comandes-refresh='))?.split(';')[0] ?? '';
+
+    const me = await call('/me', { headers: { cookie: session, origin: MEMBER_WEB_ORIGIN } });
+    expectStatus(me, 200);
+    expect(me.headers.get('access-control-allow-origin')).toBe(MEMBER_WEB_ORIGIN);
+    expect(me.headers.get('access-control-allow-credentials')).toBe('true');
+    // The cookie means nothing from another origin.
+    expectStatus(await call('/me', { headers: { cookie: session, origin: 'https://evil.example' } }), 401);
+    // A change needs the CSRF header.
+    const pin = { method: 'PUT', json: { pin: '4826' } } as const;
+    expectStatus(await call('/me/pin', { ...pin, headers: { cookie: session, origin: MEMBER_WEB_ORIGIN } }), 403);
+    expectStatus(
+      await call('/me/pin', { ...pin, headers: { cookie: session, origin: MEMBER_WEB_ORIGIN, 'comandes-csrf': '1' } }),
+      204,
+    );
+    // Refreshing from the cookie sets new cookies.
+    const refreshed = await call('/auth/refresh', {
+      method: 'POST',
+      headers: { cookie: refresh, origin: MEMBER_WEB_ORIGIN, 'comandes-csrf': '1' },
+    });
+    expectStatus(refreshed, 200);
+    expect(refreshed.headers.getSetCookie()).toHaveLength(2);
+  });
+});
+
+describe('PINs, shared devices and approvals', () => {
+  it('enrolls a shared device, names the acting member, and approves a manager action with a PIN', async () => {
+    const owner = await admin();
+    await fillOrganization(owner);
+    const event = await createEvent(owner);
+    // The seed's way: a station, through the room's template import.
+    const { callRoom } = await import('../src/room/stub.ts');
+    const { parseId } = await import('@comandes/domain');
+    const eventId = parseId('event', event.id);
+    if (eventId === undefined) throw new Error('bad id');
+    const stationId = `sta_${'0'.repeat(22)}barr`;
+    await callRoom(
+      env,
+      eventId,
+      'template.import',
+      {
+        stations: [
+          {
+            id: stationId,
+            name: 'Barra',
+            sortOrder: 0,
+            cashBoxId: `box_${'0'.repeat(22)}barr`,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      },
+      { caller: { kind: 'system' } },
+    );
+
+    const manager = await devLogin(`${unique('manager')}@barrakudesbegur.org`);
+    expectStatus(await call(`/events/${event.id}/managers/${manager.id}`, { method: 'PUT', headers: owner.auth }), 200);
+    expectStatus(await call('/me/pin', { method: 'PUT', headers: manager.auth, json: { pin: '1234' } }), 400);
+    expectStatus(await call('/me/pin', { method: 'PUT', headers: manager.auth, json: { pin: '4826' } }), 204);
+
+    const tablet = await devLogin(`${unique('tablet')}@barrakudesbegur.org`);
+    // Only a manager can enroll; here the manager enrolls a device they signed in on.
+    const managerTablet = await devLogin(`${unique('mt')}@barrakudesbegur.org`);
+    expectStatus(
+      await call(`/events/${event.id}/shared-devices`, {
+        method: 'POST',
+        headers: managerTablet.auth,
+        json: { stationId, name: 'Tauleta' },
+      }),
+      403,
+    );
+    const enrolled = await call(`/events/${event.id}/shared-devices`, {
+      method: 'POST',
+      headers: manager.auth,
+      json: { stationId, name: 'Tauleta barra' },
+    });
+    expectStatus(enrolled, 201);
+    expect(field(enrolled.body, 'device')).toMatchObject({ kind: 'shared', eventId: event.id, stationId });
+    const shared = { authorization: `Bearer ${text(enrolled.body, 'session', 'accessToken')}` };
+    // The manager's own session on that device ended.
+    expectStatus(await call('/me', { headers: manager.auth }), 401);
+
+    // A shared device must name who acts.
+    expectStatus(await call(`/events/${event.id}/roster`, { headers: shared }), 403);
+    const roster = await call(`/events/${event.id}/roster`, {
+      headers: { ...shared, 'comandes-acting-member': tablet.id },
+    });
+    expectStatus(roster, 200);
+    expect(field(roster.body, 'members')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: manager.id, manager: true, hasPin: true })]),
+    );
+
+    expectStatus(await call(`/events/${event.id}/open`, { method: 'POST', headers: owner.auth }), 200);
+    // Pausing customer orders is a manager's action: on a shared device it needs a PIN approval, even for a manager.
+    const asManager = { ...shared, 'comandes-acting-member': manager.id };
+    const needsApproval = await call(`/events/${event.id}/customer-ordering`, {
+      method: 'PUT',
+      headers: asManager,
+      json: { paused: true },
+    });
+    expectStatus(needsApproval, 403);
+    expect(field(needsApproval.body, 'code')).toBe('approvalRequired');
+
+    const approve = (pin: string) =>
+      call('/approvals', {
+        method: 'POST',
+        headers: { ...shared, 'comandes-acting-member': tablet.id, 'idempotency-key': idempotencyKey() },
+        json: { memberId: manager.id, pin, action: 'customerOrdering.pause', eventId: event.id },
+      });
+    const wrong = await approve('1111');
+    expectStatus(wrong, 403);
+    expect(field(wrong.body, 'code')).toBe('pinIncorrect');
+    expect(field(wrong.body, 'attemptsLeft')).toBe(4);
+    const granted = await approve('4826');
+    expectStatus(granted, 201);
+    const approval = text(granted.body, 'approval');
+    expect(approval).toMatch(/^apr_/u);
+
+    const withApproval = { ...shared, 'comandes-acting-member': tablet.id, 'comandes-approval': approval };
+    const paused = await call(`/events/${event.id}/customer-ordering`, {
+      method: 'PUT',
+      headers: withApproval,
+      json: { paused: true },
+    });
+    expectStatus(paused, 200);
+    expect(field(paused.body, 'customerOrdering', 'paused')).toBe(true);
+    // One use: the same approval doesn't work twice.
+    const again = await call(`/events/${event.id}/customer-ordering`, {
+      method: 'PUT',
+      headers: withApproval,
+      json: { paused: false },
+    });
+    expect(field(again.body, 'code')).toBe('approvalRequired');
+    // The event log records who acted (selected, not verified) and who approved.
+    const audit = await call(`/audit?eventId=${event.id}`, { headers: owner.auth });
+    expectStatus(audit, 200);
+    expect(field(audit.body, 'items')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'customerOrdering.pause',
+          actor: { kind: 'member', memberId: tablet.id, identification: 'selected' },
+          approverId: manager.id,
+        }),
+      ]),
+    );
+  });
+
+  it('locks a PIN after five wrong tries, with a wait between tries, until the member signs in again', async () => {
+    const manager = await devLogin(`${unique('lock')}@barrakudesbegur.org`);
+    expectStatus(await call('/me/pin', { method: 'PUT', headers: manager.auth, json: { pin: '4826' } }), 204);
+    const other = await devLogin(`${unique('o')}@barrakudesbegur.org`);
+    const approve = (pin: string) =>
+      call('/approvals', {
+        method: 'POST',
+        headers: { ...other.auth, 'idempotency-key': idempotencyKey() },
+        json: { memberId: manager.id, pin, action: 'menu.edit' },
+      });
+    const clearWait = () =>
+      env.DB.prepare('UPDATE members SET pin_retry_at = NULL WHERE id = ?').bind(manager.id).run();
+    expect(field((await approve('0001')).body, 'attemptsLeft')).toBe(4);
+    expect(field((await approve('0002')).body, 'attemptsLeft')).toBe(3);
+    const tooSoon = await approve('0003');
+    expectStatus(tooSoon, 429);
+    expect(tooSoon.headers.get('retry-after')).not.toBeNull();
+    for (const [pin, left] of [
+      ['0003', 2],
+      ['0004', 1],
+    ] as const) {
+      await clearWait();
+      expect(field((await approve(pin)).body, 'attemptsLeft')).toBe(left);
+    }
+    await clearWait();
+    expect(field((await approve('0005')).body, 'code')).toBe('pinLocked');
+    expect(field((await approve('4826')).body, 'code')).toBe('pinLocked');
+    // Signing in again on their own phone unlocks it.
+    const { email } = { email: text((await call('/me', { headers: manager.auth })).body, 'member', 'email') };
+    await devLogin(email);
+    const approved = await approve('4826');
+    // menu.edit has no event here, so it's refused for not being a manager, but the PIN was accepted.
+    expect(field(approved.body, 'code')).toBe('forbidden');
+  });
+});

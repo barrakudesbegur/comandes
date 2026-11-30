@@ -1,0 +1,218 @@
+import { z } from 'zod';
+
+import { CustomerId, DeviceId, Handover, MemberId, MenuEntryId, OrderId, OrderStatus, StationId } from '@comandes/contract';
+import type {
+  CustomerId as CustomerIdType,
+  DeviceId as DeviceIdType,
+  EventId,
+  MemberId as MemberIdType,
+  StationId as StationIdType,
+  TableId,
+} from '@comandes/domain';
+import type { MemberPushData } from '@comandes/contract';
+
+import type { LogEntry } from '../../room/types.ts';
+import { readStockAudit } from './stock.ts';
+import { customerTexts, type Destination, memberTexts, type PushText } from './texts.ts';
+
+/**
+ * Which pushes a log entry makes (domain.md › Notifications), without any I/O so it's tested on its own. The entries
+ * are W2a's: order entries carry the whole order for members (`order.upserted`) and for its customer, and stock
+ * changes carry `stockAudit` (./stock.ts).
+ *
+ * Members (Expo Push, `MemberPushData`):
+ * - `order.placed` → the devices of the order's stations (the bar view), but not the one that placed it;
+ * - `order.ready`, for a delivery → the members assigned to its table, or everyone on the floor when nobody is;
+ * - `order.taken` → the same members, but the one who took it, as a silent push so the app clears its notice;
+ * - stock down to 5, or sold out → the event's managers.
+ * Customers (Web Push, the customer app's service worker): ready, on its way («De camí»), cancelled or rejected.
+ * Once one of a customer's orders closes, their subscriptions go if no order of theirs is still open.
+ */
+
+export type MemberTarget =
+  | { readonly kind: 'stations'; readonly stationIds: readonly StationIdType[]; readonly exceptDeviceId?: DeviceIdType }
+  | { readonly kind: 'members'; readonly memberIds: readonly MemberIdType[]; readonly exceptMemberId?: MemberIdType }
+  | { readonly kind: 'floor'; readonly exceptMemberId?: MemberIdType }
+  | { readonly kind: 'managers' };
+
+export interface WebPushPayload {
+  readonly title: string;
+  readonly body: string;
+  readonly url: string;
+  readonly tag?: string;
+}
+
+export type PushJob =
+  /** `text` absent: a silent push, data only. */
+  | { readonly kind: 'member'; readonly target: MemberTarget; readonly data: MemberPushData; readonly text?: PushText }
+  | { readonly kind: 'customer'; readonly customerId: CustomerIdType; readonly payload: WebPushPayload }
+  | { readonly kind: 'customerOrderClosed'; readonly customerId: CustomerIdType };
+
+export interface PlanContext {
+  readonly eventId: EventId;
+  readonly slug: string;
+  /** The members assigned to a table. */
+  readonly assignedTo: (tableId: TableId) => readonly MemberIdType[];
+}
+
+const PushOrder = z.object({
+  id: OrderId,
+  number: z.int().min(1).optional(),
+  status: OrderStatus,
+  customerId: CustomerId.optional(),
+  handover: Handover,
+  tickets: z.array(z.object({ stationId: StationId })).default([]),
+  placedBy: z.object({ memberId: MemberId, deviceId: DeviceId }).optional(),
+  taken: z.object({ memberId: MemberId }).optional(),
+  cancellation: z.object({ kind: z.enum(['cancelled', 'rejected']), reason: z.string().optional() }).optional(),
+});
+type PushOrder = z.output<typeof PushOrder>;
+
+const MembersOrderMessage = z.object({ type: z.literal('order.upserted'), order: PushOrder });
+const CustomerOrderMessage = z.object({ order: PushOrder });
+const EntryMessage = z.object({
+  entry: z.object({
+    id: MenuEntryId,
+    name: z.string(),
+    availability: z.object({ kind: z.string(), remaining: z.int().optional() }),
+  }),
+});
+
+function destinationOf(order: PushOrder): Destination {
+  if (order.handover.kind !== 'delivery') return { kind: 'pickup' };
+  const { destination } = order.handover;
+  return destination.kind === 'table'
+    ? { kind: 'table', label: destination.tableLabel }
+    : { kind: 'place', place: destination.place };
+}
+
+function deliveryTarget(order: PushOrder, context: PlanContext, exceptMemberId?: MemberIdType): MemberTarget {
+  const except = exceptMemberId === undefined ? {} : { exceptMemberId };
+  if (order.handover.kind === 'delivery' && order.handover.destination.kind === 'table') {
+    const assigned = context.assignedTo(order.handover.destination.tableId);
+    if (assigned.length > 0) return { kind: 'members', memberIds: assigned, ...except };
+  }
+  return { kind: 'floor', ...except };
+}
+
+function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): PushJob[] {
+  const base = { eventId: context.eventId, orderId: order.id };
+  switch (entry.type) {
+    case 'order.placed': {
+      if (order.handover.kind === 'onTheSpot') return [];
+      const stationIds = [...new Set(order.tickets.map((ticket) => ticket.stationId))];
+      if (stationIds.length === 0) return [];
+      return [
+        {
+          kind: 'member',
+          target: {
+            kind: 'stations',
+            stationIds,
+            ...(order.placedBy === undefined ? {} : { exceptDeviceId: order.placedBy.deviceId }),
+          },
+          data: { kind: 'order.placed', ...base },
+          text: memberTexts.orderPlaced(order.number, destinationOf(order)),
+        },
+      ];
+    }
+    case 'order.ready':
+      if (order.handover.kind !== 'delivery') return [];
+      return [
+        {
+          kind: 'member',
+          target: deliveryTarget(order, context),
+          data: { kind: 'order.ready', ...base },
+          text: memberTexts.orderReady(order.number, destinationOf(order)),
+        },
+      ];
+    case 'order.taken':
+      if (order.handover.kind !== 'delivery') return [];
+      return [
+        {
+          kind: 'member',
+          target: deliveryTarget(order, context, order.taken?.memberId),
+          data: { kind: 'order.taken', ...base },
+        },
+      ];
+    default:
+      return [];
+  }
+}
+
+function customerJobs(entry: LogEntry, order: PushOrder, customerId: CustomerIdType, context: PlanContext): PushJob[] {
+  const payload = (text: PushText): WebPushPayload => ({
+    ...text,
+    url: `/${context.slug}/comanda/${order.id}`,
+    tag: order.id,
+  });
+  const jobs: PushJob[] = [];
+  switch (entry.type) {
+    case 'order.ready':
+      jobs.push({
+        kind: 'customer',
+        customerId,
+        payload: payload(customerTexts.ready(order.number, order.handover.kind !== 'delivery')),
+      });
+      break;
+    case 'order.taken':
+      jobs.push({ kind: 'customer', customerId, payload: payload(customerTexts.taken(order.number)) });
+      break;
+    case 'order.cancelled':
+      jobs.push({
+        kind: 'customer',
+        customerId,
+        payload: payload(
+          customerTexts.cancelled(
+            order.number,
+            order.cancellation?.kind === 'rejected',
+            order.cancellation?.reason?.trim() === '' ? undefined : order.cancellation?.reason,
+          ),
+        ),
+      });
+      break;
+    default:
+      break;
+  }
+  if (order.status === 'handedOver' || order.status === 'cancelled' || order.status === 'expired') {
+    jobs.push({ kind: 'customerOrderClosed', customerId });
+  }
+  return jobs;
+}
+
+/** The pushes one log entry makes. */
+export function planPushes(entry: LogEntry, context: PlanContext): readonly PushJob[] {
+  const jobs: PushJob[] = [];
+  const members = MembersOrderMessage.safeParse(entry.members);
+  if (members.success) jobs.push(...memberJobs(entry, members.data.order, context));
+
+  const customerMessage = entry.customer === undefined ? undefined : CustomerOrderMessage.safeParse(entry.customer.message);
+  const customerOrder = customerMessage?.success === true ? customerMessage.data.order : members.data?.order;
+  const customerId = entry.customer?.customerId ?? customerOrder?.customerId;
+  if (customerOrder !== undefined && customerId !== undefined) {
+    jobs.push(...customerJobs(entry, customerOrder, customerId, context));
+  }
+
+  if (entry.type === 'menu.entry_updated') {
+    const stock = readStockAudit(entry.audit);
+    const message = EntryMessage.safeParse(entry.members);
+    if (stock !== undefined && message.success) {
+      const { entry: menuEntry } = message.data;
+      for (const notification of stock.notifications) {
+        jobs.push({
+          kind: 'member',
+          target: { kind: 'managers' },
+          data: {
+            kind: notification === 'lowStock' ? 'stock.low' : 'stock.soldOut',
+            eventId: context.eventId,
+            menuEntryId: menuEntry.id,
+          },
+          text:
+            notification === 'lowStock'
+              ? memberTexts.stockLow(menuEntry.name, menuEntry.availability.remaining)
+              : memberTexts.stockSoldOut(menuEntry.name),
+        });
+      }
+    }
+  }
+  return jobs;
+}

@@ -1,0 +1,68 @@
+/**
+ * The pushes' texts, in Catalan: short, natural, a few words (CLAUDE.md › UI). `number` is the order number to call
+ * out; orders without one (paid now and not paid yet) are «la teva comanda».
+ */
+
+export interface PushText {
+  readonly title: string;
+  readonly body: string;
+}
+
+export type Destination =
+  | { readonly kind: 'pickup' }
+  | { readonly kind: 'table'; readonly label: string }
+  | { readonly kind: 'place'; readonly place: string };
+
+function orderName(number: number | undefined): string {
+  return number === undefined ? 'Comanda nova' : `Comanda ${String(number)}`;
+}
+
+function destinationText(destination: Destination): string {
+  switch (destination.kind) {
+    case 'pickup':
+      return 'Per recollir';
+    case 'table':
+      return `Per portar a ${destination.label}`;
+    case 'place':
+      return `Per portar: ${destination.place}`;
+  }
+}
+
+export const memberTexts = {
+  /** To the devices of the order's stations (the bar view). */
+  orderPlaced: (number: number | undefined, destination: Destination): PushText => ({
+    title: orderName(number),
+    body: destinationText(destination),
+  }),
+  /** To the members who have the delivery's table, or everyone on the floor. */
+  orderReady: (number: number | undefined, destination: Destination): PushText => ({
+    title: number === undefined ? 'Comanda llesta' : `Comanda ${String(number)} llesta`,
+    body:
+      destination.kind === 'table'
+        ? `Porta-la a ${destination.label}`
+        : destination.kind === 'place'
+          ? `Porta-la: ${destination.place}`
+          : 'A punt per recollir',
+  }),
+  stockLow: (name: string, remaining: number | undefined): PushText => ({
+    title: `Queden poques: ${name}`,
+    body: remaining === undefined ? 'N’hi ha poques.' : `En queden ${String(remaining)}.`,
+  }),
+  stockSoldOut: (name: string): PushText => ({ title: `Esgotat: ${name}`, body: 'S’ha acabat l’estoc.' }),
+};
+
+function yourOrder(number: number | undefined): string {
+  return number === undefined ? 'La teva comanda' : `La teva comanda ${String(number)}`;
+}
+
+export const customerTexts = {
+  ready: (number: number | undefined, pickup: boolean): PushText => ({
+    title: `${yourOrder(number)} està llesta`,
+    body: pickup ? 'Passa a recollir-la.' : 'Te la portem ara mateix.',
+  }),
+  taken: (number: number | undefined): PushText => ({ title: 'De camí', body: `${yourOrder(number)} ja és de camí.` }),
+  cancelled: (number: number | undefined, rejected: boolean, reason: string | undefined): PushText => ({
+    title: `${yourOrder(number)} s’ha cancel·lat`,
+    body: reason ?? (rejected ? 'No l’hem pogut preparar.' : 'Ja no la prepararem.'),
+  }),
+};
