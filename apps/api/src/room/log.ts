@@ -116,7 +116,13 @@ export class EventLog {
 
   /** The entries after `seq`, oldest first, at most `limit` of them (and whether there were more). */
   since(seq: number, limit = 5000): { readonly entries: readonly LogEntry[]; readonly more: boolean } {
-    const rows = this.#sql.all(LogRow, 'SELECT seq, last_seq, entries FROM log WHERE last_seq > ? ORDER BY seq', seq);
+    // By the primary key, so a catch-up reads only what it returns plus the batch it starts in (docs/ops/load-test.md):
+    // the batch holding `seq` begins at the largest `seq` not above it; the entries before `seq` are skipped below.
+    const rows = this.#sql.all(
+      LogRow,
+      'SELECT seq, last_seq, entries FROM log WHERE seq >= coalesce((SELECT max(seq) FROM log WHERE seq <= ?), 0) ORDER BY seq',
+      seq,
+    );
     const entries: LogEntry[] = [];
     for (const row of rows) {
       for (const entry of row.entries) {

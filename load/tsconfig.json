@@ -1,0 +1,10 @@
+{
+  // The load test (load/README.md): Node 26 scripts run with type stripping, like scripts/.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024"],
+    "types": ["node"]
+  },
+  "include": ["**/*.ts"],
+  "exclude": [".wrangler"]
+}
