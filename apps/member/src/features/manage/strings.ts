@@ -20,8 +20,14 @@ export const m = {
   close: closeStrings,
 
   access: {
-    title: 'Només per a responsables',
-    detail: "Demana a un responsable d'aquest esdeveniment que et faci responsable.",
+    title: 'Cal un responsable',
+    detail:
+      "Aquestes eines són per als responsables. Demana a un responsable d'aquest esdeveniment que et faci responsable.",
+    sharedDetail: 'Aquestes eines són per als responsables. Un responsable les pot obrir amb el seu PIN.',
+    unlock: 'Posar el PIN',
+    unlockTitle: 'Obrir les eines de responsable',
+    unlockDetail: 'Cada canvi tornarà a demanar el PIN.',
+    unlocked: (name: string) => `Obertes per ${name}`,
     adminTitle: 'Només per a administradors',
     adminDetail: 'Aquestes eines són per als administradors de Barrakudes.',
   },

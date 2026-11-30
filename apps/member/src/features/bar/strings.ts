@@ -23,6 +23,8 @@ export const tb = {
     nobodyAria: 'Ningú triat. Tria qui fa servir la tauleta',
     sale: 'Venda',
     saleAria: 'Venda al taulell',
+    paid: 'Cobrades',
+    paidAria: 'Comandes cobrades, per retornar-ne diners',
     setUp: 'Fer-la compartida',
     station: 'Estació',
   },
@@ -222,6 +224,20 @@ export const tb = {
     donePickup: (n: number) => `Comanda ${count(n)}: ja és a la cua.`,
     newSale: 'Nova venda',
     backToQueue: 'Tornar a la cua',
+  },
+
+  /** «Cobrades»: what this station took money for, to refund it. */
+  paid: {
+    title: 'Cobrades',
+    detail: "Les últimes comandes i vendes que s'han cobrat aquí. Toca «Retornar» per tornar-ne diners.",
+    empty: 'Encara no hi ha res cobrat',
+    emptyDetail: 'Les vendes i comandes cobrades sortiran aquí.',
+    spot: 'Venda al moment',
+    number: (n: number) => `Comanda ${count(n)}`,
+    paid: (amount: Cents) => `Cobrat ${formatEur(amount)}`,
+    refunded: (amount: Cents) => `retornat ${formatEur(amount)}`,
+    refund: 'Retornar',
+    refundAria: (label: string, paid: string) => `Retornar diners: ${label}, cobrat ${paid}`,
   },
 
   phone: {

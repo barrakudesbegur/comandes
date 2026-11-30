@@ -213,7 +213,12 @@ function ApprovalDialog({ prompt }: { readonly prompt: Pending }): ReactNode {
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 1 }}>
-                  <Avatar name={step.manager.shortName} seed={step.manager.id} size={52} />
+                  <Avatar
+                    name={step.manager.shortName}
+                    seed={step.manager.id}
+                    photo={step.manager.avatarUrl}
+                    size={52}
+                  />
                   <Text variant="heading" size={30} accessibilityRole="header" style={{ flexShrink: 1 }}>
                     {tb.approval.pinTitle(step.manager.shortName)}
                   </Text>
@@ -358,7 +363,7 @@ function ManagerTile({ manager, onPick }: { readonly manager: RosterMember; read
         opacity: manager.hasPin ? 1 : 0.6,
       }}
     >
-      <Avatar name={manager.shortName} seed={manager.id} size={76} />
+      <Avatar name={manager.shortName} seed={manager.id} photo={manager.avatarUrl} size={76} />
       <Text variant="h" size={26}>
         {manager.shortName}
       </Text>

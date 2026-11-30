@@ -42,6 +42,7 @@ import {
   type StationTicket,
 } from './model.ts';
 import { handOverOrder, markTicketReady, setCustomerOrdering, undoTicketReady } from './mutations.ts';
+import { PaidOrders, RefundFromBar } from './PaidOrders.tsx';
 import { rosterQuery, stationsQuery } from './queries.ts';
 import { QueueHead } from './QueueHead.tsx';
 import { SalePanel } from './SalePanel.tsx';
@@ -95,6 +96,9 @@ export function BarView(): ReactNode {
   const [finishing, setFinishing] = useState<ReadonlySet<string>>(() => new Set());
   // A pickup the customer pays at the bar: charged first, then handed over.
   const [charging, setCharging] = useState<{ readonly order: Order; readonly item: ShelfItem } | undefined>();
+  // «Cobrades», and the order being refunded from it.
+  const [paidOpen, setPaidOpen] = useState(false);
+  const [refunding, setRefunding] = useState<Order | undefined>();
 
   const event = useQuery(eventQuery(eventId));
   const orders = useQuery(openOrdersQuery(eventId));
@@ -451,6 +455,13 @@ export function BarView(): ReactNode {
                 }
               : undefined
           }
+          onPaid={
+            working
+              ? () => {
+                  setPaidOpen(true);
+                }
+              : undefined
+          }
         />
         {body}
       </SafeAreaView>
@@ -478,6 +489,28 @@ export function BarView(): ReactNode {
           station={station?.name ?? tb.title}
           shared={shared}
           actingMember={acting}
+        />
+      )}
+      {stationId === undefined ? null : (
+        <PaidOrders
+          open={paidOpen}
+          onClose={() => {
+            setPaidOpen(false);
+          }}
+          eventId={eventId}
+          stationId={stationId}
+          onRefund={(order) => {
+            setPaidOpen(false);
+            setRefunding(order);
+          }}
+        />
+      )}
+      {refunding === undefined ? null : (
+        <RefundFromBar
+          order={refunding}
+          onClose={() => {
+            setRefunding(undefined);
+          }}
         />
       )}
       {charging === undefined ? null : (

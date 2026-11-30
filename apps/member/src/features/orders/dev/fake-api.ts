@@ -5,6 +5,7 @@ import {
   PaymentInput,
   PinInput,
   PROBLEMS,
+  RefundInput,
   RemoveLineInput,
   TakeInput,
   toProblemBody,
@@ -17,6 +18,7 @@ import {
   isWeakPin,
   newToken,
   planRefund,
+  refundAmountForLines,
   type Cents,
   type EventLogEntryType,
   type LineId,
@@ -37,6 +39,7 @@ import {
   withMoney,
   type ManagedChange,
 } from '../model.ts';
+import { refundableCents } from '../refund.ts';
 import {
   activity,
   assignments,
@@ -396,6 +399,31 @@ async function orderCommand(request: Request, order: Order, command: string, lin
         201,
       );
     }
+    case 'refunds': {
+      const version = ifMatch(request);
+      if (version === undefined) return problem({ code: 'preconditionRequired' });
+      if (version !== order.version) return problem({ code: 'versionConflict', currentVersion: order.version });
+      const parsed = RefundInput.safeParse(await body(request));
+      if (!parsed.success) return problem({ code: 'validation', issues: [{ path: [], message: 'Bad body' }] });
+      const input = parsed.data;
+      let amount: Cents;
+      if (input.kind === 'lines') {
+        const lines = refundAmountForLines(order, order.refunds, input.lineIds);
+        if (!lines.ok) return problem({ code: 'validation', issues: [{ path: ['lineIds'], message: 'Bad lines' }] });
+        amount = lines.value;
+      } else {
+        amount = input.amountCents;
+      }
+      const max = refundableCents(order);
+      if (amount > max) return problem({ code: 'refundTooHigh', refundableCents: max });
+      const back = refunds(order, amount, input.reason, input.kind === 'lines' ? input.lineIds : []);
+      const saved = save(
+        withMoney({ ...order, version: order.version + 1, refunds: [...order.refunds, ...back] }),
+        'refund.created',
+        LAIA,
+      );
+      return json({ order: saved, refunds: back }, 201);
+    }
     default:
       return notFound(request.url);
   }
@@ -536,7 +564,8 @@ async function route(request: Request): Promise<Response> {
     return json({ orders: taken });
   }
 
-  const command = /^\/orders\/([^/]+)\/(?:lines\/([^/]+)\/)?(hand-over|cancel|remove|give-away|payments)$/u.exec(rest);
+  const command =
+    /^\/orders\/([^/]+)\/(?:lines\/([^/]+)\/)?(hand-over|cancel|remove|give-away|payments|refunds)$/u.exec(rest);
   if (method === 'POST' && command !== null) {
     const orderId = command[1];
     const order = orderId !== undefined && isId('order', orderId) ? data.orders.get(orderId) : undefined;

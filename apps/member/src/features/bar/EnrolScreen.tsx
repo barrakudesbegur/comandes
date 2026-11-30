@@ -119,7 +119,7 @@ export function EnrolScreen(): ReactNode {
                   boxShadow: boxShadow(theme.shadows.small),
                 }}
               >
-                <Avatar name={me.member.shortName} seed={me.member.id} size={36} />
+                <Avatar name={me.member.shortName} seed={me.member.id} photo={me.member.avatarUrl} size={36} />
                 <Text variant="bodyStrong">{tb.enrol.session(me.member.shortName)}</Text>
               </View>
             )}

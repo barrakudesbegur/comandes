@@ -26,6 +26,17 @@ export function onlyRemaining(n: number): string {
   return `Només en ${remainingVerb(n)} ${String(n)}`;
 }
 
+/**
+ * A station's name after «de»: «de la Barra», «de la Cuina», «de l'Escenari», and a plain «de Forn» when the name
+ * doesn't say whether it's feminine. Station names are mostly feminine nouns, like the bar («barra»).
+ */
+export function ofName(name: string): string {
+  const trimmed = name.trim();
+  if (/^h?[aeiouàèéíòóú]/iu.test(trimmed)) return `de l'${trimmed}`;
+  if (/a$/iu.test(trimmed)) return `de la ${trimmed}`;
+  return `de ${trimmed}`;
+}
+
 export const t = {
   app: {
     name: 'comandes',
@@ -165,6 +176,12 @@ export const t = {
     /** What screen readers say for «+18», which they'd read as "més divuit". */
     alcoholA11y: "només per a majors d'edat",
     askId: 'Demana el DNI',
+  },
+
+  /** Which box the cash goes into or comes out of: «a la teva caixa», «de la caixa de la Barra». */
+  cashBox: {
+    mine: 'la teva caixa',
+    station: (name: string | undefined) => (name === undefined ? "la caixa de l'estació" : `la caixa ${ofName(name)}`),
   },
 
   theme: {

@@ -520,15 +520,18 @@ export function GiveAwayPanel({
 export function SuccessPanel({
   screen,
   preparing = false,
+  cashBox,
 }: {
   readonly screen: Extract<ChargeView, { view: 'success' }>;
   /** An on-the-spot order the bar is still preparing (domain.md › Handover per kind). */
   readonly preparing?: boolean;
+  /** Where the cash went: «la teva caixa», or the station's on a shared tablet («la caixa de la Barra»). */
+  readonly cashBox: string;
 }): ReactNode {
   const amount = formatEur(screen.amountCents);
   const title =
     screen.method === 'giveAway' ? s.done2.given : screen.method === 'payLink' ? s.done2.paid : s.done2.charged;
-  const detail = successDetail(screen, amount);
+  const detail = successDetail(screen, amount, cashBox);
   return (
     <View style={{ alignItems: 'center', gap: 14, paddingTop: 8 }}>
       <SuccessCheck />
@@ -556,12 +559,12 @@ export function SuccessPanel({
   );
 }
 
-function successDetail(screen: Extract<ChargeView, { view: 'success' }>, amount: string): string {
+function successDetail(screen: Extract<ChargeView, { view: 'success' }>, amount: string, cashBox: string): string {
   switch (screen.method) {
     case 'cash':
       return screen.changeCents === undefined || screen.changeCents === 0
-        ? s.done2.cashExact
-        : s.done2.cashDetail(formatEur(screen.changeCents));
+        ? s.done2.cashExact(cashBox)
+        : s.done2.cashDetail(formatEur(screen.changeCents), cashBox);
     case 'externalTerminal':
       return s.done2.terminalDetail(amount);
     case 'payLink':

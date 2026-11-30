@@ -8,6 +8,7 @@ import { boxShadow } from '@comandes/theme';
 
 import { arrival } from '@/motion';
 import { sounds } from '@/platform/sounds';
+import { useOptionalEventId } from '@/shell/event-context';
 import { useTheme } from '@/theme';
 import { Avatar, Button, Glyph, PressableScale, Skeleton, Tag, Text } from '@/ui';
 
@@ -22,6 +23,32 @@ import type { RosterMember } from './types.ts';
  * avatars. One tap picks; nothing is verified, and the note says so, because every action is then recorded in
  * that member's name as `selected` (domain.md › Audit).
  */
+
+/** The acting member's avatar. The pick on this device keeps only their id and name; the photo is the roster's. */
+function ActingAvatar({ acting, size }: { readonly acting: ActingMember; readonly size: number }): ReactNode {
+  const eventId = useOptionalEventId();
+  return eventId === undefined ? (
+    <Avatar name={acting.shortName} seed={acting.memberId} size={size} />
+  ) : (
+    <RosterAvatar eventId={eventId} acting={acting} size={size} />
+  );
+}
+
+function RosterAvatar({
+  eventId,
+  acting,
+  size,
+}: {
+  readonly eventId: EventId;
+  readonly acting: ActingMember;
+  readonly size: number;
+}): ReactNode {
+  const photo = useQuery({
+    ...rosterQuery(eventId),
+    select: (members) => members.find((member) => member.id === acting.memberId)?.avatarUrl,
+  }).data;
+  return <Avatar name={acting.shortName} seed={acting.memberId} photo={photo} size={size} />;
+}
 
 /** The acting member chip in the header (`.chip-actor`): «Ara: Pau», or «Ningú triat». */
 export function ActingChip({
@@ -71,7 +98,7 @@ export function ActingChip({
         boxShadow: boxShadow(theme.shadows.small),
       }}
     >
-      <Avatar name={acting.shortName} seed={acting.memberId} size={40} />
+      <ActingAvatar acting={acting} size={40} />
       <Text variant="lead" size={17}>
         {tb.header.acting(acting.shortName)}
       </Text>
@@ -114,7 +141,7 @@ function MemberTile({
         boxShadow: selected || large ? boxShadow(theme.shadows.card) : undefined,
       }}
     >
-      <Avatar name={member.shortName} seed={member.id} size={large ? 68 : 50} />
+      <Avatar name={member.shortName} seed={member.id} photo={member.avatarUrl} size={large ? 68 : 50} />
       <Text
         variant="h"
         size={large ? 24 : 19}
@@ -282,7 +309,7 @@ export function WhoIsUsing({
             backgroundColor: colors.surface,
           }}
         >
-          <Avatar name={acting.shortName} seed={acting.memberId} size={108} />
+          <RosterAvatar eventId={eventId} acting={acting} size={108} />
           <Text variant="hero" size={46} align="center" accessibilityRole="header">
             {tb.picker.confirmed(acting.shortName)}
           </Text>

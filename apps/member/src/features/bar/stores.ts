@@ -87,9 +87,9 @@ export function restoreActingMember(eventId: EventId, shared: boolean): ActingMe
   return acting;
 }
 
-/** The acting member of a shared device at this event, or undefined when nobody picked their name yet. */
-export function useActingMember(eventId: EventId): ActingMember | undefined {
-  const read = (): ActingMember | undefined => readActing(eventId);
+/** The acting member of a shared device at this event, or undefined when nobody picked their name yet (or no event). */
+export function useActingMember(eventId: EventId | undefined): ActingMember | undefined {
+  const read = (): ActingMember | undefined => (eventId === undefined ? undefined : readActing(eventId));
   return useSyncExternalStore(actingSignal.subscribe, read, read);
 }
 

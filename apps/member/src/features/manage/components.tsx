@@ -4,9 +4,14 @@ import { ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { EventId } from '@comandes/domain';
 
+import { useMe } from '@/auth/session';
+import { requestApproval } from '@/features/bar/Approval';
+import { useActingMember } from '@/features/bar/stores';
+import { useOptionalEventId } from '@/shell/event-context';
 import { useTheme } from '@/theme';
-import { Chip, EmptyState, Text } from '@/ui';
+import { Button, Chip, EmptyState, Text, toast } from '@/ui';
 
+import { unlockManagerTools } from './guard.tsx';
 import { m } from './strings.ts';
 
 /**
@@ -110,13 +115,44 @@ export function InfoBox({
   );
 }
 
-/** What a member without the manager role sees on a manager screen. */
+/**
+ * What a member without the manager role sees on a manager screen: «Cal un responsable». On a shared tablet a manager
+ * can open the tools there with their PIN (the bar's approval pad, which shows who approves); each change asks again.
+ */
 export function NotAllowed({ admin = false }: { readonly admin?: boolean }): ReactNode {
+  const { me } = useMe();
+  const eventId = useOptionalEventId() ?? me?.device.eventId;
+  const shared = me?.device.kind === 'shared';
+  const acting = useActingMember(shared ? eventId : undefined);
+  if (admin) {
+    return <EmptyState title={m.access.adminTitle} detail={m.access.adminDetail} stickers={['product-xarrup']} />;
+  }
+  if (!shared || eventId === undefined) {
+    return <EmptyState title={m.access.title} detail={m.access.detail} stickers={['product-xarrup']} />;
+  }
+  const unlock = async (): Promise<void> => {
+    const outcome = await requestApproval({
+      action: 'event.editSettings',
+      eventId,
+      title: m.access.unlockTitle,
+      detail: m.access.unlockDetail,
+      ...(acting === undefined ? {} : { askedBy: { memberId: acting.memberId, shortName: acting.shortName } }),
+    });
+    if (outcome === undefined) return;
+    unlockManagerTools({ eventId, actingMemberId: acting?.memberId, approverId: outcome.approverId });
+    toast.show({ message: m.access.unlocked(outcome.approverName) });
+  };
   return (
-    <EmptyState
-      title={admin ? m.access.adminTitle : m.access.title}
-      detail={admin ? m.access.adminDetail : m.access.detail}
-      stickers={['product-xarrup']}
-    />
+    <View style={{ gap: 16, alignItems: 'center' }}>
+      <EmptyState title={m.access.title} detail={m.access.sharedDetail} stickers={['product-xarrup']} />
+      <Button
+        label={m.access.unlock}
+        icon="lock"
+        variant="primary"
+        onPress={() => {
+          void unlock();
+        }}
+      />
+    </View>
   );
 }

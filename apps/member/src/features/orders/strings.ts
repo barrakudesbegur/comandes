@@ -72,14 +72,18 @@ export const s = {
 
   filters: {
     label: 'Filtres',
-    names: { all: 'Totes', mine: 'Meves', unpaid: 'Sense pagar', byTable: 'Per taula' } satisfies Record<
-      OrderFilter,
-      string
-    >,
+    names: {
+      all: 'Totes',
+      mine: 'Meves',
+      unpaid: 'Sense pagar',
+      byTable: 'Per taula',
+      closed: 'Tancades',
+    } satisfies Record<OrderFilter, string>,
   },
 
   list: {
     empty: 'No hi ha cap comanda oberta amb aquest filtre.',
+    emptyClosed: 'Encara no hi ha cap comanda tancada.',
     emptyAll: 'No hi ha cap comanda oberta.',
     emptyDetail: 'Les noves sortiran aquí al moment.',
     noLines: 'Sense línies',
@@ -268,6 +272,50 @@ export const s = {
     ready: 'PIN posat. Ja pots confirmar.',
     none: 'Cap responsable té PIN. Demana a un responsable que en posi un a Jo.',
     offline: 'Cal connexió per comprovar el PIN.',
+  },
+
+  /** «Retornar» (refund.ts; SharedDevice › (b)). `box` is «la teva caixa» or «la caixa de la Barra». */
+  refund: {
+    action: 'Retornar',
+    actionLabel: (n: number | undefined) => `Retornar diners de ${theOrder(n)}`,
+    title: (n: number | undefined) => `Retornar ${n === undefined ? 'la venda' : theOrder(n)}`,
+    mode: 'Què retornes?',
+    byLines: 'Línies',
+    byAmount: 'Un import',
+    linesHint: 'Tria què torna.',
+    units: (name: string) => `Quantes ${name} retornes`,
+    amount: 'Import',
+    max: (max: Cents) => `Com a molt ${eur(max)}`,
+    paid: (amount: Cents) => `Pagat ${eur(amount)}`,
+    why: 'Per què?',
+    reasons: { mistake: 'Ens hem equivocat', complaint: 'Una queixa', other: 'Una altra' },
+    note: 'Nota',
+    notePlaceholder: "S'ha vessat, estava fred…",
+    needsNote: 'Escriu el motiu',
+    pick: 'Tria què retornes',
+    howBack: 'Com torna',
+    cash: (amount: Cents, box: string) => `Treu ${eur(amount)} de ${box} i torna'ls al client.`,
+    card: (amount: Cents) => `Es retornen ${eur(amount)} a la targeta del client.`,
+    cardDetail: 'Ho fa Stripe: queda pendent fins que ho confirmi.',
+    terminal: (amount: Cents) => `Torna ${eur(amount)} amb el datàfon.`,
+    terminalDetail: 'Fes el retorn al datàfon. Aquí queda apuntat.',
+    managerOnly: 'Només un responsable pot retornar. Et demanarà el PIN.',
+    confirm: (amount: Cents) => `Retornar ${eur(amount)}`,
+    /** The approval's request: «Retornar 2,50 €» / «Cervesa · comanda 21». */
+    approvalTitle: (amount: Cents) => `Retornar ${eur(amount)}`,
+    approvalDetail: (what: string, n: number | undefined) =>
+      [...(what === '' ? [] : [what]), n === undefined ? 'venda al moment' : `comanda ${String(n)}`].join(' · '),
+    done: 'Retorn fet',
+    doneDetail: (amount: Cents, what: string, n: number | undefined) =>
+      [eur(amount), ...(what === '' ? [] : [what]), n === undefined ? 'venda al moment' : `comanda ${String(n)}`].join(
+        ' · ',
+      ),
+    approvedBy: (name: string) => `Aprovat per ${name}`,
+    queued: "S'enviarà quan torni la connexió",
+    finish: 'Fet',
+    tooHigh: (max: Cents) => (max > 0 ? `Com a molt es poden retornar ${eur(max)}.` : 'Ja no queda res per retornar.'),
+    stripeDown: 'Stripe no respon. Torna-ho a provar.',
+    pendingKind: 'Retornant',
   },
 
   conflict: 'Algú ho ha canviat abans. Ho hem actualitzat.',

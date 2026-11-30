@@ -4,7 +4,14 @@ import { useState, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 
-import { queryClient, useLiveMessages, useUnreadableOrders, type Order, type UnreadableOrder } from '@/api';
+import {
+  orderListQuery,
+  queryClient,
+  useLiveMessages,
+  useUnreadableOrders,
+  type Order,
+  type UnreadableOrder,
+} from '@/api';
 import { arrival, listItem } from '@/motion';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
@@ -21,15 +28,16 @@ import {
   ORDER_FILTERS,
   type OrderFilter,
 } from './model.ts';
-import { placeOwing } from './mutations.ts';
+import { placeInRecent, placeOwing } from './mutations.ts';
 import { OrderNumber, WhereLabel } from './parts.tsx';
 import { owingOrdersQuery } from './queries.ts';
 import { s } from './strings.ts';
 
 /**
  * Comandes (screens.md › Comandes; design/mockups/MemberOrders): the open orders, live from the member socket, newest
- * first, plus the ones handed over that still owe money. Filters: «Totes», «Meves», «Sense pagar», «Per taula». New
- * orders zoom in as they arrive; the first render doesn't animate.
+ * first, plus the ones handed over that still owe money. Filters: «Totes», «Meves», «Sense pagar», «Per taula», and
+ * «Tancades» (handed over, cancelled), fetched when picked, so a manager can still open one and refund it. New orders
+ * zoom in as they arrive; the first render doesn't animate.
  */
 export function OrdersScreen(): ReactNode {
   const eventId = useEventId();
@@ -39,14 +47,18 @@ export function OrdersScreen(): ReactNode {
   const owing = useQuery(owingOrdersQuery(eventId)).data ?? [];
   const unreadable = useUnreadableOrders(eventId);
   const [filter, setFilter] = useState<OrderFilter>('all');
+  const closedOnly = filter === 'closed';
+  const every = useQuery({ ...orderListQuery(eventId, {}), enabled: closedOnly });
 
   // Orders leave the socket's open list when they're handed over; those that still owe stay listed here.
   useLiveMessages(eventId, (message) => {
-    if (message.type === 'order.upserted') placeOwing(queryClient, message.order);
+    if (message.type !== 'order.upserted') return;
+    placeOwing(queryClient, message.order);
+    placeInRecent(queryClient, message.order);
   });
 
-  const listed = filterOrders(listedOrders(open, owing), filter, viewer.memberId);
-  const empty = listed.length === 0 && unreadable.length === 0;
+  const listed = filterOrders(closedOnly ? (every.data ?? []) : listedOrders(open, owing), filter, viewer.memberId);
+  const empty = listed.length === 0 && (closedOnly || unreadable.length === 0);
 
   const filters = (
     <ScrollView
@@ -71,13 +83,13 @@ export function OrdersScreen(): ReactNode {
 
   return (
     <Screen title={t.titles.comandes} {...(eyebrow === undefined ? {} : { eyebrow })} toolbar={filters}>
-      {loading && open.length === 0 ? (
+      {(closedOnly ? every.isPending : loading && open.length === 0) ? (
         <>
           <SkeletonCard />
           <SkeletonCard />
           <SkeletonCard />
         </>
-      ) : failed ? (
+      ) : (closedOnly ? every.isError && every.data === undefined : failed) ? (
         <EmptyState title={s.list.failed} detail={t.errors.network} />
       ) : empty && filter === 'all' ? (
         <EmptyState
@@ -88,7 +100,7 @@ export function OrdersScreen(): ReactNode {
       ) : empty ? (
         <Card padding={18} variant="flat">
           <Text variant="body" tone="secondary" size={15}>
-            {s.list.empty}
+            {closedOnly ? s.list.emptyClosed : s.list.empty}
           </Text>
         </Card>
       ) : (
@@ -106,9 +118,7 @@ export function OrdersScreen(): ReactNode {
                   </Animated.View>
                 ))
               : listed.map((order) => <OrderRow key={order.id} order={order} />)}
-            {unreadable.map((order) => (
-              <UnreadableRow key={order.id} order={order} />
-            ))}
+            {closedOnly ? null : unreadable.map((order) => <UnreadableRow key={order.id} order={order} />)}
           </View>
         </LayoutAnimationConfig>
       )}

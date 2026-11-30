@@ -6,6 +6,7 @@ import type { Action, ApprovalToken, EventId, MemberId } from '@comandes/domain'
 
 import { errorMessage, keys, queryClient, toApiError, type Me } from '@/api';
 import { useMe } from '@/auth/session';
+import { useActingMember } from '@/features/bar/stores';
 import { haptics } from '@/platform/haptics';
 import { useOptionalEventId } from '@/shell/event-context';
 import { useTheme } from '@/theme';
@@ -204,7 +205,7 @@ function ApprovalPad({
                   backgroundColor: colors.surface2,
                 }}
               >
-                <Avatar name={member.shortName} seed={member.id} size={48} />
+                <Avatar name={member.shortName} seed={member.id} photo={member.avatarUrl} size={48} />
                 <Text variant="bodyStrong" numberOfLines={1}>
                   {member.shortName}
                 </Text>
@@ -232,15 +233,56 @@ function ApprovalPad({
 // Who may use the tools ---------------------------------------------------------------------------------------------
 
 /**
- * Whether the signed-in member manages the current event (or is an admin), and whether this is a shared device. On
- * the W9 fake (dev builds with `EXPO_PUBLIC_FAKE_MANAGE=1`) everyone is a manager and an admin, so the screens can
+ * On a shared device the session is the manager who enrolled it, but whoever is using it picked their name without a
+ * PIN. So there the tools stay behind «Cal un responsable» until a manager types their PIN (`unlockManagerTools`),
+ * for as long as the same member is picked. Each change still asks for a PIN (`guardChange`): this only opens the
+ * screens. In memory only: a restart locks them again.
+ */
+interface Unlocked {
+  readonly eventId: EventId;
+  readonly actingMemberId: MemberId | undefined;
+  readonly approverId: MemberId;
+}
+
+let unlocked: Unlocked | null = null;
+const unlockListeners = new Set<() => void>();
+
+function subscribeUnlocked(listener: () => void): () => void {
+  unlockListeners.add(listener);
+  return () => {
+    unlockListeners.delete(listener);
+  };
+}
+
+const readUnlocked = (): Unlocked | null => unlocked;
+
+export function unlockManagerTools(value: Unlocked): void {
+  unlocked = value;
+  for (const listener of unlockListeners) listener();
+}
+
+/**
+ * Whether the member using this device may use the manager tools of the current event, whether they're an admin, and
+ * whether this is a shared device:
+ * - a personal device: the member manages the event, or is an admin;
+ * - a shared device: a manager unlocked the tools with their PIN for the member picked now.
+ *
+ * On the W9 fake (dev builds with `EXPO_PUBLIC_FAKE_MANAGE=1`) everyone is a manager and an admin, so the screens can
  * be looked at whoever the dev sign-in is.
  */
 export function useManagerAccess(): { readonly allowed: boolean; readonly admin: boolean; readonly shared: boolean } {
   const event = useOptionalCurrentEvent();
   const { me } = useMe();
+  const shared = me?.device.kind === 'shared';
+  const eventId = useOptionalEventId() ?? me?.device.eventId;
+  const acting = useActingMember(shared ? eventId : undefined);
+  const unlock = useSyncExternalStore(subscribeUnlocked, readUnlocked, readUnlocked);
   const admin = usingFake || me?.member.admin === true;
-  return { allowed: usingFake || admin || event?.manager === true, admin, shared: me?.device.kind === 'shared' };
+  if (shared && !usingFake) {
+    const open = unlock !== null && unlock.eventId === eventId && unlock.actingMemberId === acting?.memberId;
+    return { allowed: open, admin, shared };
+  }
+  return { allowed: usingFake || admin || event?.manager === true, admin, shared };
 }
 
 /** The current event's manager flag from `GET /me`, outside an event (admin) undefined. */

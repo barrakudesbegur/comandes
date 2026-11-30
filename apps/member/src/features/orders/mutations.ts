@@ -2,8 +2,19 @@
 import './dev/install.ts';
 
 import type { QueryClient } from '@tanstack/react-query';
+import { getRandomBytes } from 'expo-crypto';
 
-import type { EventId, GiveAwayReason, LineId, LineRemovalReason, MemberId, OrderId } from '@comandes/domain';
+import {
+  cents,
+  createIdFactory,
+  type EventId,
+  type GiveAwayReason,
+  type LineId,
+  type LineRemovalReason,
+  type MemberId,
+  type OrderId,
+  type StationId,
+} from '@comandes/domain';
 
 import {
   api,
@@ -27,7 +38,10 @@ import {
   optimisticRemoveLine,
   optimisticTake,
   owes,
+  type RefundRouteTotal,
 } from './model.ts';
+import type { CashBox } from './queries.ts';
+import { bodyCents, cashOut, optimisticRefund, refundRoutesFor, type RefundBody } from './refund.ts';
 import { s } from './strings.ts';
 
 /**
@@ -55,9 +69,28 @@ interface Guarded extends OrderTarget {
   readonly approval?: `apr_${string}` | undefined;
 }
 
-/** Everywhere an order is cached: the open list, its detail, and the list of orders that still owe. */
+/**
+ * Everywhere an order is cached: the open list, its detail, the list of orders that still owe, and the list of every
+ * order («Tancades», the bar's «Cobrades»).
+ */
 function orderKeys(eventId: EventId, orderId: OrderId) {
-  return [keys.orders.open(eventId), keys.orders.detail(eventId, orderId), keys.orders.owing(eventId)] as const;
+  return [
+    keys.orders.open(eventId),
+    keys.orders.detail(eventId, orderId),
+    keys.orders.owing(eventId),
+    keys.orders.list(eventId, {}),
+  ] as const;
+}
+
+/** Keeps the list of every order (newest first) up to date: the order replaces its older copy, or goes on top. */
+export function placeInRecent(client: QueryClient, order: Order): void {
+  client.setQueryData<Order[]>(keys.orders.list(order.eventId, {}), (orders) => {
+    if (orders === undefined) return undefined;
+    const current = orders.find((candidate) => candidate.id === order.id);
+    if (current === undefined) return [order, ...orders];
+    if (current.seq > order.seq) return orders;
+    return orders.map((candidate) => (candidate.id === order.id ? order : candidate));
+  });
 }
 
 /** Keeps «handed over but still owing» up to date: in it while the order owes money after its handover. */
@@ -75,6 +108,7 @@ export function placeOwing(client: QueryClient, order: Order): void {
 export function applyOrder(client: QueryClient, order: Order): void {
   upsertOrder(client, order);
   placeOwing(client, order);
+  placeInRecent(client, order);
 }
 
 /**
@@ -92,7 +126,8 @@ async function changeOrder(
   const source =
     client.getQueryData<Order>(keys.orders.detail(target.eventId, target.orderId)) ??
     client.getQueryData<readonly Order[]>(keys.orders.open(target.eventId))?.find((o) => o.id === target.orderId) ??
-    client.getQueryData<readonly Order[]>(keys.orders.owing(target.eventId))?.find((o) => o.id === target.orderId);
+    client.getQueryData<readonly Order[]>(keys.orders.owing(target.eventId))?.find((o) => o.id === target.orderId) ??
+    client.getQueryData<readonly Order[]>(keys.orders.list(target.eventId, {}))?.find((o) => o.id === target.orderId);
   if (source === undefined) return snapshot;
   const next = change(source);
   client.setQueryData<Order>(keys.orders.detail(target.eventId, target.orderId), next);
@@ -102,6 +137,9 @@ async function changeOrder(
     return isOpenOrder(next) ? orders.map((order) => (order.id === next.id ? next : order)) : rest;
   });
   placeOwing(client, next);
+  client.setQueryData<readonly Order[]>(keys.orders.list(target.eventId, {}), (orders) =>
+    orders?.map((order) => (order.id === next.id ? next : order)),
+  );
   return snapshot;
 }
 
@@ -296,4 +334,82 @@ export const cancelOrder = defineMutation({
     changeOrder(client, input, (order) => optimisticCancel(order, input.reason, input.memberId, now())),
   onSuccess: applyOrder,
   errorMessage: (error, input) => orderError(input)(error),
+});
+
+// Refunds ---------------------------------------------------------------------------------------------------------
+
+const newId = createIdFactory({ now: () => Date.now(), randomBytes: (length) => getRandomBytes(length) });
+
+/** Which box this device's cash comes out of (domain.md › Cash boxes): a shared device's station's, or the member's. */
+export type DeviceBox =
+  | { readonly kind: 'station'; readonly stationId: StationId }
+  | { readonly kind: 'member'; readonly memberId: MemberId };
+
+export type RefundOrderInput = Guarded & {
+  readonly body: RefundBody;
+  /** The manager whose PIN approved it, shown on the optimistic copy until the server's comes back. */
+  readonly approverId?: MemberId | undefined;
+  readonly box?: DeviceBox | undefined;
+};
+
+function isBox(box: CashBox, device: DeviceBox): boolean {
+  return device.kind === 'station'
+    ? box.kind === 'station' && box.stationId === device.stationId
+    : box.kind === 'member' && box.memberId === device.memberId;
+}
+
+/**
+ * «Retornar» (refund.ts): some lines or an amount, by the methods they were paid with. Optimistic: the refund shows on
+ * the order at once (cash and the datàfon as done, a card refund as pending until Stripe's webhook confirms it), and
+ * the cash leaves this device's box. A manager's action: a PIN's approval on a shared device, `If-Match` always.
+ */
+export const refundOrder = defineMutation({
+  key: ['orders', 'refund'],
+  run: (input: RefundOrderInput, { idempotencyKey }) =>
+    api.payments.refund(
+      { params: { eventId: input.eventId, orderId: input.orderId }, body: input.body },
+      { idempotencyKey, ifMatch: input.version, ...(input.approval === undefined ? {} : { approval: input.approval }) },
+    ),
+  optimistic: async (client, input) => {
+    let routes: readonly RefundRouteTotal[] = [];
+    const snapshot = await changeOrder(client, input, (order) => {
+      const amount = bodyCents(order, input.body);
+      routes = amount === undefined ? [] : refundRoutesFor(order, amount);
+      return optimisticRefund(order, {
+        body: input.body,
+        memberId: input.memberId,
+        approverId: input.approverId,
+        now: now(),
+        newId: () => newId('refund'),
+      });
+    });
+    const cash = cashOut(routes);
+    const { box } = input;
+    if (cash <= 0 || box === undefined) return snapshot;
+    const boxesKey = keys.event.resource(input.eventId, 'cashBoxes');
+    await client.cancelQueries({ queryKey: boxesKey });
+    const boxes = takeSnapshot(client, boxesKey);
+    client.setQueryData<readonly CashBox[]>(boxesKey, (list) =>
+      list?.map((candidate) =>
+        isBox(candidate, box)
+          ? {
+              ...candidate,
+              refundsCents: cents(candidate.refundsCents + cash),
+              expectedCents: cents(candidate.expectedCents - cash),
+            }
+          : candidate,
+      ),
+    );
+    return { entries: [...snapshot.entries, ...boxes.entries] };
+  },
+  onSuccess: (client, result) => {
+    applyOrder(client, result.order);
+  },
+  invalidate: (input) => [keys.event.resource(input.eventId, 'cashBoxes')],
+  errorMessage: (error, input) => {
+    const { problem } = error;
+    if (problem?.code === 'refundTooHigh') return s.refund.tooHigh(problem.refundableCents);
+    if (problem?.code === 'paymentProviderUnavailable') return s.refund.stripeDown;
+    return orderError(input)(error);
+  },
 });

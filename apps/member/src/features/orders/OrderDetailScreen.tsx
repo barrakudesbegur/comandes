@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { cents, formatEur, type MemberId, type OrderId } from '@comandes/domain';
+import { cents, formatEur, refundedLineIds, type MemberId, type OrderId } from '@comandes/domain';
 
 import { useOptimisticMutation, useUnreadableOrders, type Order } from '@/api';
 import { ChargeSheet } from '@/features/selling';
@@ -20,14 +20,17 @@ import { useOrder, useRoster } from './hooks.ts';
 import { activeLines, alcoholLines, clockTime } from './model.ts';
 import { handOver } from './mutations.ts';
 import { lineTag, LineRow, OrderNumber, WhereLabel } from './parts.tsx';
+import { canRefund } from './refund.ts';
+import { RefundSheet } from './RefundSheet.tsx';
 import { s } from './strings.ts';
 
 /**
  * An order's detail (screens.md › Comandes; MemberOrders › DETAIL): its number, status and payment badge, where it
  * goes, «Cobrar» and «Lliurar», its lines with their stickers, payments and history, and «Treure línia», «Invitar
- * línia», «Cancel·lar». It follows the order live; a closed one stays readable here.
+ * línia», «Cancel·lar», and «Retornar» on any order that took money, in any state (refund.ts). It follows the order
+ * live; a closed one stays readable here.
  */
-type SheetKind = 'handover' | 'charge' | EditKind;
+type SheetKind = 'handover' | 'charge' | 'refund' | EditKind;
 
 export function OrderDetailScreen({ orderId }: { readonly orderId: OrderId }): ReactNode {
   const eventId = useEventId();
@@ -109,6 +112,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
           : undefined;
 
   const paidIn = cents(order.money.paidCents + order.money.refundedCents);
+  const refunded = refundedLineIds(order.refunds);
 
   return (
     <>
@@ -194,7 +198,15 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
         </Text>
         <Card style={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 8 }}>
           {order.lines.map((line) => (
-            <LineRow key={line.id} line={line} tag={lineTag(line)} showAlcohol={live} />
+            <LineRow
+              key={line.id}
+              line={line}
+              tag={
+                lineTag(line) ??
+                (refunded.has(line.id) ? { label: t.orders.payment.refunded, tone: 'bad' as const } : undefined)
+              }
+              showAlcohol={live}
+            />
           ))}
           <Total label={s.detail.total} value={formatEur(order.money.dueCents)} size={26} />
           {paidIn > 0 ? <Total label={s.detail.paid} value={formatEur(paidIn)} size={20} /> : null}
@@ -230,6 +242,18 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
       </View>
 
       <Payments order={order} />
+      {canRefund(order) ? (
+        <Button
+          label={s.refund.action}
+          icon="undo"
+          variant="soft"
+          accessibilityLabel={s.refund.actionLabel(order.number)}
+          onPress={() => {
+            setSheet('refund');
+          }}
+          style={{ width: '100%' }}
+        />
+      ) : null}
       <History order={order} />
 
       {live ? (
@@ -257,6 +281,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
         />
       ) : null}
       <ChargeSheet open={sheet === 'charge'} onClose={close} order={order} />
+      {sheet === 'refund' ? <RefundSheet order={order} open onClose={close} /> : null}
       {sheet === 'remove' || sheet === 'giveAway' || sheet === 'cancel' ? (
         <EditSheet key={sheet} kind={sheet} order={order} open onClose={close} />
       ) : null}
@@ -330,10 +355,11 @@ function Payments({ order }: { readonly order: Order }): ReactNode {
       .map((refund) => {
         const who = refund.memberId === undefined ? undefined : roster.name(refund.memberId);
         const approver = refund.approverId === undefined ? undefined : roster.name(refund.approverId);
+        const pending = refund.status === 'pending';
         return {
           key: refund.id,
-          kind: s.detail.refundKind,
-          tone: 'bad' as const,
+          kind: pending ? s.refund.pendingKind : s.detail.refundKind,
+          tone: pending ? ('warn' as const) : ('bad' as const),
           text: [
             `${formatEur(refund.amountCents)} ${s.refundVia[refund.route]}`,
             clockTime(refund.succeededAt ?? refund.createdAt),

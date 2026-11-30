@@ -240,8 +240,9 @@ export const s = {
     paid: 'Pagat',
     given: 'Invitació',
     chargedWith: (amount: string, method: string) => `${amount} amb ${method}`,
-    cashDetail: (change: string) => `Torna ${change} · a la teva caixa`,
-    cashExact: 'Import exacte · a la teva caixa',
+    /** `box`: «la teva caixa», or on a shared tablet the station's, «la caixa de la Barra». */
+    cashDetail: (change: string, box: string) => `Torna ${change} · a ${box}`,
+    cashExact: (box: string) => `Import exacte · a ${box}`,
     terminalDetail: (amount: string) => `${amount} anotats com a datàfon`,
     qrDetail: (amount: string) => `${amount} des del mòbil del client`,
     leftToPay: (amount: string) => `Falta ${amount}`,

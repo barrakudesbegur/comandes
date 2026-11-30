@@ -61,7 +61,7 @@ On Free, the Durable Object quota (100k SQLite rows written a day) is the whole 
 
 - **Team domain:** `barrakudesbegur.cloudflareaccess.com`. It's the existing team, shared with quina-musical and Fitxes.
 - **Seats:** 1 of 50 in use on 30 Nov.
-- **Login methods that exist:** Google ("Compte personal Barrakudes") and One-time PIN.
+- **Login methods that exist:** Google ("Compte personal Barrakudes") and One-time PIN. The Google one (id `44a496fc-025f-4522-a72d-c3ce3587334b`) lists `picture` under Optional configurations › OIDC Claims (added 30 Nov), so every Access app can map Google's profile photo.
 
 **The list `comandes-external`**
 
@@ -85,6 +85,7 @@ On Free, the Durable Object quota (100k SQLite rows written a day) is the whole 
 | JWKS | `<issuer>/jwks` |
 | Userinfo | `<issuer>/userinfo` |
 | Scopes | `openid`, `email`, `profile` (`groups` removed) |
+| OIDC claims | `picture` (scope `profile`, IdP claim `picture`, not required): the member's Google profile photo. Added 30 Nov. It works because the Google login method lists `picture` under its OIDC Claims. An email-code sign-in has none |
 | Redirect URLs | `comandes://auth`, `https://equip-comandes.barrakudesbegur.org/auth`, `https://equip-comandes-staging.barrakudesbegur.org/auth`, `http://localhost:8081/auth` |
 | PKCE | on |
 | Allow PKCE without client secret | on (a public client: the app can't keep a secret) |

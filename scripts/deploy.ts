@@ -202,8 +202,9 @@ function memberWebHeaders(environment: Environment): string {
     "script-src 'self'",
     // react-native-web and expo-font insert <style> elements at runtime.
     "style-src 'self' 'unsafe-inline'",
-    // Illustrations come from the API's origin; QR codes and previews are data: or blob: URLs.
-    `img-src 'self' data: blob: ${api}`,
+    // Illustrations come from the API's origin; QR codes and previews are data: or blob: URLs; members' Google
+    // profile photos from Google's photo hosts (the API keeps only those: apps/api/src/auth/access.ts).
+    `img-src 'self' data: blob: ${api} https://*.googleusercontent.com`,
     "font-src 'self' data:",
     "media-src 'self' data: blob:",
     `connect-src 'self' ${api} ${socket}`,

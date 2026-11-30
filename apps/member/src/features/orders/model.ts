@@ -143,9 +143,14 @@ export function groupByDestination<T>(items: readonly T[], orderOf: (item: T) =>
 
 // Comandes: the list --------------------------------------------------------------------------------------------------
 
-export type OrderFilter = 'all' | 'mine' | 'unpaid' | 'byTable';
+export type OrderFilter = 'all' | 'mine' | 'unpaid' | 'byTable' | 'closed';
 
-export const ORDER_FILTERS: readonly OrderFilter[] = ['all', 'mine', 'unpaid', 'byTable'];
+export const ORDER_FILTERS: readonly OrderFilter[] = ['all', 'mine', 'unpaid', 'byTable', 'closed'];
+
+/** Done with: handed over, cancelled or expired. «Tancades» lists them, so a manager can still refund one. */
+export function isClosed(order: Pick<Order, 'status'>): boolean {
+  return order.status === 'handedOver' || order.status === 'cancelled' || order.status === 'expired';
+}
 
 /** «Meves»: orders I placed or I'm bringing. */
 export function isMine(order: Pick<Order, 'placedBy' | 'taken'>, memberId: MemberId | undefined): boolean {
@@ -184,6 +189,8 @@ export function filterOrders(orders: readonly Order[], filter: OrderFilter, memb
       return orders.filter((order) => isMine(order, memberId));
     case 'unpaid':
       return orders.filter(owes);
+    case 'closed':
+      return orders.filter(isClosed);
   }
 }
 

@@ -146,7 +146,7 @@ function Managers({ eventId }: { readonly eventId: EventId }): ReactNode {
                 <ListRow
                   title={self ? `${name} · ${m.people.you}` : name}
                   {...(member === undefined ? {} : { subtitle: member.name })}
-                  leading={<Avatar name={name} seed={id} size={40} />}
+                  leading={<Avatar name={name} seed={id} photo={member?.avatarUrl} size={40} />}
                   trailing={
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       {member !== undefined && !member.hasPin ? <Pill label={m.people.noPin} tone="warn" /> : null}
@@ -191,7 +191,7 @@ function Managers({ eventId }: { readonly eventId: EventId }): ReactNode {
               key={member.id}
               title={member.shortName}
               subtitle={member.name}
-              leading={<Avatar name={member.shortName} seed={member.id} size={36} />}
+              leading={<Avatar name={member.shortName} seed={member.id} photo={member.avatarUrl} size={36} />}
               divider={index < others.length - 1}
               onPress={() => {
                 void make(member);

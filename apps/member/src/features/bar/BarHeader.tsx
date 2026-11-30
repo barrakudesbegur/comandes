@@ -13,7 +13,7 @@ import { tb } from './strings.ts';
 
 /**
  * The bar view's header (BarView › `.hdr`): the event, the station's name big, who is acting, the «Comandes de
- * clients» switch, the connection, and «Venda».
+ * clients» switch, the connection, «Cobrades» and «Venda».
  */
 export interface BarHeaderProps {
   readonly eyebrow: string | undefined;
@@ -23,6 +23,8 @@ export interface BarHeaderProps {
   readonly ordering: { readonly paused: boolean; readonly onPress: () => void } | undefined;
   readonly connection: BarConnection;
   readonly onSale: (() => void) | undefined;
+  /** «Cobrades»: the orders and sales this station took money for, to refund one. */
+  readonly onPaid?: (() => void) | undefined;
   readonly compact: boolean;
 }
 
@@ -33,6 +35,7 @@ export function BarHeader({
   ordering,
   connection,
   onSale,
+  onPaid,
   compact,
 }: BarHeaderProps): ReactNode {
   return (
@@ -74,6 +77,15 @@ export function BarHeader({
           <OrderingSwitch paused={ordering.paused} onPress={ordering.onPress} compact={compact} />
         )}
         <ConnectionState state={connection} />
+        {onPaid === undefined ? null : (
+          <Button
+            label={tb.header.paid}
+            accessibilityLabel={tb.header.paidAria}
+            variant="soft"
+            icon="undo"
+            onPress={onPaid}
+          />
+        )}
         {onSale === undefined ? null : (
           <Button
             label={tb.header.sale}

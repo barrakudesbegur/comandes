@@ -140,7 +140,7 @@ function MemberCard({ member }: { readonly member: Member }): ReactNode {
   return (
     <Card padding={14} style={{ gap: 12, opacity: disabled ? 0.7 : 1 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Avatar name={member.shortName} seed={member.id} size={44} />
+        <Avatar name={member.shortName} seed={member.id} photo={member.avatarUrl} size={44} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text variant="lead" size={16} numberOfLines={1}>
             {self ? `${member.name} · ${a.members.you}` : member.name}

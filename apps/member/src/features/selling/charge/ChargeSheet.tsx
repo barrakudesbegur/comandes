@@ -25,6 +25,7 @@ import {
   type Order,
 } from '@/api';
 import { fade } from '@/motion';
+import { useDeviceCashBox } from '@/shell/cash-box';
 import { t } from '@/strings';
 import { BackChip, Button, confirm, Sheet } from '@/ui';
 
@@ -115,6 +116,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
   if (eventId === undefined || NO_ORDER === undefined) throw new Error('A charge sheet needs an order or a sale');
   const online = useOnline();
   const pricing = usePricing(eventId);
+  const cashBox = useDeviceCashBox(eventId);
   const tap = useTapToPay();
   const me = useQuery(meQuery()).data;
 
@@ -405,6 +407,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         ) : (
           <SuccessPanel
             screen={screen}
+            cashBox={cashBox.name}
             preparing={live?.handover.kind === 'onTheSpot' && (live.status === 'placed' || live.status === 'ready')}
           />
         )}

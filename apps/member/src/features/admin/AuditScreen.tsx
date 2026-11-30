@@ -12,10 +12,10 @@ import {
   membersQuery,
   type AuditFilters,
 } from '@/features/manage/data/queries';
-import type { AuditEntry } from '@/features/manage/data/types';
+import type { AuditEntry, Member } from '@/features/manage/data/types';
 import { listItem } from '@/motion';
 import { useTheme } from '@/theme';
-import { Card, Chip, Divider, Glyph, Pill, type PillTone, readAs, SearchField, Text } from '@/ui';
+import { Avatar, Card, Chip, Divider, Glyph, Pill, type PillTone, readAs, SearchField, Text } from '@/ui';
 
 import { shortDateTime } from './format.ts';
 import { FieldGroup, Loaded } from './parts.tsx';
@@ -123,6 +123,9 @@ export function AuditScreen(): ReactNode {
                     entry={entry}
                     wide={wide}
                     actor={actorName(entry, memberName, clientName)}
+                    member={
+                      entry.actor.kind === 'member' ? memberOf(members, entry.actor.memberId, memberName) : undefined
+                    }
                     eventName={entry.eventId === undefined ? undefined : eventName(entry.eventId)}
                     approver={entry.approverId === undefined ? undefined : memberName(entry.approverId)}
                   />
@@ -155,16 +158,28 @@ function actorName(entry: AuditEntry, memberName: (id: string) => string, client
   }
 }
 
+/** A member actor's avatar: their photo and colour when they're still listed, their id's colour otherwise. */
+function memberOf(
+  members: readonly Member[],
+  id: MemberId,
+  memberName: (id: string) => string,
+): { readonly id: MemberId; readonly shortName: string; readonly avatarUrl?: string | undefined } {
+  const member = members.find((candidate) => candidate.id === id);
+  return { id, shortName: memberName(id), avatarUrl: member?.avatarUrl };
+}
+
 function AuditRow({
   entry,
   wide,
   actor,
+  member,
   eventName,
   approver,
 }: {
   readonly entry: AuditEntry;
   readonly wide: boolean;
   readonly actor: string;
+  readonly member: ReturnType<typeof memberOf> | undefined;
   readonly eventName: string | undefined;
   readonly approver: string | undefined;
 }): ReactNode {
@@ -194,6 +209,9 @@ function AuditRow({
       </Text>
       <View style={{ flex: wide ? 1 : undefined, minWidth: 0, gap: 3 }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+          {member === undefined ? null : (
+            <Avatar name={member.shortName} seed={member.id} photo={member.avatarUrl} size={28} ring={false} />
+          )}
           <Text variant="bodyStrong">{actor}</Text>
           <Text variant="body" tone="secondary">
             {entry.action}

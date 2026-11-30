@@ -7,7 +7,7 @@ import { boxShadow } from '@comandes/theme';
 
 import { listItem } from '@/motion';
 import { useTheme } from '@/theme';
-import { Chip, Glyph, initials, PressableScale, SearchField, Text } from '@/ui';
+import { Avatar, Chip, Glyph, PressableScale, SearchField, Text } from '@/ui';
 
 import { InfoBox } from '../components.tsx';
 import type { RosterMember } from '../data/types.ts';
@@ -107,21 +107,15 @@ export function AssignPanel({
                   boxShadow: hasPicked ? boxShadow(theme.shadows.card) : undefined,
                 }}
               >
-                <View
-                  aria-hidden
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 22,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: fill,
-                  }}
-                >
-                  <Text variant="name" size={20} color={ink}>
-                    {initials(member.shortName)}
-                  </Text>
-                </View>
+                {/* Their map colour, so the avatar matches their tables: the photo's rim, or the initial's circle. */}
+                <Avatar
+                  name={member.shortName}
+                  seed={member.id}
+                  photo={member.avatarUrl}
+                  size={44}
+                  ring={false}
+                  tint={{ fill, ink }}
+                />
                 <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                   <Text variant="bodyStrong" size={16}>
                     {member.shortName}

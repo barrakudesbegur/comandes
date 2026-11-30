@@ -8,11 +8,12 @@ import { useLiveConnection } from '@/api';
 // W6: Stripe Terminal for the whole event (warm-up at launch; the charge sheet is on several screens).
 import { TapToPayProvider } from '@/features/selling/tap-to-pay/TapToPayProvider';
 import { useReducedMotion } from '@/motion';
+import { useRestoredActingMember } from '@/shell/acting-member';
 import { EventProvider } from '@/shell/event-context';
 
 /**
  * One event's screens. The id in the URL is checked (a bad link goes back to the picker); the event's live socket
- * stays open while any of its screens is.
+ * stays open while any of its screens is, and a shared device's picked member is put back into the API client.
  */
 export default function EventLayout(): ReactNode {
   const params = useLocalSearchParams<{ eventId: string }>();
@@ -38,5 +39,6 @@ export default function EventLayout(): ReactNode {
 
 function LiveEvent({ eventId }: { readonly eventId: EventIdValue }): null {
   useLiveConnection(eventId);
+  useRestoredActingMember(eventId);
   return null;
 }

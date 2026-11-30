@@ -64,7 +64,7 @@ export function MeScreen(): ReactNode {
     <Screen title={t.titles.jo} {...(eyebrow === undefined ? {} : { eyebrow })}>
       {me === undefined ? null : (
         <Card padding={16} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <Avatar name={me.member.shortName} seed={me.member.id} size={56} />
+          <Avatar name={me.member.shortName} seed={me.member.id} photo={me.member.avatarUrl} size={56} />
           <View style={{ flex: 1, gap: 2 }}>
             <Text variant="name" size={20}>
               {me.member.name}
