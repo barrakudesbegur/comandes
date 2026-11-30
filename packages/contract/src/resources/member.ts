@@ -76,7 +76,10 @@ export const SessionCreateInput = component(
   z.object({
     code: z.string().min(1).max(2048).meta({ description: 'The authorization code Access returned.' }),
     codeVerifier: z.string().min(43).max(128).meta({ description: 'The PKCE verifier the code was asked with.' }),
-    redirectUri: Url,
+    redirectUri: z.url({ protocol: /^(https?|comandes)$/u }).meta({
+      description:
+        'The redirect URI the authorization request used: `comandes://auth` in the native app, `<origin>/auth` on the web.',
+    }),
     nonce: z.string().min(1).max(256).exactOptional().meta({ description: 'The OIDC nonce, if the request sent one.' }),
     device: DeviceInput,
   }),

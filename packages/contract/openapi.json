@@ -6697,7 +6697,8 @@
           },
           "redirectUri": {
             "type": "string",
-            "format": "uri"
+            "format": "uri",
+            "description": "The redirect URI the authorization request used: `comandes://auth` in the native app, `<origin>/auth` on the web."
           },
           "nonce": {
             "type": "string",

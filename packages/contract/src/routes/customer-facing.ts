@@ -247,7 +247,7 @@ export const cancelOrder = operation({
     z.object({
       params: orderParams,
       headers: z.object({ 'if-match': IfMatch, ...memberHeaders }),
-      body: OrderReason.exactOptional(),
+      body: OrderReason.optional(),
     }),
   )
   .output(Order);

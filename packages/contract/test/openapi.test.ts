@@ -4,7 +4,8 @@ import type { OpenAPI } from '@orpc/contract';
 import { Validator } from '@seriousme/openapi-schema-validator';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { buildOpenApi, contract, listProcedures, toOpenApi32 } from '../src/index.ts';
+import { contract } from '../src/index.ts';
+import { buildOpenApi, listProcedures, toOpenApi32 } from '../src/openapi.ts';
 
 let document: OpenAPI.Document;
 let document32: Record<string, unknown>;

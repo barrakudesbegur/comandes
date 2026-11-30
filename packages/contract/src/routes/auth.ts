@@ -76,7 +76,7 @@ export const refreshSession = operation({
   auth: ['public'],
   problems: [],
 })
-  .input(z.object({ body: RefreshInput.exactOptional() }))
+  .input(z.object({ body: RefreshInput.optional() }))
   .output(Session);
 
 export const logout = operation({

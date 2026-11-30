@@ -15,7 +15,7 @@ import { TAGS } from './base.ts';
 import { contract } from './contract.ts';
 import { type AuthKind, type RouteMeta, SECURITY_SCHEMES, securityFor } from './http.ts';
 import { isProblemCode, Problem, PROBLEMS } from './problems.ts';
-import { MemberPushData, MemberSocketMessage } from './realtime/live.ts';
+import { LIVE_SOCKET_PATH, MemberPushData, MemberSocketMessage } from './realtime/live.ts';
 import { EventWebhook, MenuEntryWebhook, OrderWebhook, TestWebhook, WebhookPayload } from './realtime/webhooks.ts';
 import { components } from './registry.ts';
 
@@ -38,7 +38,6 @@ export const DOCUMENTED_SCHEMAS = {
  * The member WebSocket isn't in the contract's routes (the Worker upgrades it before oRPC sees the request), so the
  * document describes it by hand, marked `x-comandes-websocket`.
  */
-export const LIVE_SOCKET_PATH = '/events/{eventId}/live';
 
 interface SocketExtensions {
   'x-comandes-access'?: string;

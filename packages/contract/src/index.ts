@@ -19,7 +19,6 @@
 export * from './base.ts';
 export * from './contract.ts';
 export * from './http.ts';
-export * from './openapi.ts';
 export * from './primitives.ts';
 export * from './problems.ts';
 export * from './realtime/live.ts';

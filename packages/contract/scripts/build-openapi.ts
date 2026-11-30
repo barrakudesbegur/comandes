@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { buildOpenApi, toOpenApi32 } from '../src/index.ts';
+import { buildOpenApi, toOpenApi32 } from '../src/openapi.ts';
 
 const document = await buildOpenApi();
 const targets = [

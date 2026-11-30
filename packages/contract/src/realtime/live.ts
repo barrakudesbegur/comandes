@@ -106,3 +106,6 @@ export const MemberPushData = component(
   },
 );
 export type MemberPushData = z.output<typeof MemberPushData>;
+
+/** The member WebSocket's path under /v1. The Worker upgrades it before oRPC sees the request. */
+export const LIVE_SOCKET_PATH = '/events/{eventId}/live';
