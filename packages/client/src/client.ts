@@ -9,6 +9,7 @@ import {
   isContractProcedure,
 } from '@orpc/contract';
 import { OpenAPILink } from '@orpc/openapi-client/fetch';
+import { z } from 'zod';
 
 import { contract, type Contract } from '@comandes/contract';
 
@@ -24,6 +25,14 @@ import {
   type Transport,
 } from './transport.ts';
 import { isAbortError, isRecord } from './util.ts';
+import {
+  checkValue,
+  type Lenient,
+  type ValidationIssue,
+  type ValidationMode,
+  type ValidationSettings,
+  validationSettings,
+} from './validation.ts';
 
 /**
  * `createComandesClient()`: every operation of the contract as a typed function, `client.orders.create(input,
@@ -31,9 +40,13 @@ import { isAbortError, isRecord } from './util.ts';
  * leaves to clients:
  * - an `Idempotency-Key` on every POST, PUT, PATCH and DELETE, the same on each retry of the call;
  * - retries with backoff on network errors, 429, 502, 503, 504 and `idempotencyKeyInUse`, honouring `Retry-After`;
+ *   never on `featureDisabled` (a 503 that means the feature is switched off);
+ * - for POST, PUT, PATCH and DELETE, a deadline for the whole call, retries included (see `CALL_DEFAULTS`);
  * - one session refresh and a retry after a 401, for members;
- * - `If-Match`, `Comandes-Acting-Member` and `Comandes-Approval` as call options;
- * - problem+json errors as `ComandesError`, and every response checked against the contract's schema.
+ * - `If-Match`, `Comandes-Acting-Member` and `Comandes-Approval` as call options, with `If-Match` checked where the
+ *   contract requires it;
+ * - problem+json errors as `ComandesError`, and every response checked against the contract's schema: leniently by
+ *   default, so a newer API doesn't break the app (validation.ts).
  * The SSE streams aren't procedures here: use `subscribeEvents()`.
  */
 
@@ -76,8 +89,13 @@ export interface CallOptions {
   readonly approval?: `apr_${string}`;
   /** Overrides the client's retry options for this call. `false`: no retries. */
   readonly retry?: RetryOptions | false;
-  /** Per attempt. Overrides the client's. */
+  /** Per attempt. Overrides the client's (`timeoutMs` or `unsafeTimeoutMs`). */
   readonly timeoutMs?: number;
+  /**
+   * The whole call, retries included. Overrides the client's `deadlineMs`, which only POST, PUT, PATCH and DELETE
+   * have; given here, it works for a GET too.
+   */
+  readonly deadlineMs?: number;
 }
 
 type NeedsIfMatch<I> =
@@ -112,11 +130,18 @@ export type ComandesProcedures<R> = {
     infer _E,
     infer _M
   >
-    ? ComandesProcedure<InferSchemaInput<I>, InferSchemaOutput<O>>
+    ? ComandesProcedure<InferSchemaInput<I>, Lenient<O>>
     : ComandesProcedures<R[K]>;
 };
 
 export type ComandesClient = ComandesProcedures<Contract>;
+
+/** Every operation's output as the client returns it (`Lenient`: enums and unions widened), by path. */
+export type ComandesOutputsOf<R> = {
+  readonly [K in keyof R]: R[K] extends ContractProcedure<infer _I, infer O, infer _E, infer _M>
+    ? Lenient<O>
+    : ComandesOutputsOf<R[K]>;
+};
 
 export interface ComandesClientOptions {
   /** The API's base URL, with its version: `https://comandes.barrakudesbegur.org/v1`. */
@@ -130,15 +155,52 @@ export interface ComandesClientOptions {
   /** Default: the global fetch. In React Native, pass `fetch` from `expo/fetch`, which can stream (for SSE). */
   readonly fetch?: FetchLike;
   readonly retry?: RetryOptions | false;
-  /** How long one attempt may take before it counts as a network error. Default 20 s. */
+  /** How long one attempt of a GET may take before it counts as a network error. Default 20 s. */
   readonly timeoutMs?: number;
+  /** The same for POST, PUT, PATCH and DELETE. Default 6 s: a fresh attempt beats a stuck connection. */
+  readonly unsafeTimeoutMs?: number;
+  /**
+   * How long a POST, PUT, PATCH or DELETE may take in all, retries included: a person tapped, and is waiting for an
+   * answer. Default 15 s. When it's over, the call throws its last error (a timeout is a `ComandesNetworkError` with
+   * `timedOut`): the change may still have happened, so send it again later with the same `idempotencyKey`.
+   */
+  readonly deadlineMs?: number;
+  /**
+   * `lenient` (the default): a response that doesn't match the contract is returned anyway, parsed where it can be,
+   * and reported to `onValidationIssue`. `strict`: it throws `ComandesResponseError`, for tests and CI.
+   * Streams and the member socket follow it too (see `subscribeEvents`).
+   */
+  readonly validation?: ValidationMode;
+  /** Something the API sent doesn't match this version's contract: the app is behind the API. Log it. */
+  readonly onValidationIssue?: (issue: ValidationIssue) => void;
+  /**
+   * Also `console.warn` every validation issue. Default: in dev builds of React Native and Expo (`__DEV__`). A Vite app
+   * passes `import.meta.env.DEV`.
+   */
+  readonly devWarnings?: boolean;
   /** Shared devices: the member picked on the name picker, sent with every unsafe call that has none of its own. */
   readonly actingMember?: () => `mem_${string}` | undefined;
   /** Makes idempotency keys. Default: `crypto.randomUUID()`. */
   readonly newIdempotencyKey?: () => string;
 }
 
-const DEFAULT_TIMEOUT_MS = 20_000;
+/**
+ * The defaults, chosen for a crowded 5G cell on the night of the Quina: there, a request either answers within a
+ * couple of seconds or is stuck on a connection that died (a handover between cells, a NAT that forgot it), and a
+ * fresh attempt usually gets through. Retrying a change is safe, since it sends the same `Idempotency-Key`: the
+ * server does it once and replays its answer.
+ * - A GET: 20 s per attempt, and 3 retries with backoff (up to 0.4 s, 0.8 s and 1.6 s, with jitter). No deadline.
+ * - A POST, PUT, PATCH or DELETE (what a person tapped): 6 s per attempt, the same retries, and 15 s for the whole
+ *   call, so the tap gets an answer: typically two full attempts and a short third. No attempt starts with less than
+ *   1 s left, and no `Retry-After` is waited for past the deadline.
+ */
+export const CALL_DEFAULTS = {
+  timeoutMs: 20_000,
+  unsafeTimeoutMs: 6000,
+  deadlineMs: 15_000,
+  minAttemptMs: 1000,
+} as const;
+
 const RETRY_STATUSES = new Set([429, 502, 503, 504]);
 
 function stringHeaders(value: unknown): Record<string, string> {
@@ -161,11 +223,11 @@ async function requestInit(request: Request): Promise<RequestInit> {
  * What a failed attempt becomes: our errors as they are, a timeout as a network error, and anything oRPC threw (a
  * success body that isn't JSON, say) as a `ComandesResponseError`.
  */
-function classifyThrown(thrown: unknown, timedOut: boolean, timeoutMs: number, path: readonly string[]): unknown {
+function classifyThrown(thrown: unknown, timedOut: boolean, timeout: string, path: readonly string[]): unknown {
   if (thrown instanceof ComandesError || thrown instanceof ComandesResponseError) return thrown;
   if (thrown instanceof ComandesNetworkError) return thrown;
   if (timedOut || isAbortError(thrown)) {
-    return new ComandesNetworkError(`No answer within ${String(timeoutMs)} ms`, { cause: thrown, timedOut: true });
+    return new ComandesNetworkError(`No answer within ${timeout}`, { cause: thrown, timedOut: true });
   }
   return new ComandesResponseError(`The response of ${path.join('.')} can’t be read`, { cause: thrown });
 }
@@ -175,6 +237,8 @@ type Delay = number | 'stop';
 function retryDelay(error: unknown, retryIndex: number, retry: Required<RetryOptions>): Delay {
   if (retryIndex >= retry.retries) return 'stop';
   if (error instanceof ComandesNetworkError) return backoffDelay(retryIndex, retry);
+  // A 503, but the feature is switched off (payments, pay links, the sheet, Terminal, push): waiting won't help.
+  if (error instanceof ComandesError && error.is('featureDisabled')) return 'stop';
   if (error instanceof ComandesError && (RETRY_STATUSES.has(error.status) || error.is('idempotencyKeyInUse'))) {
     const wait = error.retryAfterMs ?? backoffDelay(retryIndex, retry);
     return wait > retry.maxRetryAfterMs ? 'stop' : wait;
@@ -188,12 +252,18 @@ export function createComandesClient(options: ComandesClientOptions): ComandesCl
   const auth: ComandesAuth = options.auth ?? { kind: 'none' };
   const clientRetry = options.retry;
   const makeKey = options.newIdempotencyKey ?? newIdempotencyKey;
+  const validation: ValidationSettings = validationSettings({
+    ...(options.validation === undefined ? {} : { mode: options.validation }),
+    ...(options.onValidationIssue === undefined ? {} : { onIssue: options.onValidationIssue }),
+    ...(options.devWarnings === undefined ? {} : { warn: options.devWarnings }),
+  });
 
   const transport: Transport = createTransport({
     baseUrl: options.baseUrl,
     ...(options.clientKey === undefined ? {} : { clientKey: options.clientKey }),
     auth,
     fetch,
+    validation,
     refresh: async (current: MemberTokens | undefined) => {
       try {
         const session = await call(
@@ -226,6 +296,12 @@ export function createComandesClient(options: ComandesClientOptions): ComandesCl
     const unsafe = method !== 'GET' && method !== 'HEAD';
     const base = isRecord(input) ? input : {};
     const headers = stringHeaders(base['headers']);
+    if (callOptions.ifMatch === undefined && headers['if-match'] === undefined && requiresIfMatch(procedure)) {
+      throw new TypeError(
+        `${path.join('.')} needs \`ifMatch\`: the version you’re changing, as in \`{ ifMatch: order }\`. It’s sent ` +
+          'as If-Match, so a change made meanwhile by someone else is refused (versionConflict) instead of overwritten.',
+      );
+    }
     if (unsafe) headers['idempotency-key'] = idempotencyKeyHeader(callOptions.idempotencyKey ?? makeKey());
     if (callOptions.ifMatch !== undefined) headers['if-match'] = ifMatch(callOptions.ifMatch);
     const actingMember = callOptions.actingMember ?? (unsafe ? options.actingMember?.() : undefined);
@@ -236,24 +312,41 @@ export function createComandesClient(options: ComandesClientOptions): ComandesCl
     const retryOption = callOptions.retry ?? clientRetry;
     const retry: Required<RetryOptions> =
       retryOption === false ? { ...DEFAULT_RETRY, retries: 0 } : { ...DEFAULT_RETRY, ...retryOption };
-    const timeoutMs = callOptions.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs =
+      callOptions.timeoutMs ??
+      (unsafe
+        ? (options.unsafeTimeoutMs ?? CALL_DEFAULTS.unsafeTimeoutMs)
+        : (options.timeoutMs ?? CALL_DEFAULTS.timeoutMs));
+    const deadlineMs =
+      callOptions.deadlineMs ?? (unsafe ? (options.deadlineMs ?? CALL_DEFAULTS.deadlineMs) : undefined);
+    const deadlineAt = deadlineMs === undefined ? undefined : Date.now() + deadlineMs;
+    const timeLeft = (): number => (deadlineAt === undefined ? Number.POSITIVE_INFINITY : deadlineAt - Date.now());
+    const minAttemptMs = Math.min(CALL_DEFAULTS.minAttemptMs, timeoutMs);
     let refreshed = callOptions.refreshing === true;
+    let lastError: unknown;
 
     for (let retryIndex = 0; ;) {
-      const attempt = linkedSignal(callOptions.signal, timeoutMs);
+      const left = timeLeft();
+      // Only after a session refresh: the deadline passed while it ran.
+      if (left <= 0) throw lastError instanceof Error ? lastError : deadlineError(deadlineMs);
+      const attemptMs = Math.min(timeoutMs, left);
+      const attempt = linkedSignal(callOptions.signal, attemptMs);
       const sentAt = transport.sessionGeneration();
       try {
         const output = await link.call(path, fullInput, { context: {}, signal: attempt.signal });
-        return await checkOutput(procedure, path, output);
+        return checkOutput(procedure, path, output, validation);
       } catch (thrown) {
         if (callOptions.signal?.aborted === true) throw abortReason(callOptions.signal);
-        const error = classifyThrown(thrown, attempt.timedOut(), timeoutMs, path);
+        const timeout =
+          attemptMs < timeoutMs ? `the call’s ${String(deadlineMs)} ms deadline` : `${String(attemptMs)} ms`;
+        const error = classifyThrown(thrown, attempt.timedOut(), timeout, path);
+        lastError = error;
         if (error instanceof ComandesError && error.status === 401 && !refreshed) {
           refreshed = true;
           if (await transport.refreshSession(sentAt)) continue;
         }
         const delay = retryDelay(error, retryIndex, retry);
-        if (delay === 'stop') throw error;
+        if (delay === 'stop' || delay + minAttemptMs > timeLeft()) throw error;
         retryIndex += 1;
         await sleep(delay, callOptions.signal);
       } finally {
@@ -306,23 +399,48 @@ function isSchema(value: unknown): value is AnySchema {
   return isRecord(value) && '~standard' in value;
 }
 
-async function checkOutput(
+function deadlineError(deadlineMs: number | undefined): ComandesNetworkError {
+  return new ComandesNetworkError(`No answer within the call’s ${String(deadlineMs)} ms deadline`, { timedOut: true });
+}
+
+/** Lenient: returns what it could parse, and reports the rest. Strict: throws. */
+function checkOutput(
   procedure: AnyContractProcedure,
   path: readonly string[],
   output: unknown,
-): Promise<unknown> {
+  validation: ValidationSettings,
+): unknown {
   const schema: unknown = procedure['~orpc'].outputSchema;
-  if (!isSchema(schema)) return output;
-  const result = await schema['~standard'].validate(output);
-  if (result.issues === undefined) return result.value;
-  throw new ComandesResponseError(`The response of ${path.join('.')} doesn’t match the contract`, {
-    issues: result.issues.map((issue) => ({
-      message: issue.message,
-      ...(issue.path === undefined
-        ? {}
-        : { path: issue.path.map((segment) => (typeof segment === 'object' ? segment.key : segment)) }),
-    })),
-  });
+  // Every output schema of the contract is a Zod schema; a procedure without one returns what it got.
+  if (!(schema instanceof z.core.$ZodType)) return output;
+  const { value, issues } = checkValue(schema, output);
+  if (issues.length === 0) return value;
+  const source = path.join('.');
+  validation.report({ source, issues, received: output });
+  if (validation.mode === 'strict') {
+    throw new ComandesResponseError(`The response of ${source} doesn’t match the contract`, { issues });
+  }
+  return value;
+}
+
+const ifMatchRequired = new WeakMap<AnyContractProcedure, boolean>();
+
+/** Whether the contract requires an `If-Match` header for this procedure (its input's `headers['if-match']`). */
+function requiresIfMatch(procedure: AnyContractProcedure): boolean {
+  const known = ifMatchRequired.get(procedure);
+  if (known !== undefined) return known;
+  let required = false;
+  const input: unknown = procedure['~orpc'].inputSchema;
+  if (input instanceof z.core.$ZodObject) {
+    let headers: unknown = input._zod.def.shape['headers'];
+    while (headers instanceof z.core.$ZodOptional) headers = headers._zod.def.innerType;
+    if (headers instanceof z.core.$ZodObject) {
+      const field = headers._zod.def.shape['if-match'];
+      required = field !== undefined && field._zod.optin !== 'optional';
+    }
+  }
+  ifMatchRequired.set(procedure, required);
+  return required;
 }
 
 export { transportOf } from './transport.ts';

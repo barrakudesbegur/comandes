@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { exampleId, LIVE_SOCKET_PATH } from '@comandes/contract';
 
 import {
+  type ComandesClientOptions,
   connectMemberSocket,
   createComandesClient,
   type MemberSocketMessage,
@@ -42,15 +43,20 @@ const resumed = (seq: number) => JSON.stringify({ type: 'resumed', seq, at: AT }
 const removed = (seq: number, prevSeq: number) =>
   JSON.stringify({ type: 'menu.entry_removed', seq, prevSeq, at: AT, menuEntryId: exampleId('menuEntry') });
 
-function memberClient() {
+function memberClient(options: Partial<ComandesClientOptions> = {}) {
   return createComandesClient({
     baseUrl: BASE,
     auth: {
       kind: 'member',
       tokens: { get: () => ({ accessToken: 'mat_a', refreshToken: 'rtk_a' }), set: () => undefined },
     },
+    ...options,
   });
 }
+
+/** The seq of a message, or `undefined` for one this version doesn't know. */
+const seqOf = (message: MemberSocketMessage): number | undefined =>
+  message.type === 'unknown' ? undefined : message.seq;
 
 describe('connectMemberSocket', () => {
   it('opens the contract’s path', () => {
@@ -72,7 +78,7 @@ describe('connectMemberSocket', () => {
       onMessage: (message) => messages.push(message),
     });
     await vi.waitFor(() => {
-      expect(messages.map((message) => message.seq)).toEqual([5, 7, 8]);
+      expect(messages.map(seqOf)).toEqual([5, 7, 8]);
     });
     const url = connections[0]?.url;
     expect(url?.searchParams.get('ticket')).toBe(STREAM_TICKET);
@@ -98,12 +104,12 @@ describe('connectMemberSocket', () => {
         client.send(resumed(20));
       }
     });
-    const seqs: number[] = [];
+    const seqs: (number | undefined)[] = [];
     const socket = connectMemberSocket(memberClient(), {
       eventId: EVENT_ID,
       lastEventId: 5,
       reconnect: FAST_RECONNECT,
-      onMessage: (message) => seqs.push(message.seq),
+      onMessage: (message) => seqs.push(seqOf(message)),
     });
     await vi.waitFor(() => {
       expect(connections).toHaveLength(2);
@@ -115,25 +121,67 @@ describe('connectMemberSocket', () => {
     socket.close();
   });
 
-  it('skips a message type it doesn’t know, but still follows its seq', async () => {
+  it('delivers a message type it doesn’t know as unknown, and still follows its seq', async () => {
+    const newer = { type: 'something.new', seq: 6, prevSeq: 5, at: AT };
     fakeLive((client) => {
       client.send(resumed(5));
-      client.send(JSON.stringify({ type: 'something.new', seq: 6, prevSeq: 5, at: AT }));
+      client.send(JSON.stringify(newer));
       client.send(removed(7, 6));
     });
-    const seqs: number[] = [];
+    const messages: MemberSocketMessage[] = [];
     const onError = vi.fn();
-    const socket = connectMemberSocket(memberClient(), {
+    const onValidationIssue = vi.fn();
+    const socket = connectMemberSocket(memberClient({ onValidationIssue }), {
       eventId: EVENT_ID,
       lastEventId: 5,
       onError,
-      onMessage: (message) => seqs.push(message.seq),
+      onMessage: (message) => messages.push(message),
     });
     await vi.waitFor(() => {
-      expect(seqs).toEqual([5, 7]);
+      expect(messages.map(seqOf)).toEqual([5, undefined, 7]);
     });
-    expect(onError).toHaveBeenCalledTimes(1);
+    expect(messages[1]).toEqual({ type: 'unknown', raw: newer });
+    expect(socket.lastSeq).toBe(7);
+    expect(onValidationIssue).toHaveBeenCalledWith(expect.objectContaining({ source: 'live', received: newer }));
+    expect(onError).not.toHaveBeenCalled();
     socket.close();
+  });
+
+  it('delivers a known message with a newer enum value as it came, or as unknown in strict mode', async () => {
+    const newer = {
+      type: 'changed',
+      seq: 6,
+      prevSeq: 5,
+      at: AT,
+      resource: 'lockers',
+      change: { type: 'order.ready' },
+    };
+    const run = async (validation: 'lenient' | 'strict') => {
+      server.resetHandlers();
+      fakeLive((client) => {
+        client.send(resumed(5));
+        client.send(JSON.stringify(newer));
+      });
+      const messages: MemberSocketMessage[] = [];
+      const onError = vi.fn();
+      const socket = connectMemberSocket(memberClient({ validation }), {
+        eventId: EVENT_ID,
+        lastEventId: 5,
+        onError,
+        onMessage: (message) => messages.push(message),
+      });
+      await vi.waitFor(() => {
+        expect(messages).toHaveLength(2);
+      });
+      socket.close();
+      return { message: messages[1], onError };
+    };
+    const lenient = await run('lenient');
+    expect(lenient.message?.type === 'changed' ? lenient.message.resource : undefined).toBe('lockers');
+    expect(lenient.onError).not.toHaveBeenCalled();
+    const strict = await run('strict');
+    expect(strict.message).toEqual({ type: 'unknown', raw: newer });
+    expect(strict.onError).toHaveBeenCalledTimes(1);
   });
 
   it('pings, and treats a socket that stops answering as dead', async () => {
@@ -177,6 +225,6 @@ describe('connectMemberSocket', () => {
       .next()
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SocketRefusedError);
-    expect(socket.status.state).toBe('closed');
+    expect(socket.status).toMatchObject({ state: 'closed', reason: 'refused' });
   });
 });

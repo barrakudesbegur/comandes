@@ -1,5 +1,6 @@
 import { ComandesNetworkError, errorFromResponse } from './errors.ts';
 import { isAbortError } from './util.ts';
+import type { ValidationSettings } from './validation.ts';
 
 /**
  * What every request of a client shares: the base URL, the credentials and the fetch. The typed procedures, the SSE
@@ -49,6 +50,8 @@ export type ComandesAuth =
 export interface Transport {
   readonly baseUrl: URL;
   readonly auth: ComandesAuth;
+  /** How responses, stream events and socket messages are checked against the contract, and who hears about it. */
+  readonly validation: ValidationSettings;
   /** `Authorization`, `Comandes-Client` and `Comandes-CSRF`, as they are now. Lowercase names. */
   readonly authHeaders: () => Promise<Record<string, string>>;
   /** fetch, with the credentials mode and network failures as `ComandesNetworkError`. Any status resolves. */
@@ -73,6 +76,7 @@ export interface TransportOptions {
   readonly clientKey?: `cpk_${string}`;
   readonly auth: ComandesAuth;
   readonly fetch: FetchLike;
+  readonly validation: ValidationSettings;
   /** Does the actual refresh (`POST /auth/refresh`); the transport makes it single-flight. */
   readonly refresh: (current: MemberTokens | undefined) => Promise<MemberTokens | 'cookie' | undefined>;
 }
@@ -119,7 +123,7 @@ export function createTransport(options: TransportOptions): Transport {
 
   const sendOk = async (url: string | URL, init: RequestInit): Promise<Response> => {
     const response = await send(url, init);
-    if (response.status >= 400) throw await errorFromResponse(response);
+    if (response.status >= 400) throw await errorFromResponse(response, { validation: options.validation });
     return response;
   };
 
@@ -155,6 +159,7 @@ export function createTransport(options: TransportOptions): Transport {
   return {
     baseUrl,
     auth,
+    validation: options.validation,
     authHeaders,
     send,
     sendOk,

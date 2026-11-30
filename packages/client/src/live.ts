@@ -8,14 +8,27 @@ import { toError } from './util.ts';
 
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 
+/**
+ * Why a connection closed for good:
+ * - `closed`: the app closed it (`close()`, its `signal`, or the last iterator stopping);
+ * - `noContent`: the server answered `204 No Content`, which per the SSE standard means "there's nothing to stream,
+ *   don't come back". Iterators finish without an error;
+ * - `refused`: the server refused it for good (a 4xx such as an ended session, `featureDisabled`, or a socket close
+ *   code 4400–4499 or 1008). `error` says which;
+ * - `unsupported`: this platform can't open it (no streaming fetch, no `EventSource`, no `WebSocket`).
+ */
+export type CloseReason = 'closed' | 'noContent' | 'refused' | 'unsupported';
+
 export interface ConnectionStatus {
   readonly state: ConnectionState;
-  /** Failed attempts since the last open connection. */
+  /** Attempts that failed (or ended) since the last connection that stayed up `stableAfterMs`. */
   readonly attempt: number;
   /** Why it's reconnecting, or why it closed for good. */
   readonly error?: unknown;
   /** When reconnecting: how long until the next attempt. */
   readonly retryInMs?: number;
+  /** When closed: why. */
+  readonly reason?: CloseReason;
 }
 
 export interface ReconnectOptions {
@@ -23,6 +36,11 @@ export interface ReconnectOptions {
   readonly baseDelayMs?: number;
   /** Default 30 s. */
   readonly maxDelayMs?: number;
+  /**
+   * How long a connection must stay up before the backoff starts again from `baseDelayMs`. Default 10 s, so a server
+   * or a proxy that accepts and then drops every connection gets slower and slower retries, not a storm of them.
+   */
+  readonly stableAfterMs?: number;
 }
 
 /** An async iterator over everything a subscription delivers. Each call to `[Symbol.asyncIterator]()` gets its own. */
@@ -160,7 +178,9 @@ export function watchWake(wake: () => void, offline?: () => void): () => void {
   };
 }
 
-export type RetryVerdict = { readonly retry: false } | { readonly retry: true; readonly delayMs?: number };
+export type RetryVerdict =
+  | { readonly retry: false; readonly reason: Exclude<CloseReason, 'closed'> }
+  | { readonly retry: true; readonly delayMs?: number };
 
 export interface ConnectionLoop {
   /** Skip the wait and try now; or, if it's open, drop the connection and open a fresh one. */
@@ -172,7 +192,7 @@ export interface ConnectionLoop {
 export interface ConnectionLoopOptions {
   /**
    * Opens one connection and resolves when it ends normally, or rejects with why it failed. Call `opened` once it's
-   * up (that resets the backoff). It must stop when `signal` aborts.
+   * up (once it has stayed up `stableAfterMs`, the backoff starts over). It must stop when `signal` aborts.
    */
   readonly connect: (signal: AbortSignal, opened: () => void) => Promise<void>;
   /** Whether a failure is worth retrying, and after how long. */
@@ -195,6 +215,7 @@ export function connectionLoop(options: ConnectionLoopOptions): ConnectionLoop {
     baseDelayMs: options.reconnect?.baseDelayMs ?? 1000,
     maxDelayMs: options.reconnect?.maxDelayMs ?? 30_000,
   };
+  const stableAfterMs = options.reconnect?.stableAfterMs ?? 10_000;
   let closed = false;
   // Read through a function: `connect` and the waits change it while the loop awaits them.
   const isClosed = (): boolean => closed;
@@ -247,15 +268,23 @@ export function connectionLoop(options: ConnectionLoopOptions): ConnectionLoop {
       if (isClosed()) break;
       const controller = new AbortController();
       current = controller;
+      let stable: ReturnType<typeof setTimeout> | undefined;
       let delayMs: number;
       let error: unknown;
       try {
         await options.connect(controller.signal, () => {
-          attempt = 0;
           safely(options.onStatus, { state: 'open', attempt });
+          // Up is not yet stable: a connection that drops at once must not reset the backoff.
+          clearTimeout(stable);
+          stable = setTimeout(() => {
+            attempt = 0;
+          }, stableAfterMs);
         });
-        delayMs = options.endedDelayMs?.() ?? backoffDelay(0, backoff, options.random);
+        clearTimeout(stable);
+        delayMs = options.endedDelayMs?.() ?? backoffDelay(attempt, backoff, options.random);
+        attempt += 1;
       } catch (thrown) {
+        clearTimeout(stable);
         if (isClosed()) break;
         error = thrown;
         if (controller.signal.reason instanceof ReconnectRequested) {
@@ -264,8 +293,15 @@ export function connectionLoop(options: ConnectionLoopOptions): ConnectionLoop {
           const verdict = await options.classify(thrown);
           if (!verdict.retry) {
             close();
-            safely(options.onStatus, { state: 'closed', attempt, error: thrown });
-            safely(options.onClosed, thrown);
+            // 204 No Content is the server's way to say "done here": not an error for the iterators.
+            const failure = verdict.reason === 'noContent' ? undefined : thrown;
+            safely(options.onStatus, {
+              state: 'closed',
+              attempt,
+              reason: verdict.reason,
+              ...(failure === undefined ? {} : { error: failure }),
+            });
+            safely(options.onClosed, failure);
             return;
           }
           delayMs = verdict.delayMs ?? backoffDelay(attempt, backoff, options.random);
@@ -283,7 +319,7 @@ export function connectionLoop(options: ConnectionLoopOptions): ConnectionLoop {
       });
       if (delayMs > 0) await wait(delayMs);
     }
-    safely(options.onStatus, { state: 'closed', attempt: 0 });
+    safely(options.onStatus, { state: 'closed', attempt: 0, reason: 'closed' });
     safely(options.onClosed);
   };
   void run();

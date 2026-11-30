@@ -1,8 +1,17 @@
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { exampleId, type WebhookPayload } from '@comandes/contract';
+import { exampleId } from '@comandes/contract';
+import type { OrderStatus } from '@comandes/domain';
 
-import { signWebhook, verifyWebhook, verifyWebhookSignature, WebhookVerificationError } from '../src/index.ts';
+import {
+  signWebhook,
+  type UnknownMember,
+  type UnknownString,
+  verifyWebhook,
+  verifyWebhookSignature,
+  type WebhookPayload,
+  WebhookVerificationError,
+} from '../src/index.ts';
 
 /**
  * The test vectors of the Standard Webhooks reference library
@@ -174,7 +183,54 @@ describe('verifyWebhook', () => {
     await expect(verifyWebhook({ headers, body }, { secret })).resolves.toMatchObject({ payload: { seq: 1234 } });
   });
 
-  it('refuses a body that is signed but isn’t a comandes webhook', async () => {
-    expect(await failure(verifyWebhook(await delivery([secret], '{"test":1}'), { secret }))).toBe('invalidPayload');
+  it('returns a signed type it doesn’t know as unknown, and reports it, instead of throwing', async () => {
+    const newer = { ...payload, type: 'order.teleported' };
+    const onValidationIssue = vi.fn();
+    const verified = await verifyWebhook(await delivery([secret], JSON.stringify(newer)), {
+      secret,
+      onValidationIssue,
+    });
+    expect(verified.payload).toEqual({ type: 'unknown', raw: newer });
+    expectTypeOf<Extract<WebhookPayload, { type: 'unknown' }>>().toEqualTypeOf<UnknownMember<'type'>>();
+    expect(onValidationIssue).toHaveBeenCalledWith(expect.objectContaining({ source: 'webhook', received: newer }));
+    // So the receiver answers 2xx, instead of comandes retrying it for a day.
+    if (verified.payload.type === 'order.ready') expectTypeOf(verified.payload.data.order.totalCents).toBeNumber();
+  });
+
+  it('returns a known type with a newer enum value as it came', async () => {
+    const newer = { ...payload, data: { order: { ...payload.data.order, status: 'onHold' } } };
+    const verified = await verifyWebhook(await delivery([secret], JSON.stringify(newer)), { secret });
+    expect(verified.payload).toMatchObject({ type: 'order.ready', data: { order: { status: 'onHold', number: 12 } } });
+    if (verified.payload.type === 'order.ready') {
+      expectTypeOf(verified.payload.data.order.status).toEqualTypeOf<OrderStatus | UnknownString>();
+    }
+  });
+
+  it('returns a signed body that isn’t a comandes webhook, or isn’t JSON, as unknown', async () => {
+    expect((await verifyWebhook(await delivery([secret], '{"test":1}'), { secret })).payload).toEqual({
+      type: 'unknown',
+      raw: { test: 1 },
+    });
+    expect((await verifyWebhook(await delivery([secret], 'not json'), { secret })).payload).toEqual({
+      type: 'unknown',
+      raw: 'not json',
+    });
+  });
+
+  it('throws invalidPayload for those in strict mode', async () => {
+    const strict = { secret, validation: 'strict' } as const;
+    expect(await failure(verifyWebhook(await delivery([secret], '{"test":1}'), strict))).toBe('invalidPayload');
+    expect(await failure(verifyWebhook(await delivery([secret], 'not json'), strict))).toBe('invalidPayload');
+    const newer = JSON.stringify({ ...payload, type: 'order.teleported' });
+    expect(await failure(verifyWebhook(await delivery([secret], newer), strict))).toBe('invalidPayload');
+  });
+
+  it('still throws for a bad signature or timestamp, whatever the body', async () => {
+    const newer = JSON.stringify({ ...payload, type: 'order.teleported' });
+    expect(await failure(verifyWebhook(await delivery([newSecret], newer), { secret }))).toBe('invalidSignature');
+    const request = await delivery([secret], newer);
+    expect(await failure(verifyWebhook(request, { secret, now: () => Date.now() + 10 * 60 * 1000 }))).toBe(
+      'timestampTooOld',
+    );
   });
 });

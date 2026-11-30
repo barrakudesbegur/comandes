@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { MemberSocketMessage } from '@comandes/contract';
+import { MemberSocketMessage as MemberSocketMessageSchema } from '@comandes/contract';
 
 import type { ComandesClient } from './client.ts';
 import { ComandesNetworkError, ComandesResponseError } from './errors.ts';
@@ -8,6 +8,7 @@ import { Broadcast, type ConnectionStatus, connectionLoop, type ReconnectOptions
 import { classifyStreamError, StreamUnsupportedError } from './sse.ts';
 import { resolvePath, transportOf } from './transport.ts';
 import { toError } from './util.ts';
+import { checkValue, isUnknownMember, type Lenient, unknownMember } from './validation.ts';
 
 /**
  * `connectMemberSocket()`: the member app's live channel, `GET /events/{eventId}/live` as a WebSocket
@@ -20,9 +21,15 @@ import { toError } from './util.ts';
  *   message was missed, so it reconnects without `lastEventId` for a fresh snapshot. Duplicates are dropped.
  * - **Alive.** It sends `ping` every 20 s; with no answer (or any other message) within 10 s, the socket counts as
  *   dead, and it reconnects with backoff. `online` is true while the socket is open and answering.
- * - **Typed.** Messages are `MemberSocketMessage`s. Types this version doesn't know are skipped, but their `seq` and
- *   `prevSeq` are still followed, as the contract asks.
+ * - **Typed, and lenient.** Messages are `MemberSocketMessage`s, checked as the client's `validation` says
+ *   (validation.ts): one of a known type that doesn't quite match (a newer enum value) is delivered repaired, and
+ *   reported to `onValidationIssue`. A type this version doesn't know (or, with `validation: 'strict'`, any message
+ *   that doesn't match) is delivered as `{ type: 'unknown', raw }`: skip it. Its `seq` and `prevSeq` are still
+ *   followed, as the contract asks, so the chain stays whole.
  */
+
+/** A message of the member socket, with `{ type: 'unknown', raw }` for one this version doesn't know. */
+export type MemberSocketMessage = Lenient<typeof MemberSocketMessageSchema>;
 
 export interface MemberSocketStatus extends ConnectionStatus {
   /** The socket is open, and has answered within the ping timeout. */
@@ -46,7 +53,10 @@ export interface MemberSocketOptions {
   readonly signal?: AbortSignal;
   readonly onMessage?: (message: MemberSocketMessage) => void;
   readonly onStatus?: (status: MemberSocketStatus) => void;
-  /** Problems that don't close the socket: a message that doesn't match the contract (it's skipped). */
+  /**
+   * Problems that don't close the socket: a message that isn't JSON or has no `seq`, and, with `validation:
+   * 'strict'`, one that doesn't match the contract.
+   */
   readonly onError?: (error: unknown) => void;
 }
 
@@ -109,6 +119,7 @@ function isRefusal(code: number): boolean {
 
 export function connectMemberSocket(client: ComandesClient, options: MemberSocketOptions): MemberSocket {
   const transport = transportOf(client);
+  const { validation } = transport;
   const pingIntervalMs = options.pingIntervalMs ?? 20_000;
   const pongTimeoutMs = options.pongTimeoutMs ?? 10_000;
 
@@ -148,15 +159,21 @@ export function connectMemberSocket(client: ComandesClient, options: MemberSocke
       }
       lastSeq = seq;
     }
-    const parsed = MemberSocketMessage.safeParse(json);
-    if (!parsed.success) {
+    const { value, issues } = checkValue(MemberSocketMessageSchema, json);
+    if (issues.length === 0) {
+      // Checked just above against the socket's message union.
+      return value as MemberSocketMessage;
+    }
+    validation.report({ source: 'live', issues, received: json });
+    if (validation.mode === 'strict') {
       safely(
         options.onError,
-        new ComandesResponseError(`A socket message (${type}) doesn’t match the contract`, { cause: parsed.error }),
+        new ComandesResponseError(`A socket message (${type}) doesn’t match the contract`, { issues }),
       );
-      return undefined;
+      return unknownMember('type', json);
     }
-    return parsed.data;
+    // Checked just above, leniently: a known member repaired, or the union's unknown member.
+    return isUnknownMember(value) ? unknownMember('type', json) : (value as MemberSocketMessage);
   };
 
   const connect = async (signal: AbortSignal, opened: () => void): Promise<void> => {
@@ -252,7 +269,7 @@ export function connectMemberSocket(client: ComandesClient, options: MemberSocke
     connect,
     classify: async (error) => {
       if (error instanceof SeqGapError) return { retry: true, delayMs: 0 };
-      if (error instanceof SocketRefusedError) return { retry: false };
+      if (error instanceof SocketRefusedError) return { retry: false, reason: 'refused' };
       return classifyStreamError(transport, error);
     },
     onStatus: (next) => {

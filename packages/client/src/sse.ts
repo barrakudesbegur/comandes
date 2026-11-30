@@ -1,6 +1,12 @@
-import { getEventIteratorSchemaDetails, type InferContractRouterOutputs } from '@orpc/contract';
+import { getEventIteratorSchemaDetails } from '@orpc/contract';
+import { z } from 'zod';
 
-import { contract, type Contract } from '@comandes/contract';
+import {
+  contract,
+  type Contract,
+  type CustomerStreamEvent as CustomerStreamEventSchema,
+  type PublicStreamEvent as PublicStreamEventSchema,
+} from '@comandes/contract';
 
 import type { ComandesClient } from './client.ts';
 import { ComandesError, ComandesNetworkError, ComandesResponseError } from './errors.ts';
@@ -14,13 +20,15 @@ import {
 } from './live.ts';
 import { resolvePath, type Transport, transportOf } from './transport.ts';
 import { isAbortError, isRecord, toError } from './util.ts';
+import { checkValue, type ContractIssue, isUnknownMember, type Lenient, unknownMember } from './validation.ts';
 
 /**
  * `subscribeEvents()`: an SSE stream of the contract (`contract.streams`) that stays up.
  *
  * - **Resume.** It remembers the last SSE `id` (the event log's `seq`) and sends it back as `Last-Event-ID` when it
  *   reconnects, so the server sends only what was missed, or a fresh `snapshot`. Events whose `seq` is not above the
- *   last one are dropped, so a replay never applies twice. Store `lastEventId` to resume after a restart.
+ *   last one are dropped, so a replay never applies twice. An `id` with no data (an id-only frame) moves it on too.
+ *   Store `lastEventId` to resume after a restart.
  * - **Dead connections.** The server sends a comment every 20 s. With no bytes for `heartbeatTimeoutMs` (45 s), the
  *   connection is dropped and opened again. The device coming back online or the page being shown again skips the
  *   wait.
@@ -30,15 +38,30 @@ import { isAbortError, isRecord, toError } from './util.ts';
  *   for platforms that can only stream through `EventSource`: it opens the stream with a ticket from
  *   `POST /stream-tickets` (`EventSource` can't send headers) and gets a new ticket whenever it has to reopen it. It
  *   can't see the pings, so it relies on the platform to notice a dead connection.
- * - **Typed.** Each event is checked against the stream's schema; one that doesn't match (a newer event type) is
- *   skipped and reported to `onError`, and the stream carries on.
+ * - **Typed, and lenient.** Each event is checked against the stream's schema, as the client's `validation` says
+ *   (validation.ts). An event of a known type is delivered, repaired where it doesn't match (a newer enum value, say),
+ *   and the mismatch reported to `onValidationIssue`. An event the client can't apply (a newer `type`, or anything
+ *   unreadable; with `validation: 'strict'`, any event that doesn't match) is delivered as `{ type: 'unknown', raw }`
+ *   and doesn't move `lastEventId` on: the app may have missed a change, so the stream reconnects without
+ *   `Last-Event-ID` and starts over from a fresh `snapshot`.
+ * - **`204 No Content`** stops the stream for good, as the SSE standard says: the status closes with `reason:
+ *   'noContent'`, and iterators finish.
  */
 
 type Streams = Contract['streams'];
 export type StreamName = keyof Streams;
-type StreamOutputs = InferContractRouterOutputs<Streams>;
-/** The events of a stream: `PublicStreamEvent` for `event`, `CustomerStreamEvent` for `customerOrders`. */
-export type StreamEvent<N extends StreamName> = StreamOutputs[N] extends AsyncIteratorObject<infer E> ? E : never;
+
+/** Each stream's event schema. oRPC's `eventIterator` keeps only the parsed type; a test checks the two agree. */
+export interface StreamSchemas {
+  readonly event: typeof PublicStreamEventSchema;
+  readonly customerOrders: typeof CustomerStreamEventSchema;
+}
+
+/**
+ * The events of a stream: `PublicStreamEvent` for `event`, `CustomerStreamEvent` for `customerOrders`, each with
+ * `{ type: 'unknown', raw }` for an event this version can't apply.
+ */
+export type StreamEvent<N extends StreamName> = Lenient<StreamSchemas[N]>;
 
 /** The parts of `EventSource` the client uses, so a polyfill or a test double fits. */
 export interface EventSourceLike {
@@ -67,13 +90,19 @@ export interface SubscribeOptions<N extends StreamName> {
   readonly signal?: AbortSignal;
   readonly onEvent?: (event: StreamEvent<N>) => void;
   readonly onStatus?: (status: ConnectionStatus) => void;
-  /** Problems that don't stop the stream, such as an event that doesn't match the contract (it's skipped). */
+  /**
+   * Problems that don't stop the stream. With `validation: 'strict'`, also every event that doesn't match the
+   * contract, as a `ComandesResponseError` (lenient ones go to the client's `onValidationIssue`).
+   */
   readonly onError?: (error: unknown) => void;
 }
 
 export interface EventSubscription<E> extends AsyncIterable<E> {
   readonly status: ConnectionStatus;
-  /** The last `seq` received, as the SSE `id`. Store it to resume later with `lastEventId`. */
+  /**
+   * The last `seq` received and applied, as the SSE `id`. Store it to resume later with `lastEventId`. `undefined`
+   * after an `unknown` event, until the fresh snapshot comes: storing that means "start over", which is right.
+   */
   readonly lastEventId: string | undefined;
   /** Reconnect now (after the app comes back to the foreground, say). */
   readonly reconnect: () => void;
@@ -91,6 +120,11 @@ export interface SseMessage {
 
 export interface SseParserHandlers {
   readonly onMessage: (message: SseMessage) => void;
+  /**
+   * A block with an `id` and no data ended: the event source's last event id is now `id` (`''` resets it). Servers
+   * send these to move a client on past entries it doesn't get.
+   */
+  readonly onId?: (id: string) => void;
   readonly onComment?: (comment: string) => void;
   readonly onRetry?: (milliseconds: number) => void;
 }
@@ -107,6 +141,7 @@ export class SseParser {
   #data = '';
   #eventType = '';
   #lastEventId: string | undefined;
+  #blockHasId = false;
 
   constructor(handlers: SseParserHandlers) {
     this.#handlers = handlers;
@@ -155,7 +190,10 @@ export class SseParser {
         this.#data += `${value}\n`;
         break;
       case 'id':
-        if (!value.includes('\0')) this.#lastEventId = value;
+        if (!value.includes('\0')) {
+          this.#lastEventId = value;
+          this.#blockHasId = true;
+        }
         break;
       case 'retry':
         if (/^\d+$/u.test(value)) this.#handlers.onRetry?.(Number(value));
@@ -166,8 +204,11 @@ export class SseParser {
   }
 
   #dispatch(): void {
+    const hadId = this.#blockHasId;
+    this.#blockHasId = false;
     if (this.#data === '') {
       this.#eventType = '';
+      if (hadId) this.#handlers.onId?.(this.#lastEventId ?? '');
       return;
     }
     const message: SseMessage = {
@@ -203,21 +244,41 @@ export class HeartbeatTimeoutError extends Error {
   }
 }
 
+/**
+ * An event couldn't be applied (a newer type, or unreadable), so the stream reconnects without `Last-Event-ID` for a
+ * fresh snapshot. It's the `error` of that `reconnecting` status.
+ */
+export class StreamResyncError extends Error {
+  override readonly name = 'StreamResyncError';
+  readonly issues: readonly ContractIssue[];
+  constructor(issues: readonly ContractIssue[]) {
+    super('An event doesn’t match the contract: starting over from a snapshot');
+    this.issues = issues;
+  }
+}
+
+/** The server answered 204 No Content: nothing to stream, and don't come back. */
+class StreamNoContent extends Error {
+  override readonly name = 'StreamNoContent';
+}
+
 const TERMINAL_STATUSES = new Set([400, 401, 403, 404, 410, 422]);
 const DEFAULT_HEARTBEAT_TIMEOUT_MS = 45_000;
 
 /** Whether a failed stream connection is worth opening again. */
 export async function classifyStreamError(transport: Transport, error: unknown): Promise<RetryVerdict> {
-  if (error instanceof StreamUnsupportedError) return { retry: false };
+  if (error instanceof StreamNoContent) return { retry: false, reason: 'noContent' };
+  if (error instanceof StreamUnsupportedError) return { retry: false, reason: 'unsupported' };
   if (error instanceof ComandesError) {
     if (error.status === 401) {
-      return (await transport.refreshSession()) ? { retry: true, delayMs: 0 } : { retry: false };
+      return (await transport.refreshSession()) ? { retry: true, delayMs: 0 } : { retry: false, reason: 'refused' };
     }
-    if (TERMINAL_STATUSES.has(error.status)) return { retry: false };
+    // `featureDisabled` is a 503, but the feature is switched off: coming back won't help.
+    if (TERMINAL_STATUSES.has(error.status) || error.is('featureDisabled')) return { retry: false, reason: 'refused' };
     return error.retryAfterMs === undefined ? { retry: true } : { retry: true, delayMs: error.retryAfterMs };
   }
   if (error instanceof StreamFailedError && error.status !== undefined && TERMINAL_STATUSES.has(error.status)) {
-    return { retry: false };
+    return { retry: false, reason: 'refused' };
   }
   return { retry: true };
 }
@@ -242,52 +303,84 @@ export function subscribeEvents<N extends StreamName>(
   options: SubscribeOptions<N>,
 ): EventSubscription<StreamEvent<N>> {
   const transport = transportOf(client);
+  const { validation } = transport;
   const procedure: Streams[StreamName] = contract.streams[options.stream];
-  const yields = getEventIteratorSchemaDetails(procedure['~orpc'].outputSchema)?.yields;
+  const yields: unknown = getEventIteratorSchemaDetails(procedure['~orpc'].outputSchema)?.yields;
   const path = procedure['~orpc'].route.path;
-  if (yields === undefined || path === undefined) throw new TypeError(`${options.stream} isn't an SSE stream`);
+  if (!(yields instanceof z.core.$ZodType) || path === undefined) {
+    throw new TypeError(`${options.stream} isn't an SSE stream`);
+  }
+  const source = `streams.${options.stream}`;
   const heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS;
 
   let lastEventId = options.lastEventId === undefined ? undefined : String(options.lastEventId);
   let lastSeq = lastEventId === undefined ? undefined : Number(lastEventId);
   let serverRetryMs: number | undefined;
   let status: ConnectionStatus = { state: 'connecting', attempt: 0 };
+  /** Whether an event was applied since the last resync: if not, the next resync waits its backoff. */
+  let appliedSinceResync = true;
 
   const broadcast = new Broadcast<StreamEvent<N>>(() => {
     if (options.onEvent === undefined) loop.close();
   });
 
-  const deliver = async (message: SseMessage): Promise<void> => {
-    if (message.id !== undefined && message.id !== '') lastEventId = message.id;
-    if (message.event === 'done') throw new StreamEnded();
-    if (message.event === 'error') throw streamFailure(message.data);
-    if (message.event !== 'message') return;
-    let json: unknown;
-    try {
-      json = JSON.parse(message.data);
-    } catch (error) {
-      safely(options.onError, new ComandesResponseError('A stream event isn’t JSON', { cause: error }));
-      return;
-    }
-    const result = await yields['~standard'].validate(json);
-    if (result.issues !== undefined) {
-      safely(
-        options.onError,
-        new ComandesResponseError(`An event of ${options.stream} doesn’t match the contract`, {
-          issues: result.issues.map((issue) => ({ message: issue.message })),
-        }),
-      );
-      return;
-    }
-    // Checked just above against this stream's event schema, which is what StreamEvent<N> is inferred from.
-    const event = result.value as StreamEvent<N>;
-    if (isRecord(event) && typeof event['seq'] === 'number') {
-      const seq = event['seq'];
-      if (event['type'] !== 'snapshot' && lastSeq !== undefined && seq <= lastSeq) return;
-      lastSeq = seq;
-    }
+  const emit = (event: StreamEvent<N>): void => {
     safely(options.onEvent, event);
     broadcast.push(event);
+  };
+
+  /** Moves `lastEventId` on to an event's id, once it's been applied. */
+  const advance = (id: string | undefined): void => {
+    if (id !== undefined && id !== '') lastEventId = id;
+  };
+
+  const deliver = (message: SseMessage): void => {
+    if (message.event === 'done') {
+      advance(message.id);
+      throw new StreamEnded();
+    }
+    if (message.event === 'error') throw streamFailure(message.data);
+    if (message.event !== 'message') {
+      advance(message.id);
+      return;
+    }
+    let received: unknown = message.data;
+    let readable = true;
+    try {
+      received = JSON.parse(message.data);
+    } catch {
+      readable = false;
+    }
+    const checked = readable
+      ? checkValue(yields, received)
+      : { value: unknownMember('type', received), issues: [{ message: 'The event’s data isn’t JSON', path: [] }] };
+    const { issues } = checked;
+    if (issues.length > 0) {
+      validation.report({ source, issues, received });
+      if (validation.mode === 'strict') {
+        safely(
+          options.onError,
+          new ComandesResponseError(`An event of ${options.stream} doesn’t match the contract`, { issues }),
+        );
+      }
+    }
+    if (isUnknownMember(checked.value) || (issues.length > 0 && validation.mode === 'strict')) {
+      // Not applied, so not seen: deliver it as unknown, and start over from a snapshot rather than resume past it.
+      // `unknownMember('type', …)` is the stream union's own unknown member, which StreamEvent<N> includes.
+      emit(unknownMember('type', received) as StreamEvent<N>);
+      lastEventId = undefined;
+      throw new StreamResyncError(issues);
+    }
+    advance(message.id);
+    appliedSinceResync = true;
+    const { value } = checked;
+    if (isRecord(value) && typeof value['seq'] === 'number') {
+      const seq = value['seq'];
+      if (value['type'] !== 'snapshot' && lastSeq !== undefined && seq <= lastSeq) return;
+      lastSeq = seq;
+    }
+    // Checked just above against this stream's event schema, leniently: what StreamEvent<N> = Lenient<…> describes.
+    emit(value as StreamEvent<N>);
   };
 
   const connectFetch = async (signal: AbortSignal, opened: () => void): Promise<void> => {
@@ -316,6 +409,10 @@ export function subscribeEvents<N extends StreamName>(
       headers.set('accept', 'text/event-stream');
       if (lastEventId !== undefined) headers.set('last-event-id', lastEventId);
       const response = await transport.sendOk(url, { method: 'GET', headers, signal: watchdog.signal });
+      if (response.status === 204) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new StreamNoContent('The server has nothing to stream (204 No Content)');
+      }
       if (!(response.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
         throw new ComandesResponseError(
           `Expected an event stream, got ${response.headers.get('content-type') ?? 'no type'}`,
@@ -328,9 +425,11 @@ export function subscribeEvents<N extends StreamName>(
       }
       reader = response.body.getReader();
       const decoder = new TextDecoder();
-      const messages: SseMessage[] = [];
+      // Messages and id-only frames, in the order they came.
+      const queue: ({ readonly message: SseMessage } | { readonly id: string })[] = [];
       const parser = new SseParser({
-        onMessage: (message) => messages.push(message),
+        onMessage: (message) => queue.push({ message }),
+        onId: (id) => queue.push({ id }),
         onRetry: (milliseconds) => {
           serverRetryMs = milliseconds;
         },
@@ -342,7 +441,10 @@ export function subscribeEvents<N extends StreamName>(
         if (done) break;
         touch();
         parser.feed(decoder.decode(value, { stream: true }));
-        for (const message of messages.splice(0)) await deliver(message);
+        for (const item of queue.splice(0)) {
+          if ('id' in item) lastEventId = item.id === '' ? undefined : item.id;
+          else deliver(item.message);
+        }
       }
     } catch (error) {
       if (dead !== undefined) throw dead;
@@ -370,7 +472,6 @@ export function subscribeEvents<N extends StreamName>(
     url.searchParams.set('ticket', ticket);
     if (lastEventId !== undefined) url.searchParams.set('lastEventId', lastEventId);
     const source = new Source(url.href, { withCredentials: transport.auth.kind === 'memberCookie' });
-    let chain = Promise.resolve();
 
     await new Promise<void>((resolve, reject) => {
       const finish = (error?: unknown): void => {
@@ -383,12 +484,15 @@ export function subscribeEvents<N extends StreamName>(
         finish(signal.reason);
       };
       signal.addEventListener('abort', onAbort, { once: true });
+      let stopped = false;
       const enqueue = (message: SseMessage): void => {
-        chain = chain
-          .then(() => deliver(message))
-          .catch((error: unknown) => {
-            finish(error instanceof StreamEnded ? undefined : error);
-          });
+        if (stopped) return;
+        try {
+          deliver(message);
+        } catch (error) {
+          stopped = true;
+          finish(error instanceof StreamEnded ? undefined : error);
+        }
       };
       source.onopen = () => {
         opened();
@@ -418,7 +522,15 @@ export function subscribeEvents<N extends StreamName>(
 
   const loop = connectionLoop({
     connect: options.transport === 'eventSource' ? connectEventSource : connectFetch,
-    classify: (error) => classifyStreamError(transport, error),
+    classify: (error) => {
+      if (error instanceof StreamResyncError) {
+        // At once the first time; if the fresh snapshot can't be applied either, with backoff.
+        const first = appliedSinceResync;
+        appliedSinceResync = false;
+        return first ? { retry: true, delayMs: 0 } : { retry: true };
+      }
+      return classifyStreamError(transport, error);
+    },
     endedDelayMs: () => serverRetryMs,
     onStatus: (next) => {
       status = next;

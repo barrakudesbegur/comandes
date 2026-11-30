@@ -1,7 +1,15 @@
-import { Problem } from '@comandes/contract';
+import { Problem as ProblemSchema } from '@comandes/contract';
 
 import { parseRetryAfter } from './retry.ts';
 import { isRecord } from './util.ts';
+import {
+  checkValue,
+  type ContractIssue,
+  isUnknownMember,
+  type Lenient,
+  type UnknownMember,
+  type ValidationSettings,
+} from './validation.ts';
 
 /**
  * What a failed call throws:
@@ -9,9 +17,16 @@ import { isRecord } from './util.ts';
  *   `code`, so `error.problem.remaining` exists once `error.is('soldOut')`.
  * - `ComandesNetworkError`: the API couldn't be reached (offline, DNS, a dropped connection, a timeout), after the
  *   retries.
- * - `ComandesResponseError`: the API answered something this client can't read (not what the contract says).
+ * - `ComandesResponseError`: the API answered something this client can't read: a body that isn't JSON, or (with
+ *   `validation: 'strict'`) one that doesn't match the contract.
  * A call cancelled through its `signal` rejects with the signal's reason, as `fetch` does.
  */
+
+/**
+ * A problem of a code this version knows, with that code's extension members. Like every response, it's checked
+ * leniently: an enum member it doesn't know yet (`eventNotOpen`'s `eventStatus`, say) comes through as it is.
+ */
+export type KnownProblem = Exclude<Lenient<typeof ProblemSchema>, UnknownMember<'code'>>;
 
 /** An error response this client doesn't know: a newer problem code, or a proxy's page. */
 export interface UnknownProblem {
@@ -26,7 +41,7 @@ export interface UnknownProblem {
   readonly body: unknown;
 }
 
-export type AnyProblem = Problem | UnknownProblem;
+export type AnyProblem = KnownProblem | UnknownProblem;
 export type ProblemCodeOrUnknown = AnyProblem['code'];
 export type ProblemOf<C extends ProblemCodeOrUnknown> = Extract<AnyProblem, { readonly code: C }>;
 
@@ -105,15 +120,9 @@ export class ComandesNetworkError extends Error {
 export class ComandesResponseError extends Error {
   override readonly name = 'ComandesResponseError';
   /** Where the response didn't match the contract, when it was a schema check. */
-  readonly issues: readonly { readonly message: string; readonly path?: readonly PropertyKey[] }[];
+  readonly issues: readonly ContractIssue[];
 
-  constructor(
-    message: string,
-    options: {
-      readonly cause?: unknown;
-      readonly issues?: readonly { readonly message: string; readonly path?: readonly PropertyKey[] }[];
-    } = {},
-  ) {
+  constructor(message: string, options: { readonly cause?: unknown; readonly issues?: readonly ContractIssue[] } = {}) {
     super(message, options.cause === undefined ? {} : { cause: options.cause });
     this.issues = options.issues ?? [];
   }
@@ -124,8 +133,25 @@ function stringField(body: Record<string, unknown>, key: string): string | undef
   return typeof value === 'string' ? value : undefined;
 }
 
-/** Reads an error response into a `ComandesError`. Never throws: an unreadable body becomes an `unknown` problem. */
-export async function errorFromResponse(response: Response, now: number = Date.now()): Promise<ComandesError> {
+/** The base members are readable, so a problem whose extension members don't match can still be used by `code`. */
+function hasBaseMembers(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value['code'] === 'string' &&
+    typeof value['type'] === 'string' &&
+    typeof value['title'] === 'string'
+  );
+}
+
+/**
+ * Reads an error response into a `ComandesError`. Never throws: an unreadable body becomes an `unknown` problem.
+ * A problem of a known code whose extension members don't match keeps its code (and is reported) unless validation
+ * is strict, where it becomes `unknown`, as before.
+ */
+export async function errorFromResponse(
+  response: Response,
+  options: { readonly now?: number; readonly validation?: ValidationSettings } = {},
+): Promise<ComandesError> {
   let text = '';
   try {
     text = await response.text();
@@ -139,10 +165,19 @@ export async function errorFromResponse(response: Response, now: number = Date.n
     // Not JSON (a proxy's HTML page): kept as text.
   }
 
-  const parsed = Problem.safeParse(body);
-  const fromHeader = parseRetryAfter(response.headers.get('retry-after'), now);
-  if (parsed.success) {
-    const problem = parsed.data;
+  const checked = checkValue(ProblemSchema, body);
+  const fromHeader = parseRetryAfter(response.headers.get('retry-after'), options.now);
+  // A proxy's page isn't news; a body with a `code` that doesn't match is (a newer code, or newer members).
+  const looksLikeProblem = isRecord(body) && typeof body['code'] === 'string';
+  if (checked.issues.length > 0 && looksLikeProblem) {
+    options.validation?.report({ source: 'problem', issues: checked.issues, received: body });
+  }
+  const usable =
+    checked.issues.length === 0 ||
+    (options.validation?.mode !== 'strict' && !isUnknownMember(checked.value) && hasBaseMembers(checked.value));
+  if (usable) {
+    // Checked just above against the Problem union, leniently: a member of a known code, its members repaired.
+    const problem = checked.value as KnownProblem;
     const fromBody =
       'retryAfterSeconds' in problem && typeof problem.retryAfterSeconds === 'number'
         ? problem.retryAfterSeconds * 1000
@@ -175,8 +210,8 @@ export async function errorFromResponse(response: Response, now: number = Date.n
     status: response.status,
     headers: response.headers,
     ...(fromHeader === undefined ? {} : { retryAfterMs: fromHeader }),
-    ...(parsed.error.issues.length > 0 && isRecord(body) && typeof body['code'] === 'string'
-      ? { cause: parsed.error }
+    ...(looksLikeProblem
+      ? { cause: new ComandesResponseError('The problem doesn’t match the contract', { issues: checked.issues }) }
       : {}),
   });
 }

@@ -7,13 +7,15 @@
  * - `subscribeEvents()`: the SSE streams, with reconnect and catch-up by `seq`.
  * - `connectMemberSocket()`: the member WebSocket, with resume, gap detection and an online signal.
  * - `verifyWebhook()`: Standard Webhooks verification for receivers.
+ *
+ * What the API sends is checked against the contract leniently by default, so a newer API doesn't break apps already
+ * installed: see validation.ts, and `Lenient` for how that shows in the types. The contract's schemas and the
+ * domain's rules, as values, are in `@comandes/client/contract`.
  */
-import type { InferContractRouterInputs, InferContractRouterOutputs } from '@orpc/contract';
-import type { z } from 'zod';
+import type { InferContractRouterInputs } from '@orpc/contract';
 
 import type {
   Contract,
-  CustomerStreamEvent,
   IssuedCustomer as IssuedCustomerSchema,
   Menu as MenuSchema,
   MenuEntry as MenuEntrySchema,
@@ -25,11 +27,17 @@ import type {
   Tables as TablesSchema,
 } from '@comandes/contract';
 
+import type { ComandesOutputsOf } from './client.ts';
+import type { StreamEvent } from './sse.ts';
+import type { Lenient } from './validation.ts';
+
 export {
+  CALL_DEFAULTS,
   type CallInput,
   type CallOptions,
   type ComandesClient,
   type ComandesClientOptions,
+  type ComandesOutputsOf,
   type ComandesProcedure,
   type ComandesProcedures,
   createComandesClient,
@@ -41,16 +49,19 @@ export {
   ComandesNetworkError,
   ComandesResponseError,
   isComandesError,
+  type KnownProblem,
+  type KnownProblem as Problem,
   type ProblemCodeOrUnknown,
   type ProblemOf,
   type UnknownProblem,
 } from './errors.ts';
 export { ifMatch, newIdempotencyKey, type VersionLike } from './idempotency.ts';
-export type { ConnectionState, ConnectionStatus, ReconnectOptions } from './live.ts';
+export type { CloseReason, ConnectionState, ConnectionStatus, ReconnectOptions } from './live.ts';
 export type { RetryOptions } from './retry.ts';
 export {
   connectMemberSocket,
   type MemberSocket,
+  type MemberSocketMessage,
   type MemberSocketOptions,
   type MemberSocketStatus,
   SeqGapError,
@@ -63,14 +74,26 @@ export {
   HeartbeatTimeoutError,
   type SseMessage,
   SseParser,
+  type SseParserHandlers,
   StreamFailedError,
   type StreamEvent,
   type StreamName,
+  StreamResyncError,
+  type StreamSchemas,
   StreamUnsupportedError,
   subscribeEvents,
   type SubscribeOptions,
 } from './sse.ts';
 export type { ComandesAuth, FetchLike, MemberTokens, MemberTokenStore, TokenSource } from './transport.ts';
+export type {
+  ContractIssue,
+  Lenient,
+  Strict,
+  UnknownMember,
+  UnknownString,
+  ValidationIssue,
+  ValidationMode,
+} from './validation.ts';
 export {
   signWebhook,
   type SignedWebhook,
@@ -78,35 +101,35 @@ export {
   verifyWebhook,
   verifyWebhookSignature,
   type WebhookFailure,
+  type WebhookPayload,
   WebhookVerificationError,
   type WebhookVerifyOptions,
 } from './webhooks.ts';
 
-// The contract, for apps that want its schemas or its types --------------------------------------------------------
+// The contract: what the client needs anyway. Its schemas and the domain's rules are in @comandes/client/contract. --
 
 export { contract, PROBLEM_TYPE_BASE, problemType } from '@comandes/contract';
-export type {
-  Contract,
-  CustomerStreamEvent,
-  MemberSocketMessage,
-  Problem,
-  PublicStreamEvent,
-  WebhookPayload,
-} from '@comandes/contract';
+export type { Contract } from '@comandes/contract';
+
+// What the API returns, as the client returns it: enums and unions widened (`Lenient`, validation.ts) -------------
 
 /** Every operation's input, by path: `ComandesInputs['orders']['create']`. */
 export type ComandesInputs = InferContractRouterInputs<Contract>;
 /** Every operation's output, by path: `ComandesOutputs['orders']['get']` is an `Order`. */
-export type ComandesOutputs = InferContractRouterOutputs<Contract>;
+export type ComandesOutputs = ComandesOutputsOf<Contract>;
 
-export type Order = z.output<typeof OrderSchema>;
-export type OrderSummary = z.output<typeof OrderSummarySchema>;
-export type OrderCreated = z.output<typeof OrderCreatedSchema>;
-export type IssuedCustomer = z.output<typeof IssuedCustomerSchema>;
-export type OnlinePayment = z.output<typeof OnlinePaymentSchema>;
-export type PublicEvent = z.output<typeof PublicEventSchema>;
-export type Menu = z.output<typeof MenuSchema>;
-export type MenuEntry = z.output<typeof MenuEntrySchema>;
-export type Tables = z.output<typeof TablesSchema>;
+export type Order = Lenient<typeof OrderSchema>;
+export type OrderSummary = Lenient<typeof OrderSummarySchema>;
+export type OrderCreated = Lenient<typeof OrderCreatedSchema>;
+export type IssuedCustomer = Lenient<typeof IssuedCustomerSchema>;
+export type OnlinePayment = Lenient<typeof OnlinePaymentSchema>;
+export type PublicEvent = Lenient<typeof PublicEventSchema>;
+export type Menu = Lenient<typeof MenuSchema>;
+export type MenuEntry = Lenient<typeof MenuEntrySchema>;
+export type Tables = Lenient<typeof TablesSchema>;
+/** An event of the public stream (`stream: 'event'`). */
+export type PublicStreamEvent = StreamEvent<'event'>;
+/** An event of a customer's stream (`stream: 'customerOrders'`). */
+export type CustomerStreamEvent = StreamEvent<'customerOrders'>;
 /** The `order` of a `customerOrders` event. */
 export type CustomerOrderEvent = Extract<CustomerStreamEvent, { readonly order: unknown }>;

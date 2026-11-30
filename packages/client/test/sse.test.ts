@@ -1,14 +1,24 @@
+import type { InferContractRouterOutputs } from '@orpc/contract';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import type { z } from 'zod';
 
 import {
   ComandesError,
+  type ComandesClientOptions,
+  ComandesResponseError,
   type ConnectionStatus,
+  contract,
+  type Contract,
   createComandesClient,
   type PublicStreamEvent,
   SseParser,
   type SseMessage,
+  StreamResyncError,
+  type StreamSchemas,
   subscribeEvents,
+  type UnknownMember,
+  type ValidationIssue,
 } from '../src/index.ts';
 import {
   AT,
@@ -32,6 +42,7 @@ class FakeSseServer {
     readonly write: (text: string) => void;
     readonly end: () => void;
     cancelled: boolean;
+    ended: boolean;
   }[] = [];
 
   handler(path: string) {
@@ -41,9 +52,11 @@ class FakeSseServer {
         request,
         write: (text: string) => controller?.enqueue(encoder.encode(text)),
         end: () => {
+          connection.ended = true;
           controller?.close();
         },
         cancelled: false,
+        ended: false,
       };
       const body = new ReadableStream<Uint8Array>({
         start: (c) => {
@@ -62,7 +75,9 @@ class FakeSseServer {
   async close(subscription: { readonly close: () => void }): Promise<void> {
     subscription.close();
     await vi.waitFor(() => {
-      if (!this.connections.every((connection) => connection.cancelled)) throw new Error('Still connected');
+      if (!this.connections.every((connection) => connection.cancelled || connection.ended)) {
+        throw new Error('Still connected');
+      }
     });
   }
 
@@ -95,13 +110,18 @@ const snapshot = (seq: number) => ({
 });
 
 /** A customer's client. Through the global fetch (msw's interceptor) or, for tests that drop connections, in-process. */
-function client(through: 'global' | 'inProcess' = 'inProcess') {
+function client(through: 'global' | 'inProcess' = 'inProcess', options: Partial<ComandesClientOptions> = {}) {
   return createComandesClient({
     baseUrl: BASE,
     auth: { kind: 'customer', token: CUSTOMER_TOKEN },
     ...(through === 'inProcess' ? { fetch: inProcessFetch(server) } : {}),
+    ...options,
   });
 }
+
+/** The seq of an event, or `undefined` for one the client couldn't apply. */
+const seqOf = (event: { readonly type: string; readonly seq?: number }): number | undefined =>
+  event.type === 'unknown' ? undefined : event.seq;
 
 describe('SseParser', () => {
   function parse(chunks: readonly string[]) {
@@ -134,10 +154,16 @@ describe('SseParser', () => {
     expect(retries).toEqual([1500]);
   });
 
-  it('keeps the last id even when a block has no data', () => {
-    const { parser, messages } = parse(['id: 7\n\n']);
+  it('keeps the last id even when a block has no data, and reports such id-only frames', () => {
+    const ids: string[] = [];
+    const parser = new SseParser({ onMessage: () => undefined, onId: (id) => ids.push(id) });
+    parser.feed('id: 7\n\n: ping\n\ndata: x\n\nid:\n\n');
+    expect(parser.lastEventId).toBe('');
+    // The comment's block and the data block carry no id of their own; the empty id resets it.
+    expect(ids).toEqual(['7', '']);
+    const { parser: other, messages } = parse(['id: 7\n\n']);
     expect(messages).toEqual([]);
-    expect(parser.lastEventId).toBe('7');
+    expect(other.lastEventId).toBe('7');
   });
 });
 
@@ -180,29 +206,220 @@ describe('subscribeEvents', () => {
 
   it('resumes after a drop with Last-Event-ID, and skips what it already had', async () => {
     const sse = new FakeSseServer();
-    server.use(sse.handler(`${BASE}/events/:eventId/customers/me/stream`));
-    const seqs: number[] = [];
+    server.use(sse.handler(`${BASE}/events/:eventId/stream`));
+    const seqs: (number | undefined)[] = [];
     const subscription = subscribeEvents(client(), {
-      stream: 'customerOrders',
+      stream: 'event',
       eventId: EVENT_ID,
       lastEventId: 40,
       reconnect: FAST_RECONNECT,
-      onEvent: (event) => seqs.push(event.seq),
+      onEvent: (event) => seqs.push(seqOf(event)),
     });
     await vi.waitFor(() => {
       expect(sse.connections).toHaveLength(1);
     });
     expect(sse.last.request.headers.get('last-event-id')).toBe('40');
-    sse.last.write(`id: 41\ndata: ${JSON.stringify({ type: 'unknown.later', seq: 41 })}\n\n`);
+    sse.send(readyBoard(41, 7));
+    await vi.waitFor(() => {
+      expect(subscription.lastEventId).toBe('41');
+    });
     sse.last.end();
 
     await vi.waitFor(() => {
       expect(sse.connections).toHaveLength(2);
     });
-    // The skipped event still moved the id on, so the server doesn't send it again.
     expect(sse.last.request.headers.get('last-event-id')).toBe('41');
-    subscription.close();
-    expect(seqs).toEqual([]);
+    sse.send(readyBoard(41, 7));
+    sse.send(readyBoard(42, 8));
+    await vi.waitFor(() => {
+      expect(seqs).toEqual([41, 42]);
+    });
+    await sse.close(subscription);
+  });
+
+  it('moves lastEventId on with id-only frames', async () => {
+    const sse = new FakeSseServer();
+    server.use(sse.handler(`${BASE}/events/:eventId/stream`));
+    const subscription = subscribeEvents(client(), { stream: 'event', eventId: EVENT_ID, reconnect: FAST_RECONNECT });
+    await vi.waitFor(() => {
+      expect(sse.connections).toHaveLength(1);
+    });
+    sse.send(snapshot(5));
+    sse.last.write('id: 9\n\n');
+    await vi.waitFor(() => {
+      expect(subscription.lastEventId).toBe('9');
+    });
+    sse.last.end();
+    await vi.waitFor(() => {
+      expect(sse.connections).toHaveLength(2);
+    });
+    expect(sse.last.request.headers.get('last-event-id')).toBe('9');
+    await sse.close(subscription);
+  });
+
+  it('delivers an event it can’t apply as unknown, and starts over from a snapshot instead of resuming past it', async () => {
+    const sse = new FakeSseServer();
+    server.use(sse.handler(`${BASE}/events/:eventId/stream`));
+    const issues: ValidationIssue[] = [];
+    const events: PublicStreamEvent[] = [];
+    const statuses: ConnectionStatus[] = [];
+    const subscription = subscribeEvents(client('inProcess', { onValidationIssue: (issue) => issues.push(issue) }), {
+      stream: 'event',
+      eventId: EVENT_ID,
+      lastEventId: 40,
+      reconnect: FAST_RECONNECT,
+      onEvent: (event) => events.push(event),
+      onStatus: (status) => statuses.push(status),
+    });
+    await vi.waitFor(() => {
+      expect(sse.connections).toHaveLength(1);
+    });
+    const later = { type: 'announcement.posted', seq: 41, at: AT, text: 'Bingo a les 23 h' };
+    sse.send(later);
+
+    await vi.waitFor(() => {
+      expect(sse.connections).toHaveLength(2);
+    });
+    expect(events).toEqual([{ type: 'unknown', raw: later }]);
+    expectTypeOf<Extract<PublicStreamEvent, { type: 'unknown' }>>().toEqualTypeOf<UnknownMember<'type'>>();
+    // Not applied, so not resumed past: the next connection asks for everything again.
+    expect(sse.last.request.headers.has('last-event-id')).toBe(false);
+    expect(issues).toEqual([expect.objectContaining({ source: 'streams.event', received: later })]);
+    expect(statuses.find((status) => status.state === 'reconnecting')?.error).toBeInstanceOf(StreamResyncError);
+
+    sse.send(snapshot(50));
+    await vi.waitFor(() => {
+      expect(subscription.lastEventId).toBe('50');
+    });
+    expect(events.at(-1)).toMatchObject({ type: 'snapshot', seq: 50 });
+    await sse.close(subscription);
+  });
+
+  it('delivers a known event with a newer enum value as it came, and reports it', async () => {
+    const sse = new FakeSseServer();
+    server.use(sse.handler(`${BASE}/events/:eventId/stream`));
+    const onValidationIssue = vi.fn();
+    const events: PublicStreamEvent[] = [];
+    const subscription = subscribeEvents(client('inProcess', { onValidationIssue }), {
+      stream: 'event',
+      eventId: EVENT_ID,
+      reconnect: FAST_RECONNECT,
+      onEvent: (event) => events.push(event),
+    });
+    await vi.waitFor(() => {
+      expect(sse.connections).toHaveLength(1);
+    });
+    sse.send(snapshot(1));
+    const recalled = { ...readyBoard(2, 12), change: { kind: 'recalled', number: 12 } };
+    sse.send(recalled);
+    await vi.waitFor(() => {
+      expect(events).toHaveLength(2);
+    });
+    const event = events[1];
+    expect(event?.type === 'ready_board.updated' ? event.change.kind : undefined).toBe('recalled');
+    expect(subscription.lastEventId).toBe('2');
+    expect(onValidationIssue).toHaveBeenCalledTimes(1);
+    expect(sse.connections).toHaveLength(1);
+    await sse.close(subscription);
+  });
+
+  it('in strict mode, reports any event that doesn’t match to onError, and starts over', async () => {
+    const sse = new FakeSseServer();
+    server.use(sse.handler(`${BASE}/events/:eventId/stream`));
+    const onError = vi.fn();
+    const events: PublicStreamEvent[] = [];
+    const subscription = subscribeEvents(client('inProcess', { validation: 'strict' }), {
+      stream: 'event',
+      eventId: EVENT_ID,
+      reconnect: FAST_RECONNECT,
+      onError,
+      onEvent: (event) => events.push(event),
+    });
+    await vi.waitFor(() => {
+      expect(sse.connections).toHaveLength(1);
+    });
+    sse.send(snapshot(1));
+    const newer = { ...readyBoard(2, 12), change: { kind: 'recalled', number: 12 } };
+    sse.send(newer);
+    await vi.waitFor(() => {
+      expect(sse.connections).toHaveLength(2);
+    });
+    expect(events.map((event) => event.type)).toEqual(['snapshot', 'unknown']);
+    expect(events[1]).toEqual({ type: 'unknown', raw: newer });
+    expect(onError).toHaveBeenCalledWith(expect.any(ComandesResponseError));
+    expect(sse.last.request.headers.has('last-event-id')).toBe(false);
+    await sse.close(subscription);
+  });
+
+  it('stops for good on 204 No Content, with that reason, and the iterators finish', async () => {
+    let attempts = 0;
+    server.use(
+      http.get(`${BASE}/events/:eventId/stream`, () => {
+        attempts += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const subscription = subscribeEvents(client(), { stream: 'event', eventId: EVENT_ID, reconnect: FAST_RECONNECT });
+    expect(await subscription[Symbol.asyncIterator]().next()).toEqual({ value: undefined, done: true });
+    expect(subscription.status).toEqual({ state: 'closed', attempt: 0, reason: 'noContent' });
+    expect(attempts).toBe(1);
+  });
+
+  it('stops for good on featureDisabled', async () => {
+    let attempts = 0;
+    server.use(
+      http.get(`${BASE}/events/:eventId/stream`, () => {
+        attempts += 1;
+        return problem('featureDisabled', { feature: 'webPush' }, { headers: { 'retry-after': '0' } });
+      }),
+    );
+    const subscription = subscribeEvents(client(), { stream: 'event', eventId: EVENT_ID, reconnect: FAST_RECONNECT });
+    await expect(subscription[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: 'featureDisabled' });
+    expect(subscription.status).toMatchObject({ state: 'closed', reason: 'refused' });
+    expect(attempts).toBe(1);
+  });
+
+  it('starts the backoff over only after a connection stays up, not as soon as it opens', async () => {
+    const sse = new FakeSseServer();
+    server.use(sse.handler(`${BASE}/events/:eventId/stream`));
+    const attempts: number[] = [];
+    const subscription = subscribeEvents(client(), {
+      stream: 'event',
+      eventId: EVENT_ID,
+      reconnect: { ...FAST_RECONNECT, stableAfterMs: 80 },
+      onStatus: (status) => {
+        if (status.state === 'reconnecting') attempts.push(status.attempt);
+      },
+    });
+    // Three connections dropped as soon as they open: the backoff keeps growing.
+    for (let index = 1; index <= 3; index += 1) {
+      await vi.waitFor(() => {
+        expect(sse.connections).toHaveLength(index);
+      });
+      sse.last.end();
+    }
+    await vi.waitFor(() => {
+      expect(attempts).toEqual([1, 2, 3]);
+    });
+    // One that stays up past stableAfterMs: the next drop starts over.
+    await vi.waitFor(() => {
+      expect(sse.connections).toHaveLength(4);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    sse.last.end();
+    await vi.waitFor(() => {
+      expect(attempts).toEqual([1, 2, 3, 1]);
+    });
+    await sse.close(subscription);
+  });
+
+  it('takes each stream’s event schema from the contract', () => {
+    type Outputs = InferContractRouterOutputs<Contract['streams']>;
+    type Yield<T> = T extends AsyncIteratorObject<infer E, unknown, void> ? E : never;
+    expectTypeOf<keyof StreamSchemas>().toEqualTypeOf<keyof Contract['streams']>();
+    expect(Object.keys(contract.streams).toSorted()).toEqual(['customerOrders', 'event']);
+    expectTypeOf<z.output<StreamSchemas['event']>>().toEqualTypeOf<Yield<Outputs['event']>>();
+    expectTypeOf<z.output<StreamSchemas['customerOrders']>>().toEqualTypeOf<Yield<Outputs['customerOrders']>>();
   });
 
   it('reconnects when the server goes quiet for longer than the heartbeat timeout', async () => {
@@ -333,14 +550,14 @@ describe('subscribeEvents over EventSource', () => {
         return HttpResponse.json({ ticket: STREAM_TICKET, expiresAt: AT }, { status: 201 });
       }),
     );
-    const seqs: number[] = [];
+    const seqs: (number | undefined)[] = [];
     const subscription = subscribeEvents(client(), {
       stream: 'customerOrders',
       eventId: EVENT_ID,
       transport: 'eventSource',
       EventSource: FakeEventSource,
       reconnect: FAST_RECONNECT,
-      onEvent: (event) => seqs.push(event.seq),
+      onEvent: (event) => seqs.push(seqOf(event)),
     });
     await vi.waitFor(() => {
       expect(FakeEventSource.instances).toHaveLength(1);

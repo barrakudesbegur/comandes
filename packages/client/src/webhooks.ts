@@ -1,5 +1,16 @@
-import { WebhookPayload } from '@comandes/contract';
+import { WebhookPayload as WebhookPayloadSchema } from '@comandes/contract';
 import { WEBHOOK_HEADERS, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from '@comandes/domain';
+
+import {
+  checkValue,
+  type ContractIssue,
+  isUnknownMember,
+  type Lenient,
+  unknownMember,
+  type ValidationIssue,
+  type ValidationMode,
+  validationSettings,
+} from './validation.ts';
 
 /**
  * Receiving comandes' webhooks (Standard Webhooks, standardwebhooks.com), for servers such as quina's cloud. WebCrypto
@@ -15,7 +26,14 @@ import { WEBHOOK_HEADERS, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from '@comandes/
  *   enough. Pass both secrets while you rotate yours.
  * - The timestamp must be within 5 minutes of now, against replays.
  * - Verify the raw body, exactly as received: parsing and re-serializing the JSON breaks the signature.
+ * - Once the signature checks out, the body is comandes' own, so it never throws for what's in it: a `type` this
+ *   version doesn't know comes back as `{ type: 'unknown', raw }` (answer 2xx, or comandes retries it for a day), and
+ *   a known one that doesn't quite match is repaired and reported to `onValidationIssue` (validation.ts). With
+ *   `validation: 'strict'` it throws `invalidPayload` instead, as before.
  */
+
+/** A webhook body: `{ type: 'unknown', raw }` for a type this version doesn't know. */
+export type WebhookPayload = Lenient<typeof WebhookPayloadSchema>;
 
 export type WebhookFailure =
   'missingHeaders' | 'invalidTimestamp' | 'timestampTooOld' | 'timestampTooNew' | 'invalidSignature' | 'invalidPayload';
@@ -36,6 +54,12 @@ export interface WebhookVerifyOptions {
   readonly toleranceSeconds?: number;
   /** Milliseconds since the epoch. For tests. */
   readonly now?: () => number;
+  /** `lenient` (the default) or `strict`, as for the client. Only `verifyWebhook` reads the body. */
+  readonly validation?: ValidationMode;
+  /** A verified body doesn't match this version's contract: the receiver is behind comandes. */
+  readonly onValidationIssue?: (issue: ValidationIssue) => void;
+  /** Also `console.warn` it. Default: where `__DEV__` is set. */
+  readonly devWarnings?: boolean;
 }
 
 export interface SignedWebhook {
@@ -172,15 +196,32 @@ export async function verifyWebhook(
   };
   await verifyWebhookSignature(message, options);
 
+  const verified = { id: message.id, sentAt: new Date(Number(message.timestamp) * 1000) };
+  const validation = validationSettings({
+    ...(options.validation === undefined ? {} : { mode: options.validation }),
+    ...(options.onValidationIssue === undefined ? {} : { onIssue: options.onValidationIssue }),
+    ...(options.devWarnings === undefined ? {} : { warn: options.devWarnings }),
+  });
+  const text = typeof body === 'string' ? body : new TextDecoder().decode(body);
   let json: unknown;
   try {
-    json = JSON.parse(typeof body === 'string' ? body : new TextDecoder().decode(body));
+    json = JSON.parse(text);
   } catch (error) {
-    throw new WebhookVerificationError('invalidPayload', 'The body isn’t JSON', { cause: error });
+    const issues: readonly ContractIssue[] = [{ message: 'The body isn’t JSON', path: [] }];
+    validation.report({ source: 'webhook', issues, received: text });
+    if (validation.mode === 'strict') {
+      throw new WebhookVerificationError('invalidPayload', 'The body isn’t JSON', { cause: error });
+    }
+    return { ...verified, payload: unknownMember('type', text) };
   }
-  const parsed = WebhookPayload.safeParse(json);
-  if (!parsed.success) {
-    throw new WebhookVerificationError('invalidPayload', 'The body isn’t a comandes webhook', { cause: parsed.error });
+  const { value, issues } = checkValue(WebhookPayloadSchema, json);
+  if (issues.length > 0) {
+    validation.report({ source: 'webhook', issues, received: json });
+    if (validation.mode === 'strict') {
+      throw new WebhookVerificationError('invalidPayload', 'The body isn’t a comandes webhook', { cause: issues });
+    }
   }
-  return { id: message.id, sentAt: new Date(Number(message.timestamp) * 1000), payload: parsed.data };
+  // Checked just above against the webhook union, leniently: a known member (repaired), or the unknown member.
+  const payload = isUnknownMember(value) ? unknownMember('type', json) : (value as WebhookPayload);
+  return { ...verified, payload };
 }

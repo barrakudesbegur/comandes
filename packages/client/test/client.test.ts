@@ -2,8 +2,10 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { exampleId } from '@comandes/contract';
+import type { OrderStatus } from '@comandes/domain';
 
 import {
+  CALL_DEFAULTS,
   ComandesError,
   type ComandesErrorOf,
   ComandesNetworkError,
@@ -13,6 +15,9 @@ import {
   type MemberTokens,
   type Order,
   type ProblemCodeOrUnknown,
+  type UnknownMember,
+  type UnknownString,
+  type ValidationIssue,
 } from '../src/index.ts';
 import { BASE, CUSTOMER_TOKEN, EVENT_ID, FAST_RETRY, issuedCustomer, order, problem, useServer } from './fixtures.ts';
 
@@ -75,14 +80,113 @@ describe('procedures', () => {
     expect('streams' in client).toBe(false);
     expectTypeOf(client).not.toHaveProperty('streams');
   });
+});
 
-  it('checks every response against the contract', async () => {
-    server.use(http.get(`${BASE}/health`, () => HttpResponse.json({ status: 'fine' })));
-    const error: unknown = await customerClient()
-      .system.health()
+describe('validation', () => {
+  /** The order as a newer API might send it: a status, a handover kind and a field this version doesn't know. */
+  const newer = {
+    ...order,
+    status: 'onHold',
+    handover: { kind: 'locker', locker: 'B3' },
+    lines: order.lines.map((line) => ({ ...line, colour: 'blue' })),
+    loyaltyPoints: 12,
+  };
+
+  function serveNewer() {
+    server.use(http.get(`${BASE}/events/:eventId/orders/:orderId`, () => HttpResponse.json(newer)));
+  }
+
+  it('is lenient by default: returns what it can parse, keeps what it doesn’t know, and reports it', async () => {
+    serveNewer();
+    const issues: ValidationIssue[] = [];
+    const client = createComandesClient({
+      baseUrl: BASE,
+      auth: { kind: 'customer', token: CUSTOMER_TOKEN },
+      onValidationIssue: (issue) => issues.push(issue),
+    });
+    const result = await client.orders.get({ params: { eventId: EVENT_ID, orderId: order.id } });
+
+    expect(result.status).toBe('onHold');
+    expect(result.handover).toEqual({ kind: 'unknown', raw: { kind: 'locker', locker: 'B3' } });
+    // Everything else is parsed as usual: unknown fields are dropped, as they always were.
+    expect(result.lines).toEqual(order.lines);
+    expect(result.money).toEqual(order.money);
+    expect('loyaltyPoints' in result).toBe(false);
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.source).toBe('orders.get');
+    expect(issues[0]?.received).toEqual(newer);
+    expect(issues[0]?.issues.map((issue) => issue.path)).toEqual(expect.arrayContaining([['status']]));
+  });
+
+  it('widens enums and unions in the types, and still narrows on the known members', () => {
+    expectTypeOf<Order['status']>().toEqualTypeOf<OrderStatus | UnknownString>();
+    expectTypeOf<Extract<Order['handover'], { kind: 'unknown' }>>().toEqualTypeOf<UnknownMember<'kind'>>();
+    const handover = (value: Order['handover']): string => {
+      switch (value.kind) {
+        case 'delivery':
+          return value.destination.kind === 'table' ? value.destination.tableLabel : 'place';
+        case 'pickup':
+        case 'onTheSpot':
+          return value.kind;
+        case 'unknown':
+          expectTypeOf(value.raw).toEqualTypeOf<unknown>();
+          return 'newer';
+      }
+    };
+    expect(handover({ kind: 'pickup' })).toBe('pickup');
+    // A field that isn't an enum or a union keeps its exact type.
+    expectTypeOf<Order['money']['dueCents']>().toEqualTypeOf<typeof order.money.dueCents>();
+  });
+
+  it('throws in strict mode, for tests and CI, and still reports', async () => {
+    serveNewer();
+    const onValidationIssue = vi.fn();
+    const client = createComandesClient({ baseUrl: BASE, validation: 'strict', onValidationIssue });
+    const error: unknown = await client.orders
+      .get({ params: { eventId: EVENT_ID, orderId: order.id } })
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ComandesResponseError);
     expect(error instanceof ComandesResponseError ? error.issues.length : 0).toBeGreaterThan(0);
+    expect(onValidationIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns on the console in dev builds', async () => {
+    serveNewer();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const client = createComandesClient({ baseUrl: BASE, devWarnings: true });
+      await client.orders.get({ params: { eventId: EVENT_ID, orderId: order.id } });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('orders.get');
+
+      warn.mockClear();
+      await createComandesClient({ baseUrl: BASE }).orders.get({ params: { eventId: EVENT_ID, orderId: order.id } });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps a known problem code whose members are newer, unless strict', async () => {
+    server.use(
+      http.post(`${BASE}/events/:eventId/orders/:orderId/cancel`, () =>
+        problem('invalidTransition', { orderStatus: 'onHold', command: 'cancel' }),
+      ),
+    );
+    const onValidationIssue = vi.fn();
+    const call = (validation: 'lenient' | 'strict') =>
+      createComandesClient({ baseUrl: BASE, validation, onValidationIssue })
+        .orders.cancel({ params: { eventId: EVENT_ID, orderId: order.id } }, { ifMatch: order })
+        .catch((caught: unknown) => caught);
+
+    const lenient = expectProblem(await call('lenient'), 'invalidTransition');
+    expect(lenient.problem.orderStatus).toBe('onHold');
+    expectTypeOf(lenient.problem.orderStatus).toEqualTypeOf<OrderStatus | UnknownString>();
+    expect(onValidationIssue).toHaveBeenCalledWith(expect.objectContaining({ source: 'problem' }));
+
+    const strict = expectProblem(await call('strict'), 'unknown');
+    expect(strict.status).toBe(409);
   });
 });
 
@@ -213,6 +317,21 @@ describe('retries', () => {
     expect(error instanceof ComandesNetworkError && error.timedOut).toBe(true);
   });
 
+  it('never retries featureDisabled: the feature is off, so it fails at once', async () => {
+    let attempts = 0;
+    server.use(
+      http.post(`${BASE}/events/:eventId/orders/:orderId/online-payment`, () => {
+        attempts += 1;
+        return problem('featureDisabled', { feature: 'onlinePayments' }, { headers: { 'retry-after': '0' } });
+      }),
+    );
+    const error: unknown = await customerClient()
+      .payments.createOnline({ params: { eventId: EVENT_ID, orderId: order.id } })
+      .catch((caught: unknown) => caught);
+    expect(expectProblem(error, 'featureDisabled').problem.feature).toBe('onlinePayments');
+    expect(attempts).toBe(1);
+  });
+
   it('stops when the call is cancelled', async () => {
     server.use(http.get(`${BASE}/health`, () => HttpResponse.error()));
     const controller = new AbortController();
@@ -269,6 +388,63 @@ describe('errors', () => {
   });
 });
 
+describe('deadlines for changes', () => {
+  it('are 15 s for the whole call, 6 s per attempt, and none for a GET', () => {
+    expect(CALL_DEFAULTS).toEqual({ timeoutMs: 20_000, unsafeTimeoutMs: 6000, deadlineMs: 15_000, minAttemptMs: 1000 });
+  });
+
+  it('gives a POST a deadline across its retries, each attempt with the same key', async () => {
+    const keys: (string | null)[] = [];
+    server.use(
+      http.post(`${BASE}/events/:eventId/customers`, async ({ request }) => {
+        keys.push(request.headers.get('idempotency-key'));
+        // A stuck connection: no answer until the client gives up on this attempt.
+        await new Promise((resolve) => {
+          request.signal.addEventListener('abort', resolve, { once: true });
+          setTimeout(resolve, 2000);
+        });
+        return HttpResponse.error();
+      }),
+    );
+    const client = createComandesClient({
+      baseUrl: BASE,
+      retry: { retries: 10, baseDelayMs: 1, maxDelayMs: 4 },
+      unsafeTimeoutMs: 100,
+      deadlineMs: 350,
+    });
+    const startedAt = Date.now();
+    const error: unknown = await client.customers
+      .create({ params: { eventId: EVENT_ID } })
+      .catch((caught: unknown) => caught);
+    const took = Date.now() - startedAt;
+
+    expect(error).toBeInstanceOf(ComandesNetworkError);
+    expect(error instanceof ComandesNetworkError && error.timedOut).toBe(true);
+    expect(took).toBeGreaterThanOrEqual(300);
+    expect(took).toBeLessThan(900);
+    expect(keys.length).toBeGreaterThanOrEqual(3);
+    expect(keys.length).toBeLessThanOrEqual(4);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it('doesn’t wait for a Retry-After that ends after the deadline', async () => {
+    let attempts = 0;
+    server.use(
+      http.post(`${BASE}/events/:eventId/customers`, () => {
+        attempts += 1;
+        return problem('paymentProviderUnavailable', { retryAfterSeconds: 2 }, { headers: { 'retry-after': '2' } });
+      }),
+    );
+    const startedAt = Date.now();
+    const error: unknown = await customerClient()
+      .customers.create({ params: { eventId: EVENT_ID } }, { deadlineMs: 1000 })
+      .catch((caught: unknown) => caught);
+    expect(expectProblem(error, 'paymentProviderUnavailable').retryAfterMs).toBe(2000);
+    expect(attempts).toBe(1);
+    expect(Date.now() - startedAt).toBeLessThan(500);
+  });
+});
+
 describe('call options', () => {
   it('sends If-Match, Comandes-Acting-Member and Comandes-Approval', async () => {
     const { requests, record } = recorder();
@@ -301,6 +477,26 @@ describe('call options', () => {
     // @ts-expect-error -- cancelling an order needs `ifMatch`.
     const missing = () => client.orders.cancel({ params: { eventId: EVENT_ID, orderId: order.id } });
     expectTypeOf(missing).toBeFunction();
+  });
+
+  it('checks at run time that If-Match is there where the contract requires it, before sending anything', async () => {
+    let sent = 0;
+    server.use(
+      http.post(`${BASE}/events/:eventId/orders/:orderId/cancel`, () => {
+        sent += 1;
+        return HttpResponse.json(order);
+      }),
+    );
+    const client = customerClient();
+    // @ts-expect-error -- what a JavaScript caller (or a cast) can do: leave `ifMatch` out.
+    const missing: Promise<unknown> = client.orders.cancel({ params: { eventId: EVENT_ID, orderId: order.id } });
+    await expect(missing).rejects.toThrow(/orders\.cancel needs `ifMatch`/u);
+    await expect(missing).rejects.toBeInstanceOf(TypeError);
+    expect(sent).toBe(0);
+
+    // A procedure whose If-Match is optional, or that has none, is fine without it.
+    server.use(http.get(`${BASE}/health`, () => HttpResponse.json({ status: 'ok', version: '1' })));
+    await expect(client.system.health()).resolves.toBeDefined();
   });
 
   it('sends the shared device’s acting member on unsafe calls only', async () => {

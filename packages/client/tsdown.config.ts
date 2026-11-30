@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { defineConfig } from 'tsdown';
@@ -7,8 +7,10 @@ import { z } from 'zod';
 
 /**
  * The publishable build: `npm run build -w @comandes/client` writes `dist/`, a package of its own.
- * - `index.mjs` (ESM) and `index.d.mts`, with @comandes/contract and @comandes/domain inlined (they're private
- *   workspaces), and zod and oRPC left as dependencies;
+ * - two entries, ESM with their `.d.mts`: `index.mjs` (`@comandes/client`) and `contract.mjs`
+ *   (`@comandes/client/contract`: the schemas and the domain's rules as values), plus the chunks they share;
+ * - @comandes/contract and @comandes/domain inlined (they're private workspaces), and zod and oRPC left as
+ *   dependencies;
  * - `package.json`, made from this one: `exports`, `files`, `sideEffects: false`, the runtime dependencies, and the
  *   commit it was built from as `gitHead`;
  * - `README.md`.
@@ -61,10 +63,12 @@ function writeManifest(): void {
     sideEffects: false,
     exports: {
       '.': { types: './index.d.mts', default: './index.mjs' },
+      './contract': { types: './contract.d.mts', default: './contract.mjs' },
       './package.json': './package.json',
     },
     types: './index.d.mts',
-    files: ['index.mjs', 'index.d.mts', 'README.md'],
+    // The entries and the chunks they share.
+    files: [...readdirSync(join(here, 'dist')).filter((file) => /\.d?\.?mts$|\.mjs$/u.test(file)), 'README.md'],
     engines: { node: '>=20' },
     dependencies,
     gitHead: commit,
@@ -74,7 +78,7 @@ function writeManifest(): void {
 }
 
 export default defineConfig({
-  entry: { index: 'src/index.ts' },
+  entry: { index: 'src/index.ts', contract: 'src/contract.ts' },
   format: 'esm',
   platform: 'neutral',
   target: 'es2022',
