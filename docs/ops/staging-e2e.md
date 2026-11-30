@@ -74,15 +74,14 @@ Staging API: version `ee297f07`. Member web: version `9625615b`. Checks: API 201
 
 ## Open issues
 
-1. **No refunds in the member app.**
-   - `POST /orders/{id}/refunds` (by lines or amount, manager, PIN on a shared device) has no UI. Line removal, give-away and cancel only show while an order is placed or ready.
-   - So a counter sale, a collected pickup or a delivered order can't be refunded. That blocks rehearsal 2.1, 2.2, 2.3 and 10.1.
-   - The SharedDevice mockup designs it («Retornar 2,50 € · Cervesa · comanda 21 … Aprovat per … Retorn fet»). It's a W7/W8 feature, not a quick fix.
 2. **Stripe off on staging** (user step 1). Meanwhile the webhook endpoint fails every delivery.
-3. **Copy:** on the shared tablet, the charge sheet's success says «a la teva caixa», but the cash goes to the station's box (`selling/strings.ts` `cashDetail`, `cashExact`).
-4. **Manager tools opened on a shared tablet** by a non-manager show «Afegeix productes del catàleg…» instead of saying a manager is needed (403 on `menu/entries`). Only reachable by URL.
-5. **quina's `csk_` with the `orders` scope reads every order of the event** (`GET /orders`), the customer app's included. Its webhooks were narrowed to its own orders on 30 Nov. Check that this is intended.
-6. **Staging's `MEMBER_WEB_ORIGINS` lists `http://localhost:8081`**, but the session cookie is `SameSite=Strict` on the API host, so a local Expo web can't keep a session against staging. Harmless, but misleading.
+
+Fixed on 30 Nov (checked on a local API and the member web in Chrome, then deployed to staging):
+1. **Refunds in the member app.** Every order that took money, in any state, offers «Retornar» in its detail: lines (some of a line's units too) or an amount, the reason, how it goes back (cash out of this device's box, card through Stripe and pending until its webhook, the datàfon by hand), then «Retorn fet». A manager on their own phone confirms; a shared tablet, or a member who isn't a manager, gets the PIN pad that shows who approves. Closed orders are under Comandes › «Tancades»; the bar view has «Cobrades» for counter sales. Unblocks rehearsal 2.1–2.3 and 10.1.
+3. **Copy:** a shared tablet's cash success says the station's box («a la caixa de la Barra»).
+4. **Manager tools on a shared tablet** say «Cal un responsable» with «Posar el PIN» on every manage screen; a manager's PIN opens them for the member picked. Any screen of the event now reads in the picked member's name after a reload (the 403 on `menu/entries` was the missing acting member).
+5. **quina's `csk_`** (`orders` scope) reads only the orders placed through its own API client, like its webhooks; anything else is `notFound`.
+6. **Staging's `MEMBER_WEB_ORIGINS`** no longer lists `http://localhost:8081`.
 
 ## The local stack used for member scenarios
 

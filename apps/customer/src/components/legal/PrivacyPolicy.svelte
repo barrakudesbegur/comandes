@@ -53,7 +53,11 @@
 
   <h2 class="h">Si ets membre</h2>
   <ul>
-    <li><strong>Qui ets</strong>: el correu, el nom, el nom curt i els permisos que tens.</li>
+    <li>
+      <strong>Qui ets</strong>: el correu, el nom, el nom curt i els permisos que tens. Si entres amb Google, l'enllaç a
+      la foto del teu compte, que veuen els altres membres; la foto es queda a Google, que la serveix al mòbil que la
+      mostra.
+    </li>
     <li>
       <strong>Com entres</strong>: amb el compte de Google de l'associació o amb un codi pel correu. Guardem la sessió i
       els dispositius on l'has oberta. Si ets responsable d'un esdeveniment, també el PIN, xifrat.
@@ -94,7 +98,9 @@
       <a href="https://stripe.com/es/privacy" rel="external noopener">política de privadesa</a>.
     </li>
     <li><strong>Cloudflare</strong>: hi corre comandes, en guarda les dades i fa entrar els membres.</li>
-    <li><strong>Google</strong>: l'entrada dels membres amb compte de Google, i els fulls d'informes.</li>
+    <li>
+      <strong>Google</strong>: l'entrada dels membres amb compte de Google, les seves fotos i els fulls d'informes.
+    </li>
     <li><strong>Expo</strong>: fa arribar els avisos a l'app comandes.</li>
     <li><strong>El servei d'avisos del teu navegador</strong> (Google, Apple o Mozilla), si actives els avisos.</li>
   </ul>
