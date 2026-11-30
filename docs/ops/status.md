@@ -11,7 +11,7 @@ Written on 30 Nov 2026, at the end of the second session (the first one built ev
 | Staging, both | comandes-staging… and equip-comandes-staging… | Deployed at df6cb65, with Stripe in test mode |
 | Phones, updates | EAS Update | `production` channel: df6cb65 for Android (runtime `c10c04e8…`) and iOS (`99f275c9…`, the new TestFlight build), published with the override. `preview`: prova.yml's run for df6cb65 was queued on Expo's free tier |
 | Android | Play, «Comandes Barrakudes» | Published. «Comandes Barrakudes (prova)» is on internal testing, pointing at staging |
-| iPhone, production | TestFlight app «Comandes Barrakudes» (`org.barrakudesbegur.comandes.personal`, personal Apple team), public link https://testflight.apple.com/join/3SDTK6Nu | Build `0.1.0 (2)` (build id `1b787646-4391-4bc1-8d57-b97b9ae42ebe`) is processed, has its «What to Test» in ca, es and en, and is in the external group: `READY_FOR_BETA_SUBMISSION`. The link works once Beta App Review passes, which **waits on the review contact's phone** (below) |
+| iPhone, production | TestFlight app «Comandes Barrakudes» (`org.barrakudesbegur.comandes.personal`, personal Apple team), public link https://testflight.apple.com/join/3SDTK6Nu | Build `0.1.0 (2)` (build id `1b787646-4391-4bc1-8d57-b97b9ae42ebe`) is processed, has its «What to Test» in ca, es and en, and is in the external group. **Submitted to Beta App Review on 30 Nov** (`WAITING_FOR_BETA_REVIEW`): the link works once it passes |
 | iPhone, prova | TestFlight app «Comandes Barrakudes (prova)», internal testing only | `0.1.0 (1)`. 18 team invitations still pending (none accepted), to withdraw once the link works |
 | CI | EAS Workflows, `apps/member/.eas/workflows/` | Running. Prova's first run sent updates to both platforms; the App Store Connect key is on EAS for both iPhone apps |
 
@@ -28,10 +28,9 @@ Written on 30 Nov 2026, at the end of the second session (the first one built ev
 
 ## First tasks for the next session
 
-1. **Beta App Review for the public link.** It needs the review contact's phone, from the user, never in git. Then, with the App Store Connect API (the key and how to sign a request are in `~/.config/comandes/invite-testers.mjs`):
-   - `PATCH /v1/betaAppReviewDetails/6841124800` with `contactFirstName`, `contactLastName`, `contactEmail` (the account holder's, from `/v1/users`) and `contactPhone`. Apple refuses the contact without the phone.
-   - Then `POST /v1/betaAppReviewSubmissions` for the build `1b787646-4391-4bc1-8d57-b97b9ae42ebe` (already processed, with «What to Test», and in the group `dedd0612-60a6-40ed-b53f-6af13786ae11`).
-   - When it's approved: share the link in the group chat, then `node ~/.config/comandes/invite-testers.mjs --withdraw` withdraws the 18 team invitations.
+1. **Beta App Review for the public link** (submitted 30 Nov, with the full review contact; usually a day, slower 18–25 Dec). Check it with the App Store Connect API (`GET /v1/builds/1b787646-4391-4bc1-8d57-b97b9ae42ebe/buildBetaDetail` › `externalBuildState`; the key and how to sign a request are in `~/.config/comandes/invite-testers.mjs`), or in App Store Connect › TestFlight.
+   - **Approved** (`IN_BETA_TESTING`): share https://testflight.apple.com/join/3SDTK6Nu in the group chat, then `node ~/.config/comandes/invite-testers.mjs --withdraw` withdraws the 18 team invitations to prova.
+   - **Rejected** for lack of a demo account: make a reviewer account (a dedicated Google account invited as an external member), and the user types its password into TestFlight › Test Information › Sign-in information (never in git); then submit again.
 2. **Check that «Assaig» being open on production is meant** (it was open on 30 Nov in the evening, though the first session left both events as drafts). While it is, every production deploy and phone update needs the guard's override.
 3. **Tell quina** (session `Quina app support comandes`, which had closed): the crossfade is done in comandes; nothing changed in quina's contract subset (`members.read` is a new action, but quina sees actions only as strings). And production's «Assaig» is open (below, «What quina needs» › 3), if that was meant.
 
@@ -48,7 +47,6 @@ Still to check, from the first session:
 ## Waiting on the user
 
 - The Stripe **live** restricted key and the publishable key (`docs/ops/secrets.md`), then the live webhook and the live payment-method configuration.
-- The review contact's phone for TestFlight's Beta App Review (above).
 - Apple's organization account, then the Tap to Pay entitlement for iPhone.
 - The organizers' answers: Red Bull alone at 2,00 € but +1,00 € in a combinat? Vermut? Any more spirits? The Nutella bikini at 3,50 €?
 - Real prices confirmed, the venue map drawn, and the members invited.
