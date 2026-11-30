@@ -6,6 +6,8 @@ import { creating, eventIdOf, lastLogEntries, managerCaller, person } from './ev
 import { call, expectStatus, field, idempotencyKey, text } from './helpers.ts';
 import {
   customerHeaders,
+  entryIn,
+  entryOfType,
   customerOrder,
   expectProblem,
   getOrder,
@@ -46,16 +48,11 @@ describe('orders', () => {
 
     // The members' socket and the public ready board both heard of it; webhooks get `order.placed`.
     const entries = await lastLogEntries(eventId);
-    expect(entries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          type: 'order.placed',
-          members: expect.objectContaining({ type: 'order.upserted' }),
-          public: expect.objectContaining({ type: 'ready_board.updated', change: { kind: 'preparing', number: 1 } }),
-          webhook: expect.objectContaining({ type: 'order.placed' }),
-        }),
-      ]),
-    );
+    expect(entryOfType(entries, 'order.placed')).toMatchObject({
+      members: { type: 'order.upserted', order: { id: orderId } },
+      public: { type: 'ready_board.updated', change: { kind: 'preparing', number: 1 } },
+      webhook: { type: 'order.placed', data: { order: { id: orderId, number: 1 } } },
+    });
 
     const ready = await orderAction(owner, eventId, orderId, `tickets/${night.stationId}/ready`);
     expectStatus(ready, 200);
@@ -111,9 +108,7 @@ describe('orders', () => {
     expectStatus(two, 201);
     // The last two pizzas went: the entry is sold out (stock), and a third is refused with how many are left.
     const menu = await call(`/events/${eventId}/menu`, { headers: owner.auth });
-    const entries = field(menu.body, 'entries');
-    const pizza = Array.isArray(entries) ? entries.find((entry) => field(entry, 'id') === night.pizza.id) : undefined;
-    expect(field(pizza, 'availability')).toEqual({ kind: 'soldOut', cause: 'stock' });
+    expect(field(entryIn(menu.body, night.pizza.id), 'availability')).toEqual({ kind: 'soldOut', cause: 'stock' });
     const third = await memberOrder(owner, eventId, { lines: [line(night.pizza)], handover: PICKUP });
     expectProblem(third, 409, 'soldOut');
 
@@ -136,9 +131,7 @@ describe('orders', () => {
     const cancelled = await orderAction(owner, eventId, orderId, 'cancel', { version: 1, json: {} });
     expectStatus(cancelled, 200);
     const after = await call(`/events/${eventId}/menu`, { headers: owner.auth });
-    const restored = field(after.body, 'entries');
-    const back = Array.isArray(restored) ? restored.find((entry) => field(entry, 'id') === night.pizza.id) : undefined;
-    expect(field(back, 'availability')).toEqual({ kind: 'limited', remaining: 2 });
+    expect(field(entryIn(after.body, night.pizza.id), 'availability')).toEqual({ kind: 'limited', remaining: 2 });
   });
 
   it('places a customer order paid at handover, within the unpaid limits, to a table', async () => {
@@ -201,7 +194,7 @@ describe('orders', () => {
     });
     expectProblem(refused, 409, 'orderingPaused');
     const member = await memberOrder(owner, eventId, { lines: [line(night.aigua)], handover: PICKUP });
-    expectStatus(member, 201);
+    expect(member.status).toBe(201);
   });
 
   it('replays a retried create with the same Idempotency-Key, and refuses another body with it', async () => {
@@ -241,7 +234,7 @@ describe('orders', () => {
         expectedTotalCents: 350,
       }),
     ]);
-    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    expect([a.status, b.status].sort((x, y) => x - y)).toEqual([201, 409]);
     const loser = a.status === 409 ? a : b;
     expect(field(loser.body, 'code')).toBe('soldOut');
   });
@@ -288,7 +281,10 @@ describe('orders', () => {
     // Paying the taken delivery at the table hands it over by itself.
     const paid = await pay(runner, eventId, orderId, { method: 'cash', amountCents: 150, tenderedCents: 200 });
     expectStatus(paid, 201);
-    expect(field(paid.body, 'change')).toEqual({ changeCents: 50, pieces: [{ valueCents: 50, kind: 'coin', count: 1 }] });
+    expect(field(paid.body, 'change')).toEqual({
+      changeCents: 50,
+      pieces: [{ valueCents: 50, kind: 'coin', count: 1 }],
+    });
     expect(await getOrder(owner, eventId, orderId)).toMatchObject({ status: 'handedOver', paymentState: 'paid' });
   });
 
@@ -348,7 +344,38 @@ describe('orders', () => {
       headers: owner.auth,
       json: {},
     });
-    expect(noVersion.status).toBeGreaterThanOrEqual(400);
+    expectProblem(noVersion, 428, 'preconditionRequired');
+  });
+
+  it('needs a manager to give away a line already paid for, and refunds it', async () => {
+    const night = await openNight();
+    const { owner, eventId } = night;
+    const member = await person();
+    const placed = await memberOrder(member, eventId, {
+      lines: [line(night.aigua), line(night.cervesa)],
+      handover: PICKUP,
+    });
+    const orderId = text(placed.body, 'order', 'id');
+    const beer = text(placed.body, 'order', 'lines', 1, 'id');
+    await pay(member, eventId, orderId, { method: 'externalTerminal', amountCents: 450 });
+    const refused = await orderAction(member, eventId, orderId, `lines/${beer}/give-away`, {
+      version: 2,
+      json: { reason: 'prize' },
+    });
+    expectProblem(refused, 403, 'approvalRequired');
+    expect(field(refused.body, 'action')).toBe('order.giveAwayPaidLine');
+    const given = await orderAction(owner, eventId, orderId, `lines/${beer}/give-away`, {
+      version: 2,
+      json: { reason: 'prize' },
+    });
+    expectStatus(given, 200);
+    expect(field(given.body, 'refunds')).toMatchObject([
+      { reason: 'givenAway', route: 'externalTerminal', amountCents: 300, status: 'succeeded' },
+    ]);
+    expect(field(given.body, 'order')).toMatchObject({
+      paymentState: 'paid',
+      money: { dueCents: 150, paidCents: 150 },
+    });
   });
 
   it('places a member order with a custom amount and a give-away', async () => {
@@ -369,7 +396,10 @@ describe('orders', () => {
     expect(field(placed.body, 'order')).toMatchObject({
       status: 'handedOver',
       money: { dueCents: 1500, giveAwayCents: 150 },
-      lines: [{ kind: 'customAmount', description: 'Samarreta' }, { giveAway: { reason: 'member', memberId: owner.id } }],
+      lines: [
+        { kind: 'customAmount', description: 'Samarreta' },
+        { giveAway: { reason: 'member', memberId: owner.id } },
+      ],
     });
   });
 });

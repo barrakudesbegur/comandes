@@ -202,11 +202,8 @@ export function cashBoxView(
 /** Every box as the contract's CashBox, stations first then members, for W2b's report and the close. */
 export function cashBoxViews(room: RoomState, boxes: readonly CashBoxDoc[] = allBoxes(room)): CashBoxView[] {
   const moved = movements(room);
-  return [...boxes]
-    .sort((a, b) =>
-      a.kind === b.kind ? byKey((box: CashBoxDoc) => box.createdAt)(a, b) : a.kind === 'station' ? -1 : 1,
-    )
-    .map((box) => cashBoxView(room, box, moved));
+  const order = byKey((box: CashBoxDoc) => `${box.kind === 'station' ? '0' : '1'}|${box.createdAt}|${box.id}`);
+  return [...boxes].sort(order).map((box) => cashBoxView(room, box, moved));
 }
 
 export { movements as cashMovements };

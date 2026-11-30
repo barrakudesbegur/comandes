@@ -110,7 +110,12 @@ export async function runPush(host: AlarmHost, nowMs: number): Promise<void> {
   await checkDueReceipts(host, memory, nowMs);
 }
 
-async function sendMemberPushes(host: AlarmHost, memory: PushMemory, jobs: readonly PushJob[], nowMs: number): Promise<void> {
+async function sendMemberPushes(
+  host: AlarmHost,
+  memory: PushMemory,
+  jobs: readonly PushJob[],
+  nowMs: number,
+): Promise<void> {
   const memberJobs = jobs.filter((job) => job.kind === 'member');
   if (memberJobs.length === 0) return;
   const eventId = host.room.eventId;
@@ -132,7 +137,15 @@ async function sendMemberPushes(host: AlarmHost, memory: PushMemory, jobs: reado
       messages.push(
         job.text === undefined
           ? { to: token, data: { ...job.data }, _contentAvailable: true, priority: 'normal', ttl: 600 }
-          : { to: token, title: job.text.title, body: job.text.body, data: { ...job.data }, sound: 'default', priority: 'high', ttl: 600 },
+          : {
+              to: token,
+              title: job.text.title,
+              body: job.text.body,
+              data: { ...job.data },
+              sound: 'default',
+              priority: 'high',
+              ttl: 600,
+            },
       );
     }
   }

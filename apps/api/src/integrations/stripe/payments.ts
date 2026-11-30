@@ -80,7 +80,11 @@ export function stripePayments(_env: Env, config: Config): StripePayments | unde
 }
 
 /** Like `stripePayments`, but answers `featureDisabled` when Stripe is off. */
-export function requireStripePayments(env: Env, config: Config, feature: 'onlinePayments' | 'tapToPay'): StripePayments {
+export function requireStripePayments(
+  env: Env,
+  config: Config,
+  feature: 'onlinePayments' | 'tapToPay',
+): StripePayments {
   const payments = stripePayments(env, config);
   if (payments === undefined) throw new ApiProblem('featureDisabled', { feature });
   return payments;

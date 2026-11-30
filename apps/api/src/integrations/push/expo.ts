@@ -66,7 +66,10 @@ export function chunk<T>(items: readonly T[], size: number): T[][] {
 }
 
 /** Sends messages in batches of 100. Never throws: a failed batch is logged (pushes are best effort). */
-export async function sendExpo(messages: readonly ExpoMessage[], accessToken: string | undefined): Promise<SendOutcome> {
+export async function sendExpo(
+  messages: readonly ExpoMessage[],
+  accessToken: string | undefined,
+): Promise<SendOutcome> {
   const tickets: { id: string; token: string }[] = [];
   const invalidTokens: string[] = [];
   for (const batch of chunk(messages, EXPO_SEND_BATCH)) {

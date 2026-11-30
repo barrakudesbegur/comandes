@@ -142,16 +142,42 @@ async function runJob(host: AlarmHost, job: Job): Promise<void> {
   }
 }
 
+/**
+ * When each job was last tried, in memory: if recording an outcome ever failed, the job would stay due and the alarm
+ * would spin. A job is tried at most every few seconds whatever the rows say (a lost entry only delays a retry).
+ */
+const lastTried = new WeakMap<RoomState, Map<string, number>>();
+const MIN_RETRY_MS = 5_000;
+
+function jobKey(job: Job): string {
+  return job.kind === 'refund' ? job.refund.id : `${job.payment.id}:cancel`;
+}
+
+function dueAt(room: RoomState, job: Job): number {
+  const tried = lastTried.get(room)?.get(jobKey(job));
+  return tried === undefined ? job.dueAt : Math.max(job.dueAt, tried + MIN_RETRY_MS);
+}
+
 const paymentsTask: AlarmTask = {
   name: 'payments',
   nextAt(host, nowMs) {
     let next: number | undefined;
-    for (const job of jobs(host.room, nowMs)) if (next === undefined || job.dueAt < next) next = job.dueAt;
+    for (const job of jobs(host.room, nowMs)) {
+      const at = dueAt(host.room, job);
+      if (next === undefined || at < next) next = at;
+    }
     return next;
   },
   async run(host, nowMs) {
+    let tried = lastTried.get(host.room);
+    if (tried === undefined) {
+      tried = new Map();
+      lastTried.set(host.room, tried);
+    }
     for (const job of jobs(host.room, nowMs)) {
-      if (job.dueAt <= nowMs) await runJob(host, job);
+      if (dueAt(host.room, job) > nowMs) continue;
+      tried.set(jobKey(job), nowMs);
+      await runJob(host, job);
     }
   },
 };

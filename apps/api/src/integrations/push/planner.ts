@@ -1,6 +1,16 @@
 import { z } from 'zod';
 
-import { CustomerId, DeviceId, Handover, MemberId, MenuEntryId, OrderId, OrderStatus, StationId } from '@comandes/contract';
+import {
+  CustomerId,
+  DeviceId,
+  Handover,
+  MemberId,
+  type MemberPushData,
+  MenuEntryId,
+  OrderId,
+  OrderStatus,
+  StationId,
+} from '@comandes/contract';
 import type {
   CustomerId as CustomerIdType,
   DeviceId as DeviceIdType,
@@ -9,7 +19,6 @@ import type {
   StationId as StationIdType,
   TableId,
 } from '@comandes/domain';
-import type { MemberPushData } from '@comandes/contract';
 
 import type { LogEntry } from '../../room/types.ts';
 import { readStockAudit } from './stock.ts';
@@ -185,7 +194,8 @@ export function planPushes(entry: LogEntry, context: PlanContext): readonly Push
   const members = MembersOrderMessage.safeParse(entry.members);
   if (members.success) jobs.push(...memberJobs(entry, members.data.order, context));
 
-  const customerMessage = entry.customer === undefined ? undefined : CustomerOrderMessage.safeParse(entry.customer.message);
+  const customerMessage =
+    entry.customer === undefined ? undefined : CustomerOrderMessage.safeParse(entry.customer.message);
   const customerOrder = customerMessage?.success === true ? customerMessage.data.order : members.data?.order;
   const customerId = entry.customer?.customerId ?? customerOrder?.customerId;
   if (customerOrder !== undefined && customerId !== undefined) {

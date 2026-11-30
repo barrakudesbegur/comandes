@@ -72,7 +72,9 @@ export class StripeApiError extends Error {
     body: { readonly type: string; readonly code?: string; readonly declineCode?: string; readonly message?: string },
     retryable: boolean,
   ) {
-    super(`Stripe ${String(status)} ${body.type}${body.code === undefined ? '' : ` (${body.code})`}: ${body.message ?? ''}`);
+    super(
+      `Stripe ${String(status)} ${body.type}${body.code === undefined ? '' : ` (${body.code})`}: ${body.message ?? ''}`,
+    );
     this.status = status;
     this.type = body.type;
     this.code = body.code;

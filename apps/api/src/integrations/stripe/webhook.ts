@@ -5,14 +5,7 @@ import { COMMANDS } from '../../room/handlers/index.ts';
 import { roomFor } from '../../room/stub.ts';
 import type { RoomReply } from '../../room/types.ts';
 import { StripeClient } from './client.ts';
-import {
-  METADATA_KEYS,
-  StripeCharge,
-  StripeEvent,
-  StripePaymentIntent,
-  StripeRefund,
-  stripeList,
-} from './schemas.ts';
+import { METADATA_KEYS, StripeCharge, StripeEvent, StripePaymentIntent, StripeRefund, stripeList } from './schemas.ts';
 import { verifyStripeSignature } from './signature.ts';
 import { eventIdForLocation } from './terminal.ts';
 

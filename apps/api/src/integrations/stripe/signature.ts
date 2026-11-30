@@ -14,7 +14,9 @@ export type SignatureCheck =
   | { readonly ok: true; readonly timestamp: number }
   | { readonly ok: false; readonly reason: 'malformed' | 'tooOld' | 'mismatch' };
 
-export function parseStripeSignature(header: string): { readonly timestamp: number; readonly v1: readonly string[] } | undefined {
+export function parseStripeSignature(
+  header: string,
+): { readonly timestamp: number; readonly v1: readonly string[] } | undefined {
   let timestamp: number | undefined;
   const v1: string[] = [];
   for (const part of header.split(',')) {

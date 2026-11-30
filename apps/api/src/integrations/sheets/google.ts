@@ -54,7 +54,11 @@ async function accessToken(key: ServiceAccountKey): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const audience = key.token_uri ?? GOOGLE_TOKEN_URL;
   const assertion = await new SignJWT({ scope: SCOPES.join(' ') })
-    .setProtectedHeader({ alg: 'RS256', typ: 'JWT', ...(key.private_key_id === undefined ? {} : { kid: key.private_key_id }) })
+    .setProtectedHeader({
+      alg: 'RS256',
+      typ: 'JWT',
+      ...(key.private_key_id === undefined ? {} : { kid: key.private_key_id }),
+    })
     .setIssuer(key.client_email)
     .setAudience(audience)
     .setIssuedAt(now)
@@ -70,7 +74,10 @@ async function accessToken(key: ServiceAccountKey): Promise<string> {
   if (!response.ok || !parsed.success) {
     throw new GoogleApiError(response.status, `Google refused the service account (${String(response.status)})`);
   }
-  tokens.set(key.client_email, { token: parsed.data.access_token, expiresAt: Date.now() + parsed.data.expires_in * 1000 });
+  tokens.set(key.client_email, {
+    token: parsed.data.access_token,
+    expiresAt: Date.now() + parsed.data.expires_in * 1000,
+  });
   return parsed.data.access_token;
 }
 
@@ -140,7 +147,11 @@ const SheetTitles = z.object({
 });
 
 /** Adds the tabs a spreadsheet lacks (a template that drifted, or a blank one). */
-export async function ensureTabs(client: GoogleClient, spreadsheetId: string, titles: readonly string[]): Promise<void> {
+export async function ensureTabs(
+  client: GoogleClient,
+  spreadsheetId: string,
+  titles: readonly string[],
+): Promise<void> {
   const meta = await client.request(
     SheetTitles,
     'GET',
@@ -149,12 +160,17 @@ export async function ensureTabs(client: GoogleClient, spreadsheetId: string, ti
   const existing = new Set(meta.sheets.map((sheet) => sheet.properties.title));
   const missing = titles.filter((title) => !existing.has(title));
   if (missing.length === 0) return;
-  await client.request(z.unknown(), 'POST', `${SHEETS_API}/spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`, {
-    requests: missing.map((title) => ({ addSheet: { properties: { title } } })),
-  });
+  await client.request(
+    z.unknown(),
+    'POST',
+    `${SHEETS_API}/spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+    {
+      requests: missing.map((title) => ({ addSheet: { properties: { title } } })),
+    },
+  );
 }
 
-/** A1 notation for a whole tab: `'Per producte'!A:Z`, quotes doubled. */
+/** A1 notation in a tab: `'Per producte'!A:D`, quotes doubled. */
 export function tabRange(title: string, cells: string): string {
   return `'${title.replaceAll("'", "''")}'!${cells}`;
 }
@@ -165,14 +181,27 @@ export interface SheetTab {
   readonly rows: readonly (readonly (string | number)[])[];
 }
 
+/** The letter of the n-th column (1 → A, 27 → AA). */
+export function columnLetter(n: number): string {
+  let rest = n;
+  let letters = '';
+  while (rest > 0) {
+    const index = (rest - 1) % 26;
+    letters = String.fromCharCode(65 + index) + letters;
+    rest = Math.floor((rest - 1) / 26);
+  }
+  return letters;
+}
+
 /**
- * Overwrites the data tabs: clears each one, then writes its header and rows from A1, as RAW values (so a product
- * called «=SUM(…)» is text, never a formula). Two calls, whatever the number of tabs.
+ * Overwrites the data tabs: clears the columns each one fills (so a template's own columns to the right survive),
+ * then writes its header and rows from A1, as RAW values (so a product called «=SUM(…)» is text, never a formula).
+ * Two calls, whatever the number of tabs.
  */
 export async function writeTabs(client: GoogleClient, spreadsheetId: string, tabs: readonly SheetTab[]): Promise<void> {
   const base = `${SHEETS_API}/spreadsheets/${encodeURIComponent(spreadsheetId)}`;
   await client.request(z.unknown(), 'POST', `${base}/values:batchClear`, {
-    ranges: tabs.map((tab) => tabRange(tab.title, 'A:Z')),
+    ranges: tabs.map((tab) => tabRange(tab.title, `A:${columnLetter(Math.max(1, tab.header.length))}`)),
   });
   await client.request(z.unknown(), 'POST', `${base}/values:batchUpdate`, {
     valueInputOption: 'RAW',

@@ -22,3 +22,32 @@ What each EventRoom command writes to SQLite, counted with the cursors' own `row
 No precomputed counters: a counter row would cost a write on every order change, while adding up a night's ~400 orders in memory costs nothing.
 
 A night's estimate for W2b: the menu set up beforehand (~40 entries × 3), then quina's PATCHes during the event. With about 30 rounds × 2 card entries × (unavailable, then available at the new price) ≈ 120 PATCHes, that's about 300 rows. Repeats cost nothing.
+
+## W2a: orders, payments, cash boxes
+
+An order is ONE row with its lines, station tickets, payments and refunds embedded (the `payments` and `refunds` tables stay empty), so taking a payment rewrites the order row instead of adding a second one. Numbers, held stock, the ready board, cash box totals and the alarm's due times are worked out from the orders kept in memory: no counter rows. ✓ = checked by `test/order-budget.test.ts`.
+
+| Command | Rows written | Notes |
+|---|---|---|
+| `orders.create` (member, no limited entry) | 3 ✓ | order + log + idempotency (required). On the spot too: created handed over in the same row |
+| `orders.create` with limited entries | 3 + 1 per limited entry ✓ | each entry whose `remaining` moved |
+| `orders.create` by a customer's first order (client key) | 4 ✓ | + the new customer |
+| `orders.markTicketReady` / `undoTicketReady` | 2, 3 with an Idempotency-Key ✓ | order + log; marking a ready ticket again: 0 ✓ |
+| `orders.take` | 1 per order taken + log + idempotency: 3 for one ✓ | one log row for the whole «M'ho emporto» |
+| `orders.handOver` | 2, 3 with an Idempotency-Key ✓ | |
+| `orders.cancel` / `reject` | 2 (+1 per limited entry given back) | refunds and PaymentIntent cancels ride in the same order row |
+| `orders.removeLine` / `giveAwayLine` | 2 (+1 if a limited entry gets its stock back) | its refund too |
+| `orders.expire` (alarm) | 2 (+1 per limited entry) | |
+| `payments.create` cash / external terminal / Tap to Pay | 3 ✓ | order + log + idempotency; a member's first cash adds their box: 4 ✓. A payment that settles a taken delivery hands it over in the same row ✓ |
+| `payments.createOnline`, `payments.payPayLink` | 3, or 0 when the pending PaymentIntent is reused | |
+| `payments.createPayLink` | 1 | the pay token row, no log |
+| `payments.stripeIntentUpdated` (W3's webhook) | 2 ✓ (+1 with W3's Idempotency-Key) | a replay: 0 ✓. Placing and numbering an order paid now is in the same row ✓ |
+| `payments.stripeRefundUpdated` | 2, or 0 when nothing changed ✓ | |
+| `payments.terminalAppPayment` | 2 matched, 2 unmatched (its row + log), 0 replayed ✓ | |
+| `payments.attachUnmatched` | 3 | order + unmatched row + log |
+| `payments.refund` | 3 ✓ | order + log + idempotency (required) |
+| `payments.outboxResult` (alarm, after Stripe answers) | 2 ✓ | a retry's backoff: 1 (the order row, no log) |
+| `cash.setFloat`, `cash.count` | 2 | the box row + log |
+| `orders.list`, `orders.get`, `cash.listBoxes`, `payments.getPayLink`, `payments.listUnmatched` (queries) | 0 | from memory (a pay link reads its one token row) |
+
+A night's estimate (400 orders, 300 customers, the member app sending an Idempotency-Key on every mutation): create 3 (+1 for each of ~300 first orders), ready 3, handover 3 (or folded into the payment at the table), ~1.2 payments × 3, ~200 phone payments' webhooks × 3, ~200 «M'ho emporto» × 3. About **6,500 rows**, plus the menu's stock moves on limited entries.

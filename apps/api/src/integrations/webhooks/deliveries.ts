@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import { EventId, type WebhookDelivery, WebhookDeliveryId, WebhookEndpointId, WebhookMessageId } from '@comandes/contract';
+import {
+  EventId,
+  type WebhookDelivery,
+  WebhookDeliveryId,
+  WebhookEndpointId,
+  WebhookMessageId,
+} from '@comandes/contract';
 import { encodeUlid, WEBHOOK_EVENT_TYPES, type WebhookEndpointId as EndpointId } from '@comandes/domain';
 
 import { all, batch, nullableInt, nullableText, orNull, statement } from '../../db/sql.ts';
@@ -29,23 +35,21 @@ const Row = z
     at: z.string(),
     next_attempt_at: nullableText,
   })
-  .transform(
-    (row): DeliveryView => ({
-      id: row.id,
-      messageId: row.message_id,
-      endpointId: row.endpoint_id,
-      type: row.type,
-      ...(row.event_id === undefined ? {} : { eventId: row.event_id }),
-      ...(row.seq === undefined || row.seq < 1 ? {} : { seq: row.seq }),
-      attempt: row.attempt,
-      status: row.status,
-      ...(row.response_status === undefined || row.response_status < 100 || row.response_status > 599
-        ? {}
-        : { responseStatus: row.response_status }),
-      at: row.at,
-      ...(row.next_attempt_at === undefined ? {} : { nextAttemptAt: row.next_attempt_at }),
-    }),
-  );
+  .transform((row): DeliveryView => ({
+    id: row.id,
+    messageId: row.message_id,
+    endpointId: row.endpoint_id,
+    type: row.type,
+    ...(row.event_id === undefined ? {} : { eventId: row.event_id }),
+    ...(row.seq === undefined || row.seq < 1 ? {} : { seq: row.seq }),
+    attempt: row.attempt,
+    status: row.status,
+    ...(row.response_status === undefined || row.response_status < 100 || row.response_status > 599
+      ? {}
+      : { responseStatus: row.response_status }),
+    at: row.at,
+    ...(row.next_attempt_at === undefined ? {} : { nextAttemptAt: row.next_attempt_at }),
+  }));
 
 /** Writes a run's attempts in one batch. Never throws: the log is for people, the delivery already happened. */
 export async function recordDeliveries(db: D1Database, deliveries: readonly DeliveryView[]): Promise<void> {
@@ -85,7 +89,11 @@ export function deliveryIdBound(ms: number): string {
 }
 
 /** Deletes an endpoint's deliveries older than 7 days. */
-export async function pruneDeliveries(db: D1Database, endpointIds: readonly EndpointId[], nowMs: number): Promise<void> {
+export async function pruneDeliveries(
+  db: D1Database,
+  endpointIds: readonly EndpointId[],
+  nowMs: number,
+): Promise<void> {
   if (endpointIds.length === 0) return;
   const bound = deliveryIdBound(nowMs - DELIVERY_RETENTION_MS);
   try {

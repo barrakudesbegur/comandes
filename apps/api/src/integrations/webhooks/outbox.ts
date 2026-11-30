@@ -174,22 +174,20 @@ async function loadSubscriptions(
     const endpoints = await listWebhookEndpoints(host.env.DB);
     const list = endpoints
       .filter((endpoint) => endpoint.eventIds === undefined || endpoint.eventIds.includes(eventId))
-      .map(
-        (endpoint): Subscription => ({
-          id: endpoint.id,
-          url: endpoint.url,
-          secrets: [
-            endpoint.secret,
-            ...(endpoint.previousSecret !== undefined &&
-            endpoint.previousSecretExpiresAt !== undefined &&
-            Date.parse(endpoint.previousSecretExpiresAt) > nowMs
-              ? [endpoint.previousSecret]
-              : []),
-          ],
-          types: new Set(endpoint.eventTypes),
-          createdAtMs: Date.parse(endpoint.createdAt),
-        }),
-      );
+      .map((endpoint): Subscription => ({
+        id: endpoint.id,
+        url: endpoint.url,
+        secrets: [
+          endpoint.secret,
+          ...(endpoint.previousSecret !== undefined &&
+          endpoint.previousSecretExpiresAt !== undefined &&
+          Date.parse(endpoint.previousSecretExpiresAt) > nowMs
+            ? [endpoint.previousSecret]
+            : []),
+        ],
+        types: new Set(endpoint.eventTypes),
+        createdAtMs: Date.parse(endpoint.createdAt),
+      }));
     memory.subscriptions = { list, loadedAt: nowMs, atSeq };
     return list;
   } catch (error) {

@@ -2,8 +2,6 @@ import { runDurableObjectAlarm } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { expect } from 'vitest';
 
-import type { Cents } from '@comandes/domain';
-
 import { type StripePayments, setPaymentsGatewayForTests } from '../src/features/payments/gateway.ts';
 import { callRoom, roomFor } from '../src/room/stub.ts';
 import {
@@ -16,7 +14,16 @@ import {
   type Person,
   person,
 } from './event-fixtures.ts';
-import { call, type Call, createEvent, expectStatus, field, fillOrganization, idempotencyKey, text } from './helpers.ts';
+import {
+  call,
+  type Call,
+  createEvent,
+  expectStatus,
+  field,
+  fillOrganization,
+  idempotencyKey,
+  text,
+} from './helpers.ts';
 
 /**
  * W2a's fixtures: an open event with a bar, a small Quina-like menu and a table, members and customers ordering,
@@ -292,9 +299,19 @@ export async function stripeSucceeded(eventId: string, paymentIntentId: string, 
   );
 }
 
-export function cents(value: unknown): Cents {
-  if (typeof value !== 'number') throw new Error('Not cents');
-  return value as Cents; // Checked just above: a number from a JSON response.
+/** A JSON array as `unknown[]` (an empty one if it isn't an array). */
+export function list(value: unknown): unknown[] {
+  return Array.isArray(value) ? value.map((item: unknown) => item) : [];
+}
+
+/** The menu entry with this id in a menu response. */
+export function entryIn(menu: unknown, id: string): unknown {
+  return list(field(menu, 'entries')).find((entry) => field(entry, 'id') === id);
+}
+
+/** The first log entry of a type. */
+export function entryOfType(entries: readonly unknown[], type: string): unknown {
+  return entries.find((entry) => field(entry, 'type') === type);
 }
 
 export function expectProblem(result: Call, status: number, code: string): void {
