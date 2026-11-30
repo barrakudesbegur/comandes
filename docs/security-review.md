@@ -434,3 +434,12 @@ Then test it with Apple Pay and Google Pay.
   - tokens are in SecureStore, `THIS_DEVICE_ONLY`; the web build keeps none;
   - sign-in checks PKCE and the state;
   - dev routes are behind `__DEV__`.
+
+## Status (30 Nov 2026)
+
+All findings above are fixed, and every proof test in `apps/api/test/security-review.test.ts` passes as a plain `it`:
+- S1–S8 in the API (commit 973f569);
+- C1, M1, the customer CSP and HSTS in the apps (commit 68c5117);
+- the lows: an integrity-pinned `/v1/docs` script, a local-only dev login, and webhooks filtered to each API client's own orders and scoped products.
+
+Stored proof keys, webhook secrets and cached answers are encrypted with a key derived from `SESSION_PEPPER`. Rotating that secret therefore ends every session and makes those stored values unreadable, so rotate it only with a planned re-key.
