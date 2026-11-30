@@ -15,7 +15,7 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] Production deployed and checked (deploy.md).
 - [ ] Every secret set (secrets.md); the live Stripe webhook endpoint created; the Sheets template in the shared drive.
 - [ ] The event exists as a draft: menu with prices and VAT, stations, venue map, managers, members invited.
-- [ ] Phones: production builds installed (Play; on iPhones the TestFlight link, or the ad hoc build while TestFlight's review is pending). See mobile.md.
+- [ ] Phones: production builds installed (Play; on iPhones the TestFlight link, or [the ad hoc build from Expo](#installing-on-iphones-from-expo-while-testflight-isnt-ready) while TestFlight's review is pending). See mobile.md.
 - [ ] iPhone members who'll take cards: invited to Stripe as **Terminal Operator**, with the Stripe Terminal app installed ([Stripe Terminal app on iPhones](#stripe-terminal-app-on-iphones)).
 - [ ] After the rehearsal: fixes only, deployed by 24 Dec. **From opening to closing: no deploys, no `secret put`, no EAS updates.**
 
@@ -78,6 +78,30 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - **A brief drop** (the offline banner for seconds): keep working. The app queues what you do and sends it once (ADR 0007).
 - **Card payments taken in Stripe's own app** whose note didn't match: a manager attaches them from the unmatched card payments list.
 - **Something is badly broken after a change:** Tech rolls back (deploy.md › Rolling back). Never deploy during the night unless a rollback can't fix it (deploy.md › Emergencies).
+
+## Installing on iPhones from Expo (while TestFlight isn't ready)
+
+Until TestFlight's public link works (it needs Apple's review, mobile.md › 5b), iPhones install the production app as an **ad hoc** build from Expo. It's two links, in this order: the profile first, then the build. A build only installs on the iPhones registered **before** it was made.
+
+**1. Each member registers their iPhone (once)**
+1. On the iPhone, in **Safari** (not inside WhatsApp's own browser): https://expo.dev/register-device/cebff649-cbf1-4153-af3a-b4763f9bf371
+2. Follow the page: it downloads a profile. Then Settings › «Profile Downloaded» (just under their name) › Install, and type the iPhone's passcode.
+3. That's all for now: the profile only tells us the iPhone's id. Nothing is installed yet, and the app isn't on the phone. They tell Tech they're registered.
+
+**2. Tech builds for the registered iPhones** (each time new phones have registered)
+1. `cd ~/.config/comandes/tools && node adhoc.mjs`: registers the new iPhones with Apple and makes the install profile with all of them.
+2. `set -a; source ~/.config/comandes/eas.env; set +a; npm run eas -- build --profile production-personal-adhoc --platform ios --non-interactive` (about 5 minutes on EAS, plus the queue).
+3. Share the build's page in the group: https://expo.dev/accounts/barrakudesbegur/projects/comandes/builds/ followed by the build id (`npm run eas -- build:list` shows the latest).
+
+**3. Each member installs the app**
+1. On the iPhone, in Safari: the build link › «Install» › confirm. «Comandes» appears on the home screen. No Expo account and no code needed.
+2. If iOS says it can't open it: Settings › Privacy & Security › **Developer Mode** › On, restart, and open it again.
+3. Open «Comandes» and sign in with their Barrakudes account.
+
+**If it goes wrong**
+- **«Unable to install» or nothing happens:** that iPhone registered after the build. Tech builds again (step 2), then they install from the new link.
+- **It asks for a code:** that's TestFlight's «Redeem», the wrong place. Use the Expo build link instead.
+- **Updates:** the installed app takes Comandes's updates by itself, like the Play and TestFlight ones. When TestFlight works, they can install from there over it.
 
 ## Stripe Terminal app on iPhones
 
