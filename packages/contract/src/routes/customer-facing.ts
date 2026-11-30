@@ -134,7 +134,10 @@ export const createOrder = operation({
       '`payment.clientSecret` with Stripe.js. It gets its number once the payment succeeds, and expires after 15 ' +
       'minutes without one. A `payNow` total under Stripe’s minimum (0,50 €) is refused with `amountTooLow`: offer ' +
       '`atHandover` instead. With `atHandover` it must fit the event’s unpaid limits.',
-    '- **Members:** also `onTheSpot` (created handed over), custom amounts and give-aways.',
+    '- **Members:** also `onTheSpot`, custom amounts and give-aways. An on-the-spot order is created handed over when ' +
+      'everything on it is done at once (the placing device’s own station prepares it, or there’s nothing to ' +
+      'prepare). Otherwise it’s `placed`, with no number, until the other stations’ tickets are ready, and is then ' +
+      'handed over by itself.',
     '',
     'The server always computes the price. If it differs from `expectedTotalCents` the order is refused with ' +
       '`priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left.',

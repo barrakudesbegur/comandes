@@ -80,6 +80,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 
 **Station**
 - `name`, e.g. "Barra".
+- `prepares` (true by default). A station that prepares nothing, such as «Cartrons», starts its tickets ready for every handover, has no bar queue, and never makes an on-the-spot sale wait.
 - It has a cash box, used for cash taken on the station's shared devices.
 
 **Menu entry**

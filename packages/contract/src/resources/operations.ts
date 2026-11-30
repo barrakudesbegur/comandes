@@ -30,6 +30,12 @@ export const Station = component(
     id: StationId,
     name: z.string(),
     sortOrder: z.int(),
+    prepares: z.boolean().meta({
+      description:
+        'Whether orders are prepared here. `false` for a station whose products are handed out as they are, such as ' +
+        '«Cartrons»: its tickets start ready for every kind of handover, so an order with nothing else to prepare is ' +
+        'ready at once (handed over at once, on the spot), and it has no queue in the bar view.',
+    }),
     cashBoxId: CashBoxId.meta({ description: 'The box for cash taken on this station’s shared devices.' }),
     createdAt: Timestamp,
   }),
@@ -38,7 +44,14 @@ export const Station = component(
 
 export const StationInput = component(
   'StationInput',
-  z.object({ name: text(40), sortOrder: z.int().exactOptional() }),
+  z.object({
+    name: text(40),
+    sortOrder: z.int().exactOptional(),
+    prepares: z
+      .boolean()
+      .exactOptional()
+      .meta({ description: 'Default `true`. A change applies to orders placed from then on.' }),
+  }),
   { strategy: 'input' },
 );
 

@@ -248,7 +248,8 @@ export const markTicketReady = operation({
     'markTicketReady',
     'tickets/{stationId}/ready',
     'Mark a station’s ticket ready',
-    '«Llest». The order is ready once every ticket is. Marking a ready ticket again is harmless.',
+    '«Llest». The order is ready once every ticket is; an on-the-spot order is then handed over by itself, since ' +
+      'its member is waiting for it. Marking a ready ticket again is harmless.',
   ),
   path: '/events/{eventId}/orders/{orderId}/tickets/{stationId}/ready',
   problems: ['invalidTransition', 'eventNotOpen', ...GUARD],

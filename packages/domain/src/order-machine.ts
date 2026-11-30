@@ -19,6 +19,7 @@ import {
   type OrderLine,
   PAY_NOW_EXPIRY_MS,
   type StationTicket,
+  ticketStations,
   type Timestamp,
 } from './order.ts';
 import { chargeableLines, orderMoney, type PaymentRecord, type RefundRecord } from './payment.ts';
@@ -32,11 +33,12 @@ import type { StockRequest } from './stock.ts';
  * The order state machine (domain.md › Order states):
  *
  *   [new] → awaitingPayment   a customer order paid now
- *   [new] → placed            a customer order paid at handover, or a member order
- *   [new] → handedOver        on the spot
+ *   [new] → placed            a customer order paid at handover, a member order, or an on-the-spot order that
+ *                             other stations still prepare
+ *   [new] → handedOver        on the spot, with nothing left to prepare
  *   awaitingPayment → placed  its payment succeeded; it gets its number
  *   awaitingPayment → expired nothing paid within 15 minutes
- *   placed → ready            every station ticket is ready
+ *   placed → ready            every station ticket is ready; an on-the-spot order then goes on to handedOver at once
  *   ready → placed            a station undoes "ready"
  *   ready → handedOver        collected, delivered, or charged at the table
  *   placed → cancelled        the customer (before ready), a member (unpaid), or a bar rejection
@@ -131,11 +133,50 @@ export interface NewOrderInput {
   readonly paymentChoice?: PaymentChoice;
   readonly lines: readonly NewOrderLine[];
   readonly now: Timestamp;
+  /**
+   * The stations that prepare nothing (`prepares: false`), such as «Cartrons», whose products are handed out as they
+   * are. Their tickets start ready, for every kind of handover, so an order with nothing else to prepare is ready at
+   * once (handed over at once, on the spot).
+   */
+  readonly nonPreparingStations?: readonly StationId[];
+  /**
+   * On-the-spot orders only: the placing shared device's own station (a «Venda» on the bar's tablet), whose lines are
+   * done as the order is placed; `[]` from a personal device. Lines of every other station that prepares wait in its
+   * queue («Ara · Ho espera en Pau»), and the order is handed over by itself once they're ready. Lines with no
+   * station (custom amounts) are always done. Left out, every line counts as done at once.
+   */
+  readonly stationsDoneAtOnce?: readonly StationId[];
+}
+
+/**
+ * The stations an on-the-spot order waits for: those with lines to prepare that aren't done at once, and that do
+ * prepare. Empty when it can be handed over straight away.
+ */
+export function onTheSpotWaitingStations(
+  input: Pick<Order, 'lines'> & Pick<NewOrderInput, 'stationsDoneAtOnce' | 'nonPreparingStations'>,
+): readonly StationId[] {
+  const { stationsDoneAtOnce, nonPreparingStations = [] } = input;
+  if (stationsDoneAtOnce === undefined) return [];
+  return ticketStations(input).filter(
+    (stationId) => !stationsDoneAtOnce.includes(stationId) && !nonPreparingStations.includes(stationId),
+  );
+}
+
+/** One ticket per station with lines: ready from the start at a station that prepares nothing, preparing elsewhere. */
+export function startingTickets(
+  order: Pick<Order, 'lines'>,
+  nonPreparingStations: readonly StationId[] | undefined,
+  now: Timestamp,
+): readonly StationTicket[] {
+  return initialTickets(order).map((ticket) =>
+    nonPreparingStations?.includes(ticket.stationId) === true ? { ...ticket, status: 'ready', readyAt: now } : ticket,
+  );
 }
 
 /** The first status, from domain.md › Order states. */
 export function initialStatus(
-  input: Pick<NewOrderInput, 'channel' | 'handover' | 'paymentChoice'>,
+  input: Pick<NewOrderInput, 'channel' | 'handover' | 'paymentChoice' | 'stationsDoneAtOnce' | 'nonPreparingStations'> &
+    Partial<Pick<NewOrderInput, 'lines'>>,
 ): Result<Extract<OrderStatus, 'awaitingPayment' | 'placed' | 'handedOver'>, DomainProblem> {
   if (input.channel === 'customer') {
     if (input.handover.kind === 'onTheSpot') {
@@ -146,7 +187,9 @@ export function initialStatus(
     }
     return ok(input.paymentChoice === 'payNow' ? 'awaitingPayment' : 'placed');
   }
-  return ok(input.handover.kind === 'onTheSpot' ? 'handedOver' : 'placed');
+  if (input.handover.kind !== 'onTheSpot') return ok('placed');
+  const waiting = onTheSpotWaitingStations({ ...input, lines: input.lines ?? [] });
+  return ok(waiting.length === 0 ? 'handedOver' : 'placed');
 }
 
 function addMs(timestamp: Timestamp, ms: number): Timestamp {
@@ -177,7 +220,7 @@ export function createOrder(input: NewOrderInput): Result<OrderTransition, Domai
     autoClosed: false,
     version: 1,
   };
-  const tickets = initialTickets(base);
+  const tickets = startingTickets(base, input.nonPreparingStations, now);
   switch (status.value) {
     case 'awaitingPayment':
       return ok({
@@ -201,6 +244,19 @@ export function createOrder(input: NewOrderInput): Result<OrderTransition, Domai
         ],
       });
     case 'placed': {
+      if (input.handover.kind === 'onTheSpot') {
+        // No number, never on the ready board: the member who took it waits for the stations it's waiting for.
+        const waiting = onTheSpotWaitingStations(input);
+        const onTheSpot: Order = {
+          ...base,
+          status: 'placed',
+          tickets: tickets.map((ticket) =>
+            waiting.includes(ticket.stationId) ? ticket : { ...ticket, status: 'ready', readyAt: now },
+          ),
+          placedAt: now,
+        };
+        return ok({ order: onTheSpot, effects: [{ kind: 'log', type: 'order.placed' }] });
+      }
       const placed: Order = { ...base, status: 'placed', tickets, placedAt: now };
       return ok(
         becomeReadyIfNothingToPrepare(placed, now, [{ kind: 'assignNumber' }, { kind: 'log', type: 'order.placed' }]),
@@ -209,14 +265,22 @@ export function createOrder(input: NewOrderInput): Result<OrderTransition, Domai
   }
 }
 
+/**
+ * A placed order whose tickets are all ready becomes ready. An on-the-spot order goes on to handed over at once: the
+ * member who took it is waiting at the bar.
+ */
 function becomeReadyIfNothingToPrepare(order: Order, now: Timestamp, effects: readonly OrderEffect[]): OrderTransition {
-  if (order.status === 'placed' && allTicketsReady(order)) {
+  if (order.status !== 'placed' || !allTicketsReady(order)) return { order, effects };
+  if (order.handover.kind === 'onTheSpot') {
     return {
-      order: { ...order, status: 'ready', readyAt: now },
-      effects: [...effects, { kind: 'log', type: 'order.ready' }],
+      order: { ...order, status: 'handedOver', readyAt: now, handedOverAt: now, closedAt: now },
+      effects: [...effects, { kind: 'log', type: 'order.ready' }, { kind: 'log', type: 'order.handed_over' }],
     };
   }
-  return { order, effects };
+  return {
+    order: { ...order, status: 'ready', readyAt: now },
+    effects: [...effects, { kind: 'log', type: 'order.ready' }],
+  };
 }
 
 // Who may -------------------------------------------------------------------------------------------------------

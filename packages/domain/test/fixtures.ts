@@ -171,6 +171,9 @@ export function placeOrder(
     handover: options.handover ?? { kind: 'pickup' },
     ...(options.paymentChoice === undefined ? {} : { paymentChoice: options.paymentChoice }),
     ...(options.customerId === undefined ? {} : { customerId: options.customerId }),
+    ...(options.placedBy === undefined ? {} : { placedBy: options.placedBy }),
+    ...(options.stationsDoneAtOnce === undefined ? {} : { stationsDoneAtOnce: options.stationsDoneAtOnce }),
+    ...(options.nonPreparingStations === undefined ? {} : { nonPreparingStations: options.nonPreparingStations }),
     lines: priced.value.lines.map((snapshot, index) => {
       const input = inputs[index];
       const giveAway =

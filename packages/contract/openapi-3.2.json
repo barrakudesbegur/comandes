@@ -2121,7 +2121,7 @@
         "discriminator": {
           "propertyName": "kind"
         },
-        "description": "How the customer gets the order: `pickup` at the bar once ready, `delivery` by a member to a table or a place, or `onTheSpot` (members only: handed over straight away, e.g. a sale at the bar counter)."
+        "description": "How the customer gets the order: `pickup` at the bar once ready, `delivery` by a member to a table or a place, or `onTheSpot` (members only: handed over to the member who took it, e.g. a sale at the bar counter; at once, or by itself once other stations have prepared it). An on-the-spot order has no number and is never on the ready board."
       },
       "HandoverInput": {
         "oneOf": [
@@ -6834,6 +6834,10 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "prepares": {
+            "type": "boolean",
+            "description": "Whether orders are prepared here. `false` for a station whose products are handed out as they are, such as «Cartrons»: its tickets start ready for every kind of handover, so an order with nothing else to prepare is ready at once (handed over at once, on the spot), and it has no queue in the bar view."
+          },
           "cashBoxId": {
             "$ref": "#/components/schemas/CashBoxId",
             "description": "The box for cash taken on this station’s shared devices."
@@ -6842,7 +6846,7 @@
             "$ref": "#/components/schemas/Timestamp"
           }
         },
-        "required": ["id", "name", "sortOrder", "cashBoxId", "createdAt"],
+        "required": ["id", "name", "sortOrder", "prepares", "cashBoxId", "createdAt"],
         "description": "A place where orders are prepared, such as the bar. Each menu entry goes to one station."
       },
       "StationId": {
@@ -6863,6 +6867,10 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "prepares": {
+            "type": "boolean",
+            "description": "Default `true`. A change applies to orders placed from then on."
           }
         },
         "required": ["name"]
@@ -13376,6 +13384,10 @@
                     "type": "integer",
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991
+                  },
+                  "prepares": {
+                    "type": "boolean",
+                    "description": "Default `true`. A change applies to orders placed from then on."
                   }
                 }
               }
@@ -15216,7 +15228,7 @@
       "post": {
         "operationId": "createOrder",
         "summary": "Place an order",
-        "description": "A customer order (client key, plus the customer token if the phone has one) or a member order (member session).\n\n- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm `payment.clientSecret` with Stripe.js. It gets its number once the payment succeeds, and expires after 15 minutes without one. A `payNow` total under Stripe’s minimum (0,50 €) is refused with `amountTooLow`: offer `atHandover` instead. With `atHandover` it must fit the event’s unpaid limits.\n- **Members:** also `onTheSpot` (created handed over), custom amounts and give-aways.\n\nThe server always computes the price. If it differs from `expectedTotalCents` the order is refused with `priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a client key and a customer token, or a client key, or a member session.",
+        "description": "A customer order (client key, plus the customer token if the phone has one) or a member order (member session).\n\n- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm `payment.clientSecret` with Stripe.js. It gets its number once the payment succeeds, and expires after 15 minutes without one. A `payNow` total under Stripe’s minimum (0,50 €) is refused with `amountTooLow`: offer `atHandover` instead. With `atHandover` it must fit the event’s unpaid limits.\n- **Members:** also `onTheSpot`, custom amounts and give-aways. An on-the-spot order is created handed over when everything on it is done at once (the placing device’s own station prepares it, or there’s nothing to prepare). Otherwise it’s `placed`, with no number, until the other stations’ tickets are ready, and is then handed over by itself.\n\nThe server always computes the price. If it differs from `expectedTotalCents` the order is refused with `priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a client key and a customer token, or a client key, or a member session.",
         "tags": ["Orders"],
         "parameters": [
           {
@@ -16052,7 +16064,7 @@
       "post": {
         "operationId": "markTicketReady",
         "summary": "Mark a station’s ticket ready",
-        "description": "«Llest». The order is ready once every ticket is. Marking a ready ticket again is harmless.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "description": "«Llest». The order is ready once every ticket is; an on-the-spot order is then handed over by itself, since its member is waiting for it. Marking a ready ticket again is harmless.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Orders"],
         "parameters": [
           {

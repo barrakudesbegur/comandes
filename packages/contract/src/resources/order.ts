@@ -87,7 +87,9 @@ export const Handover = component(
   {
     description:
       'How the customer gets the order: `pickup` at the bar once ready, `delivery` by a member to a table or a ' +
-      'place, or `onTheSpot` (members only: handed over straight away, e.g. a sale at the bar counter).',
+      'place, or `onTheSpot` (members only: handed over to the member who took it, e.g. a sale at the bar counter; ' +
+      'at once, or by itself once other stations have prepared it). An on-the-spot order has no number and is never ' +
+      'on the ready board.',
   },
 );
 

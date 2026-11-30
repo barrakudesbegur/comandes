@@ -13,6 +13,7 @@ import {
   hasAlcohol,
   initialStatus,
   liveTickets,
+  onTheSpotWaitingStations,
   type Order,
   type OrderActor,
   type OrderCommand,
@@ -145,6 +146,179 @@ describe('creating orders', () => {
     });
     expect(result.ok && result.value.order.customerName).toBe('Laia');
     expect(result.ok && result.value.order).not.toHaveProperty('paymentChoice');
+  });
+});
+
+describe('on-the-spot orders', () => {
+  const cervesa = beer();
+  const slice = pizza();
+  const placedBy = { memberId: MEMBER, deviceId: id('device') };
+  const custom = { kind: 'customAmount', description: 'Gots', amountCents: cents(150) } as const;
+
+  it('are handed over at once when every line is done at once', () => {
+    const onTheSpot = { kind: 'onTheSpot' } as const;
+    const barTablet = placeOrder([cervesa], [line(cervesa)], { handover: onTheSpot, stationsDoneAtOnce: [BAR] });
+    expect(barTablet).toMatchObject({ status: 'handedOver', handedOverAt: NOW, closedAt: NOW });
+    const customOnly = placeOrder([], [custom], { handover: onTheSpot, stationsDoneAtOnce: [] });
+    expect(customOnly.status).toBe('handedOver');
+    const waiting = placeOrder([cervesa], [line(cervesa)], { handover: onTheSpot, stationsDoneAtOnce: [] });
+    expect(waiting.status).toBe('placed');
+    expect(initialStatus({ channel: 'member', handover: onTheSpot, stationsDoneAtOnce: [] })).toEqual({
+      ok: true,
+      value: 'handedOver',
+    });
+  });
+
+  it('wait, with no number, for the other stations that prepare them', () => {
+    const lines = [line(cervesa), line(slice)];
+    const order = placeOrder([cervesa, slice], lines, {
+      handover: { kind: 'onTheSpot' },
+      placedBy,
+      stationsDoneAtOnce: [BAR],
+    });
+    expect(order).toMatchObject({ status: 'placed', placedAt: NOW });
+    expect(order).not.toHaveProperty('number');
+    expect(order).not.toHaveProperty('readyAt');
+    expect(order.tickets).toEqual([
+      { stationId: BAR, status: 'ready', readyAt: NOW },
+      { stationId: KITCHEN, status: 'preparing' },
+    ]);
+    expect(onTheSpotWaitingStations({ lines: order.lines, stationsDoneAtOnce: [BAR] })).toEqual([KITCHEN]);
+    expect(allDayCounts([order], KITCHEN).size).toBe(1);
+    expect(allDayCounts([order], BAR).size).toBe(0);
+
+    const created = createOrder({
+      id: id('order'),
+      eventId: EVENT,
+      channel: 'member',
+      placedBy,
+      handover: { kind: 'onTheSpot' },
+      lines: order.lines,
+      now: NOW,
+      stationsDoneAtOnce: [],
+    });
+    expect(created.ok && created.value.effects).toEqual([{ kind: 'log', type: 'order.placed' }]);
+  });
+
+  it('are handed over by themselves when the last ticket is ready', () => {
+    const phone = placeOrder([cervesa, slice], [line(cervesa), line(slice)], {
+      handover: { kind: 'onTheSpot' },
+      placedBy,
+      stationsDoneAtOnce: [],
+    });
+    const barReady = apply(phone, { kind: 'markTicketReady', stationId: BAR });
+    expect(barReady.status).toBe('placed');
+    const result = applyOrderCommand(barReady, { kind: 'markTicketReady', stationId: KITCHEN }, context());
+    expect(result.ok && result.value.order).toMatchObject({
+      status: 'handedOver',
+      readyAt: LATER,
+      handedOverAt: LATER,
+      closedAt: LATER,
+      version: phone.version + 2,
+    });
+    expect(result.ok && result.value.effects).toEqual([
+      { kind: 'log', type: 'order.ticket_ready' },
+      { kind: 'log', type: 'order.ready' },
+      { kind: 'log', type: 'order.handed_over' },
+    ]);
+    if (!result.ok) return;
+    expect(
+      applyOrderCommand(result.value.order, { kind: 'undoTicketReady', stationId: KITCHEN }, context()),
+    ).toMatchObject({ ok: false, error: { code: 'invalidTransition', orderStatus: 'handedOver' } });
+  });
+
+  it('are handed over when the last line they wait for is removed', () => {
+    const order = placeOrder([cervesa, slice], [line(cervesa), line(slice)], {
+      handover: { kind: 'onTheSpot' },
+      placedBy,
+      stationsDoneAtOnce: [BAR],
+    });
+    const sliceLine = order.lines[1];
+    if (sliceLine === undefined) throw new Error('line');
+    const result = applyOrderCommand(order, { kind: 'removeLine', lineId: sliceLine.id, reason: 'other' }, context());
+    expect(result.ok && result.value.order.status).toBe('handedOver');
+    expect(result.ok && result.value.effects.map((effect) => effect.kind === 'log' && effect.type)).toEqual([
+      false,
+      'order.line_removed',
+      'order.ready',
+      'order.handed_over',
+    ]);
+  });
+});
+
+describe('stations that prepare nothing', () => {
+  const CARTRONS = id('station');
+  const cartro = beer({ id: id('menuEntry'), name: 'Cartró normal', alcohol: false, stationId: CARTRONS });
+  const cervesa = beer();
+  const nonPreparingStations = [CARTRONS];
+
+  it('start their tickets ready, so only the other stations prepare', () => {
+    const order = placeOrder([cartro, cervesa], [line(cartro, 2), line(cervesa)], { nonPreparingStations });
+    expect(order.status).toBe('placed');
+    expect(order.tickets).toEqual([
+      { stationId: CARTRONS, status: 'ready', readyAt: NOW },
+      { stationId: BAR, status: 'preparing' },
+    ]);
+    expect(allDayCounts([order], CARTRONS).size).toBe(0);
+    expect(apply(order, { kind: 'markTicketReady', stationId: BAR }).status).toBe('ready');
+  });
+
+  it('make an order with nothing else to prepare ready at once, with its number', () => {
+    const created = createOrder({
+      id: id('order'),
+      eventId: EVENT,
+      channel: 'customer',
+      customerId,
+      handover: { kind: 'pickup' },
+      paymentChoice: 'atHandover',
+      lines: [{ ...priceSnapshot(cartro), id: id('line') }],
+      now: NOW,
+      nonPreparingStations,
+    });
+    expect(created.ok && created.value.order).toMatchObject({ status: 'ready', readyAt: NOW });
+    expect(created.ok && created.value.effects).toEqual([
+      { kind: 'assignNumber' },
+      { kind: 'log', type: 'order.placed' },
+      { kind: 'log', type: 'order.ready' },
+    ]);
+  });
+
+  it('make an order paid now ready as soon as its payment succeeds', () => {
+    const created = createOrder({
+      id: id('order'),
+      eventId: EVENT,
+      channel: 'customer',
+      customerId,
+      handover: { kind: 'delivery', destination: { kind: 'table', tableId: table('k7m2q'), tableLabel: '12' } },
+      paymentChoice: 'payNow',
+      lines: [{ ...priceSnapshot(cartro), id: id('line') }],
+      now: NOW,
+      nonPreparingStations,
+    });
+    if (!created.ok) throw new Error('create');
+    expect(created.value.order.status).toBe('awaitingPayment');
+    const settled = applyOrderCommand(created.value.order, { kind: 'settlePayment' }, context(system));
+    expect(settled.ok && settled.value.order).toMatchObject({ status: 'ready', readyAt: LATER });
+  });
+
+  it('are done at once on the spot, even from a phone', () => {
+    const onTheSpot = { kind: 'onTheSpot' } as const;
+    const cartronsOnly = placeOrder([cartro], [line(cartro)], {
+      handover: onTheSpot,
+      stationsDoneAtOnce: [],
+      nonPreparingStations,
+    });
+    expect(cartronsOnly.status).toBe('handedOver');
+    const withBeer = placeOrder([cartro, cervesa], [line(cartro), line(cervesa)], {
+      handover: onTheSpot,
+      stationsDoneAtOnce: [],
+      nonPreparingStations,
+    });
+    expect(withBeer.status).toBe('placed');
+    expect(onTheSpotWaitingStations({ lines: withBeer.lines, stationsDoneAtOnce: [], nonPreparingStations })).toEqual([
+      BAR,
+    ]);
+    expect(apply(withBeer, { kind: 'markTicketReady', stationId: BAR }).status).toBe('handedOver');
   });
 });
 

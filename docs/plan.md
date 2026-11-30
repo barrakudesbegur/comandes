@@ -185,3 +185,4 @@ Agents add one line per decision the spec didn't settle: the date, the workstrea
   - Lines with no station, or prepared by the placing device's own station, are done at once.
   - The order is handed over by itself when its last ticket is ready, and the member gets the ready push.
   - Nothing new for the member to choose, and no contract field or status. domain.md › Handover per kind has the rule.
+- 2026-11-30 · lead · A station has `prepares` (true by default). The tickets of a station that doesn't prepare start ready for every handover kind, and its lines never make an on-the-spot order wait. The Quina's bingo cards use one: a «Cartrons» station that doesn't prepare.
