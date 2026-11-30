@@ -1,0 +1,177 @@
+# comandes
+
+comandes takes and tracks orders and payments at Barrakudes' events. Customers order from their phones, and members take orders, prepare them, hand them over and charge for them. The same app is reused from one event to the next.
+
+## Language
+
+### Events and people
+
+**Event**:
+One occasion where Barrakudes sells, such as the Quina Musical night. Each event has its own menu, venue map and orders. It's prepared in advance, then opened, and only while it's open can everyday work and customer orders happen.
+_Avoid_: Edition, party, session
+
+**Member**:
+A person who can log in to comandes: someone with an @barrakudesbegur.org account, or an external member. Any member can do the everyday work at an open event. Serving tables, working the bar or organizing is something a member is doing, not a kind of member.
+_Avoid_: Volunteer, staff, waiter, bartender, organizer, user, employee
+
+**External member**:
+A member without an @barrakudesbegur.org account, invited by a member allowed to invite people, for the events named in the invitation.
+_Avoid_: Guest, outsider, external user
+
+**Everyday work**:
+What any member can do at an open event without a role: take orders, prepare them, hand them over, charge, take cash, give products away, and charge a custom amount.
+_Avoid_: Basic permissions, staff access
+
+**Role**:
+Extra things a member may do beyond the everyday work. There are two roles: manager and admin. A member can hold both.
+_Avoid_: Job, position, permission set
+
+**Manager**:
+A member who, at one event, can also refund, cancel a paid order, change the menu, its prices and stock, close cash counts and name other managers. An event can have several managers, and they can change during the event.
+_Avoid_: Responsable, supervisor, organizer
+
+**Admin**:
+A member who manages what spans events: members, invitations, the catalog, events and the audit log.
+_Avoid_: Superuser, owner
+
+**Customer**:
+The person who orders and pays. Customers have no account. At the Quina Musical, they are the players.
+_Avoid_: Client, guest, buyer, player, user
+
+### Products
+
+**Catalog**:
+Every product the association sells or has sold, shared by all events.
+_Avoid_: Inventory, product list
+
+**Product**:
+One thing the association sells, as kept in the catalog, apart from any event. Its purchase price changes over time.
+_Avoid_: Item, article
+
+**Variant**:
+One priced form of a product, such as "Formatges" for the pizza slice. A product with a single form has one variant, which isn't shown.
+_Avoid_: Option, size, format
+
+**Option group**:
+A choice offered with a product, such as "Amb què?" for a combinat, with a minimum and maximum number of picks. Each pick may change the price.
+_Avoid_: Modifier, extra, add-on
+
+**Station**:
+A place at an event where orders are prepared, such as the bar. Each product goes to one station.
+_Avoid_: Kitchen, prep area, partida
+
+**Menu**:
+The menu entries on sale at one event. A new event's menu starts as a copy of an earlier one.
+_Avoid_: Carta, price list, offer
+
+**Menu entry**:
+A product as offered on one event's menu, with its sale price, availability and place in the list there. Its sale price can change at any moment, even during the event.
+_Avoid_: Menu item, listing
+
+### Orders
+
+**Order**:
+One customer's request for products at an event, from the moment it's placed until it's handed over and settled. A sale at the bar counter is also an order, handed over on the spot.
+_Avoid_: Ticket, purchase, sale, transaction, "comanda" in docs (it's the word in the Catalan UI)
+
+**Order number**:
+The short number used to call an order out, counting from 1 to 99 within an event and then reused. It's never unique on its own.
+_Avoid_: Ticket number, reference, ID
+
+**Handover**:
+The moment the customer gets their order.
+_Avoid_: Fulfillment, delivery (which is one kind of handover)
+
+**Pickup**:
+A handover where the customer collects the order at a station once it's ready.
+_Avoid_: Collection, takeaway
+
+**Delivery**:
+A handover where a member brings the order to a table or to a place the customer described.
+_Avoid_: Table service, runner
+
+**On the spot**:
+A handover done straight away by the member who took the order, such as a sale at the bar counter.
+_Avoid_: Counter sale, immediate
+
+**Payment**:
+Money received for an order by one method, at any moment from placing to handover: on the customer's own phone, by Tap to Pay, on an external card terminal, or in cash. An order can have several payments, and whether it's paid follows from them.
+_Avoid_: Tender, charge, transaction
+
+**Give-away**:
+A product handed over for free, with a reason. It's not a payment, so cash and card totals stay right.
+_Avoid_: Comp, free payment, invitation
+
+**Custom amount**:
+A charge for any amount a member types in, with a description of what it's for.
+_Avoid_: Open item, misc charge
+
+**Refund**:
+Money returned for some or all of an order's lines, by the same method it was paid with.
+_Avoid_: Return, chargeback, void
+
+**Cash box**:
+A place that holds cash at an event: the bar's box, or the cash a member carries around the tables. It can start with a float and is counted at the end.
+_Avoid_: Till, drawer, pouch, caixa
+
+### Venue
+
+**Venue map**:
+An event's drawing of where it takes place: its tables, landmarks and areas. A new event's map starts as a copy of an earlier one.
+_Avoid_: Floor plan, layout
+
+**Table**:
+A place customers sit, named by a short label that can be a number, a word or an emoji, unique within the event.
+_Avoid_: Seat, spot
+
+**Landmark**:
+A named point on the venue map that helps people find their way, such as the bar, the stage or the entrance. Orders are never delivered to it.
+_Avoid_: Point of interest, marker
+
+**Area**:
+A named part of the venue map, such as "Carpa" or "Zona descoberta".
+_Avoid_: Zone, section
+
+**Assigned tables**:
+The tables a member delivers to at an event, set by a manager and changeable at any time. Ready deliveries for those tables are announced to that member.
+_Avoid_: Section, station, rota
+
+### Devices
+
+**Shared device**:
+A device several members use in turn, such as the bar's tablet, where the account it's logged in with doesn't tell who is acting.
+_Avoid_: Kiosk, terminal, POS
+
+**Acting member**:
+The member a shared device shows as the one using it. They're chosen with one tap and not verified.
+_Avoid_: Current user, operator
+
+**Personal device**:
+A member's own phone, logged in as that member, so whatever is done on it is done by them.
+_Avoid_: Own device, staff phone
+
+**External card terminal**:
+A card terminal comandes doesn't control, such as the bank's Smart POS at the bar. A payment taken on it is recorded in comandes by hand.
+_Avoid_: TPV, datàfon, card machine
+
+### Apps and screens
+
+**Member app**:
+The app members use on phones, tablets and the web.
+_Avoid_: Staff app, POS app, waiter app
+
+**Bar view**:
+The member app's tablet layout for a station, where orders arrive and are marked ready.
+_Avoid_: Kitchen display, KDS, bar screen
+
+**Ready board**:
+A screen that shows the order numbers ready for pickup.
+_Avoid_: Ready TV, pickup screen
+
+**Customer app**:
+comandes' own web app for customers, used at events that have no app of their own.
+_Avoid_: Example PWA, ordering site
+
+**Quina player app**:
+quina-musical's web app for players, which orders through the comandes API.
+_Avoid_: Quina app, player PWA

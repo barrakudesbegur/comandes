@@ -1,0 +1,312 @@
+# Domain model
+
+The things comandes keeps, their rules, and how orders move. Terms follow [GLOSSARY.md](../../GLOSSARY.md). Money is always an integer number of euro cents. Prices include VAT.
+
+## Where each thing lives
+
+| Scope | Stored in | Things |
+|---|---|---|
+| Across events | D1 | members, invitations, sessions, devices, events (registry), the catalog, API clients, webhook endpoints, the global audit log |
+| One event | that event's Durable Object | managers, stations, the menu, the venue map, assigned tables, customers, orders, payments, refunds, cash boxes, the event's audit log, the live event log, the webhook outbox |
+| Files | R2 | product photos, exports, audit archives |
+
+An event's Durable Object is the only writer for that event's data (ADR 0003). Every change it makes also appends an entry to the event log, with a sequence number (`seq`). That log is what the streams and the webhooks send out.
+
+## Across events
+
+**Member**
+- `id`, `email`, `name`, `shortName` (the name shown on a shared device's name picker), and `kind` (`barrakudes` | `external`)
+- `admin` (boolean), `status` (`active` | `disabled`)
+- `pinHash`: optional; only managers need a PIN
+- An external member can work only at the events their invitation names, unless an admin made the access permanent.
+
+**Invitation**
+- `email`, `invitedBy`, `eventIds[]` or `permanent`, `status` (`pending` | `accepted` | `revoked` | `expired`)
+- Accepting it adds the email to the Access list (ADR 0005).
+- It expires when its last event closes, unless it's permanent.
+
+**Session**
+- Belongs to a member on a device.
+- Refresh tokens are stored hashed and rotate on every use.
+- Lifetime: about 30 days, renewed when the app is used.
+
+**Device**
+- `kind` is `personal` or `shared`.
+- A personal device belongs to its member's session.
+- A shared device is enrolled by a manager for one event and one station, and expires when that event closes. It can be revoked at any time.
+- It can hold an Expo push token.
+
+**Event** (the registry entry; its contents live in its Durable Object)
+- `id`, `slug` (used in links), `name`, planned dates
+- `status`: `draft` | `open` | `closed`
+- `venueAddress`: needed to create the event's Stripe Terminal Location
+- Copying from an earlier event copies its menu, stations and venue map.
+
+**Catalog**
+- **Category:** `name`, sort order.
+- **Product:**
+  - `name`, `description`, `categoryId`, `photo`
+  - `alcohol` (boolean), `defaultVatRate` (default 10%), `customerVisible` (default)
+  - `archived`
+  - purchase-price history: `amount`, `from`, `setBy`. The current purchase price is the latest entry.
+- **Variant:** `name` and `defaultPrice`, at least one per product. A product with only one variant doesn't show it.
+- **Option group:** `name`, `min`, `max` (null means unlimited), plus its **options**, each with a `name` and a `defaultPriceDelta`.
+- The catalog holds the default prices. The prices actually charged come from each event's menu entries.
+
+**API client**
+- `name`, `publishableKey`, `secretKeyHash`, `allowedOrigins[]` (for CORS)
+- `scopes`: e.g. the menu entries a secret key may change
+- `webhookEndpoints[]`: URL, a signing secret, the event types it wants
+
+## One event
+
+**Manager**
+- `memberId`, `grantedBy`, `at`.
+- Managers can be granted and removed at any time, by an admin or by another manager of the event.
+
+**Station**
+- `name`, e.g. "Barra".
+- It has a cash box, used for cash taken on the station's shared devices.
+
+**Menu entry**
+- `productId`, `stationId`, `categoryId` (defaults to the product's), sort order, `customerVisible`
+- `prices`: the price for each variant, and the price change for each option. Copied from the catalog when the entry is created, then edited per event. Every price change records who made it and when.
+- `vatRate`: copied from the product, can be changed
+- `alcohol`: copied from the product
+- `availability`: `available` | `soldOut` | `limited`, with `remaining`
+- `soldOutOptions[]`
+- What an outside app may change (quina's cloud: the price and availability of the card entries) is set by that client's scopes.
+
+**Venue map**
+- One document per event, with a `version`, made of:
+  - **tables:** `id`, `label` (short free text, unique in the event), shape (`round` | `rect`), position, size, rotation, `areaId`
+  - **landmarks:** `label`, position, an optional icon
+  - **areas:** `label`, rectangle
+- **Assigned tables:** pairs of member and table, changeable at any time.
+
+**Customer**
+- An anonymous identity for one phone at one event.
+- It's created when the phone places its first order or asks for one.
+- The phone keeps a **customer token** (128 bits or more, stored hashed). It's the capability to see that customer's orders and act on them.
+- `blocked`: a manager can block a customer who's pranking.
+
+## Orders
+
+**Order**
+
+Who placed it:
+- `id` (`ord_…`), `number` (null for "on the spot")
+- `channel`: `customer` | `member`
+- `apiClientId`: the app it came through
+- `customerId`, `customerName` (optional, the name to call out)
+- the placing member and device, when a member placed it
+
+Handover:
+- `kind`: `pickup` | `delivery` | `onTheSpot`
+- the destination, for a delivery: a `tableId`, or a free-text `place`. A label from a table QR that matches a table becomes that table's `tableId`. Otherwise it's kept as a place.
+- `paymentChoice`: `payNow` | `atHandover` (customer orders only)
+
+Progress:
+- `status`: see below
+- `takenBy` and `takenAt`: the optional "I'm taking these", which shows the customer it's on its way
+- `cancelReason` and `rejectReason`: shown to the customer
+- timestamps: `placedAt`, `readyAt`, `handedOverAt`, `closedAt`
+- `autoClosed`: set when the event's closing closed it
+- `version`, for optimistic concurrency
+
+**Order line**
+- `menuEntryId` and `quantity`
+- A snapshot taken at placing, which never changes afterwards: product name, variant name, the options picked with their price changes, `unitPrice`, `vatRate`, `alcohol`, `stationId`
+- `note`: optional; only when the entry allows notes
+- `giveAway`: optional, with a `reason` (`member` | `prize` | `invitation` | `other`), a note when the reason is `other`, and who gave it
+- `removed`: optional, with a `reason` (`idCheckFailed` | `cancelled` | `other`), who removed it, and when. A removed line counts for nothing and gives its stock back.
+- A **custom amount** is a line with no menu entry: a `description` and an `amount`, at the event's default VAT rate, and no stock effect.
+
+**Station ticket**
+- The order's lines for one station.
+- It's ready when that station marks it ready. The order is ready when all its tickets are.
+
+**Payment**
+- `method`: `customerPhone` | `tapToPay` | `externalTerminal` | `cash`
+- `amount`, `status` (`pending` | `succeeded` | `failed` | `cancelled`)
+- `idempotencyKey`, the member and device that took it
+- Stripe payments also record the PaymentIntent id. A Tap to Pay payment records whether it was taken in the member app or in Stripe's Terminal app.
+- Cash payments also record `tendered`, `change` and the `cashBoxId`.
+- **Pay QR:** a member can show a QR so the customer pays on their own phone. Its link holds a **pay token**: random, stored hashed, and valid only for paying what that one order still owes. It doesn't give access to anything else.
+
+**Refund**
+- `paymentId`, `amount`, the lines it covers, `reason`
+- the member who did it, and the approver when a PIN was needed
+- the Stripe refund id, or the cash box the cash came out of
+- `status`
+
+**What an order owes, and its payment state**
+- `due` = the sum of its lines, leaving out removed lines and give-aways.
+- `paid` = succeeded payments minus succeeded refunds.
+- Payment state:
+  - `nothingDue` when due = 0;
+  - otherwise `unpaid` (paid = 0), `partlyPaid` (0 < paid < due) or `paid` (paid ≥ due);
+  - plus `refunded` when refunds exist.
+- Paying more than is due is refused, except for the cash tendered above the price, which comes back as change.
+
+### Order states
+
+```mermaid
+stateDiagram-v2
+  [*] --> awaitingPayment: customer, pay now
+  [*] --> placed: customer pays at handover, or a member orders
+  [*] --> handedOver: on the spot
+  awaitingPayment --> placed: payment succeeded
+  awaitingPayment --> expired: no payment within 15 min
+  placed --> ready: every station ticket is ready
+  ready --> placed: a station undoes "ready"
+  ready --> handedOver: collected, delivered, or charged at the table
+  placed --> cancelled: customer (before ready), member, or bar rejection
+  ready --> cancelled: manager only
+  handedOver --> [*]
+  cancelled --> [*]
+  expired --> [*]
+```
+
+- **`awaitingPayment`** exists only for customer orders paid now.
+  - The order holds its stock but has no number yet, and members don't see it.
+  - Once the payment succeeds, it becomes `placed` and gets its number.
+- **Handover per kind:**
+  - **On the spot** orders are created handed over.
+  - **Pickup:** the station taps "Collected".
+  - **Delivery:** the member taps "Delivered", or a payment that settles an unpaid order at handover marks it delivered by itself.
+- **Taken** isn't a state. It's an optional mark on a ready delivery, for the customer's "on its way" and so other members know someone has it.
+- **Cancelling:**
+  - The customer can cancel until the order is ready.
+  - Any member can cancel an unpaid order before it's ready.
+  - Cancelling a paid order, or one that's already ready, needs a manager, and a paid order is refunded.
+  - A **rejection** is a cancellation by the bar, with a reason the customer sees.
+- **When the event closes,** every order still placed or ready is closed as handed over, with `autoClosed` set. Unpaid ones are listed as such in the report.
+
+## Rules
+
+### Order numbers
+- Each event has a counter that goes round from 1 to 99.
+- The next number is the first one after the last issued that no open order holds. An order is open while it's awaiting payment, placed or ready.
+- If all 99 are held, numbering carries on from 100.
+- On-the-spot orders get no number. An order paid now gets its number once the payment succeeds.
+
+### Stock
+- A limited entry's `remaining` goes down when an order is created, including while it awaits payment.
+- It goes back up when the order is cancelled or expires, or when a line is removed.
+- At 0, the entry becomes `soldOut` by itself.
+- Asking for more than `remaining` fails with `soldOut`, and says how many are left.
+- When an entry reaches 5 left, and again when it sells out, a push goes to the event's managers.
+
+### Prices
+- The server always computes the price.
+- A customer app sends the total it showed as `expectedTotal`. If the price changed in the meantime, the order is refused with `priceChanged` and the new total.
+- Lines keep their snapshot, so later price changes never alter an order.
+
+### Customer limits (per event, adjustable)
+- At most **1** open unpaid order per customer, of at most **€30**. Orders paid now don't count.
+- Order creation is rate-limited mainly **per customer token**. The per-IP ceiling is kept high, because hundreds of phones on mobile carriers in one square share a few public IPv4 addresses (carrier-grade NAT). A tight per-IP limit would refuse real customers during the doors rush and the Descans.
+- **Pausing:** while customer ordering is paused, new customer orders are refused with `orderingPaused`. Member orders are still accepted.
+- **Blocking:** a blocked customer's new orders are refused.
+
+### Alcohol
+- Customer apps show the 18+ notice on any menu entry with the alcohol flag.
+- When a member hands over an order with alcohol, the member app shows "Demana el DNI".
+- If the ID check fails, the handing-over member removes the alcohol lines with the reason `idCheckFailed`, without a manager's PIN.
+  - If those lines were paid, comandes refunds them by the method they were paid with:
+    - a Stripe payment is refunded through Stripe;
+    - a cash payment is refunded from the member's cash box;
+    - an external-terminal payment shows "refund it on the terminal", and the refund is recorded.
+
+### Cash boxes
+- Each station has a box, and so does each member who takes cash on their own phone. The device picks the box:
+  - a shared device uses its station's box;
+  - a personal device uses its member's box.
+- `float` is optional and set when the box is first used.
+- `expected` = float + cash payments − cash refunds.
+- When the event closes, a manager enters what each box holds (`counted`). The difference is recorded with an optional note.
+- Moving cash between boxes isn't in v1. A box handed to the treasurer is simply counted.
+
+### Who may do what
+- **Any member at an open event (everyday work):**
+  - place orders, including custom amounts and give-aways;
+  - mark tickets ready and undo it;
+  - take and hand over orders;
+  - take payments;
+  - remove alcohol lines when an ID check fails;
+  - cancel an unpaid order before it's ready.
+- **Managers of the event:**
+  - refunds, and cancelling paid or ready orders;
+  - the menu, prices, availability and stock;
+  - stations, the venue map and assigned tables;
+  - pausing customer ordering and blocking customers;
+  - cash counts;
+  - opening and closing the event;
+  - naming managers and inviting external members to the event;
+  - enrolling shared devices;
+  - reading the event's metrics with money figures.
+- **Admins:** everything managers can do at every event, plus members, invitations to any event, the catalog, events, API clients and the audit log.
+- **On a shared device:**
+  - Actions are done in the name of the **acting member**, who is chosen with one tap.
+  - A manager action asks for a manager's 4-digit PIN. That gives a one-use approval, recorded as the approver.
+  - Five wrong PINs lock that member's PIN until they log in again on their own phone.
+
+### Audit
+- Every action that changes something is appended to the audit log, as is every sign-in, every PIN failure and every denied request.
+- Each entry records:
+  - what happened: the action, the target, a minimal before and after, and the reason;
+  - where: the device, the event and the request id;
+  - who: the actor, plus the approver when there was one;
+  - how they were identified: `session` (a personal device), `selected` (picked on a shared device, not verified) or `pin`.
+- Entries are never changed or deleted.
+- Members can see the entries made in their name with `selected`, so they notice if someone used their name.
+- At close, the event's log is archived to R2.
+- Tokens, PINs and codes are never logged.
+
+### Records that stay
+- Orders, lines, payments and refunds are never edited or deleted. Corrections are new records that point to the old ones (ADR 0008).
+- Customer push subscriptions are deleted when the customer's orders close, or 24 h after the event closes.
+
+## Event lifecycle
+
+- **Draft:**
+  - Prepare the menu, stations, venue map and managers.
+  - Create the Stripe Terminal Location.
+  - Copy the Sheets template.
+- **Open:**
+  - Everyday work and customer orders happen only now.
+  - The sheet refreshes every 5 minutes.
+- **Closing:**
+  1. Leftover orders are closed.
+  2. Pending orders paid now expire.
+  3. Managers count the cash boxes.
+  4. The final report goes out: the sheet, CSV, and the audit archive.
+  5. Shared devices expire.
+  6. Invitations for that event alone end.
+- **Reopen:** a manager can reopen a closed event to fix a mistake. That's audited.
+
+## Notifications
+
+| What happens | Members (Expo push / live socket) | Customer app (Web Push + stream) | Webhooks |
+|---|---|---|---|
+| Order placed | sound in the bar view of its stations | — | `order.placed` |
+| Order ready | delivery: its table's assigned members, or everyone if none | "ready" (pickup: come and collect) | `order.ready` |
+| Taken ("on its way") | other members see it taken | "on its way" | `order.taken` |
+| Handed over | — | — | `order.handed_over` |
+| Cancelled or rejected | — | with the reason | `order.cancelled` |
+| Payment state changes | — | — | `order.payment_updated` |
+| Last 5 left, or sold out | the event's managers | menu stream | `menu.entry_updated` |
+| Price or availability changed | — | menu stream | `menu.entry_updated` |
+
+## Not in v1, but kept possible
+- **Warehouse:**
+  - stock items linked to products;
+  - locations;
+  - an append-only movement ledger (receipts, returns to supplier, waste, transfers, count adjustments);
+  - opening, closing and ad-hoc counts with photos;
+  - supplier documents with attachments;
+  - assets kept apart.
+
+  The purchase-price history on products is the first piece.
+- **Invoices:** Verifactu-compliant simplified invoices (ADR 0008).
+- **Bizum**, tips, combos, and moving cash between boxes.

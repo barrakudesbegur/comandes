@@ -1,0 +1,192 @@
+# comandes: the spec
+
+comandes takes and tracks orders and payments at Barrakudes' events. This spec is what the user and the design interview of 29–30 Nov 2026 agreed. It's the input for the mockups and for the implementation plan.
+
+- [domain.md](domain.md): what comandes keeps, its rules, and how orders move
+- [api.md](api.md): the public API outline
+- [screens.md](screens.md): the screens of each app
+- [../../GLOSSARY.md](../../GLOSSARY.md): the terms, which every doc and screen uses
+- [../adr/](../adr/): the decisions and why they were made
+- [../research/2026-11-29-findings.md](../research/2026-11-29-findings.md): the research behind them, with sources
+
+## Scope
+
+- **One organization, many events** (ADR 0001). The first event is the Quina Musical, on 27 Dec 2026.
+- **The full scope is for that night.** The user wants it all, and some parts are switched off if their approval doesn't arrive in time.
+- **Apps:**
+  - the **member app**: Expo, for iOS, Android and the web, with a phone layout and the tablet **bar view** (ADR 0006);
+  - the **customer app**: a generic web app;
+  - the **ready board**;
+  - the API, used first by the **quina player app**.
+- **Not in v1:**
+  - invoices (ADR 0008);
+  - the warehouse;
+  - Bizum, tips, combos;
+  - moving cash between boxes;
+  - recording card numbers (that stays in quina's console);
+  - a local server for outages (ADR 0007).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    MA[Member app<br/>iOS · Android · web]
+    CA[Customer app<br/>web]
+    RB[Ready board<br/>web]
+    QP[Quina player app<br/>quina-musical]
+  end
+  subgraph Cloudflare["Cloudflare (EU)"]
+    W[Worker<br/>REST /v1 · auth · CORS · routing]
+    DO[(EventRoom<br/>one Durable Object per event<br/>SQLite)]
+    D1[(D1<br/>members · catalog · events · clients)]
+    R2[(R2<br/>photos · exports · archives)]
+  end
+  QC[quina cloud]
+  ST[Stripe]
+  AC[Cloudflare Access<br/>Google · email code]
+  GS[Google Sheets]
+  EP[Expo Push]
+  MA -- REST · WebSocket --> W
+  CA -- REST · SSE --> W
+  RB -- SSE --> W
+  QP -- REST · SSE --> W
+  QC -- REST, secret key --> W
+  W --> DO
+  W --> D1
+  DO --> R2
+  W -- webhooks --> QC
+  QC -- Web Push --> QP
+  W -- Web Push --> CA
+  W -- push --> EP --> MA
+  MA -- Tap to Pay SDK --> ST
+  CA -- Stripe.js --> ST
+  QP -- Stripe.js --> ST
+  ST -- webhooks --> W
+  MA -- login --> AC
+  W -- ID token check --> AC
+  DO -- sheet refresh --> GS
+```
+
+- **One Worker** serves the API, checks sessions and keys, applies CORS and rate limits, and routes everything event-scoped to that event's Durable Object (ADR 0003).
+- **`EventRoom`**, one Durable Object per event, using SQLite:
+  - It's the only writer for the event's data.
+  - It keeps the event log (`seq`) that feeds the member WebSockets (hibernated), the SSE streams and the webhook outbox.
+  - Its alarms handle webhook retries, the expiry of orders paid now, the sheet refresh every 5 minutes, and closing tasks.
+- **D1** holds what spans events. **R2** holds files.
+- Everything is created in the EU jurisdiction, on the same account as quina-musical, on **Workers Paid**.
+- **No deploys while an event is open**, because a deploy drops the hibernated sockets.
+
+### Hostnames (a proposal; easy to change)
+- **`comandes.barrakudesbegur.org`:**
+  - the customer app, with table links such as `/<event>/t/<label>` and pay links;
+  - the ready board, at `/<event>/llestes`;
+  - the API at `/v1`, its docs at `/v1/docs`, and `/v1/openapi.json`.
+- **The member app's web build:** on a hostname of its own, so its sessions never share an origin with customer pages. The name is still to pick, e.g. `equip-comandes.barrakudesbegur.org`.
+
+## Stack
+
+All of these versions were checked at the end of Nov 2026. Pin exact versions, and re-check them when the build starts.
+
+- **Monorepo:** npm workspaces, as in quina-musical. Node 26, TypeScript 5.9, `strict`, erasable syntax only. Exact versions pinned (`save-exact`).
+- **`packages/domain`:** pure TypeScript, shared by the API and the apps:
+  - pricing and totals;
+  - the order state machine;
+  - the order-number allocator;
+  - the change calculator;
+  - the permission checks.
+- **`packages/contract`:**
+  - Zod 4 schemas plus an oRPC contract;
+  - the build makes `openapi.json` (OpenAPI 3.1, with an extra 3.2 file for the SSE item schemas);
+  - oasdiff runs in CI.
+  - oRPC should be on the stable line, moving to v2 when it's released. Fallback: Hono with `@hono/zod-openapi`.
+- **`packages/client`:**
+  - a framework-free typed client: fetch, plus SSE with reconnect and catch-up by `seq`;
+  - published to npm, so quina-musical and outside apps can use it;
+  - anyone else can generate a client from `openapi.json`, for example with Orval.
+- **`apps/api`:**
+  - a Cloudflare Worker (wrangler 4), with `EventRoom`, D1, R2 and the rate-limit binding;
+  - Hono for routing glue, CORS and the raw Stripe webhook route;
+  - `jose` for JWTs;
+  - stripe-node with the fetch client;
+  - a WebCrypto Web Push library, such as `@pushforge/builder`;
+  - tests with vitest and `@cloudflare/vitest-pool-workers`.
+- **`apps/member`:**
+  - Expo SDK 58 (RN 0.88, New Architecture), with SDK 59 when it's stable;
+  - Expo Router;
+  - TanStack Query v5, with persisted mutations to ride out brief drops (ADR 0007);
+  - expo-auth-session with PKCE against Access, expo-secure-store and expo-notifications;
+  - `@stripe/stripe-terminal-react-native` 6.x, in native builds only, behind a runtime switch;
+  - react-native-svg, gesture-handler and reanimated for the venue map;
+  - the web build through react-native-web.
+- **`apps/customer`:**
+  - Svelte 5 with Vite, the same stack as the quina player app, so it's small on a crowded 5G network and doubles as the reference client;
+  - Stripe.js with the Express Checkout Element and the Payment Element;
+  - a service worker for Web Push;
+  - the ready board as a route.
+
+## Integrations
+
+**Stripe** (the Barrakudes account)
+- **Terminal:**
+  - one Location per event, at its venue address;
+  - connection tokens;
+  - `card_present` PaymentIntents confirmed on the device;
+  - Tap to Pay on Android and on iPhone, each switched on per platform when allowed.
+- **Online:** PaymentIntents with automatic payment methods (cards, Apple Pay, Google Pay).
+- **Payment-method domains:** `quina.barrakudesbegur.org` is registered (Apple Pay waits on quina serving Apple's file). `comandes.barrakudesbegur.org` must be added.
+- **Webhooks:** payment intents, refunds, and payments from Stripe's own Terminal app, matched by note.
+- **The stopgap if iPhone Tap to Pay isn't approved in time:** members use Stripe's Terminal app with the **Terminal Operator** role, which can take payments only, with no refunds and no Dashboard.
+
+**Cloudflare Access** (ADR 0005)
+- One Access for SaaS OIDC app, "comandes", a public client with PKCE.
+- Policy: the existing "Is Barrakudes official email" (Google), **or** an email in the Zero Trust list "comandes-external" (one-time code).
+- comandes edits that list with an API token limited to it, kept as a Worker secret.
+
+**Google Sheets**
+- A service account is a member of the organization's shared drive.
+- For each event, comandes copies the template spreadsheet into the shared drive and overwrites its data tabs: while the event is open, and once more at close.
+- The template's charts and formatting update from that data.
+
+**Push**
+- **Member app:** Expo Push.
+- **Customer app:** Web Push with comandes' VAPID keys.
+- **The quina player app:** gets its pushes from quina's cloud, which acts on comandes' webhooks. comandes never pushes to it.
+
+**quina-musical** (ADR 0004)
+- **Card entries:** two menu entries, «Cartró normal» and «Cartró especial», because availability is set per entry. Normal cards stop being sold before the Especial, while the special card sells all night. quina's cloud sets their price and availability with a secret key whose scope is limited to them. Members can override both.
+- **Webhooks:** quina's cloud receives order webhooks and sends the pushes.
+- **Table QRs:** quina's links (under `/26/…`) save the table label on the phone, and the player sends it with each order.
+- **Customers:** the player stores the customer token in localStorage, plus a cookie copy.
+
+## Dates (a proposal; the user will adjust them)
+
+| When | What |
+|---|---|
+| Mon 14 Dec | API spec frozen. quina builds against a mock made from it. |
+| Thu 17 Dec | Staging running in Stripe test mode, for quina's end-to-end tests and real-phone tests of Apple Pay and Google Pay |
+| Tue 22 Dec | Joint rehearsal of quina and comandes, on the real server in Stripe live mode, on a separate "Assaig" event. Small real payments (€0.50–1) are refunded afterwards. |
+| Sat 26 Dec | Setup |
+| Sun 27 Dec | The Quina Musical |
+
+## Risks and open points
+
+**Approvals and platform**
+- **Apple Tap to Pay:**
+  - It needs the Barrakudes organization account, which is pending.
+  - Then come the development approval (1–2 days) and the publishing approval (1–2 weeks, plus feedback rounds).
+  - Until then, iPhones run TestFlight builds from the personal account with Tap to Pay off, and the Stripe Terminal app is the stopgap.
+- **Android Tap to Pay in Spain is a Stripe public preview.** Do a live-mode payment from a Play-installed build early, because of issue #1124.
+- **Some volunteers' phones won't qualify.** They need Android 13+, a recent security patch, Google services, and Developer options off. Those members use cash, the pay QR or the Sabadell terminals.
+- **Apple Pay inside in-app browsers** (Google Lens, Instagram) may not appear. The card form on the same page covers it.
+
+**Cloudflare**
+- **Access seats:** 50 free, shared with the other projects. About 22 members today.
+- **Workers Paid** must be on before the night.
+
+**Tax**
+- **Verifactu:** RDL 43/2026 still needs Congress's ratification. If it fails, the deadline is 1 Jan 2027. That matters only if comandes ever issues invoices (ADR 0008).
+- **The VAT rate for drinks:** 10%, or 21% if it counts as a show. It's set per menu entry, and the gestor confirms.
+
+**Scope**
+- The full scope by 27 Dec is large. The implementation plan orders the work so the order-to-payment path, the bar view and the quina API are solid first.

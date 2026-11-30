@@ -1,0 +1,186 @@
+# API outline
+
+This is the outline of the public API (ADR 0002). It's precise enough to mock and to design screens against. The OpenAPI 3.1 file built from `packages/contract` is the real contract. It's frozen before quina's build starts (see [README.md](README.md) › Dates).
+
+## Conventions
+
+**URLs and data**
+- Base URL: `https://comandes.barrakudesbegur.org/v1`. Everything event-scoped is nested under `/events/{eventId}`, so the Worker can route it to the right Durable Object without a lookup.
+- JSON with camelCase field names.
+- Money is in integer cents (`priceCents`, `amountCents`), in EUR, VAT included.
+- Times are ISO 8601 in UTC.
+- IDs are prefixed ULIDs: `evt_`, `ord_`, `lin_`, `pay_`, `ref_`, `mem_`, `prd_`, `var_`, `opt_`, `ent_`, `tbl_`, `sta_`, `box_`, `dev_`, `cus_`, `cli_`. Clients treat them as opaque.
+
+**Errors**
+- Errors use problem+json (RFC 9457), with a stable `code` and the extra fields that code needs:
+  - `soldOut` (with `remaining`) and `priceChanged` (with `total`)
+  - `orderingPaused`, `unpaidLimitReached`, `eventNotOpen`
+  - `approvalRequired`, `forbidden`
+  - `versionConflict`, `invalidTransition`, `rateLimited`
+  - `validation` (with `issues[]`)
+
+**Requests**
+- `Idempotency-Key` is required on every POST that creates something: orders, payments, refunds, approvals. Keys are kept 24 h. A key sent again with a different body gets an error.
+- Writes to an order or to the venue map carry `If-Match: <version>`. A stale version gets `versionConflict`.
+- Lists use cursor pagination: `?cursor=…&limit=…`.
+- **CORS:**
+  - Each API client lists its allowed origins. For quina: `https://quina.barrakudesbegur.org`, plus localhost for development.
+  - `Comandes-Client` and `Authorization` trigger a preflight on every call, so preflights answer with `Access-Control-Max-Age: 86400`. Browsers cap that at their own limit.
+
+**Versions**
+- Changes within `/v1` only add things.
+- CI runs oasdiff against the last released spec, and fails on anything that breaks clients.
+
+## Authentication
+
+| Scheme | Header | Who uses it |
+|---|---|---|
+| Client key | `Comandes-Client: cpk_…` | Every request from a customer-facing app (the customer app, the quina player app). It identifies the app, and is what CORS and rate limits apply to. The prefix is `cpk_`, so it isn't confused with Stripe's `pk_live_` and `pk_test_`. |
+| Customer token | `Authorization: Bearer ct_…` | A customer's phone, for its own orders at one event. |
+| Secret key | `Authorization: Bearer csk_…` | Servers, such as quina's cloud. Limited by the client's scopes. |
+| Member session | `Authorization: Bearer <access token>` | The member app. Short access tokens, refreshed with a rotating refresh token. |
+| Acting member | `Comandes-Acting-Member: mem_…` | Shared devices only. Names the member chosen on the device. |
+| Approval | `Comandes-Approval: apr_…` | A one-use token from a manager's PIN, sent with the manager action it approves. |
+
+- A browser's `EventSource` can't set headers. A stream can therefore also be opened with `?ticket=…`, a short-lived ticket from `POST /stream-tickets`.
+- Fetch-based clients (the typed client, the member app) send the headers instead.
+
+## Customer-facing (client key, plus a customer token where it says so)
+
+| Method and path | What it does |
+|---|---|
+| `GET /events/{eventId}` | The event's public info: name, whether it's open, whether customer ordering is paused, the unpaid-order limits, the seller's identity and notices (consumer law, 18+), and `stripe: { publishableKey }`. A test-mode environment hands out the test key, so clients follow it without separate configuration. |
+| `GET /events/{eventId}/menu` | Categories and customer-visible menu entries, with variants, option groups, prices, availability, sold-out options, the alcohol flag and whether notes are allowed. |
+| `GET /events/{eventId}/tables` | Table labels and areas, for pickers. |
+| `POST /events/{eventId}/customers` | Creates a customer and returns `{ customerId, token }`. Clients may skip this, because the first order creates one. |
+| `POST /events/{eventId}/orders` | Places a customer order. Body: `lines[]` (`menuEntryId`, `variantId`, `options[]`, `quantity`, `note?`), `handover` (`pickup`, or `delivery` with `tableLabel` or `place`), `paymentChoice` (`payNow` \| `atHandover`), `customerName?`, `expectedTotalCents`. Returns the order, plus the customer token if a customer was just created. With `payNow` it also returns `payment: { clientSecret, amountCents }` for Stripe.js. |
+| `GET /events/{eventId}/orders` (customer token) | This customer's orders. |
+| `GET /events/{eventId}/orders/{orderId}` (customer token) | One of this customer's orders. |
+| `POST /events/{eventId}/orders/{orderId}/cancel` (customer token) | Cancels the order. Allowed until it's ready. |
+| `POST /events/{eventId}/orders/{orderId}/online-payment` (customer token, or a pay token) | Creates or reuses a PaymentIntent for what's still owed, and returns its `clientSecret`. The customer app's pay page uses it after a member's pay QR. |
+| `GET /events/{eventId}/stream` | Public SSE stream: the event opening or closing, customer ordering paused or resumed, menu changes (prices, availability), and the pickup numbers that are ready (for ready boards). |
+| `GET /events/{eventId}/customers/me/stream` (customer token) | SSE stream of this customer's order changes. |
+| `POST /events/{eventId}/customers/me/push-subscriptions` (customer token) | Saves a Web Push subscription. Only for API clients that use comandes' push. The customer app does; the quina player app doesn't. |
+
+### Paying from the customer's phone
+1. The client places the order with `payNow` and gets a `clientSecret`. The order is now `awaitingPayment`, and it holds its stock.
+2. The client confirms the payment with Stripe.js: Apple Pay and Google Pay with the Express Checkout Element, or a card with the Payment Element.
+3. Stripe's `payment_intent.succeeded` webhook reaches comandes. The order becomes `placed` and gets its number. Its streams and webhooks announce it.
+4. If nothing has been paid after 15 minutes, the order expires and gives back its stock.
+
+**For Stripe's deferred-intent flow,** the PaymentIntent has a fixed shape that clients rely on:
+- the order's amount, in EUR;
+- automatic payment methods and automatic capture;
+- no `setup_future_usage`.
+
+With that, a client can mount the Express Checkout Element in `payment` mode with the amount it shows. It places the order inside the element's `confirm` event, then calls `confirmPayment` with the returned `clientSecret`. If the order is refused at that point (`priceChanged` or `soldOut`), the client cancels the payment sheet and shows the new state.
+
+## Integrations (secret key)
+
+| Method and path | What it does |
+|---|---|
+| `PATCH /events/{eventId}/menu/entries/{entryId}` | Sets `prices` and/or `availability`. Each value is absolute, and sending the same value again is harmless. Only the entries in the client's scopes can be changed. quina's cloud uses this for the card entries. |
+| `GET /events/{eventId}/orders/{orderId}` | The full order, as a fallback when a webhook was missed. |
+| `GET /events/{eventId}/orders?updatedSince=…` | Orders changed since a given time, to catch up. |
+
+### Webhooks
+- Signed with the Standard Webhooks spec. Headers: `webhook-id`, `webhook-timestamp`, `webhook-signature` (HMAC-SHA256 with the endpoint's `whsec_` secret).
+- Delivered at least once, retried with backoff for up to 24 h. Receivers drop duplicates by `webhook-id`.
+- Body: `{ type, eventId, seq, createdAt, data }`. For order events, `data.order` is `{ id, number, status, handover, paymentState, takenAt?, reason? }`. It never contains the customer token. Receivers drop any update whose `seq` is older than one they already have.
+- Types:
+  - `order.placed`, `order.ready`, `order.taken`, `order.handed_over`, `order.cancelled`
+  - `order.payment_updated`
+  - `menu.entry_updated`
+
+## Member app (member session)
+
+### Auth, devices and approvals
+
+| Method and path | What it does |
+|---|---|
+| `GET /auth/config` | Access's OIDC issuer and client id. |
+| `POST /auth/session` | Exchanges an Access ID token for comandes' own tokens and registers the device. Refused if the email isn't an active member or an accepted invitation. |
+| `POST /auth/refresh` · `POST /auth/logout` | Refresh the tokens · log out. |
+| `GET /me` · `PUT /me/pin` · `PUT /me/push-token` | My profile and the events I can work at · set my PIN · register my Expo push token. |
+| `GET /me/activity?eventId=…` | Actions done in my name on shared devices. |
+| `POST /events/{eventId}/shared-devices` (manager) | Enrolls the calling device as a shared device for a station, and returns its credential. |
+| `DELETE /devices/{deviceId}` (manager, admin) | Revokes a device. |
+| `GET /events/{eventId}/roster` | The members who can work at the event, for a shared device's name picker. |
+| `POST /approvals` | Takes `{ memberId, pin, action, targetId }`. Returns a one-use approval token if that member may do that action. |
+| `POST /stream-tickets` | Returns a short-lived ticket for opening a stream. |
+
+### Events (admin; open, close, settings and managers also by a manager)
+
+| Method and path | What it does |
+|---|---|
+| `GET /events` · `POST /events` · `PATCH /events/{eventId}` | List, create and edit events. Editable settings include the unpaid-order limits and the venue address. |
+| `POST /events/{eventId}/copy-from` | Copies the menu, stations and venue map from another event. |
+| `POST /events/{eventId}/open` · `/close` · `/reopen` | Opens, closes or reopens the event. Closing runs the steps in [domain.md](domain.md) › Event lifecycle. |
+| `PUT /events/{eventId}/customer-ordering` | Pauses or resumes customer orders: `{ paused }`. |
+| `PUT` · `DELETE /events/{eventId}/managers/{memberId}` | Names or removes a manager. |
+| `POST /events/{eventId}/customers/{customerId}/block` | Blocks a customer. |
+
+### Catalog (admin)
+- `/categories`
+- `/products`, including variants, option groups and options
+- `/products/{productId}/purchase-prices`: append a new entry, or list the history
+
+Products are archived, never deleted.
+
+### Menu, stations, venue (manager)
+
+| Method and path | What it does |
+|---|---|
+| `GET` · `POST /events/{eventId}/menu/entries` · `PATCH` · `DELETE …/{entryId}` | Menu entries: prices, availability, `remaining`, sold-out options, station, visibility, sort order. |
+| `GET /events/{eventId}/menu/entries/{entryId}/price-history` | Every price change, with who made it and when. |
+| `/events/{eventId}/stations` | Stations. |
+| `GET` · `PUT /events/{eventId}/venue-map` | The whole map document, saved with `If-Match`. |
+| `PUT /events/{eventId}/assignments` | `{ memberId, tableIds[] }`: replaces that member's assigned tables. |
+
+### Orders (everyday work, unless marked)
+
+| Method and path | What it does |
+|---|---|
+| `POST /events/{eventId}/orders` | Places a member order. Adds `onTheSpot` to the handover kinds, allows `customAmount` lines (`description`, `amountCents`), and `giveAway` on any line. |
+| `GET /events/{eventId}/orders?status=&stationId=&tableId=&mine=` | Lists orders, filtered. |
+| `GET /events/{eventId}/orders/{orderId}` | One order, with its lines, payments, refunds and history. |
+| `POST …/{orderId}/tickets/{stationId}/ready` · `/unready` | A station marks its ticket ready, or undoes it. |
+| `POST /events/{eventId}/orders/take` | `{ orderIds[] }`: "I'm taking these". |
+| `POST …/{orderId}/hand-over` | Collected, or delivered. |
+| `POST …/{orderId}/cancel` · `/reject` | Cancels, or rejects with a reason. Cancelling a paid or ready order needs a manager. |
+| `POST …/{orderId}/lines/{lineId}/remove` | `{ reason }`. With `idCheckFailed` no approval is needed, and any paid amount is refunded automatically. |
+| `POST …/{orderId}/lines/{lineId}/give-away` | `{ reason, note? }`. |
+
+### Payments and cash
+
+| Method and path | What it does |
+|---|---|
+| `POST …/{orderId}/payments` | `{ method, amountCents, tenderedCents? }`. For `cash` and `externalTerminal` the payment succeeds at once; cash returns its change. For `tapToPay` it creates a `card_present` PaymentIntent and returns its client secret, which the Stripe Terminal SDK confirms on the device. |
+| `POST /terminal/connection-token` | A connection token for the Stripe Terminal SDK. |
+| `GET /events/{eventId}/terminal` | The event's Stripe Location id, plus whether Tap to Pay is enabled for this build and platform. |
+| `POST …/{orderId}/refunds` (manager) | `{ lineIds[] }` or `{ amountCents }`, plus a `reason`. Refunded by the original method. |
+| `GET /events/{eventId}/cash-boxes` · `POST …/{boxId}/float` · `POST …/{boxId}/count` (manager) | The cash boxes · set a box's starting float · record its count. |
+| `GET /events/{eventId}/unmatched-payments` · `POST …/{paymentId}/attach` (manager) | Card payments taken in Stripe's own Terminal app whose note didn't match an order · attach one to an order. |
+
+### Reports and admin
+
+| Method and path | What it does |
+|---|---|
+| `GET /events/{eventId}/metrics` | Live figures. Money figures go to managers and admins only. |
+| `GET /events/{eventId}/report` · `/report.csv` · `POST /events/{eventId}/sheet/sync` | The event report · its CSV · update the Google Sheet now. |
+| `/members` · `/invitations` | Admin, or a manager for invitations to their own event. |
+| `/api-clients` · `/api-clients/{clientId}/webhook-endpoints` · `POST …/rotate-keys` | API clients, their webhook endpoints, and key rotation. Admin only. |
+| `GET /audit?eventId=&memberId=` | The audit log. Admin only. |
+
+### Live channel for members
+- `GET /events/{eventId}/live` upgrades to a WebSocket.
+- It sends a snapshot, then deltas, each carrying the event log's `seq`. A client that sees a gap in `seq` reconnects for a fresh snapshot.
+- Changes go through REST. The socket only carries them out.
+
+## Internal
+- `POST /stripe/webhook`: Stripe's events, verified with `constructEventAsync`. It handles:
+  - payment intents succeeding, failing or being cancelled;
+  - refunds;
+  - payments from Stripe's Terminal app, matched by the order number in `x_terminal_standalone_note`.
+- `GET /health`.
+- `GET /openapi.json`, plus the docs at `/docs`.
