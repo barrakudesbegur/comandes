@@ -147,6 +147,14 @@ Members install the production app from **one TestFlight public link**, shared i
 - **New builds:** `set -a; source ~/.config/comandes/eas.env; set +a; npm run eas -- build --profile production-personal --platform ios --auto-submit --non-interactive`. The production workflow still sends only updates to these builds: phones get JavaScript changes at their next cold start, never while an event is open.
 - **The 18 team invitations** to prova (internal testing) are withdrawn once the link works, so members aren't users of the personal Apple team. Prova on iPhones stays for the account holder (internal testing).
 
+### 5c. Before the review passes: ad hoc from a link (30 Nov, second session)
+While Beta App Review is pending (or if it's late), members install the same production app as an **ad hoc** build, with no review, from links shared in WhatsApp:
+1. **Register the iPhone:** each member opens https://expo.dev/register-device/cebff649-cbf1-4153-af3a-b4763f9bf371 on the iPhone in Safari, installs the profile it offers (Settings › Profile Downloaded › Install), and the phone is registered on EAS. The link serves every phone. The personal account holds up to 100 iPhones a membership year.
+2. **Build for the registered phones:** `set -a; source ~/.config/comandes/eas.env; set +a; npm run eas -- build --profile production-personal-adhoc --platform ios --non-interactive --refresh-ad-hoc-provisioning-profile`. `--refresh-ad-hoc-provisioning-profile` registers the new phones with Apple and remakes the ad hoc profile with all of them, through the App Store Connect key, with no prompts.
+3. **Install:** the build's page on expo.dev (`npm run eas -- build:list`) has the install link and QR code; members open it on the iPhone. If iOS asks, Developer Mode is at Settings › Privacy & Security.
+- A phone registered after a build needs another build (step 2) before it can install.
+- It's the same bundle id and channel as the TestFlight app, so production updates reach it, and TestFlight installs over it later.
+
 For `development` builds on an iPhone (ad hoc), register the phone first: `npm run eas -- device:create`, open the link on the phone, then build.
 
 ### 6. Google Play (done 30 Nov, except the last steps)
