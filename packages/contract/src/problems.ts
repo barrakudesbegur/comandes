@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-import { EVENT_STATUSES, ORDER_STATUSES, PROBLEM_CODES, type ProblemCode, SELECTION_ISSUES } from '@comandes/domain';
+import {
+  type DomainProblem,
+  EVENT_STATUSES,
+  ORDER_STATUSES,
+  PROBLEM_CODES,
+  type ProblemCode,
+  SELECTION_ISSUES,
+} from '@comandes/domain';
 
 import {
   Cents,
@@ -148,8 +155,8 @@ export const PROBLEMS = {
     title: 'The order can’t do that now',
     extra: {
       orderId: opt(OrderId),
-      status: z.enum(ORDER_STATUSES),
-      command: z.string(),
+      orderStatus: z.enum(ORDER_STATUSES).meta({ description: 'The order’s status now.' }),
+      command: z.string().meta({ description: 'What was refused, e.g. `cancel`, `handOver`.' }),
       lineId: opt(LineId),
     },
   },
@@ -207,8 +214,20 @@ function pascal(code: string): string {
   return code.charAt(0).toUpperCase() + code.slice(1);
 }
 
-function problemSchema<C extends ProblemCode>(code: C) {
-  const definition: Problems[C] = PROBLEMS[code];
+/** The members every problem+json body has. A code's extension members may not reuse their names. */
+export const PROBLEM_BASE_MEMBERS = ['type', 'title', 'status', 'detail', 'instance', 'requestId', 'code'] as const;
+
+/** Throws if extension members would overwrite a base member (as `status` once did for `invalidTransition`). */
+export function assertProblemExtra(code: string, extra: z.ZodRawShape): void {
+  const clashes = PROBLEM_BASE_MEMBERS.filter((member) => Object.hasOwn(extra, member));
+  if (clashes.length > 0) {
+    throw new Error(`Problem ${code} redefines base members: ${clashes.join(', ')}`);
+  }
+}
+
+function problemSchema(code: ProblemCode) {
+  const definition: ProblemDefinition = PROBLEMS[code];
+  assertProblemExtra(code, definition.extra);
   return component(
     `${pascal(code)}Problem`,
     z.object({
@@ -225,13 +244,41 @@ function problemSchema<C extends ProblemCode>(code: C) {
   );
 }
 
-/** The problem+json schema of each code. */
-export const PROBLEM_SCHEMAS = Object.fromEntries(PROBLEM_CODES.map((code) => [code, problemSchema(code)])) as {
-  // Object.fromEntries over PROBLEM_CODES with problemSchema: exactly one schema per code.
-  readonly [C in ProblemCode]: ReturnType<typeof problemSchema<C>>;
-};
+/** The fields every problem has, for one code. */
+interface ProblemBaseShape<C extends ProblemCode> {
+  type: z.ZodLiteral<string>;
+  title: z.ZodString;
+  status: z.ZodLiteral<Problems[C]['status']>;
+  detail: z.ZodExactOptional<z.ZodString>;
+  instance: z.ZodExactOptional<z.ZodString>;
+  requestId: z.ZodExactOptional<typeof RequestId>;
+  code: z.ZodLiteral<C>;
+}
 
-const [firstProblem, ...otherProblems] = PROBLEM_CODES.map((code) => PROBLEM_SCHEMAS[code]);
+/** One code's problem schema: the common fields plus that code's extension members, so `code` narrows the rest. */
+export type ProblemSchema<C extends ProblemCode> = z.ZodObject<
+  ProblemBaseShape<C> & Extract<Problems[C]['extra'], z.ZodRawShape>
+>;
+
+export type ProblemSchemas = { readonly [C in ProblemCode]: ProblemSchema<C> };
+
+function buildProblemSchemas(): ProblemSchemas {
+  const schemas = Object.fromEntries(PROBLEM_CODES.map((code) => [code, problemSchema(code)]));
+  const missing = PROBLEM_CODES.filter((code) => !(code in schemas));
+  if (missing.length > 0 || Object.keys(schemas).length !== PROBLEM_CODES.length) {
+    throw new Error(`Problem schemas don't match the codes: ${missing.join(', ')}`);
+  }
+  // Checked just above: one schema per code, each built by problemSchema from that code's PROBLEMS entry, which is
+  // exactly what ProblemSchema<C> spells out (TypeScript can't follow the pairing through the generic spread).
+  return schemas as unknown as ProblemSchemas;
+}
+
+/** The problem+json schema of each code. */
+export const PROBLEM_SCHEMAS: ProblemSchemas = buildProblemSchemas();
+
+const [firstProblem, ...otherProblems] = PROBLEM_CODES.map(
+  (code): ProblemSchemas[ProblemCode] => PROBLEM_SCHEMAS[code],
+);
 if (firstProblem === undefined) throw new Error('No problem codes');
 
 export const Problem = component('Problem', z.discriminatedUnion('code', [firstProblem, ...otherProblems]), {
@@ -290,6 +337,21 @@ export function toProblemBody(
     code,
     ...data,
   };
+}
+
+/**
+ * A domain rule's problem as the oRPC error to throw: `throw new ORPCError(e.code, e)`. Its fields become the
+ * problem's extension members.
+ */
+export function problemFromDomain(problem: DomainProblem): {
+  readonly code: ProblemCode;
+  readonly status: number;
+  readonly message: string;
+  readonly data: Readonly<Record<string, unknown>>;
+} {
+  const { code, ...data } = problem;
+  const definition: ProblemDefinition = PROBLEMS[code];
+  return { code, status: definition.status, message: definition.title, data };
 }
 
 export function isProblemCode(value: string): value is ProblemCode {

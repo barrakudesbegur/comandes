@@ -99,6 +99,7 @@ export const copyEventFrom = operation({
   .output(Event);
 
 function lifecycle(command: 'open' | 'close' | 'reopen', summary: string, description: string) {
+  // Opening needs the organization (the seller customers see): without it, `conflict`.
   return operation({
     method: 'POST',
     path: `/events/{eventId}/${command}`,
@@ -108,7 +109,7 @@ function lifecycle(command: 'open' | 'close' | 'reopen', summary: string, descri
     tag: 'Events',
     auth: ['member'],
     access: 'manager',
-    problems: ['approvalRequired', 'eventNotOpen'],
+    problems: ['approvalRequired', 'eventNotOpen', 'conflict'],
   })
     .input(z.object({ params: eventParams, headers }))
     .output(Event);
@@ -117,7 +118,8 @@ function lifecycle(command: 'open' | 'close' | 'reopen', summary: string, descri
 export const openEvent = lifecycle(
   'open',
   'Open the event',
-  'From `draft`. Everyday work and customer orders happen only while it’s open.',
+  'From `draft`. Everyday work and customer orders happen only while it’s open. Refused (`conflict`) until the ' +
+    'organization is filled in.',
 );
 
 export const closeEvent = lifecycle(

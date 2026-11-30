@@ -31,6 +31,7 @@ export * from './resources/customer.ts';
 export * from './resources/event.ts';
 export * from './resources/member.ts';
 export * from './resources/menu.ts';
+export * from './resources/operations.ts';
 export * from './resources/order.ts';
 export * from './resources/payment.ts';
 export * from './resources/venue.ts';

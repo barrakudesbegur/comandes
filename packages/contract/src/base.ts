@@ -55,6 +55,8 @@ export interface OperationOptions<C extends readonly ProblemCode[]> {
   readonly successDescription?: string;
   readonly problems: C;
   readonly deprecated?: boolean;
+  /** `detailed` when the operation sets response headers (`ETag`): the output is `{ headers, body }`. */
+  readonly outputStructure?: 'compact' | 'detailed';
 }
 
 const ACCESS_TEXT: Readonly<Record<AccessLevel, string>> = {
@@ -90,7 +92,7 @@ export function operation<const C extends readonly ProblemCode[]>(options: Opera
       ...(description === '' ? {} : { description }),
       tags: [options.tag],
       inputStructure: 'detailed',
-      outputStructure: 'compact',
+      outputStructure: options.outputStructure ?? 'compact',
       ...(options.successStatus === undefined ? {} : { successStatus: options.successStatus }),
       ...(options.successDescription === undefined ? {} : { successDescription: options.successDescription }),
       ...(options.deprecated === true ? { deprecated: true } : {}),

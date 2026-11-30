@@ -36,6 +36,7 @@ import {
   streamEvent,
   updateMenuEntry,
 } from './routes/customer-facing.ts';
+import * as features from './routes/event-features.ts';
 import * as events from './routes/events.ts';
 
 /**
@@ -71,8 +72,27 @@ export const contract = {
     deleteManager: events.deleteManager,
     getRoster: events.getRoster,
   },
-  menu: { get: getMenu, updateEntry: updateMenuEntry },
-  venue: { listTables },
+  menu: {
+    get: getMenu,
+    updateEntry: updateMenuEntry,
+    listEntries: features.listMenuEntries,
+    createEntry: features.createMenuEntry,
+    deleteEntry: features.deleteMenuEntry,
+    listPriceHistory: features.listPriceHistory,
+  },
+  stations: {
+    list: features.listStations,
+    create: features.createStation,
+    update: features.updateStation,
+    delete: features.deleteStation,
+  },
+  venue: {
+    listTables,
+    getMap: features.getVenueMap,
+    putMap: features.putVenueMap,
+    getAssignments: features.getAssignments,
+    putAssignment: features.putAssignment,
+  },
   customers: {
     create: createCustomer,
     list: events.listCustomers,
@@ -81,8 +101,43 @@ export const contract = {
     createPushSubscription,
     deletePushSubscription,
   },
-  orders: { create: createOrder, list: listOrders, get: getOrder, cancel: cancelOrder },
-  payments: { createOnline: createOnlinePayment, getPayLink, createPayLinkPayment },
+  orders: {
+    create: createOrder,
+    list: listOrders,
+    get: getOrder,
+    cancel: cancelOrder,
+    markTicketReady: features.markTicketReady,
+    undoTicketReady: features.undoTicketReady,
+    take: features.takeOrders,
+    handOver: features.handOverOrder,
+    reject: features.rejectOrder,
+    removeLine: features.removeOrderLine,
+    giveAwayLine: features.giveAwayOrderLine,
+    createPayLink: features.createPayLink,
+  },
+  payments: {
+    createOnline: createOnlinePayment,
+    getPayLink,
+    createPayLinkPayment,
+    create: features.createPayment,
+    cancel: features.cancelPayment,
+    refund: features.createRefund,
+    createConnectionToken: features.createConnectionToken,
+    getTerminal: features.getTerminal,
+    listUnmatched: features.listUnmatchedPayments,
+    attachUnmatched: features.attachUnmatchedPayment,
+  },
+  cash: {
+    listBoxes: features.listCashBoxes,
+    setFloat: features.setCashBoxFloat,
+    count: features.countCashBox,
+  },
+  reports: {
+    getMetrics: features.getMetrics,
+    getReport: features.getReport,
+    getReportCsv: features.getReportCsv,
+    syncSheet: features.syncSheet,
+  },
   streams: { event: streamEvent, customerOrders: streamCustomerOrders },
   members: {
     list: admin.listMembers,

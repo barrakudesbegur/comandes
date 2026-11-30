@@ -114,9 +114,14 @@ const publicEventShape = {
   defaultVatRate: VatRate,
   customerOrdering: CustomerOrdering,
   unpaidOrderLimits: UnpaidOrderLimits,
-  seller: Organization.meta({ description: 'The organization (`GET /organization`).' }),
+  seller: Organization.exactOptional().meta({
+    description:
+      'The organization (`GET /organization`). Left out until an admin fills it in; an open event always has one.',
+  }),
   notices: EventNotices,
-  stripe: StripePublic,
+  stripe: StripePublic.exactOptional().meta({
+    description: 'Left out while card payments are off: then offer only paying at handover.',
+  }),
   webPush: z
     .object({
       vapidPublicKey: z

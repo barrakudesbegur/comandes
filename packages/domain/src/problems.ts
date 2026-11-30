@@ -109,7 +109,7 @@ export type DomainProblem =
   | {
       readonly code: 'invalidTransition';
       readonly orderId?: OrderId;
-      readonly status: OrderStatus;
+      readonly orderStatus: OrderStatus;
       readonly command: string;
       readonly lineId?: LineId;
     }

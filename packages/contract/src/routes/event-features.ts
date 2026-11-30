@@ -1,0 +1,574 @@
+import { z } from 'zod';
+
+import { operation } from '../base.ts';
+import { ETag, idempotencyHeaders, IfMatch, memberHeaders } from '../http.ts';
+import { EventId, OrderId } from '../primitives.ts';
+import { MenuEntry, MenuEntryInput, PriceChange } from '../resources/menu.ts';
+import {
+  CashBox,
+  CashCountInput,
+  ConnectionToken,
+  FloatInput,
+  Metrics,
+  PayLinkIssued,
+  Report,
+  SheetSync,
+  Station,
+  StationInput,
+  TerminalInfo,
+  TerminalQuery,
+  UnmatchedPayment,
+} from '../resources/operations.ts';
+import { Order, RejectInput, RemoveLineInput, TakeInput, GiveAwayInput } from '../resources/order.ts';
+import { PaymentInput, PaymentResult, Refund, RefundInput } from '../resources/payment.ts';
+import { AssignmentInput, Assignments, VenueMap, VenueMapInput } from '../resources/venue.ts';
+import {
+  cashBoxParams,
+  entryParams,
+  eventParams,
+  lineParams,
+  orderParams,
+  stationParams,
+  ticketParams,
+  unmatchedParams,
+} from './params.ts';
+
+/** What happens at an event: menu management, stations, the venue, order commands, payments, cash and reports. */
+
+const headers = z.object(memberHeaders);
+const creating = z.object({ ...idempotencyHeaders, ...memberHeaders });
+const guarded = z.object({ 'if-match': IfMatch, ...memberHeaders });
+const optionallyGuarded = z.object({
+  'if-match': IfMatch.exactOptional().meta({ description: 'Send it to refuse the change if the order changed since.' }),
+  ...memberHeaders,
+});
+const IDEMPOTENCY = ['idempotencyKeyMissing', 'idempotencyKeyReused', 'idempotencyKeyInUse'] as const;
+const GUARD = ['versionConflict', 'preconditionRequired'] as const;
+
+// Menu --------------------------------------------------------------------------------------------------------------
+
+export const listMenuEntries = operation({
+  method: 'GET',
+  path: '/events/{eventId}/menu/entries',
+  operationId: 'listMenuEntries',
+  summary: 'List the menu entries',
+  description: 'Every entry, hidden ones included, in display order: the manager’s menu editor.',
+  tag: 'Menu',
+  auth: ['member'],
+  access: 'everyday',
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(z.object({ items: z.array(MenuEntry) }));
+
+export const createMenuEntry = operation({
+  method: 'POST',
+  path: '/events/{eventId}/menu/entries',
+  operationId: 'createMenuEntry',
+  summary: 'Add a product to the menu',
+  description: '«Afegir del catàleg»: its prices, VAT rate and alcohol flag start as the catalog’s.',
+  tag: 'Menu',
+  auth: ['member'],
+  access: 'manager',
+  successStatus: 201,
+  problems: ['approvalRequired', 'conflict', ...IDEMPOTENCY],
+})
+  .input(z.object({ params: eventParams, headers: creating, body: MenuEntryInput }))
+  .output(MenuEntry);
+
+export const deleteMenuEntry = operation({
+  method: 'DELETE',
+  path: '/events/{eventId}/menu/entries/{entryId}',
+  operationId: 'deleteMenuEntry',
+  summary: 'Take an entry off the menu',
+  description: 'Orders keep their snapshot of it. To stop selling it for a while, set it `unavailable` instead.',
+  tag: 'Menu',
+  auth: ['member'],
+  access: 'manager',
+  successStatus: 204,
+  problems: ['approvalRequired'],
+})
+  .input(z.object({ params: entryParams, headers }))
+  .output(z.void());
+
+export const listPriceHistory = operation({
+  method: 'GET',
+  path: '/events/{eventId}/menu/entries/{entryId}/price-history',
+  operationId: 'listPriceHistory',
+  summary: 'List an entry’s price changes',
+  description: 'Every price change, newest first, with who made it (a member, or an API client) and when.',
+  tag: 'Menu',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired'],
+})
+  .input(z.object({ params: entryParams }))
+  .output(z.object({ items: z.array(PriceChange) }));
+
+// Stations -------------------------------------------------------------------------------------------------------------
+
+export const listStations = operation({
+  method: 'GET',
+  path: '/events/{eventId}/stations',
+  operationId: 'listStations',
+  summary: 'List the stations',
+  tag: 'Stations',
+  auth: ['member'],
+  access: 'everyday',
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(z.object({ items: z.array(Station) }));
+
+export const createStation = operation({
+  method: 'POST',
+  path: '/events/{eventId}/stations',
+  operationId: 'createStation',
+  summary: 'Add a station',
+  description: 'It gets a cash box of its own.',
+  tag: 'Stations',
+  auth: ['member'],
+  access: 'manager',
+  successStatus: 201,
+  problems: ['approvalRequired', ...IDEMPOTENCY],
+})
+  .input(z.object({ params: eventParams, headers: creating, body: StationInput }))
+  .output(Station);
+
+export const updateStation = operation({
+  method: 'PATCH',
+  path: '/events/{eventId}/stations/{stationId}',
+  operationId: 'updateStation',
+  summary: 'Change a station',
+  tag: 'Stations',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired'],
+})
+  .input(z.object({ params: stationParams, headers, body: StationInput.partial() }))
+  .output(Station);
+
+export const deleteStation = operation({
+  method: 'DELETE',
+  path: '/events/{eventId}/stations/{stationId}',
+  operationId: 'deleteStation',
+  summary: 'Remove a station',
+  description: 'Only when no menu entry goes to it and no order was prepared there (`conflict` otherwise).',
+  tag: 'Stations',
+  auth: ['member'],
+  access: 'manager',
+  successStatus: 204,
+  problems: ['approvalRequired', 'conflict'],
+})
+  .input(z.object({ params: stationParams, headers }))
+  .output(z.void());
+
+// Venue ---------------------------------------------------------------------------------------------------------------
+
+export const getVenueMap = operation({
+  method: 'GET',
+  path: '/events/{eventId}/venue-map',
+  operationId: 'getVenueMap',
+  summary: 'Get the venue map',
+  description: 'The whole document. `ETag` is its version: send it back as `If-Match` to save.',
+  tag: 'Venue',
+  auth: ['member'],
+  access: 'everyday',
+  outputStructure: 'detailed',
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(z.object({ headers: z.object({ etag: ETag }), body: VenueMap }));
+
+export const putVenueMap = operation({
+  method: 'PUT',
+  path: '/events/{eventId}/venue-map',
+  operationId: 'putVenueMap',
+  summary: 'Save the venue map',
+  description:
+    'Saves the whole map. A stale `If-Match` gets `versionConflict`, so two editors never overwrite each other. Table ' +
+    'ids never change and are never reused; labels must stay unique.',
+  tag: 'Venue',
+  auth: ['member'],
+  access: 'manager',
+  outputStructure: 'detailed',
+  problems: ['approvalRequired', ...GUARD],
+})
+  .input(z.object({ params: eventParams, headers: guarded, body: VenueMapInput }))
+  .output(z.object({ headers: z.object({ etag: ETag }), body: VenueMap }));
+
+export const getAssignments = operation({
+  method: 'GET',
+  path: '/events/{eventId}/assignments',
+  operationId: 'getAssignments',
+  summary: 'Get the assigned tables',
+  tag: 'Venue',
+  auth: ['member'],
+  access: 'everyday',
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(Assignments);
+
+export const putAssignment = operation({
+  method: 'PUT',
+  path: '/events/{eventId}/assignments',
+  operationId: 'putAssignment',
+  summary: 'Set a member’s assigned tables',
+  description: 'Replaces that member’s tables. Ready deliveries for them are announced to that member.',
+  tag: 'Venue',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired', 'unknownTable'],
+})
+  .input(z.object({ params: eventParams, headers, body: AssignmentInput }))
+  .output(Assignments);
+
+// Order commands -------------------------------------------------------------------------------------------------------
+
+const orderCommand = (
+  name: string,
+  path: string,
+  summary: string,
+  description: string,
+  access: 'everyday' | 'manager' = 'everyday',
+) => ({
+  method: 'POST' as const,
+  path: `/events/{eventId}/orders/{orderId}/${path}` as const,
+  operationId: name,
+  summary,
+  description,
+  tag: 'Orders' as const,
+  auth: ['member'] as const,
+  access,
+});
+
+export const markTicketReady = operation({
+  ...orderCommand(
+    'markTicketReady',
+    'tickets/{stationId}/ready',
+    'Mark a station’s ticket ready',
+    '«Llest». The order is ready once every ticket is. Marking a ready ticket again is harmless.',
+  ),
+  path: '/events/{eventId}/orders/{orderId}/tickets/{stationId}/ready',
+  problems: ['invalidTransition', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: ticketParams, headers: optionallyGuarded }))
+  .output(Order);
+
+export const undoTicketReady = operation({
+  ...orderCommand(
+    'undoTicketReady',
+    'tickets/{stationId}/unready',
+    'Undo «Llest»',
+    'The ticket is being prepared again; a ready order goes back to placed.',
+  ),
+  path: '/events/{eventId}/orders/{orderId}/tickets/{stationId}/unready',
+  problems: ['invalidTransition', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: ticketParams, headers: optionallyGuarded }))
+  .output(Order);
+
+export const takeOrders = operation({
+  method: 'POST',
+  path: '/events/{eventId}/orders/take',
+  operationId: 'takeOrders',
+  summary: 'Take ready deliveries',
+  description:
+    '«M’ho emporto»: they show as taken for everyone else, and the customer sees «De camí». Taking one somebody else ' +
+    'took moves it to you. All or nothing: if one can’t be taken (`invalidTransition`), none is.',
+  tag: 'Orders',
+  auth: ['member'],
+  access: 'everyday',
+  problems: ['invalidTransition', 'eventNotOpen'],
+})
+  .input(z.object({ params: eventParams, headers, body: TakeInput }))
+  .output(z.object({ orders: z.array(Order) }));
+
+export const handOverOrder = operation({
+  ...orderCommand(
+    'handOverOrder',
+    'hand-over',
+    'Hand over an order',
+    '«Recollida» (pickup) or «Lliurat» (delivery). Only ready orders. For an order with alcohol, ask for ID first; if ' +
+      'it fails, remove the alcohol lines with `idCheckFailed`.',
+  ),
+  problems: ['invalidTransition', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: orderParams, headers: optionallyGuarded }))
+  .output(Order);
+
+export const rejectOrder = operation({
+  ...orderCommand(
+    'rejectOrder',
+    'reject',
+    'Reject an order',
+    'A cancellation by the bar, with a reason the customer sees. An unpaid order before it’s ready is everyday work; ' +
+      'a paid or ready one needs a manager, and its payments are refunded.',
+  ),
+  problems: ['invalidTransition', 'approvalRequired', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: orderParams, headers: guarded, body: RejectInput }))
+  .output(Order);
+
+export const removeOrderLine = operation({
+  ...orderCommand(
+    'removeOrderLine',
+    'lines/{lineId}/remove',
+    'Remove a line',
+    '«Treure línia». The line counts for nothing and gives its stock back. With `idCheckFailed` (alcohol lines, at ' +
+      'handover) no approval is needed and what was paid for it goes back by the method it was paid with; otherwise, ' +
+      'a line that was paid for needs a manager.',
+  ),
+  path: '/events/{eventId}/orders/{orderId}/lines/{lineId}/remove',
+  problems: ['invalidTransition', 'approvalRequired', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: lineParams, headers: guarded, body: RemoveLineInput }))
+  .output(z.object({ order: Order, refunds: z.array(Refund) }));
+
+export const giveAwayOrderLine = operation({
+  ...orderCommand(
+    'giveAwayOrderLine',
+    'lines/{lineId}/give-away',
+    'Give a line away',
+    '«Invitar línia»: hand it over for free, with a reason. A line already paid for needs a manager, and is refunded.',
+  ),
+  path: '/events/{eventId}/orders/{orderId}/lines/{lineId}/give-away',
+  problems: ['invalidTransition', 'approvalRequired', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: lineParams, headers: guarded, body: GiveAwayInput }))
+  .output(z.object({ order: Order, refunds: z.array(Refund) }));
+
+export const createPayLink = operation({
+  ...orderCommand(
+    'createPayLink',
+    'pay-link',
+    'Show a pay QR',
+    '«QR per pagar»: a link for what the order still owes, paid on the customer’s phone. It expires after 15 minutes, ' +
+      'and once that balance is paid.',
+  ),
+  successStatus: 201,
+  problems: ['invalidTransition', 'eventNotOpen', 'featureDisabled'],
+})
+  .input(z.object({ params: orderParams, headers }))
+  .output(PayLinkIssued);
+
+// Payments ---------------------------------------------------------------------------------------------------------------
+
+export const createPayment = operation({
+  ...orderCommand(
+    'createPayment',
+    'payments',
+    'Take a payment',
+    'Cash and external-terminal payments succeed at once; cash returns its change, with which notes and coins to hand ' +
+      'back. Tap to Pay creates a `card_present` PaymentIntent for the Stripe Terminal SDK to confirm on the device. ' +
+      'Split payments are just several payments; paying more than is owed is refused (`amountTooHigh`), except cash ' +
+      'tendered above the amount. A payment that settles a taken delivery hands it over.',
+  ),
+  successStatus: 201,
+  problems: [
+    'invalidTransition',
+    'amountTooHigh',
+    'amountTooLow',
+    'eventNotOpen',
+    'featureDisabled',
+    'paymentFailed',
+    'paymentProviderUnavailable',
+    ...IDEMPOTENCY,
+  ],
+})
+  .input(z.object({ params: orderParams, headers: creating, body: PaymentInput }))
+  .output(PaymentResult);
+
+export const cancelPayment = operation({
+  method: 'POST',
+  path: '/events/{eventId}/orders/{orderId}/payments/{paymentId}/cancel',
+  operationId: 'cancelPayment',
+  summary: 'Cancel a pending payment',
+  description: 'A Tap to Pay the customer walked away from. Succeeded payments are refunded instead.',
+  tag: 'Payments',
+  auth: ['member'],
+  access: 'everyday',
+  problems: ['invalidTransition', 'paymentProviderUnavailable'],
+})
+  .input(z.object({ params: orderParams.extend({ paymentId: unmatchedParams.shape.paymentId }), headers }))
+  .output(Order);
+
+export const createRefund = operation({
+  ...orderCommand(
+    'createRefund',
+    'refunds',
+    'Refund an order',
+    'Some lines, or an amount, by the methods they were paid with, newest payment first: through Stripe, from this ' +
+      'device’s cash box, or by hand on the external terminal (recorded here).',
+    'manager',
+  ),
+  successStatus: 201,
+  problems: ['approvalRequired', 'refundTooHigh', 'paymentProviderUnavailable', ...IDEMPOTENCY, ...GUARD],
+})
+  .input(
+    z.object({
+      params: orderParams,
+      headers: z.object({ ...idempotencyHeaders, 'if-match': IfMatch, ...memberHeaders }),
+      body: RefundInput,
+    }),
+  )
+  .output(z.object({ order: Order, refunds: z.array(Refund) }));
+
+export const createConnectionToken = operation({
+  method: 'POST',
+  path: '/terminal/connection-token',
+  operationId: 'createConnectionToken',
+  summary: 'Get a Stripe Terminal connection token',
+  description: 'For the Stripe Terminal SDK, scoped to the event’s Location.',
+  tag: 'Payments',
+  auth: ['member'],
+  access: 'everyday',
+  problems: ['featureDisabled', 'paymentProviderUnavailable'],
+})
+  .input(z.object({ headers, body: z.object({ eventId: EventId }) }))
+  .output(ConnectionToken);
+
+export const getTerminal = operation({
+  method: 'GET',
+  path: '/events/{eventId}/terminal',
+  operationId: 'getTerminal',
+  summary: 'Get the event’s Tap to Pay setup',
+  description: 'The Stripe Location, and whether Tap to Pay is enabled for this platform and build.',
+  tag: 'Payments',
+  auth: ['member'],
+  access: 'everyday',
+  problems: [],
+})
+  .input(z.object({ params: eventParams, query: TerminalQuery }))
+  .output(TerminalInfo);
+
+export const listUnmatchedPayments = operation({
+  method: 'GET',
+  path: '/events/{eventId}/unmatched-payments',
+  operationId: 'listUnmatchedPayments',
+  summary: 'List unmatched card payments',
+  description: 'Payments taken in Stripe’s own Terminal app whose note didn’t match an order number.',
+  tag: 'Payments',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired'],
+})
+  .input(z.object({ params: eventParams }))
+  .output(z.object({ items: z.array(UnmatchedPayment) }));
+
+export const attachUnmatchedPayment = operation({
+  method: 'POST',
+  path: '/events/{eventId}/unmatched-payments/{paymentId}/attach',
+  operationId: 'attachUnmatchedPayment',
+  summary: 'Attach a card payment to an order',
+  description: 'It becomes a `tapToPay` payment (source `stripeTerminalApp`) of that order.',
+  tag: 'Payments',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired', 'amountTooHigh', 'invalidTransition'],
+})
+  .input(z.object({ params: unmatchedParams, headers, body: z.object({ orderId: OrderId }) }))
+  .output(Order);
+
+// Cash ----------------------------------------------------------------------------------------------------------------
+
+export const listCashBoxes = operation({
+  method: 'GET',
+  path: '/events/{eventId}/cash-boxes',
+  operationId: 'listCashBoxes',
+  summary: 'List the cash boxes',
+  description: 'Managers see every box; other members their own («La meva caixa»).',
+  tag: 'Cash',
+  auth: ['member'],
+  access: 'everyday',
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(z.object({ items: z.array(CashBox) }));
+
+export const setCashBoxFloat = operation({
+  method: 'POST',
+  path: '/events/{eventId}/cash-boxes/{boxId}/float',
+  operationId: 'setCashBoxFloat',
+  summary: 'Set a box’s float',
+  description: 'The cash it starts with.',
+  tag: 'Cash',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired', 'eventNotOpen'],
+})
+  .input(z.object({ params: cashBoxParams, headers, body: FloatInput }))
+  .output(CashBox);
+
+export const countCashBox = operation({
+  method: 'POST',
+  path: '/events/{eventId}/cash-boxes/{boxId}/count',
+  operationId: 'countCashBox',
+  summary: 'Record a box’s count',
+  description:
+    'What it holds. The difference from what’s expected is recorded, with the note. Counting again replaces it.',
+  tag: 'Cash',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired', 'eventNotOpen'],
+})
+  .input(z.object({ params: cashBoxParams, headers, body: CashCountInput }))
+  .output(CashBox);
+
+// Reports --------------------------------------------------------------------------------------------------------------
+
+export const getMetrics = operation({
+  method: 'GET',
+  path: '/events/{eventId}/metrics',
+  operationId: 'getMetrics',
+  summary: 'Get live metrics',
+  description: 'Orders waiting, time to ready, top entries, stock left, channels; income only for managers and admins.',
+  tag: 'Reports',
+  auth: ['member'],
+  access: 'everyday',
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(Metrics);
+
+export const getReport = operation({
+  method: 'GET',
+  path: '/events/{eventId}/report',
+  operationId: 'getReport',
+  summary: 'Get the event report',
+  tag: 'Reports',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired'],
+})
+  .input(z.object({ params: eventParams }))
+  .output(Report);
+
+export const getReportCsv = operation({
+  method: 'GET',
+  path: '/events/{eventId}/report.csv',
+  operationId: 'getReportCsv',
+  summary: 'Download the report as CSV',
+  description: 'One row per order line, with its order, payments and refunds, for the treasurer.',
+  tag: 'Reports',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired'],
+})
+  .input(z.object({ params: eventParams }))
+  .output(z.file().mime('text/csv'));
+
+export const syncSheet = operation({
+  method: 'POST',
+  path: '/events/{eventId}/sheet/sync',
+  operationId: 'syncSheet',
+  summary: 'Update the Google Sheet now',
+  description: 'It also refreshes by itself every 5 minutes while the event is open, and once more at close.',
+  tag: 'Reports',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired', 'featureDisabled'],
+})
+  .input(z.object({ params: eventParams, headers }))
+  .output(SheetSync);

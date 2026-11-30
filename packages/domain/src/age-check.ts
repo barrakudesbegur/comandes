@@ -37,7 +37,7 @@ export function planIdCheckFailure(
   refunds: readonly RefundRecord[],
 ): Result<IdCheckFailurePlan, DomainProblem> {
   if (order.status !== 'placed' && order.status !== 'ready') {
-    return err({ code: 'invalidTransition', status: order.status, command: 'removeLine' });
+    return err({ code: 'invalidTransition', orderStatus: order.status, command: 'removeLine' });
   }
   const active = activeLines(order);
   const alcohol = active.filter((line) => line.alcohol);

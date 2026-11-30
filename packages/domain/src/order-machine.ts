@@ -314,7 +314,7 @@ function invalid(order: Order, command: OrderCommand, lineId?: LineId): DomainPr
   return {
     code: 'invalidTransition',
     orderId: order.id,
-    status: order.status,
+    orderStatus: order.status,
     command: command.kind,
     ...(lineId === undefined ? {} : { lineId }),
   };

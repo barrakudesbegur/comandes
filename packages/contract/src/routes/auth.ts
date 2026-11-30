@@ -245,7 +245,7 @@ export const getOrganization = operation({
   path: '/organization',
   operationId: 'getOrganization',
   summary: 'Get the organization',
-  description: 'Who sells: every event’s `seller`.',
+  description: 'Who sells: every event’s `seller`. `notFound` until an admin fills it in.',
   tag: 'Events',
   auth: ['public'],
   problems: [],

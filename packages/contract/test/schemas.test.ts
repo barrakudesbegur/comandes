@@ -1,0 +1,370 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+
+import { cents, type DomainProblem, PROBLEM_CODES, vatRate } from '@comandes/domain';
+
+import {
+  assertProblemExtra,
+  AvailabilityInput,
+  components,
+  CustomerStreamEvent,
+  etag,
+  exampleId,
+  IdempotencyKey,
+  idempotencyKeyValue,
+  IfMatch,
+  MemberSocketMessage,
+  MenuEntryPatch,
+  Order,
+  OrderCreateInput,
+  PROBLEM_SCHEMAS,
+  PROBLEMS,
+  problemFromDomain,
+  problemType,
+  PublicEvent,
+  Session,
+  TableId,
+  toProblemBody,
+  versionFromIfMatch,
+  WebhookHeaders,
+  WebhookPayload,
+} from '../src/index.ts';
+
+const T = '2026-12-27T20:00:00.000Z';
+
+function order(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: exampleId('order'),
+    eventId: exampleId('event'),
+    number: 12,
+    status: 'ready',
+    channel: 'customer',
+    customerId: exampleId('customer'),
+    handover: { kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q', tableLabel: '🌵' } },
+    paymentChoice: 'payNow',
+    lines: [
+      {
+        id: exampleId('line'),
+        kind: 'menuEntry',
+        menuEntryId: exampleId('menuEntry'),
+        productId: exampleId('product'),
+        productName: 'Cervesa',
+        variantId: exampleId('variant'),
+        options: [],
+        unitPriceCents: 300,
+        quantity: 2,
+        totalCents: 600,
+        vatRate: 10,
+        alcohol: true,
+        stationId: exampleId('station'),
+      },
+    ],
+    tickets: [{ stationId: exampleId('station'), status: 'ready', readyAt: T, lineIds: [exampleId('line')] }],
+    paymentState: 'paid',
+    refunded: false,
+    money: {
+      itemsCents: 600,
+      giveAwayCents: 0,
+      dueCents: 600,
+      paidCents: 600,
+      balanceCents: 0,
+      refundedCents: 0,
+      pendingCents: 0,
+      vat: [{ vatRate: 10, grossCents: 600, baseCents: 545, vatCents: 55 }],
+    },
+    payments: [
+      {
+        id: exampleId('payment'),
+        orderId: exampleId('order'),
+        method: 'customerPhone',
+        amountCents: 600,
+        status: 'succeeded',
+        createdAt: T,
+      },
+    ],
+    refunds: [],
+    createdAt: T,
+    placedAt: T,
+    readyAt: T,
+    autoClosed: false,
+    updatedAt: T,
+    seq: 1234,
+    version: 3,
+    ...overrides,
+  };
+}
+
+describe('component examples', () => {
+  it('all parse with their own schema', () => {
+    for (const { name, schema } of components()) {
+      const examples: unknown = z.globalRegistry.get(schema)?.['examples'];
+      if (!Array.isArray(examples)) continue;
+      for (const example of examples) {
+        const result = schema.safeParse(example);
+        expect({ name, issues: result.error?.issues }).toEqual({ name, issues: undefined });
+      }
+    }
+  });
+});
+
+describe('orders', () => {
+  it('parse a whole order, and brand its values', () => {
+    const parsed = Order.parse(order());
+    expect(parsed.lines[0]?.totalCents).toBe(600);
+    expect(parsed.handover).toEqual({
+      kind: 'delivery',
+      destination: { kind: 'table', tableId: 'k7m2q', tableLabel: '🌵' },
+    });
+  });
+
+  it('refuse nulls for absent fields', () => {
+    expect(Order.safeParse(order({ number: null })).success).toBe(false);
+    expect(Order.safeParse(order({ customerName: null })).success).toBe(false);
+  });
+
+  it('accept the quina player’s order', () => {
+    const body = {
+      lines: [
+        {
+          kind: 'menuEntry',
+          menuEntryId: exampleId('menuEntry'),
+          variantId: exampleId('variant'),
+          optionIds: [],
+          quantity: 1,
+        },
+      ],
+      handover: { kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q' } },
+      paymentChoice: 'payNow',
+      expectedTotalCents: 300,
+    };
+    expect(OrderCreateInput.parse(body).lines).toHaveLength(1);
+  });
+
+  it('refuse bad lines, table ids and empty orders', () => {
+    const line = {
+      kind: 'menuEntry',
+      menuEntryId: exampleId('menuEntry'),
+      variantId: exampleId('variant'),
+      optionIds: [],
+      quantity: 1,
+    };
+    const handover = { kind: 'pickup' };
+    expect(OrderCreateInput.safeParse({ lines: [], handover }).success).toBe(false);
+    expect(OrderCreateInput.safeParse({ lines: [{ ...line, quantity: 0 }], handover }).success).toBe(false);
+    expect(OrderCreateInput.safeParse({ lines: [{ ...line, quantity: 100 }], handover }).success).toBe(false);
+    const { optionIds: _optionIds, ...withoutOptions } = line;
+    expect(OrderCreateInput.safeParse({ lines: [withoutOptions], handover }).success).toBe(false);
+    const toBadTable = { kind: 'delivery', destination: { kind: 'table', tableId: 'K7M2Q' } };
+    expect(OrderCreateInput.safeParse({ lines: [line], handover: toBadTable }).success).toBe(false);
+    const giveAwayWithoutNote = { ...line, giveAway: { reason: 'other' } };
+    expect(OrderCreateInput.safeParse({ lines: [giveAwayWithoutNote], handover }).success).toBe(false);
+    const customAmount = { kind: 'customAmount', description: 'Gots', amountCents: 150 };
+    expect(OrderCreateInput.safeParse({ lines: [customAmount], handover: { kind: 'onTheSpot' } }).success).toBe(true);
+    expect(OrderCreateInput.safeParse({ lines: [{ ...customAmount, description: '  ' }], handover }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('menu', () => {
+  it('takes absolute availabilities, like quina’s cloud sends', () => {
+    expect(AvailabilityInput.parse({ kind: 'unavailable', reason: 'Durant la quina' })).toEqual({
+      kind: 'unavailable',
+      reason: 'Durant la quina',
+    });
+    expect(AvailabilityInput.safeParse({ kind: 'limited', remaining: -1 }).success).toBe(false);
+    expect(AvailabilityInput.safeParse({ kind: 'closed' }).success).toBe(false);
+    const patch = MenuEntryPatch.parse({
+      prices: { variants: [{ variantId: exampleId('variant'), priceCents: 300 }] },
+    });
+    expect(patch.prices?.variants?.[0]?.priceCents).toBe(300);
+  });
+});
+
+describe('public event', () => {
+  it('leaves out stripe and seller when they aren’t set', () => {
+    const examples: unknown = z.globalRegistry.get(PublicEvent)?.['examples'];
+    const example: unknown = Array.isArray(examples) ? examples[0] : undefined;
+    const parsed = PublicEvent.parse(example);
+    const { stripe: _stripe, seller: _seller, ...rest } = parsed;
+    expect(PublicEvent.safeParse(rest).success).toBe(true);
+    expect(PublicEvent.safeParse({ ...rest, stripe: null }).success).toBe(false);
+  });
+});
+
+describe('headers', () => {
+  it('read Idempotency-Key as a Structured Field String, or bare', () => {
+    const key = '"8e03978e-40d5-43e8-bc93-6894a57f9324"';
+    expect(IdempotencyKey.safeParse(key).success).toBe(true);
+    expect(IdempotencyKey.safeParse(key.slice(1, -1)).success).toBe(true);
+    expect(IdempotencyKey.safeParse('"short"').success).toBe(false);
+    expect(IdempotencyKey.safeParse('"unbalanced-8e03978e-40d5').success).toBe(false);
+    expect(idempotencyKeyValue(key)).toBe('8e03978e-40d5-43e8-bc93-6894a57f9324');
+  });
+
+  it('read If-Match versions and write ETags', () => {
+    expect(IfMatch.safeParse('"3"').success).toBe(true);
+    expect(IfMatch.safeParse('3').success).toBe(true);
+    expect(IfMatch.safeParse('"0"').success).toBe(false);
+    expect(IfMatch.safeParse('W/"3"').success).toBe(false);
+    expect(versionFromIfMatch('"12"')).toBe(12);
+    expect(etag(12)).toBe('"12"');
+  });
+});
+
+describe('problems', () => {
+  it('have stable kebab-case type URIs', () => {
+    expect(problemType('soldOut')).toBe('https://comandes.barrakudesbegur.org/problems/sold-out');
+    expect(problemType('cancelNeedsBar')).toBe('https://comandes.barrakudesbegur.org/problems/cancel-needs-bar');
+    expect(new Set(PROBLEM_CODES.map(problemType)).size).toBe(PROBLEM_CODES.length);
+  });
+
+  it('turn every domain problem into a valid problem+json body', () => {
+    const menuEntryId = exampleId('menuEntry');
+    const problems: DomainProblem[] = [
+      { code: 'validation', issues: [{ path: ['lines', 0, 'quantity'], message: 'Too many' }] },
+      { code: 'soldOut', menuEntryId, remaining: 2, requested: 3 },
+      { code: 'optionSoldOut', menuEntryId, optionId: exampleId('option') },
+      { code: 'unavailable', menuEntryId, reason: 'Durant la quina' },
+      { code: 'priceChanged', totalCents: cents(650), expectedTotalCents: cents(600) },
+      {
+        code: 'invalidSelection',
+        issue: 'tooFewOptions',
+        lineIndex: 0,
+        menuEntryId,
+        optionGroupId: exampleId('optionGroup'),
+        min: 1,
+        max: 1,
+      },
+      { code: 'eventNotOpen', eventStatus: 'closed' },
+      { code: 'orderingPaused' },
+      { code: 'customerBlocked' },
+      {
+        code: 'unpaidLimitReached',
+        maxOpenOrders: 1,
+        maxTotalCents: cents(3000),
+        openOrders: 1,
+        openTotalCents: cents(1200),
+      },
+      { code: 'invalidTransition', orderId: exampleId('order'), orderStatus: 'ready', command: 'cancel' },
+      { code: 'cancelNeedsBar' },
+      { code: 'unknownTable', tableId: TableId.parse('k7m2q') },
+      { code: 'forbidden', action: 'refund.create' },
+      { code: 'approvalRequired', action: 'refund.create' },
+      { code: 'amountTooHigh', balanceCents: cents(300) },
+      { code: 'amountTooLow', minimumCents: cents(50) },
+      { code: 'refundTooHigh', refundableCents: cents(300) },
+      { code: 'pinIncorrect', attemptsLeft: 3 },
+      { code: 'pinLocked' },
+      { code: 'versionConflict', currentVersion: 4 },
+    ];
+    for (const problem of problems) {
+      const error = problemFromDomain(problem);
+      const body = toProblemBody(error, { instance: '/v1/events/x/orders', requestId: exampleId('request') });
+      const result = PROBLEM_SCHEMAS[problem.code].safeParse(body);
+      expect({ code: problem.code, issues: result.error?.issues }).toEqual({ code: problem.code, issues: undefined });
+    }
+  });
+
+  it('never let extension members overwrite the base members', () => {
+    for (const code of PROBLEM_CODES) {
+      expect(() => {
+        assertProblemExtra(code, PROBLEMS[code].extra);
+      }).not.toThrow();
+    }
+    expect(() => {
+      assertProblemExtra('bad', { status: z.string(), remaining: z.int() });
+    }).toThrow('Problem bad redefines base members: status');
+    expect(() => {
+      assertProblemExtra('bad', { code: z.string(), type: z.string() });
+    }).toThrow('type, code');
+    const body = toProblemBody(
+      problemFromDomain({ code: 'invalidTransition', orderStatus: 'ready', command: 'cancel' }),
+    );
+    expect(body).toMatchObject({ status: 409, orderStatus: 'ready' });
+  });
+
+  it('fall back to internal for unknown codes, and keep a custom message as detail', () => {
+    const body = toProblemBody({ code: 'SOMETHING', status: 500, message: 'Boom', data: undefined });
+    expect(body).toMatchObject({ code: 'internal', status: 500, detail: 'Boom' });
+    const plain = toProblemBody({ code: 'notFound', status: 404, message: 'Not found', data: {} });
+    expect(plain).not.toHaveProperty('detail');
+  });
+});
+
+describe('realtime', () => {
+  it('parse webhook bodies and headers', () => {
+    const body = {
+      type: 'order.ready',
+      timestamp: T,
+      eventId: exampleId('event'),
+      seq: 10,
+      data: {
+        order: {
+          id: exampleId('order'),
+          number: 12,
+          status: 'ready',
+          channel: 'customer',
+          handover: { kind: 'pickup' },
+          paymentState: 'paid',
+          refunded: false,
+          totalCents: 300,
+          balanceCents: 0,
+          updatedAt: T,
+          version: 2,
+        },
+      },
+    };
+    expect(WebhookPayload.parse(body).type).toBe('order.ready');
+    expect(WebhookPayload.safeParse({ ...body, type: 'order.exploded' }).success).toBe(false);
+    expect(
+      WebhookHeaders.safeParse({
+        'webhook-id': exampleId('webhookMessage'),
+        'webhook-timestamp': '1798401600',
+        'webhook-signature': 'v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4= v1,AbCd=',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('parse stream and socket messages by type', () => {
+    const event = CustomerStreamEvent.parse({ type: 'order.ready', seq: 5, at: T, order: order() });
+    expect(event.type).toBe('order.ready');
+    expect(CustomerStreamEvent.safeParse({ type: 'order.ready', seq: 5, at: T }).success).toBe(false);
+    const delta = MemberSocketMessage.parse({
+      type: 'order.upserted',
+      seq: 9,
+      prevSeq: 5,
+      at: T,
+      order: order(),
+      change: { type: 'order.ready', memberId: exampleId('member'), identification: 'selected' },
+    });
+    expect(delta.type).toBe('order.upserted');
+    expect(MemberSocketMessage.safeParse({ type: 'resumed', seq: 5, at: T }).success).toBe(true);
+  });
+
+  it('keep tokens out of cookie sessions', () => {
+    const base = {
+      accessExpiresAt: T,
+      refreshExpiresAt: T,
+      member: {
+        id: exampleId('member'),
+        email: 'member@example.org',
+        name: 'Laia',
+        shortName: 'Laia',
+        kind: 'barrakudes',
+        admin: false,
+        status: 'active',
+        hasPin: true,
+        pinLocked: false,
+      },
+      device: { id: exampleId('device'), kind: 'personal' },
+    };
+    const cookie = Session.parse({ transport: 'cookie', ...base, accessToken: 'mat_x' });
+    expect(cookie).not.toHaveProperty('accessToken');
+    expect(Session.safeParse({ transport: 'bearer', ...base }).success).toBe(false);
+  });
+
+  it('use the domain’s VAT rates', () => {
+    expect(vatRate(10)).toBe(10);
+  });
+});

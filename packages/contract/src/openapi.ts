@@ -167,6 +167,7 @@ const converter = new ZodToJsonSchemaConverter({
 });
 
 function headerName(name: string): string {
+  if (name === 'etag') return 'ETag';
   return name
     .split('-')
     .map((part) => (part === 'id' ? 'ID' : part.charAt(0).toUpperCase() + part.slice(1)))
@@ -265,7 +266,13 @@ function finish(document: OpenAPI.Document): OpenAPI.Document {
     );
     if (UNSAFE_METHODS.has(method) && !hasKey) op.parameters = [...(op.parameters ?? []), OPTIONAL_IDEMPOTENCY_KEY];
     for (const [status, response] of Object.entries(op.responses ?? {})) {
-      if (Number(status) < 400 || '$ref' in response) continue;
+      if ('$ref' in response) continue;
+      if (response.headers !== undefined) {
+        response.headers = Object.fromEntries(
+          Object.entries(response.headers).map(([name, header]) => [headerName(name), header]),
+        );
+      }
+      if (Number(status) < 400) continue;
       const media = response.content?.['application/json'];
       if (media !== undefined && response.content !== undefined) {
         response.content = { 'application/problem+json': media };

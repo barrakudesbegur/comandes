@@ -18,6 +18,8 @@ import {
   type ProductId,
   type RefundRecord,
   type StationId,
+  type TableId,
+  isTableId,
   type Timestamp,
   vatRate,
 } from '../src/index.ts';
@@ -127,6 +129,11 @@ export function pizza(overrides: Partial<MenuEntry> = {}): MenuEntry {
     variants: [{ id: id('variant'), name: 'Formatges', priceCents: cents(250) }],
     ...overrides,
   };
+}
+
+export function table(value: string): TableId {
+  if (!isTableId(value)) throw new Error(`Not a table id: ${value}`);
+  return value;
 }
 
 export function withAvailability(entry: MenuEntry, availability: Availability): MenuEntry {
