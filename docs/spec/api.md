@@ -14,7 +14,7 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 
 **Errors**
 - Errors use problem+json (RFC 9457), with a stable `code` and the extra fields that code needs:
-  - `soldOut` (with `remaining`) and `priceChanged` (with `total`)
+  - `soldOut` (with `remaining`) and `priceChanged` (with `totalCents`)
   - `orderingPaused`, `unpaidLimitReached`, `eventNotOpen`
   - `approvalRequired`, `forbidden`
   - `versionConflict`, `invalidTransition`, `rateLimited`
@@ -87,7 +87,7 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 ### Webhooks
 - Signed with the Standard Webhooks spec. Headers: `webhook-id`, `webhook-timestamp`, `webhook-signature` (HMAC-SHA256 with the endpoint's `whsec_` secret).
 - Delivered at least once, retried with backoff for up to 24 h. Receivers drop duplicates by `webhook-id`.
-- Body: `{ type, eventId, seq, createdAt, data }`. For order events, `data.order` is `{ id, number, status, handover, paymentState, takenAt?, reason? }`. It never contains the customer token. Receivers drop any update whose `seq` is older than one they already have.
+- Body: `{ type, timestamp, eventId, seq, data }` (`timestamp` as in Standard Webhooks). For order events, `data.order` is `{ id, number?, status, channel, customerId?, apiClientId?, handover, paymentState, refunded, totalCents, balanceCents, takenAt?, reason?, updatedAt, version }`. The contract (`packages/contract`) is the exact source. It never contains the customer token. Receivers drop any update whose `seq` is older than one they already have.
 - Types:
   - `order.placed`, `order.ready`, `order.taken`, `order.handed_over`, `order.cancelled`
   - `order.payment_updated`
