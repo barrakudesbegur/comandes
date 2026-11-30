@@ -88,3 +88,27 @@ export function tapAvailability(status: TapStatus): TapToPayAvailability {
       return status.info.kind === 'unsupported' ? { kind: 'hidden' } : { kind: 'warming' };
   }
 }
+
+/**
+ * Whether the charge sheet offers Stripe's own Terminal app instead (charge/stripe-app.ts): whenever Tap to Pay is
+ * hidden here, as long as the API would hear of those payments. Not when the API has no Stripe (`switchedOff`: no
+ * webhook) or the event has no Location (`noLocation`: a payment's Location is how the API finds its event). A phone
+ * that fails Stripe's own checks (rooted, Android before 13, no NFC) fails them in Stripe's app too; it's offered
+ * anyway, and the app says so itself.
+ */
+export function stripeAppFallback(status: TapStatus): boolean {
+  switch (status.kind) {
+    case 'off':
+    case 'unsupported':
+      return true;
+    case 'disabled':
+      return status.reason !== 'switchedOff' && status.reason !== 'noLocation';
+    case 'failed':
+      return status.info.kind === 'unsupported';
+    case 'idle':
+    case 'connecting':
+    case 'ready':
+    case 'needsTerms':
+      return false;
+  }
+}

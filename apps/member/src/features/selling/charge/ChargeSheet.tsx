@@ -28,9 +28,11 @@ import {
   type Order,
 } from '@/api';
 import { fade } from '@/motion';
+import { haptics } from '@/platform/haptics';
 import { useDeviceCashBox } from '@/shell/cash-box';
 import { t } from '@/strings';
-import { BackChip, Button, confirm, Sheet } from '@/ui';
+import { BackChip, Button, confirm, Sheet, Text } from '@/ui';
+import { toast } from '@/ui/toast-store';
 
 import { usePricing } from '../data/hooks.ts';
 import { sellingCollaboratorsQuery, sellingOrderQuery, sellingRosterQuery } from '../data/queries.ts';
@@ -46,7 +48,7 @@ import {
   type ChargeTarget,
 } from '../mutations.ts';
 import { s } from '../strings.ts';
-import { tapAvailability, TapError, useTapToPay } from '../tap-to-pay/context.ts';
+import { stripeAppFallback, tapAvailability, TapError, useTapToPay } from '../tap-to-pay/context.ts';
 import {
   cashSummary,
   chargeAmount,
@@ -59,6 +61,7 @@ import {
 } from './charge-machine.ts';
 import { giveAwayChoice, givenToLabel } from './give-away.ts';
 import { GiveAwayPanel } from './GiveAwayPanel.tsx';
+import { openStripeApp, STRIPE_APP_PLATFORM } from './open-stripe-app.ts';
 import { giveAwayLines } from './order-patch.ts';
 import {
   AmountCard,
@@ -66,11 +69,13 @@ import {
   MethodsPanel,
   PartPanel,
   QrPanel,
+  StripeAppPanel,
   SuccessPanel,
   TapPanel,
   TerminalPanel,
 } from './panels.tsx';
 import { giveAwaySaleOrder, saleOrder, type Sale } from './sale.ts';
+import { stripeAppNote } from './stripe-app.ts';
 
 export interface ChargeResult {
   /** Unknown while a sale's first payment waits offline. */
@@ -97,6 +102,11 @@ interface ChargeSheetBase {
   readonly methods?: readonly ChargeMethod[];
   /** After each payment: at once for cash, Datàfon and Invitació; once the card or the QR is really paid. */
   readonly onCharged?: (result: ChargeResult) => void;
+  /**
+   * A sale's order went, paid or not (a payment, the QR, Tap to Pay or Stripe's app asked for it): the cart can go,
+   * since charging it again would place it again. It may come more than once.
+   */
+  readonly onSent?: () => void;
 }
 
 /** An unpaid order (W7's «Cobrar», the bar), or a checked-out cart whose order goes with its first payment. */
@@ -110,9 +120,10 @@ const newId = createIdFactory({ now: () => Date.now(), randomBytes: (length) => 
 
 /**
  * The charge sheet (screens.md › Charge sheet; Main mockup › CHARGE … DONE): the amount, then «Tap to Pay» (when
- * available), «Efectiu», «Datàfon», «QR per pagar» and «Invitació». Cash, Datàfon and Invitació are optimistic: the
- * success shows at once and the change rides out a drop. Tap to Pay and the QR need the connection and show honest
- * pending states. After a partial payment the rest stays shown, with «Cobrar la resta».
+ * available, or else «Cobrar amb l'app de Stripe» on a phone that can run it), «Efectiu», «Datàfon», «QR per pagar»
+ * and «Invitació». Cash, Datàfon and Invitació are optimistic: the success shows at once and the change rides out a
+ * drop. Tap to Pay, Stripe's app and the QR need the connection and show honest pending states. After a partial
+ * payment the rest stays shown, with «Cobrar la resta».
  */
 export function ChargeSheet(props: ChargeSheetProps): ReactNode {
   const key = props.order?.id ?? props.sale?.draftId ?? 'none';
@@ -120,7 +131,7 @@ export function ChargeSheet(props: ChargeSheetProps): ReactNode {
 }
 
 function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
-  const { open, onClose, order, sale, onCharged } = props;
+  const { open, onClose, order, sale, onCharged, onSent } = props;
   const eventId = order?.eventId ?? sale?.eventId;
   if (eventId === undefined || NO_ORDER === undefined) throw new Error('A charge sheet needs an order or a sale');
   const online = useOnline();
@@ -141,12 +152,14 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       : { screen: { view: 'methods' }, partCents: props.amountCents },
   );
 
-  const qrShowing = state.screen.view === 'qr' && state.screen.phase === 'showing';
+  const awaitingPayment =
+    (state.screen.view === 'qr' && state.screen.phase === 'showing') ||
+    (state.screen.view === 'stripeApp' && state.screen.phase === 'ready');
   const orderQuery = useQuery({
     ...sellingOrderQuery(eventId, orderId ?? NO_ORDER),
     enabled: orderId !== undefined,
-    // The socket brings the payment; polling is the fallback while the QR waits.
-    refetchInterval: qrShowing ? 4000 : false,
+    // The socket brings the payment; polling is the fallback while the QR or Stripe's app waits.
+    refetchInterval: awaitingPayment ? 4000 : false,
   });
   const live: Order | undefined =
     orderId === undefined ? undefined : (orderQuery.data ?? (order?.id === orderId ? order : undefined));
@@ -184,9 +197,21 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         : { kind: 'sale', sale: saleOrder(sale) };
   const reserve = sale !== undefined && !sent;
   const orderPending = sale !== undefined && sent && orderId === undefined;
+  // An order on the spot has no number, so a payment in Stripe's app couldn't name it.
+  const numbered =
+    live === undefined
+      ? sale === undefined
+        ? order.number !== undefined
+        : sale.handoverKind !== 'onTheSpot'
+      : live.number !== undefined;
+
+  const markSent = (): void => {
+    setSent(true);
+    if (sale !== undefined && !sent) onSent?.();
+  };
 
   const charged = (method: ChargeMethod, amountCents: Cents): void => {
-    setSent(true);
+    markSent();
     const left = Math.max(0, balance - amountCents);
     onCharged?.({
       orderId,
@@ -297,7 +322,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     try {
       const result = await link.mutateAsync({ target, ...actingInput });
       setOrderId(result.orderId);
-      setSent(true);
+      markSent();
       dispatch({ type: 'qrIssued', url: result.url, expiresAt: result.expiresAt });
     } catch {
       dispatch({ type: 'qrFailed' });
@@ -313,7 +338,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       const result = await startCard.mutateAsync({ target, amountCents, ...actingInput });
       started = { orderId: result.orderId, paymentId: result.payment.id };
       setOrderId(result.orderId);
-      setSent(true);
+      markSent();
       setCard(started);
       dispatch({ type: 'tap', phase: 'waiting', paymentId: result.payment.id });
       await tap.collect(result.clientSecret);
@@ -338,10 +363,40 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     }
   };
 
+  /** Stripe's app names the order by its number: a sale's order goes first, as «Cobrar després» would send it. */
+  const runStripeApp = async (): Promise<void> => {
+    if (orderId !== undefined) {
+      dispatch({ type: 'stripeAppReady' });
+      return;
+    }
+    if (sale === undefined) return;
+    try {
+      const created = await place.mutateAsync({ sale: saleOrder(sale), reserve, ...actingInput });
+      setOrderId(created.id);
+      markSent();
+      dispatch({ type: 'stripeAppReady' });
+    } catch (error) {
+      const soldOut = isApiError(error) ? saleProblemMessage(error, pricing.menu) : undefined;
+      // A sold-out refusal already played its warning, with its toast (placeOrder).
+      if (soldOut === undefined) haptics.error();
+      dispatch({
+        type: 'stripeAppFailed',
+        message: soldOut ?? (isApiError(error) ? errorMessage(error) : t.errors.generic),
+      });
+    }
+  };
+
+  const openStripe = async (): Promise<void> => {
+    if (await openStripeApp()) return;
+    haptics.error();
+    toast.error(s.stripeApp.openFailed);
+  };
+
   const choose = (method: ChargeMethod): void => {
     dispatch({ type: 'choose', method });
     if (method === 'payLink') void runQr();
     if (method === 'tapToPay') void runTap(amount);
+    if (method === 'stripeApp') void runStripeApp();
   };
 
   const methods = methodStates({
@@ -352,6 +407,12 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     cards: pricing.cards,
     tapToPay: tapAvailability(tap.status),
     orderPending,
+    stripeApp:
+      STRIPE_APP_PLATFORM === undefined || !stripeAppFallback(tap.status)
+        ? 'absent'
+        : numbered
+          ? 'available'
+          : 'noNumber',
     ...(props.methods === undefined ? {} : { allowed: props.methods }),
   });
 
@@ -438,6 +499,11 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
           <TerminalPanel amountCents={screen.amountCents} />
         ) : screen.view === 'tapToPay' ? (
           <TapPanel screen={screen} />
+        ) : screen.view === 'stripeApp' ? (
+          <StripeAppPanel
+            screen={screen}
+            note={live === undefined ? undefined : (stripeAppNote(live.number) ?? null)}
+          />
         ) : screen.view === 'qr' ? (
           <QrPanel screen={screen} onRetry={() => void runQr()} />
         ) : screen.view === 'giveAway' ? (
@@ -544,6 +610,45 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
             onPress={() => void tap.cancel()}
             disabled={card === undefined}
           />
+        );
+      case 'stripeApp':
+        if (screen.phase === 'failed') {
+          return (
+            <Row>
+              <Button
+                label={s.tap.useOther}
+                variant="soft"
+                onPress={() => {
+                  dispatch({ type: 'back' });
+                }}
+                style={{ flex: 1 }}
+              />
+              <Button
+                label={s.tap.retry}
+                variant="primary"
+                onPress={() => {
+                  dispatch({ type: 'back' });
+                  choose('stripeApp');
+                }}
+                style={{ flex: 1 }}
+              />
+            </Row>
+          );
+        }
+        return screen.phase === 'placing' ? undefined : (
+          <View style={{ gap: 6 }}>
+            <Button
+              label={s.stripeApp.open}
+              icon="external"
+              variant="primary"
+              size="lg"
+              accessibilityHint={s.stripeApp.openHint}
+              onPress={() => void openStripe()}
+            />
+            <Text variant="sub" align="center">
+              {s.stripeApp.openHint}
+            </Text>
+          </View>
         );
       case 'qr':
         return undefined;

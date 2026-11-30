@@ -19,6 +19,11 @@ Written on 30 Nov 2026, at the end of the second session (the first one built ev
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
+## Done on 1 Dec
+
+- **Stripe's Terminal app for an iPhone member:** one member invited to Stripe as Terminal Operator (pending until they accept); both production events have their live Terminal Location (plan.md › 2026-12-01 · Terminal). Still to do: an admin accepts Apple's Tap to Pay terms from a web link (runbook.md › Stripe Terminal app on iPhones › Before), and the Stripe live keys and webhook, without which those payments never reach their orders.
+- **«Cobrar amb l'app de Stripe» in the member app (plan.md › 2026-12-01 · W6):** where Tap to Pay can't be used, the charge sheet sends the order and shows the amount and the note big, and opens Stripe's app through its store page (Stripe offers no link that fills it in). JS only, so it ships as an EAS Update; not published yet. It shows only with Stripe on, so not on production until the live keys. Open: a sale «Ara» has no number, so it can't be charged this way.
+
 ## Done in the second session
 
 - **iPhones (plan.md › 2026-11-30 · iPhone):** production has its own TestFlight app, «Comandes Barrakudes», apart from prova, so a phone never mixes staging and production builds. It has an external group «Membres Barrakudes» with a public link, test information in Catalan, Spanish and English, and review notes answered like Play's. docs/ops/mobile.md › 5b has every id.

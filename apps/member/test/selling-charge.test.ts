@@ -16,8 +16,11 @@ import {
   type MethodContext,
 } from '../src/features/selling/charge/charge-machine.ts';
 import { applyGiveAway, applyPayment } from '../src/features/selling/charge/order-patch.ts';
+import { stripeAppNote, stripeAppStoreUrls } from '../src/features/selling/charge/stripe-app.ts';
 import { fakeId } from '../src/features/selling/fake/fake-menu.ts';
 import { buildFakeOrder } from '../src/features/selling/fake/fake-orders.ts';
+import { stripeAppFallback, tapAvailability, type TapStatus } from '../src/features/selling/tap-to-pay/context.ts';
+import { describeTapError } from '../src/features/selling/tap-to-pay/tap-errors.ts';
 
 /** Runs events through the machine, each with the balance as it is then. */
 function run(events: readonly (ChargeEvent | { readonly balance: number })[], start = 750): ChargeState {
@@ -153,6 +156,66 @@ describe('the charge sheet', () => {
     });
   });
 
+  it('sends a sale’s order for Stripe’s app, shows its number, and succeeds when the payment reaches it', () => {
+    const placing = run([{ type: 'choose', method: 'stripeApp' }]);
+    expect(placing.screen).toStrictEqual({
+      view: 'stripeApp',
+      amountCents: 750,
+      startBalanceCents: 750,
+      phase: 'placing',
+    });
+    expect(isBusy(placing.screen)).toBe(true);
+    // A balance change while the order is on its way isn't the payment.
+    expect(chargeReducer(placing, { type: 'balance' }, { balanceCents: cents(0) }).screen.view).toBe('stripeApp');
+
+    const ready = run([{ type: 'choose', method: 'stripeApp' }, { type: 'stripeAppReady' }]);
+    expect(ready.screen).toMatchObject({ view: 'stripeApp', phase: 'ready' });
+    expect(isBusy(ready.screen)).toBe(false);
+    expect(
+      run([{ type: 'choose', method: 'stripeApp' }, { type: 'stripeAppReady' }, { balance: 750 }]).screen.view,
+    ).toBe('stripeApp');
+    const paid = run([{ type: 'choose', method: 'stripeApp' }, { type: 'stripeAppReady' }, { balance: 0 }]);
+    expect(paid.screen).toMatchObject({ view: 'success', method: 'stripeApp', amountCents: 750, leftCents: 0 });
+  });
+
+  it('charges a part in Stripe’s app and leaves the rest', () => {
+    const paid = run([
+      { type: 'editPart' },
+      { type: 'partKey', key: '5' },
+      { type: 'partConfirm' },
+      { type: 'choose', method: 'stripeApp' },
+      { type: 'stripeAppReady' },
+      { balance: 250 },
+    ]);
+    expect(paid.screen).toMatchObject({ view: 'success', method: 'stripeApp', amountCents: 500, leftCents: 250 });
+    expect(paid.partCents).toBeUndefined();
+  });
+
+  it('says why Stripe’s app can’t start, then goes back to the methods', () => {
+    const failed = run([
+      { type: 'choose', method: 'stripeApp' },
+      { type: 'stripeAppFailed', message: 'Ja no queda Nestea' },
+    ]);
+    expect(failed.screen).toMatchObject({ view: 'stripeApp', phase: 'failed', message: 'Ja no queda Nestea' });
+    expect(isBusy(failed.screen)).toBe(false);
+    expect(chargeReducer(failed, { type: 'back' }, { balanceCents: cents(750) }).screen).toStrictEqual({
+      view: 'methods',
+    });
+    const again = chargeReducer(
+      chargeReducer(failed, { type: 'back' }, { balanceCents: cents(750) }),
+      { type: 'choose', method: 'stripeApp' },
+      { balanceCents: cents(750) },
+    );
+    expect(chargeReducer(again, { type: 'stripeAppReady' }, { balanceCents: cents(750) }).screen).toStrictEqual({
+      view: 'stripeApp',
+      amountCents: 750,
+      startBalanceCents: 750,
+      phase: 'ready',
+    });
+    // Its events change nothing elsewhere.
+    expect(run([{ type: 'stripeAppReady' }, { type: 'stripeAppFailed', message: 'x' }])).toStrictEqual(INITIAL_CHARGE);
+  });
+
   it('gives away to whoever «A qui?» names, and nothing is left', () => {
     const state = run([
       { type: 'choose', method: 'giveAway' },
@@ -189,11 +252,13 @@ describe('which methods can be used', () => {
     cards: true,
     tapToPay: { kind: 'ready' },
     orderPending: false,
+    stripeApp: 'available',
   };
 
   it('lists them in the spec’s order, Tap to Pay only when available', () => {
     expect(methodStates(base).map((state) => [state.method, state.shown, state.enabled])).toStrictEqual([
       ['tapToPay', true, true],
+      ['stripeApp', false, false],
       ['cash', true, true],
       ['externalTerminal', true, true],
       ['payLink', true, true],
@@ -234,6 +299,94 @@ describe('which methods can be used', () => {
     const noCards = methodStates({ ...base, cards: false });
     expect(noCards[0]?.shown).toBe(false);
     expect(noCards.find((state) => state.method === 'payLink')?.enabled).toBe(false);
+  });
+
+  it('offers Stripe’s app in Tap to Pay’s place when Tap to Pay can’t be used here', () => {
+    const hidden: MethodContext = { ...base, tapToPay: { kind: 'hidden' } };
+    const stripeApp = (context: MethodContext) => methodStates(context).find((state) => state.method === 'stripeApp');
+    expect(methodStates(hidden).map((state) => [state.method, state.shown, state.enabled])).toStrictEqual([
+      ['tapToPay', false, false],
+      ['stripeApp', true, true],
+      ['cash', true, true],
+      ['externalTerminal', true, true],
+      ['payLink', true, true],
+      ['giveAway', true, true],
+    ]);
+    // Not where Tap to Pay works or only waits, not off this phone, not without cards at the event.
+    expect(stripeApp({ ...base, tapToPay: { kind: 'warming' } })?.shown).toBe(false);
+    expect(stripeApp({ ...base, tapToPay: { kind: 'blocked', hint: 'x' } })?.shown).toBe(false);
+    expect(stripeApp({ ...hidden, stripeApp: 'absent' })?.shown).toBe(false);
+    expect(stripeApp({ ...hidden, cards: false })?.shown).toBe(false);
+    // Shown but waiting, with why.
+    expect(stripeApp({ ...hidden, online: false })).toMatchObject({ enabled: false, hint: 'Cal connexió' });
+    expect(stripeApp({ ...hidden, amountCents: cents(40), balanceCents: cents(40) })).toMatchObject({
+      enabled: false,
+      hint: 'Mínim 0,50\u00a0€',
+    });
+    expect(stripeApp({ ...hidden, orderPending: true })).toMatchObject({
+      enabled: false,
+      hint: 'Enviant la comanda…',
+    });
+    expect(stripeApp({ ...hidden, stripeApp: 'noNumber' })).toMatchObject({
+      enabled: false,
+      hint: 'Una venda al moment no té número',
+    });
+    expect(stripeApp({ ...hidden, amountCents: cents(0), balanceCents: cents(0) })).toMatchObject({
+      shown: true,
+      enabled: false,
+    });
+    expect(stripeApp({ ...hidden, allowed: ['cash', 'tapToPay'] })?.shown).toBe(false);
+  });
+});
+
+describe('Stripe’s own Terminal app', () => {
+  const unsupported = describeTapError('TAP_TO_PAY_DEVICE_TAMPERED');
+
+  it('takes over wherever Tap to Pay is hidden, if the API would hear of the payment', () => {
+    const statuses: readonly [TapStatus, boolean][] = [
+      [{ kind: 'off' }, true],
+      [{ kind: 'disabled', reason: 'notApproved' }, true],
+      [{ kind: 'disabled', reason: 'appTooOld' }, true],
+      [{ kind: 'disabled', reason: 'noLocation' }, false],
+      [{ kind: 'disabled', reason: 'switchedOff' }, false],
+      [{ kind: 'unsupported', info: unsupported }, true],
+      [{ kind: 'failed', info: unsupported }, true],
+      [{ kind: 'failed', info: describeTapError('CARD_READ_TIMED_OUT') }, false],
+      [{ kind: 'idle' }, false],
+      [{ kind: 'connecting' }, false],
+      [{ kind: 'ready' }, false],
+      [{ kind: 'needsTerms', canAccept: false, info: describeTapError('X', 'tapToPayReaderTOSNotYetAccepted') }, false],
+    ];
+    expect(statuses.map(([status]) => stripeAppFallback(status))).toStrictEqual(statuses.map(([, offered]) => offered));
+    // Only ever where Tap to Pay itself isn't shown.
+    expect(
+      statuses
+        .filter(([status]) => stripeAppFallback(status))
+        .every(([status]) => tapAvailability(status).kind === 'hidden'),
+    ).toBe(true);
+  });
+
+  it('opens the store page, the store app’s scheme first', () => {
+    expect(stripeAppStoreUrls('ios')).toStrictEqual([
+      'itms-apps://apps.apple.com/app/id6785687390',
+      'https://apps.apple.com/app/id6785687390',
+    ]);
+    expect(stripeAppStoreUrls('android')).toStrictEqual([
+      'market://details?id=com.stripe.standalonepos.android',
+      'https://play.google.com/store/apps/details?id=com.stripe.standalonepos.android',
+    ]);
+  });
+
+  it('puts the order number alone in the note, the first whole number the API reads', () => {
+    expect(stripeAppNote(42)).toBe('42');
+    expect(stripeAppNote(7)).toBe('7');
+    expect(stripeAppNote(100)).toBe('100');
+    expect(stripeAppNote(undefined)).toBeUndefined();
+    expect(stripeAppNote(0)).toBeUndefined();
+    expect(stripeAppNote(4.5)).toBeUndefined();
+    // The API's rule (apps/api › noteOrderNumber): the first run of up to 4 digits.
+    const note = stripeAppNote(46) ?? '';
+    expect(/\d{1,4}/u.exec(note)?.[0]).toBe('46');
   });
 });
 

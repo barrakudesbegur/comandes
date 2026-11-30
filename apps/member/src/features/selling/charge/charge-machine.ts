@@ -25,14 +25,23 @@ import { EMPTY_GIVE_AWAY, giveAwayReducer, type GiveAwayDraft, type GiveAwayEven
  * - `cash`: what the customer hands over (quick notes add up, or the keypad), the change shown big.
  * - `terminal`: Datàfon, a confirm.
  * - `tapToPay`: honest phases, from preparing the reader to the card being processed.
+ * - `stripeApp`: where Tap to Pay can't be used, Stripe's own Terminal app (stripe-app.ts): a sale's order is sent
+ *   first («Cobrar després»), then the amount and the order number for its note, until the order's balance drops.
  * - `qr`: the pay QR until the order's balance drops.
  * - `giveAway`: «A qui?» (give-away.ts): a collaborator, a member, a customer, or a note.
  * - `success`: what was taken, the change, and what's still owed (then «Cobrar la resta»).
  */
-export type ChargeMethod = 'tapToPay' | 'cash' | 'externalTerminal' | 'payLink' | 'giveAway';
+export type ChargeMethod = 'tapToPay' | 'stripeApp' | 'cash' | 'externalTerminal' | 'payLink' | 'giveAway';
 
-/** The methods in the order the spec lists them. */
-export const CHARGE_METHODS: readonly ChargeMethod[] = ['tapToPay', 'cash', 'externalTerminal', 'payLink', 'giveAway'];
+/** The methods in the order the spec lists them; Stripe's app takes Tap to Pay's place where it can't be used. */
+export const CHARGE_METHODS: readonly ChargeMethod[] = [
+  'tapToPay',
+  'stripeApp',
+  'cash',
+  'externalTerminal',
+  'payLink',
+  'giveAway',
+];
 
 export type TapPhase = 'preparing' | 'creating' | 'waiting' | 'processing' | 'failed';
 
@@ -47,6 +56,15 @@ export type ChargeView =
       readonly phase: TapPhase;
       readonly message?: string;
       readonly paymentId?: PaymentId;
+    }
+  | {
+      readonly view: 'stripeApp';
+      readonly amountCents: Cents;
+      /** The balance when it was picked: when it drops, the payment taken in Stripe's app reached the order. */
+      readonly startBalanceCents: Cents;
+      /** `placing`: a sale's order is being sent, for its number. */
+      readonly phase: 'placing' | 'ready' | 'failed';
+      readonly message?: string;
     }
   | {
       readonly view: 'qr';
@@ -100,6 +118,9 @@ export type ChargeEvent =
     }
   | { readonly type: 'qrIssued'; readonly url: string; readonly expiresAt: string }
   | { readonly type: 'qrFailed' }
+  /** The order is there (a sale's was sent): its number can go in the note. */
+  | { readonly type: 'stripeAppReady' }
+  | { readonly type: 'stripeAppFailed'; readonly message: string }
   | GiveAwayEvent
   | {
       readonly type: 'paid';
@@ -143,6 +164,11 @@ function choose(state: ChargeState, method: ChargeMethod, amount: Cents, context
       return { ...state, screen: { view: 'terminal', amountCents: amount } };
     case 'tapToPay':
       return { ...state, screen: { view: 'tapToPay', amountCents: amount, phase: 'preparing' } };
+    case 'stripeApp':
+      return {
+        ...state,
+        screen: { view: 'stripeApp', amountCents: amount, startBalanceCents: context.balanceCents, phase: 'placing' },
+      };
     case 'payLink':
       return {
         ...state,
@@ -223,6 +249,14 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent, context: C
     case 'qrFailed':
       if (screen.view !== 'qr') return state;
       return { ...state, screen: { ...screen, phase: 'failed' } };
+    case 'stripeAppReady': {
+      if (screen.view !== 'stripeApp') return state;
+      const { message: _message, ...kept } = screen;
+      return { ...state, screen: { ...kept, phase: 'ready' } };
+    }
+    case 'stripeAppFailed':
+      if (screen.view !== 'stripeApp') return state;
+      return { ...state, screen: { ...screen, phase: 'failed', message: event.message } };
     case 'giveAwayTo':
     case 'giveAwayCollaborator':
     case 'giveAwayAdd':
@@ -254,15 +288,17 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent, context: C
       };
     }
     case 'balance': {
-      // The customer paid the QR (or a card payment settled) while the sheet was showing it.
-      if (screen.view === 'qr' && context.balanceCents < screen.startBalanceCents) {
-        const paid = cents(screen.startBalanceCents - context.balanceCents);
+      // The customer paid the QR, or the card in Stripe's app (or a card payment settled), while the sheet waited.
+      const waiting =
+        screen.view === 'qr' || (screen.view === 'stripeApp' && screen.phase === 'ready') ? screen : undefined;
+      if (waiting !== undefined && context.balanceCents < waiting.startBalanceCents) {
+        const paid = cents(waiting.startBalanceCents - context.balanceCents);
         const { partCents: _dropped, ...rest } = state;
         return {
           ...rest,
           screen: {
             view: 'success',
-            method: 'payLink',
+            method: waiting.view === 'qr' ? 'payLink' : 'stripeApp',
             amountCents: paid,
             leftCents: context.balanceCents,
             queued: false,
@@ -326,6 +362,11 @@ export interface MethodContext {
   readonly tapToPay: TapToPayAvailability;
   /** A sale's order was sent but hasn't come back yet. */
   readonly orderPending: boolean;
+  /**
+   * Stripe's own Terminal app, where Tap to Pay is hidden: `absent` on this device or for this status, `noNumber` for
+   * an order without a number (on the spot), whose payment it couldn't name.
+   */
+  readonly stripeApp: 'absent' | 'noNumber' | 'available';
   /** Methods the caller allows (the bar might leave some out). */
   readonly allowed?: readonly ChargeMethod[];
 }
@@ -348,13 +389,15 @@ export function methodStates(context: MethodContext): readonly MethodState[] {
       : belowCardMinimum
         ? s.charge.minimum(formatEur(STRIPE_MINIMUM_CENTS))
         : undefined;
+  const stripeAppShown = context.stripeApp !== 'absent' && context.tapToPay.kind === 'hidden' && context.cards;
   return CHARGE_METHODS.map((method): MethodState => {
     const allowed = context.allowed === undefined || context.allowed.includes(method);
     if (!allowed) return { method, shown: false, enabled: false };
     if (nothing) {
       return {
         method,
-        shown: method !== 'tapToPay' || context.tapToPay.kind !== 'hidden',
+        shown:
+          method === 'tapToPay' ? context.tapToPay.kind !== 'hidden' : method === 'stripeApp' ? stripeAppShown : true,
         enabled: false,
         hint: s.charge.nothingDue,
       };
@@ -367,6 +410,13 @@ export function methodStates(context: MethodContext): readonly MethodState[] {
         if (tap.kind === 'blocked') return { method, shown: true, enabled: false, hint: tap.hint };
         return { method, shown: true, enabled: true, ...(tap.kind === 'warming' ? { hint: s.tap.connecting } : {}) };
       }
+      case 'stripeApp':
+        if (!stripeAppShown) return { method, shown: false, enabled: false };
+        if (cardHint !== undefined) return { method, shown: true, enabled: false, hint: cardHint };
+        if (context.orderPending) return { method, shown: true, enabled: false, hint: s.charge.sending };
+        return context.stripeApp === 'noNumber'
+          ? { method, shown: true, enabled: false, hint: s.stripeApp.noNumber }
+          : { method, shown: true, enabled: true };
       case 'cash':
       case 'externalTerminal':
         return { method, shown: true, enabled: true };
@@ -391,6 +441,7 @@ export function isBusy(screen: ChargeView): boolean {
   return (
     (screen.view === 'tapToPay' &&
       (screen.phase === 'creating' || screen.phase === 'waiting' || screen.phase === 'processing')) ||
-    (screen.view === 'qr' && screen.phase !== 'failed')
+    (screen.view === 'qr' && screen.phase !== 'failed') ||
+    (screen.view === 'stripeApp' && screen.phase === 'placing')
   );
 }

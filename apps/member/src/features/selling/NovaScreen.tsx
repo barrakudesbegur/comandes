@@ -244,11 +244,11 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
           open={chargeOpen}
           sale={sale}
           doneLabel={s.done.newOrder}
-          onCharged={() => {
+          onSent={() => {
             setSaleSent(true);
-            // The sale is an order now, and the sheet carries its lines. Clearing the persisted cart at once (as the
-            // bar's Venda does) means a reload, or leaving by the tab bar before «Nova comanda», can't bring the
-            // paid lines back into the next sale.
+            // The sale is an order now (paid, or sent for the QR or Stripe's app), and the sheet carries its lines.
+            // Clearing the persisted cart at once (as the bar's Venda does) means a reload, or leaving by the tab bar
+            // before «Nova comanda», can't bring its lines back into the next sale.
             cart.clear();
             setCheckout(INITIAL_CHECKOUT);
           }}

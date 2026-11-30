@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
+import Animated from 'react-native-reanimated';
 
 import { formatEur, type Cents } from '@comandes/domain';
 import { light } from '@comandes/theme';
 
+import { arrival } from '@/motion';
 import { useAnnounceChange } from '@/platform/announce';
 import { useTheme } from '@/theme';
 import { Button, Card, Glyph, Keypad, SuccessCheck, Text, type GlyphName, type KeypadKey } from '@/ui';
@@ -53,6 +55,7 @@ export function AmountCard({
 
 const METHOD_GLYPH: Readonly<Record<ChargeMethod, GlyphName>> = {
   tapToPay: 'tapToPay',
+  stripeApp: 'tapToPay',
   cash: 'cash',
   externalTerminal: 'terminal',
   payLink: 'qr',
@@ -61,6 +64,7 @@ const METHOD_GLYPH: Readonly<Record<ChargeMethod, GlyphName>> = {
 
 const METHOD_LABEL: Readonly<Record<ChargeMethod, string>> = {
   tapToPay: s.charge.tapToPay,
+  stripeApp: s.charge.stripeApp,
   cash: s.charge.cash,
   externalTerminal: s.charge.terminal,
   payLink: s.charge.qr,
@@ -71,7 +75,10 @@ export function methodLabel(method: ChargeMethod): string {
   return METHOD_LABEL[method];
 }
 
-/** The methods (Main mockup › CHARGE): Tap to Pay big, then a 2 × 2 grid, each with why it can't be used now. */
+/**
+ * The methods (Main mockup › CHARGE): Tap to Pay big (or, where it can't be used, Stripe's app in its place), then a
+ * 2 × 2 grid, each with why it can't be used now.
+ */
 export function MethodsPanel({
   methods,
   onChoose,
@@ -84,25 +91,26 @@ export function MethodsPanel({
   readonly partLabel: string;
 }): ReactNode {
   const shown = methods.filter((method) => method.shown);
-  const tap = shown.find((method) => method.method === 'tapToPay');
-  const rest = shown.filter((method) => method.method !== 'tapToPay');
+  const card = shown.find((method) => method.method === 'tapToPay' || method.method === 'stripeApp');
+  const rest = shown.filter((method) => method.method !== 'tapToPay' && method.method !== 'stripeApp');
   return (
     <View style={{ gap: 10 }}>
-      {tap === undefined ? null : (
+      {card === undefined ? null : (
         <View style={{ gap: 4 }}>
           <Button
-            label={s.charge.tapToPay}
-            icon="tapToPay"
+            label={METHOD_LABEL[card.method]}
+            icon={METHOD_GLYPH[card.method]}
             variant="primary"
             size="lg"
-            disabled={!tap.enabled}
+            disabled={!card.enabled}
+            {...(card.hint === undefined ? {} : { accessibilityHint: card.hint })}
             onPress={() => {
-              onChoose('tapToPay');
+              onChoose(card.method);
             }}
           />
-          {tap.hint === undefined ? null : (
+          {card.hint === undefined ? null : (
             <Text variant="sub" align="center">
-              {tap.hint}
+              {card.hint}
             </Text>
           )}
         </View>
@@ -331,6 +339,106 @@ export function TerminalPanel({ amountCents }: { readonly amountCents: Cents }):
   );
 }
 
+/**
+ * Stripe's own Terminal app (stripe-app.ts): no link can fill it in, so the amount and the note show big, with the
+ * steps, until the payment reaches the order (the balance drops) and the sheet turns to «Cobrat».
+ */
+export function StripeAppPanel({
+  screen,
+  note,
+}: {
+  readonly screen: Extract<ChargeView, { view: 'stripeApp' }>;
+  /** The order number for the note: undefined until the order is here, null if it has none (on the spot). */
+  readonly note: string | null | undefined;
+}): ReactNode {
+  const { colors } = useTheme();
+  const amount = formatEur(screen.amountCents);
+  const ready = screen.phase === 'ready';
+  const known = typeof note === 'string' ? note : undefined;
+  return (
+    <View style={{ gap: 14 }}>
+      <Text variant="section" align="center" size={22}>
+        {s.stripeApp.title}
+      </Text>
+      <View
+        accessible
+        accessibilityLabel={known === undefined ? `${s.stripeApp.amount} ${amount}` : s.stripeApp.a11y(amount, known)}
+        style={{ flexDirection: 'row', gap: 10 }}
+      >
+        <Card padding={14} style={{ flex: 1, alignItems: 'center', gap: 2 }}>
+          <Text variant="label" size={14}>
+            {s.stripeApp.amount}
+          </Text>
+          <Text variant="amount" size={40} style={{ lineHeight: 46 }}>
+            {amount}
+          </Text>
+        </Card>
+        <Card padding={14} selected style={{ flex: 1, alignItems: 'center', gap: 2 }}>
+          <Text variant="label" size={14} color={colors.primary}>
+            {s.stripeApp.note}
+          </Text>
+          {ready ? (
+            <Animated.View entering={arrival.entering}>
+              <Text variant="amount" size={40} style={{ lineHeight: 46 }} color={colors.primary}>
+                {known ?? '—'}
+              </Text>
+            </Animated.View>
+          ) : screen.phase === 'placing' ? (
+            <View style={{ height: 46, justifyContent: 'center' }}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          ) : (
+            <View style={{ height: 46, justifyContent: 'center' }}>
+              <Glyph name="warning" size={32} color={colors.badText} />
+            </View>
+          )}
+        </Card>
+      </View>
+      {screen.phase === 'failed' ? (
+        <Text variant="bodyStrong" tone="bad" align="center" accessibilityLiveRegion="polite">
+          {screen.message}
+        </Text>
+      ) : (
+        <View style={{ gap: 10 }}>
+          {s.stripeApp.steps(known ?? s.stripeApp.theNumber).map((step, index) => (
+            <View key={step} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+              <View
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 15,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: colors.surface2,
+                }}
+              >
+                <Text variant="bodyStrong">{String(index + 1)}</Text>
+              </View>
+              <Text variant="body" style={{ flex: 1 }}>
+                {step}
+              </Text>
+            </View>
+          ))}
+          {ready && note === null ? (
+            <Text variant="sub" tone="warn">
+              {s.stripeApp.noNumberDetail}
+            </Text>
+          ) : null}
+          <View
+            accessibilityLiveRegion="polite"
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+          >
+            <ActivityIndicator color={colors.text2} size="small" />
+            <Text variant="sub" size={14}>
+              {ready ? s.stripeApp.waiting : s.stripeApp.placing}
+            </Text>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
 /** The pay QR (Main mockup › QR TO PAY), dark on light in both themes so phones can read it, until it's paid. */
 export function QrPanel({
   screen,
@@ -520,6 +628,8 @@ function successDetail(screen: Extract<ChargeView, { view: 'success' }>, amount:
       return s.done2.qrDetail(amount);
     case 'tapToPay':
       return s.done2.chargedWith(amount, s.charge.tapToPay);
+    case 'stripeApp':
+      return s.done2.chargedWith(amount, s.stripeApp.via);
     case 'giveAway':
       return s.giveAway.detail(
         screen.givenTo ?? (screen.reason === undefined ? s.charge.giveAway : s.giveAway.reasons[screen.reason]),

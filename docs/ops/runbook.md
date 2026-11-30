@@ -34,7 +34,7 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] Menu and prices against the printed price list, VAT per entry, limited stock entered. «Cartró normal» and «Cartró especial» show the prices quina's cloud set (check with quina).
 - [ ] **Cash floats:** count each float with two people, note it on paper, and enter it on the box the first time it's used (the bar's box, each floor member's box).
 - [ ] **Table QRs:** printed (quina's links, `quina.barrakudesbegur.org/26/t/<tableId>`), one per table. Scan three at random: the right table label shows.
-- [ ] **Stripe Terminal location:** the event's location exists, with the venue's address (Stripe Dashboard, live mode › Terminal › Locations). Comandes makes it, named after the event, the first time someone opens Tap to Pay in Comandes on an Android phone for this event; the event's venue address must be set first. Never make one by hand.
+- [ ] **Stripe Terminal location:** the event's location exists, with the venue's address (Stripe Dashboard, live mode › Terminal › Locations). Comandes makes it, named after the event, the first time a phone opens the event in Comandes with Stripe on; the event's venue address must be set first. «Assaig» and «Quina Musical» have had theirs since 1 Dec (plan.md › 2026-12-01 · Terminal). Never make one in the Dashboard.
 - [ ] **iPhones with the Stripe Terminal app:** each one signed in, on the event's Location, and one €0.50 test payment with an order number in the note: the order turns paid in Comandes. A manager refunds it in Comandes.
 - [ ] **Stripe webhook:** Dashboard › Developers › Webhooks › the Comandes endpoint shows recent deliveries succeeding.
 
@@ -112,12 +112,15 @@ Comandes can't take Tap to Pay on iPhones until Apple grants the entitlement (mo
 - **The event's Location exists** (Muntatge, above): Comandes knows a payment's event only by its Location.
 - **Each iPhone member is a Stripe team member with the Terminal Operator role, and nothing more:** Stripe Dashboard › Settings › Team › Invite, their email, role **Terminal Operator**. It takes payments in the Terminal app, but can't refund and can't open the Dashboard. Stripe emails the invitation.
 - **They install «Stripe Terminal»** from the App Store (not the «Stripe Dashboard» app), sign in with that invitation, and pick the Barrakudes account and **the Location with the event's name**.
-- **Apple's terms:** the first Tap to Pay on iPhone for the Stripe account asks to accept Apple's terms with an Apple ID linked to the business. It's once per Stripe account: an admin does it first, on their own iPhone.
+- **Apple's terms:** the first Tap to Pay on iPhone for the Stripe account asks to accept Apple's terms with an Apple ID linked to the business. It's once per Stripe account, and an admin does it first: on the web, from a link Tech makes (`stripe post /v1/terminal/onboarding_links --live -d link_type=apple_terms_and_conditions -d "link_options[apple_terms_and_conditions][merchant_display_name]=Barrakudes de Begur"`, then open its `redirect_url`), or on their own iPhone.
+- **Comandes only offers its «Cobrar amb l'app de Stripe» button once production has Stripe on** (the live keys): before that, nothing would link the payment to its order.
 
 **Charging an order**
-1. In Comandes: place the order with "Cobrar després", and read its number.
-2. In Stripe Terminal: type the order's total, write **the order number in the note**, and the customer taps their card.
-3. Comandes marks the order paid by itself: the first whole number in the note names the order, if it still owes at least that much. Otherwise the payment waits in "Eines de responsable" › "Pagaments amb targeta", and the duty manager attaches it to the right order.
+1. In Comandes: "Cobrar ara" (or "Cobrar" on an order) › **"Cobrar amb l'app de Stripe"**, where Tap to Pay would be. It sends the order if it isn't yet, and shows the amount and the number for the note, big. "Obrir Stripe Terminal" goes through the store page: tap "Obre" there (or switch to the app yourself).
+2. In Stripe Terminal: type that amount, write **the order number in the note** (nothing else before it), and the customer taps their card. Stripe's app can't be filled in from Comandes: Stripe offers no link for it.
+3. Comandes marks the order paid by itself: the first whole number in the note names the order, if it still owes at least that much. Back in Comandes the sheet turns to "Cobrat". Otherwise the payment waits in "Eines de responsable" › "Pagaments amb targeta", and the duty manager attaches it to the right order.
+- **A sale "Ara" (on the spot) has no number**, so the button is off for it: pick "Recollida" or "A taula" before "Cobrar ara", or charge it with "QR per pagar" or "Datàfon".
+- The button shows only where Comandes can't take Tap to Pay. A phone that fails Stripe's own checks (rooted, Android before 13, no NFC) can't charge in Stripe's app either.
 
 **Don't, so nothing else breaks**
 - Make, rename or delete Terminal Locations in Stripe: a Location Comandes didn't make belongs to no event, and its payments are ignored.

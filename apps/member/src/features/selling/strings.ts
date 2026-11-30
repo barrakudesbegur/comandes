@@ -159,6 +159,7 @@ export const s = {
     paid: 'Pagat',
     methods: 'Mètodes',
     tapToPay: 'Tap to Pay',
+    stripeApp: "Cobrar amb l'app de Stripe",
     cash: 'Efectiu',
     terminal: 'Datàfon',
     qr: 'QR per pagar',
@@ -200,6 +201,29 @@ export const s = {
     title: 'Cobra-ho al datàfon',
     detail: 'Passa la targeta pel datàfon del banc i, quan surti el rebut, confirma-ho aquí.',
     confirm: (amount: string) => `Cobrat ${amount} al datàfon`,
+  },
+
+  /** Stripe's own Terminal app, where Tap to Pay can't be used here (charge/stripe-app.ts). */
+  stripeApp: {
+    title: "Cobra-ho a l'app de Stripe",
+    amount: 'Import',
+    note: 'Nota',
+    steps: (note: string) => [
+      'Obre Stripe Terminal.',
+      `Escriu l'import i, a la nota, ${note}.`,
+      'El client apropa la targeta.',
+    ],
+    a11y: (amount: string, note: string) => `Import ${amount}, nota ${note}`,
+    /** The note in the steps until the order's number is here. */
+    theNumber: 'el número',
+    placing: 'Enviant la comanda…',
+    waiting: 'Esperant el pagament…',
+    open: 'Obrir Stripe Terminal',
+    openHint: 'Passa per la botiga: toca «Obre».',
+    openFailed: "No s'ha pogut obrir la botiga",
+    noNumber: 'Una venda al moment no té número',
+    noNumberDetail: 'Sense número: un responsable el lligarà a la comanda.',
+    via: "l'app de Stripe",
   },
 
   qr: {
