@@ -12,7 +12,8 @@
   // `wrangler types` and local warnings; the API parses its env with Zod (src/env.ts) and switches an integration
   // off when its secrets are missing or `disabled`. After changing this file, run `npm run types`.
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "comandes",
+  // Not "comandes": that's production's Worker, and a bare `wrangler deploy` of this local config must never reach it.
+  "name": "comandes-local",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-30",
   "compatibility_flags": ["nodejs_compat"],

@@ -186,7 +186,19 @@ const socket = connectMemberSocket(client, {
 - A `prevSeq` that doesn't match the last `seq` means a message was missed, so the socket reconnects for a fresh snapshot.
 - A message type this version doesn't know is delivered as `{ type: 'unknown', raw }`: skip it. Its `seq` and `prevSeq` are still followed, so the chain stays whole.
 - It sends `ping` every 20 s. With no `pong` within 10 s, it reconnects with backoff. The backoff starts over after 10 s of a stable connection, as for streams.
-- Close codes 4400–4499 and 1008 stop it for good (`reason: 'refused'`).
+- Close codes (`SOCKET_CLOSE_CODES`):
+
+  | Code                        | Meaning                                                                                                      | What the client does                                                                                                          |
+  | --------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+  | 1000, 1001                  | A normal close, or the server going away (a deploy)                                                          | Reconnects                                                                                                                    |
+  | 1008                        | Policy                                                                                                       | Stops for good: `reason: 'refused'`                                                                                           |
+  | 4000                        | Sent by the client itself to start over (a gap in `seq`, a message it can't read)                            | Reconnects for a fresh snapshot                                                                                               |
+  | 4001 (and 4002–4099)        | The API ended the socket's session or device: a sign-out, a revoked session or shared device, a closed event | Tries one session refresh. If it works, reconnects; if not, stops for good with `reason: 'sessionEnded'`: sign the member out |
+  | 4400–4499                   | Refused                                                                                                      | Stops for good: `reason: 'refused'`                                                                                           |
+  | Anything else (1006, 1011…) | A drop or a server error                                                                                     | Reconnects with backoff                                                                                                       |
+
+  The error of a close for good is a `SocketRefusedError` with the `code` and its `reason` (`'sessionEnded'` or `'refused'`).
+
 - In React Native or Node you can pass `createWebSocket` to make the socket yourself.
 
 ## Webhooks

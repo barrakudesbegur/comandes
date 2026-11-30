@@ -6,7 +6,7 @@ function plural(n: number, one: string, many: string): string {
 }
 
 export const closeStrings = {
-  title: 'Tancar',
+  title: 'Tancament',
   closedTitle: 'Tancat',
   report: "L'informe",
   reopenAsk: (name: string) => `Tornar a obrir ${name}?`,
@@ -23,7 +23,7 @@ export const closeStrings = {
 
   notOpen: "L'esdeveniment encara no està obert",
   notOpenDetail: 'Només es pot tancar un esdeveniment obert.',
-  toManage: 'Tornar a la gestió',
+  toManage: 'Tornar a les eines',
 
   // Step 1
   leftovers: (n: number) =>
@@ -32,7 +32,7 @@ export const closeStrings = {
       : `${plural(n, 'comanda encara oberta', 'comandes encara obertes')}: es tancaran com a lliurades`,
   noLeftovers: 'Totes les comandes estan lliurades o cancel·lades.',
   orderTitle: (number: number | undefined, amount: Cents, unpaid: boolean) =>
-    `${number === undefined ? 'Comanda' : `Comanda ${String(number)}`} · ${formatEur(amount)}${unpaid ? ' sense cobrar' : ''}`,
+    `${number === undefined ? 'Comanda' : `Comanda ${String(number)}`} · ${unpaid ? `per cobrar ${formatEur(amount)}` : formatEur(amount)}`,
   paid: 'Pagada',
   chargeFirst: 'Cobrar-la abans de tancar',
   chargeHint: 'Si no, es tancarà sense cobrar.',

@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
+  AccessibilityInfo,
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
+  Text as NativeText,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -29,6 +30,7 @@ import { useTheme, withAlpha } from '@/theme';
 
 import { IconButton } from './IconButton.tsx';
 import { Text } from './Text.tsx';
+import { ToastHost } from './Toast.tsx';
 
 export interface SheetProps {
   readonly open: boolean;
@@ -45,7 +47,10 @@ export interface SheetProps {
   readonly snapPoints?: readonly number[];
   /** A footer that stays put while the content scrolls (the product sheet's «Afegir» button). */
   readonly footer?: ReactNode;
-  /** Whether tapping the scrim closes it. Off for sheets with a half-done action, like a payment. */
+  /**
+   * Whether it can be closed: the scrim, the close button, dragging it down, Android's back, Esc on the web and
+   * VoiceOver's escape. Off for sheets with a half-done action, like a payment; the sheet then closes itself.
+   */
   readonly dismissible?: boolean;
   readonly accessibilityLabel?: string;
 }
@@ -91,6 +96,8 @@ export function Sheet({
 
   const offset = useSharedValue(window.height);
   const dragStart = useSharedValue(0);
+  const titleRef = useRef<ComponentRef<typeof NativeText>>(null);
+  const [footerHeight, setFooterHeight] = useState(0);
 
   if (open && !mounted) setMounted(true);
 
@@ -112,7 +119,14 @@ export function Sheet({
   }, [open, mounted, offset, reduced, window.height]);
 
   const close = (): void => {
-    onClose();
+    if (dismissible) onClose();
+  };
+
+  // VoiceOver and TalkBack start on the title, not on whatever comes first. (The web's modal focuses its first
+  // control, the close button, and gives focus back to the opener when it closes.)
+  const focusTitle = (): void => {
+    if (Platform.OS === 'web' || titleRef.current === null) return;
+    AccessibilityInfo.sendAccessibilityEvent(titleRef.current, 'focus');
   };
 
   const pan = usePanGesture({
@@ -127,7 +141,7 @@ export function Sheet({
     onDeactivate: (event) => {
       'worklet';
       const at = offset.get();
-      if (event.velocityY > CLOSE_VELOCITY || at - lowestOffset > CLOSE_DISTANCE) {
+      if (dismissible && (event.velocityY > CLOSE_VELOCITY || at - lowestOffset > CLOSE_DISTANCE)) {
         scheduleOnRN(close);
         return;
       }
@@ -155,16 +169,20 @@ export function Sheet({
       statusBarTranslucent
       navigationBarTranslucent
       onRequestClose={close}
+      onShow={focusTitle}
+      // The web wraps the content in its own dialog: name it, and the sheet below isn't a second one there.
+      {...(Platform.OS === 'web' ? { 'aria-label': accessibilityLabel ?? title } : {})}
     >
       <GestureHandlerRootView style={StyleSheet.absoluteFill}>
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: scrim }, scrimStyle]}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            accessibilityRole="button"
-            accessibilityLabel={t.common.close}
-            onPress={dismissible ? close : undefined}
-          />
-        </Animated.View>
+        {/* Tapping the scrim closes it, but it's no control of its own: screen readers and the keyboard skip it and
+            use the close button (or escape) instead, so it never takes the first focus. */}
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { backgroundColor: scrim }, scrimStyle]}
+          accessible={false}
+          aria-hidden
+          onStartShouldSetResponder={() => true}
+          onResponderRelease={close}
+        />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.anchor}
@@ -172,9 +190,9 @@ export function Sheet({
         >
           <Animated.View
             accessibilityViewIsModal
-            aria-modal
-            role="dialog"
+            {...(Platform.OS === 'web' ? {} : { role: 'dialog' as const, 'aria-modal': true })}
             accessibilityLabel={accessibilityLabel ?? title}
+            onAccessibilityEscape={close}
             style={[
               {
                 height: top,
@@ -194,16 +212,19 @@ export function Sheet({
             <GestureDetector gesture={pan}>
               <View style={styles.handleArea}>
                 <View style={[styles.grab, { backgroundColor: colors.line }]} />
-                {title === undefined && header === undefined ? null : (
+                {title === undefined && header === undefined && !dismissible ? null : (
                   <View style={styles.header}>
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      {header ?? (
-                        <Text variant="heading" accessibilityRole="header">
-                          {title}
-                        </Text>
-                      )}
+                      {header ??
+                        (title === undefined ? null : (
+                          <Text ref={titleRef} variant="heading" accessibilityRole="header">
+                            {title}
+                          </Text>
+                        ))}
                     </View>
-                    <IconButton glyph="close" accessibilityLabel={t.common.close} onPress={close} />
+                    {dismissible ? (
+                      <IconButton glyph="close" accessibilityLabel={t.common.close} onPress={close} />
+                    ) : null}
                   </View>
                 )}
               </View>
@@ -215,9 +236,19 @@ export function Sheet({
             >
               {children}
             </ScrollView>
-            {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
+            {footer === undefined ? null : (
+              <View
+                style={styles.footer}
+                onLayout={(event) => {
+                  setFooterHeight(event.nativeEvent.layout.height);
+                }}
+              >
+                {footer}
+              </View>
+            )}
           </Animated.View>
         </KeyboardAvoidingView>
+        <ToastHost layered offset={footer === undefined ? 24 : footerHeight + 26} />
       </GestureHandlerRootView>
     </Modal>
   );

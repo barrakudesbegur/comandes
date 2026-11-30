@@ -54,6 +54,7 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
 ### `SESSION_PEPPER` and `PIN_PEPPER`
 - **What:** two HMAC keys, 48 random bytes each, base64. `SESSION_PEPPER` keys the stored hashes of every opaque token (member sessions, devices, secret keys, customer and pay tokens, stream tickets, approvals); `PIN_PEPPER` keys the PIN hashes. Different per environment.
 - **Keep production's stable:** changing `SESSION_PEPPER` ends every session and invalidates every key and token it hashed; changing `PIN_PEPPER` invalidates every PIN.
+- `SESSION_PEPPER` also seals what the API must read back in clear (`src/auth/sealed.ts`, AES-GCM under a key derived from it): the API clients' proof keys (`cpr_`), the webhook signing secrets (`whsec_`), and stored idempotent answers that carry a secret. After a change, every client's `proof` and every webhook secret must be rotated in the admin.
 - **Lead sets them:**
   ```sh
   ! openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put SESSION_PEPPER --env staging --cwd apps/api

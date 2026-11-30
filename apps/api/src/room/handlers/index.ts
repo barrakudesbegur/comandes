@@ -30,6 +30,7 @@ export const PLATFORM_QUERIES = {
   'menu.get': menu.get,
   'template.export': template.exportTemplate,
   'customers.list': customers.list,
+  'customers.me': customers.me,
   'platform.station': platform.station,
   'log.activity': platform.activity,
   'log.audit': platform.audit,

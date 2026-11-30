@@ -53,7 +53,7 @@ export function Sidebar({
       }}
     >
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 20, gap: 22 }}>
-        <View accessibilityLabel={tb.sidebar.counts} style={{ gap: 6 }}>
+        <View style={{ gap: 6 }}>
           <SectionHead title={tb.sidebar.counts} detail={tb.sidebar.units(units)} />
           <View>
             {counts.map((row) => (
@@ -92,7 +92,7 @@ export function Sidebar({
           </View>
         </View>
 
-        <View accessibilityLabel={tb.sidebar.shelf} style={{ gap: 6 }}>
+        <View style={{ gap: 6 }}>
           <SectionHead title={tb.sidebar.shelf} detail={tb.sidebar.shelfCount(pickups, shelf.length - pickups)} />
           <View>
             {shelf.map((item) => (

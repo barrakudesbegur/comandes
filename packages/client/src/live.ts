@@ -15,9 +15,11 @@ export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed';
  *   don't come back". Iterators finish without an error;
  * - `refused`: the server refused it for good (a 4xx such as an ended session, `featureDisabled`, or a socket close
  *   code 4400–4499 or 1008). `error` says which;
+ * - `sessionEnded`: the member socket's session or device ended (close codes 4001–4099) and a refresh didn't bring
+ *   it back. The app should sign out;
  * - `unsupported`: this platform can't open it (no streaming fetch, no `EventSource`, no `WebSocket`).
  */
-export type CloseReason = 'closed' | 'noContent' | 'refused' | 'unsupported';
+export type CloseReason = 'closed' | 'noContent' | 'refused' | 'sessionEnded' | 'unsupported';
 
 export interface ConnectionStatus {
   readonly state: ConnectionState;

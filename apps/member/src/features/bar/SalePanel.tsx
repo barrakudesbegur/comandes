@@ -100,7 +100,15 @@ export function SalePanel({
   };
 
   return (
-    <BarModal open={open} onClose={onClose} maxWidth={1130} height="94%" ground="bg" padding={0}>
+    <BarModal
+      open={open}
+      onClose={onClose}
+      accessibilityLabel={tb.sale.title}
+      maxWidth={1130}
+      height="94%"
+      ground="bg"
+      padding={0}
+    >
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <View style={{ flex: 1, minWidth: 0, gap: 14, paddingTop: 18, paddingLeft: 22, paddingRight: 20 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -169,11 +177,14 @@ export function SalePanel({
             </ScrollView>
           </View>
           <View style={{ gap: 8 }}>
-            <Text variant="bodyStrong">{tb.sale.handover}</Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Text variant="bodyStrong" aria-hidden>
+              {tb.sale.handover}
+            </Text>
+            <View role="radiogroup" accessibilityLabel={tb.sale.handover} style={{ flexDirection: 'row', gap: 8 }}>
               <Chip
                 label={tb.sale.now}
                 variant="soft"
+                role="radio"
                 selected={handover === 'onTheSpot'}
                 onPress={() => {
                   setHandover('onTheSpot');
@@ -183,6 +194,7 @@ export function SalePanel({
               <Chip
                 label={tb.sale.pickup}
                 variant="soft"
+                role="radio"
                 selected={handover === 'pickup'}
                 onPress={() => {
                   setHandover('pickup');

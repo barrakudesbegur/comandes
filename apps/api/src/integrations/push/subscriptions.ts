@@ -8,7 +8,7 @@ import { ApiProblem } from '../../http/problem.ts';
 import { defineCommand } from '../../room/framework.ts';
 import { docColumn, type RoomSql } from '../../room/sql.ts';
 import type { RoomCaller } from '../../room/types.ts';
-import type { StoredSubscription } from './web-push.ts';
+import { isPushServiceEndpoint, type StoredSubscription } from './web-push.ts';
 
 /**
  * Customers' Web Push subscriptions, per customer per event, in the room (`push_subscriptions`). Saving the same
@@ -52,6 +52,11 @@ export const subscribe = defineCommand({
     const customerId = requireCustomer(ctx.sql, ctx.caller);
     ctx.setActor({ kind: 'customer', customerId });
     const { endpoint, keys } = input.subscription;
+    if (!isPushServiceEndpoint(endpoint, ctx.config.environment)) {
+      throw new ApiProblem('validation', {
+        issues: [{ path: ['endpoint'], message: 'Not a browser push service' }],
+      });
+    }
     const rows = ctx.sql.all(Row, 'SELECT id, customer_id, doc FROM push_subscriptions');
     const same = rows.find((row) => row.doc.endpoint === endpoint);
     if (same?.customer_id === customerId) {

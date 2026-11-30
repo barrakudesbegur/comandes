@@ -14,7 +14,7 @@ Run every `eas` command through the root script, which pins eas-cli and runs it 
 | `development-simulator` | the same, for the iOS Simulator | the same | Simulator build | – | `development` |
 | `preview` | staging tests, 4–17 Dec | staging | `org.barrakudesbegur.comandes.preview`, the personal Apple account, **TestFlight** | APK from the EAS link, `….preview` | `preview` |
 | `production` | the night, and the 22 Dec rehearsal | production | `org.barrakudesbegur.comandes`, the **organization** Apple account (once it exists), TestFlight | AAB, `org.barrakudesbegur.comandes`, **Play internal testing** | `production` |
-| `production-personal` | iPhones on the night if the organization account isn't ready: production's API on the personal account's TestFlight app, Tap to Pay off | production | `org.barrakudesbegur.comandes.preview`, the personal Apple account, TestFlight | (not used) | `production` |
+| `production-personal` | iPhones on the night if the organization account isn't ready: production's API, name and icon in the personal account's TestFlight app (`APPLE_ACCOUNT=personal`), Tap to Pay off | production | `org.barrakudesbegur.comandes.preview`, the personal Apple account, TestFlight | (not used) | `production` |
 
 - **The temporary iOS id** `….preview` exists because a bundle id registered on the personal account can't move to the organization account later. The real id stays free for the organization.
 - **Android** has no account problem, so production uses the real package from the start, through Play: Stripe's issue #1124 makes a Play-installed build the one to test Tap to Pay with.
@@ -29,35 +29,31 @@ Run every `eas` command through the root script, which pins eas-cli and runs it 
 - **The rule that keeps fingerprints equal:** `app.config.ts` may only read variables that the build and the update both see.
   - `eas update` never reads `eas.json`'s `env`, and with SDK 55 and later it ignores local `.env` files. It reads only the EAS environment named by `--environment`.
   - So anything that changes the native config (`TAP_TO_PAY`, the project id) must be an **EAS environment variable**, set the same in the environment the build used.
-  - `eas.json`'s `env` holds only what the fingerprint ignores: `APP_VARIANT` (names and ids, skipped by `fingerprint.config.cjs`, below) and `EXPO_PUBLIC_API_ORIGIN` (JavaScript only, not in the native config).
+  - `eas.json`'s `env` holds only what the fingerprint ignores: `APP_VARIANT` and `APPLE_ACCOUNT` (names, ids and icons, skipped by `apps/member/fingerprint.config.cjs`) and `EXPO_PUBLIC_API_ORIGIN` (JavaScript only, not in the native config).
   - `EXPO_PUBLIC_API_ORIGIN` is inlined into the JavaScript, so updates need it too: it's also set in the `preview` and `production` EAS environments (setup step 3). Keep the two copies equal.
-- `production-personal` builds share production's fingerprint (the variant's ids are skipped), so `eas update --channel production` reaches them as well.
+- `production-personal` builds share production's fingerprint (the variant's ids are skipped), so production updates reach them as well.
+- The fingerprint also ignores `packages/` (`@comandes/theme` is imported by `app.config.ts` for the splash colours): the colours themselves are hashed as part of the config, and a JavaScript-only theme change mustn't stop updates.
+- **How a phone takes an update** (`apps/member/src/platform/updates.ts`): each cold start opens what's already installed and downloads a newer update in the background, which applies at the next cold start. Coming back to the foreground looks again (at most every 15 min). A downloaded update applies at once only on the event picker, after 8 s without a touch and with nothing left to send. It never applies mid-sale.
+- **No production update while an event is open:** deploy.md › [Phone updates](deploy.md#phone-updates-never-while-an-event-is-open). `npm run update:production` enforces it.
 
-## What `apps/member` still needs (W5)
+## What `apps/member` has (30 Nov)
 
-`app.config.ts` (30 Nov) doesn't have these yet:
-1. **`runtimeVersion: { policy: 'fingerprint' }`** instead of `appVersion`.
-2. **The variant switch**, from `APP_VARIANT` (`development` | `preview` | `production`; missing means production):
-   ```ts
-   const variant = process.env.APP_VARIANT ?? 'production';
-   const BUNDLE_ID = { development: 'org.barrakudesbegur.comandes.dev', preview: 'org.barrakudesbegur.comandes.preview' }[variant] ?? 'org.barrakudesbegur.comandes';
-   // name: 'comandes' in production, 'comandes prova' in preview, 'comandes dev' in development
-   // ios.bundleIdentifier and android.package: BUNDLE_ID
-   ```
-3. **`apps/member/fingerprint.config.cjs`**, so the variant's names and ids don't change the fingerprint (it must be `.cjs`: `@expo/fingerprint` loads it with `require`, and the package is ESM):
-   ```js
-   // The balanced preset's skips, plus the variant's names and ids, which don't touch the native runtime.
-   module.exports = {
-     sourceSkips: [
-       'PackageJsonAndroidAndIosScriptsIfNotContainRun', 'ExpoConfigVersions', 'ExpoConfigRuntimeVersionIfString',
-       'EasJson', 'Easignore', 'AutolinkingConfigPaths',
-       'ExpoConfigNames', 'ExpoConfigAndroidPackage', 'ExpoConfigIosBundleIdentifier',
-     ],
-   };
-   ```
-4. **The project id and owner as constants**, once the user has run `eas init` (step 2): `extra.eas.projectId`, `updates.url: https://u.expo.dev/<id>` and `owner`. Today they come from `EAS_PROJECT_ID`, which `eas update` wouldn't see. The id isn't secret: it's in every update URL.
-5. **`expo-updates`**: `scripts/dep.sh apps/member --expo expo-updates`. Without it, builds have no channel and updates do nothing.
-6. **Tap to Pay (W6):** `TAP_TO_PAY` changes the native config, so it must live in the EAS environments, not in `eas.json`. The personal Apple account can't sign the Tap to Pay entitlement, so `preview` and `production-personal` iPhone builds must leave it off while Android turns it on. That needs per-platform switches in `app.config.ts` (for example `TAP_TO_PAY_ANDROID=1` and `TAP_TO_PAY_IOS=1`), set in the EAS environments.
+- **Variants** (`app.config.ts`): `APP_VARIANT` is `development`, `preview` or `production` (the default):
+
+  | Variant | Name | iOS and Android id | Icon ground |
+  |---|---|---|---|
+  | `development` | comandes dev | `org.barrakudesbegur.comandes.dev` | green |
+  | `preview` | comandes prova | `org.barrakudesbegur.comandes.preview` | orange |
+  | `production` | comandes | `org.barrakudesbegur.comandes` | grape |
+
+  `APPLE_ACCOUNT=personal` (the `production-personal` profile) keeps production's name and icon, but uses `….preview` on iOS. The URL scheme is `comandes` for all of them, because `comandes://auth` is the redirect registered in Access. On Android, with two variants installed, sign-in may ask which app should open the link.
+- **Runtime version policy `fingerprint`**, `expo-updates` installed, and `apps/member/fingerprint.config.cjs`.
+- **Icons and splash** from `design/app-icon/` (README there). The iOS icon is an Icon Composer file per variant: Xcode makes the iOS 26 Liquid Glass icon and the iOS 18 light, dark and tinted ones from it.
+- **Tap to Pay switches** (W6): `TAP_TO_PAY_IOS=1`, `TAP_TO_PAY_ANDROID=1`, or `TAP_TO_PAY=1` for both. Set them in the EAS environments, never in `eas.json`.
+- **Android push:** `GOOGLE_SERVICES_JSON` sets `android.googleServicesFile` (step 8).
+
+Still open:
+- **The project id and owner,** after step 2: fill in `EAS_PROJECT` at the top of `apps/member/app.config.ts` (`id` and `owner`) and commit it. Builds on EAS's servers don't see your shell, so an exported `EAS_PROJECT_ID` isn't enough for a build. Without the id, builds have no updates URL and no push.
 
 ## One-time setup (the user)
 
@@ -71,7 +67,7 @@ Do these in order. Nothing here goes into git: keys live in `~/.config/comandes/
 ```sh
 npm run eas -- init
 ```
-Pick the organization as the owner. Because the config is dynamic, eas prints the project id instead of writing it: give the id to the lead for `app.config.ts` (W5's item 4). Until then, `export EAS_PROJECT_ID=<id>` in the shell before each `eas` command.
+Pick the organization as the owner. Because the config is dynamic, eas prints the project id instead of writing it: put the id and the organization's slug in `EAS_PROJECT` at the top of `apps/member/app.config.ts` (or give them to the lead). `export EAS_PROJECT_ID=<id>` works for local commands meanwhile, but not for the builds themselves.
 
 ### 3. EAS environment variables
 The API origin for updates (builds get it from `eas.json` as well):
@@ -149,7 +145,7 @@ Expo Push reaches Android through Firebase Cloud Messaging:
    ```sh
    npm run eas -- env:set production --name GOOGLE_SERVICES_JSON --type file --value ~/Downloads/google-services.json --visibility secret --non-interactive
    ```
-   W5 then sets `android.googleServicesFile: process.env.GOOGLE_SERVICES_JSON ?? './google-services.json'`.
+   `app.config.ts` passes it on as `android.googleServicesFile` when it's set.
 2. The FCM V1 key: Firebase › Project settings › Service accounts › Generate new private key. Then `npm run eas -- credentials --platform android` › production › Google Service Account › **Push Notifications (FCM V1)** › upload it. Delete the downloaded file.
 3. After the first build and update, check the fingerprints match (below): a file variable's path must not change it.
 
@@ -176,13 +172,13 @@ Then `npm run dev -w @comandes/member` for a dev client.
 
 **Updates** (JavaScript and assets only; anything native needs builds):
 ```sh
-npm run eas -- update --channel preview --environment preview --message "<what changed>"
-npm run eas -- update --channel production --environment production --message "<what changed>"
-npm run eas -- update:rollback                                       # republishes the previous update group
+npm run update:preview -- --message "<what changed>"               # staging builds
+npm run update:production -- --message "<what changed>"            # refuses while an event is open (deploy.md)
+npm run eas -- update:rollback                                       # republishes the previous update group: not during an event either
 npm run eas -- fingerprint:compare --build-id <build id>             # does the local project still match that build?
 ```
 - An update whose fingerprint matches no build reaches nobody. Compare first if in doubt.
-- Phones get an update the next time the app starts. Send the API first, then the web build, then updates.
-- **Not while an event is open,** unless it's the fix for something worse and a manager agrees: members would run two versions side by side until each restarts.
+- Phones get an update the next time the app starts cold, or when idle on the event picker. Send the API first, then the web build, then updates.
+- **Never while an event is open** (deploy.md › [Phone updates](deploy.md#phone-updates-never-while-an-event-is-open)): members would run two versions side by side until each restarts.
 
 **Look around:** `npm run eas -- build:list`, `npm run eas -- update:list`, `npm run eas -- channel:list`.

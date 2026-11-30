@@ -23,7 +23,9 @@ export function idempotencyScope(caller: RoomCaller): string {
     case 'pay':
       return `pay:${caller.tokenHash}`;
     case 'client':
-      return `cli:${caller.apiClientId}`;
+      // Phones with no token yet: one app's callers are many people, so their keys are kept apart by IP too. A key
+      // replayed from elsewhere then makes its own customer instead of handing out someone else's token.
+      return `cli:${caller.apiClientId}:${caller.ip}`;
     case 'secret':
       return `sec:${caller.apiClientId}`;
     case 'system':

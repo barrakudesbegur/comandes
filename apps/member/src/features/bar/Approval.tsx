@@ -156,6 +156,7 @@ function ApprovalDialog({ prompt }: { readonly prompt: Pending }): ReactNode {
         settle(undefined);
       }}
       dismissible={step.kind !== 'pin'}
+      accessibilityLabel={tb.approval.who}
       maxWidth={1080}
       height={wide ? 620 : '94%'}
       padding={0}

@@ -13,7 +13,13 @@ import { checkReceipts, EXPO_PUSH_URL, EXPO_RECEIPTS_URL, sendExpo } from '../sr
 import { runPush } from '../src/integrations/push/outbox.ts';
 import { planPushes, type PushJob } from '../src/integrations/push/planner.ts';
 import { stockAudit, stockNotifications } from '../src/integrations/push/stock.ts';
-import { base64urlDecode, base64urlEncode, encryptPayload, sendWebPush } from '../src/integrations/push/web-push.ts';
+import {
+  base64urlDecode,
+  base64urlEncode,
+  encryptPayload,
+  isPushServiceEndpoint,
+  sendWebPush,
+} from '../src/integrations/push/web-push.ts';
 import type { LogEntry } from '../src/room/types.ts';
 import { eventIdOf, person } from './event-fixtures.ts';
 import {
@@ -487,6 +493,30 @@ describe('Web Push', () => {
     expect(verified.payload.sub).toBe('https://comandes.test');
     status = 410;
     expect(await sendWebPush(vapid.config, { endpoint: 'https://push.test/abc', keys: ua.keys }, payload)).toBe('gone');
+  });
+
+  it('knows the browsers’ push services, and nothing else', () => {
+    for (const endpoint of [
+      'https://fcm.googleapis.com/fcm/send/abc',
+      'https://web.push.apple.com/QGz',
+      'https://api.push.apple.com/3/device/abc',
+      'https://updates.push.services.mozilla.com/wpush/v2/abc',
+      'https://wns2-par02p.notify.windows.com/w/?token=abc',
+    ]) {
+      expect(isPushServiceEndpoint(endpoint, 'production')).toBe(true);
+    }
+    for (const endpoint of [
+      'https://internal.attacker.example/collect',
+      'http://fcm.googleapis.com/fcm/send/abc',
+      'https://fcm.googleapis.com.attacker.example/x',
+      'https://fcm.googleapis.com:8443/x',
+      'https://user@fcm.googleapis.com/x',
+      'https://push.test/abc',
+      'not a url',
+    ]) {
+      expect(isPushServiceEndpoint(endpoint, 'production')).toBe(false);
+    }
+    expect(isPushServiceEndpoint('https://push.test/abc', 'local')).toBe(true);
   });
 
   it('hands the VAPID key only to our own customer app, not to other apps or members', async () => {

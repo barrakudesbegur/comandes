@@ -5,7 +5,8 @@ import { AppState } from 'react-native';
 import { connectMemberSocket, type MemberSocket, type MemberSocketStatus } from '@comandes/client';
 import type { EventId } from '@comandes/domain';
 
-import { lenientClient } from './client.ts';
+import { lenientClient, noticeSessionError } from './client.ts';
+import { ApiError } from './errors.ts';
 import { applySocketMessage, readCursor } from './live-apply.ts';
 import { queryClient } from './query-client.ts';
 import { strictSocketMessage } from './strict.ts';
@@ -53,6 +54,12 @@ class LiveConnection {
       },
       onStatus: (status) => {
         publishStatus(this.eventId, statusOf(status));
+        // The API ended this session or device (close code 4001) and the client's refresh couldn't bring it back:
+        // the same as a 401 that reached the app. On native the token store already heard it; on the web this signs
+        // out.
+        if (status.state === 'closed' && status.reason === 'sessionEnded') {
+          noticeSessionError(new ApiError('problem', 'The session ended', { status: 401 }));
+        }
       },
     });
     const unsubscribeOnline = onlineManager.subscribe((online) => {

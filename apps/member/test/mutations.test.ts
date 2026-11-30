@@ -85,6 +85,45 @@ describe('optimistic mutations', () => {
     expect(keys).toStrictEqual(['key-0000000000000002', 'key-0000000000000002', 'key-0000000000000002']);
   });
 
+  it('rides out a 20 s outage the phone thinks is online, and gives up a 5xx after 3 retries', async () => {
+    const queryClient = client();
+    queryClient.setQueryData(LIST, ['a']);
+    const deps = dependencies();
+    let calls = 0;
+    const definition: MutationDefinition<Input, string> = {
+      key: ['orders', 'outage'],
+      // No answer for the first 20 s (the API unreachable while NetInfo still says online), then it goes through.
+      run: () => {
+        calls += 1;
+        return Date.now() < 20_000 ? Promise.reject(new ApiError('network', 'no answer')) : Promise.resolve('ok');
+      },
+      optimistic: (cache, input) => optimisticUpdate<string[]>(cache, LIST, (list) => [...(list ?? []), input.id]),
+    };
+    registerMutation(queryClient, definition, deps);
+    vi.setSystemTime(0);
+    const done = observe(queryClient, definition.key).mutate({
+      input: { id: 'sale' },
+      idempotencyKey: 'key-0000000000000005',
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(done).resolves.toBe('ok');
+    expect(calls).toBeGreaterThan(4);
+    expect(queryClient.getQueryData(LIST)).toStrictEqual(['a', 'sale']);
+    expect(deps.notifyError).not.toHaveBeenCalled();
+
+    const broken = vi.fn(() => Promise.reject(new ApiError('unexpected', 'boom', { status: 500 })));
+    const fails: MutationDefinition<Input, string> = { key: ['orders', 'broken'], run: broken };
+    registerMutation(queryClient, fails, deps);
+    const failed = observe(queryClient, fails.key).mutate({
+      input: { id: 'y' },
+      idempotencyKey: 'key-0000000000000006',
+    });
+    failed.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(failed).rejects.toBeInstanceOf(ApiError);
+    expect(broken).toHaveBeenCalledTimes(4);
+  });
+
   it('rolls back and tells the member when the server refuses', async () => {
     const queryClient = client();
     queryClient.setQueryData(LIST, ['a']);

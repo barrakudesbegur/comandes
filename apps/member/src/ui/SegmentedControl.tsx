@@ -86,7 +86,7 @@ export function SegmentedControl<V extends string>({
             }}
             style={{ flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 }}
           >
-            <Text variant="bodyStrong" color={selected ? colors.text : colors.text2} numberOfLines={1}>
+            <Text variant="bodyStrong" color={selected ? colors.text : colors.text2} align="center" numberOfLines={2}>
               {segment.label}
             </Text>
           </Pressable>

@@ -73,7 +73,6 @@ export function TicketCard({
   const ring = done ? `0px 0px 0px 3px ${colors.okStrong}, ` : '';
   return (
     <View
-      accessibilityLabel={tb.ticket.aria(label, kind.label, minutes)}
       style={{
         gap: 10,
         paddingTop: 14,
@@ -85,13 +84,18 @@ export function TicketCard({
         ...(fresh ? { outlineColor: colors.primary, outlineWidth: 3, outlineStyle: 'solid', outlineOffset: 3 } : {}),
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+      {/* The number, its age, the handover and the customer, read as one heading. */}
+      <View
+        accessible
+        accessibilityRole="header"
+        accessibilityLabel={tb.ticket.aria(label, fresh, kind.label, ticket.customerName, minutes)}
+        style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}
+      >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
           <Text
             variant="number"
             size={ticket.number === undefined ? 40 : 52}
             style={{ fontFamily: fontFamily('display', 800), lineHeight: ticket.number === undefined ? 44 : 50 }}
-            accessibilityRole="header"
             numberOfLines={1}
           >
             {ticket.number === undefined ? tb.ticket.onTheSpot : String(ticket.number)}
@@ -101,7 +105,7 @@ export function TicketCard({
         <AgePill minutes={minutes} level={ageLevel(minutes)} />
       </View>
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      <View aria-hidden style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <Pill label={kind.label} tone={kind.tone} glyph={kind.glyph} size="md" style={{ maxWidth: '100%' }} />
         {ticket.customerName === undefined ? null : (
           <Text variant="lead" size={16} numberOfLines={1} style={{ flexShrink: 1 }}>
@@ -119,7 +123,7 @@ export function TicketCard({
               <Pressable
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: isStruck }}
-                accessibilityLabel={tb.ticket.lineAria(line.quantity, line.name, isStruck)}
+                accessibilityLabel={tb.ticket.lineAria(line.quantity, line.name, line.options, line.note)}
                 accessibilityHint={tb.ticket.lineHint}
                 onPress={() => {
                   haptics.selection();

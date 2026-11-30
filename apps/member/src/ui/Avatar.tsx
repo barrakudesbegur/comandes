@@ -74,6 +74,8 @@ export function Avatar({ name, seed, size = 40, letters = 1, ring = true }: Avat
         variant="h"
         size={Math.round(size * 0.44)}
         color={colors[foreground]}
+        // Decorative (the name is always next to it), and it must fit its circle.
+        maxFontSizeMultiplier={1}
         style={{ lineHeight: Math.round(size * 0.5) }}
       >
         {initials(name, letters)}

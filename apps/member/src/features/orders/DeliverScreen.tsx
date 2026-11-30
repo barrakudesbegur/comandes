@@ -349,7 +349,9 @@ function OrderBody({
         {taken === undefined ? (
           <>
             <PaymentPill state={order.paymentState} owed={order.money.balanceCents} refunded={order.refunded} />
-            {alcoholLines(order).length > 0 ? <Pill label={t.orders.alcohol} tone="info" /> : null}
+            {alcoholLines(order).length > 0 ? (
+              <Pill label={t.orders.alcohol} accessibilityLabel={t.orders.alcoholA11y} tone="info" />
+            ) : null}
           </>
         ) : (
           <Pill label={taken} tone="surface" />

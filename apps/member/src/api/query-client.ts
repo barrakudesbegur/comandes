@@ -10,6 +10,7 @@ import { storage, storageKeys } from '@/platform/storage';
 
 import { noticeSessionError } from './client.ts';
 import { isRetryable, type ApiError } from './errors.ts';
+import { PERSIST_IN_FLIGHT } from './mutation-core.ts';
 
 declare module '@tanstack/react-query' {
   interface Register {
@@ -86,6 +87,22 @@ function deserialize(raw: string): PersistedClient {
   return value as PersistedClient;
 }
 
+/**
+ * A mutation saved while it was still retrying is saved as paused, so after a restart `resumePausedMutations` runs it
+ * again (with the same Idempotency-Key), as it does for one paused offline.
+ */
+function serialize(client: PersistedClient): string {
+  return JSON.stringify({
+    ...client,
+    clientState: {
+      ...client.clientState,
+      mutations: client.clientState.mutations.map((mutation) =>
+        mutation.state.isPaused ? mutation : { ...mutation, state: { ...mutation.state, isPaused: true } },
+      ),
+    },
+  });
+}
+
 const persister = createAsyncStoragePersister({
   storage: {
     getItem: (key) => storage.getString(key) ?? null,
@@ -98,6 +115,7 @@ const persister = createAsyncStoragePersister({
   },
   key: storageKeys.queryCache,
   throttleTime: 1000,
+  serialize,
   deserialize,
 });
 
@@ -109,9 +127,12 @@ export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
   maxAge: DAY,
   buster,
   dehydrateOptions: {
-    // Successful queries (unless their meta says `persist: false`), and the mutations paused while offline.
+    // Successful queries (unless their meta says `persist: false`), the mutations paused while offline, and those
+    // still retrying a drop the phone didn't notice (mutation-core.ts › NETWORK_RETRIES), so a restart doesn't lose
+    // them. Nothing that carries a PIN is a mutation (features/session/mutations.ts › useSetPin).
     shouldDehydrateQuery: (query) => query.state.status === 'success' && query.meta?.['persist'] !== false,
-    shouldDehydrateMutation: (mutation) => mutation.state.isPaused,
+    shouldDehydrateMutation: (mutation) =>
+      mutation.state.isPaused || (mutation.state.status === 'pending' && mutation.meta?.[PERSIST_IN_FLIGHT] === true),
   },
 };
 

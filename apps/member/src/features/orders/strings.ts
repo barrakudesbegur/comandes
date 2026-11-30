@@ -12,8 +12,6 @@ import {
   type RefundRoute,
 } from '@comandes/domain';
 
-import { withArticle } from '@/strings';
-
 import type { Destination, OrderFilter } from './model.ts';
 
 function plural(n: number, one: string, many: string): string {
@@ -38,15 +36,15 @@ function refundPhrase(route: RefundRoute, amount: Cents, ownBox: boolean): strin
     case 'cashBox':
       return `torna ${eur(amount)} ${ownBox ? 'de la teva caixa' : 'de la caixa'}`;
     case 'externalTerminal':
-      return `fes la devolució de ${eur(amount)} al datàfon`;
+      return `torna ${eur(amount)} amb el datàfon`;
     case 'stripe':
       return `es retornen ${eur(amount)} a la targeta del client`;
   }
 }
 
-/** «Comanda 12», or «Comanda ara» for one handed over on the spot. */
+/** «Comanda 12», or «Venda al moment» for one handed over on the spot. */
 function orderTitle(n: number | undefined): string {
-  return n === undefined ? 'Comanda ara' : `Comanda ${String(n)}`;
+  return n === undefined ? 'Venda al moment' : `Comanda ${String(n)}`;
 }
 
 /** «la comanda 12», inside a sentence. */
@@ -86,7 +84,7 @@ export const s = {
     emptyDetail: 'Les noves sortiran aquí al moment.',
     noLines: 'Sense línies',
     open: (n: number | undefined, where: string) =>
-      n === undefined ? `Obrir la comanda d'ara, ${where}` : `Obrir la comanda ${String(n)}, ${where}`,
+      n === undefined ? `Obrir la venda al moment, ${where}` : `Obrir la comanda ${String(n)}, ${where}`,
     loading: 'Carregant les comandes…',
     failed: "No s'han pogut carregar.",
   },
@@ -111,7 +109,7 @@ export const s = {
     total: 'Total',
     paid: 'Pagat',
     refunded: 'Retornat',
-    owed: 'Falta cobrar',
+    owed: 'Per cobrar',
     removeLine: 'Treure línia',
     giveAwayLine: 'Invitar línia',
     cancel: 'Cancel·lar la comanda',
@@ -155,7 +153,7 @@ export const s = {
   giveAwayReasons: {
     member: 'Membre',
     prize: 'Premi',
-    invitation: 'Invitació',
+    invitation: 'Cortesia',
     other: 'Una altra',
   } satisfies Record<GiveAwayReason, string>,
 
@@ -203,8 +201,8 @@ export const s = {
     refundCashDetail: 'Dona-li els diners en mà. Queda apuntat a la caixa, i no cal cap responsable.',
     refundCard: (amount: Cents) => `Es retornen ${eur(amount)} a la targeta del client`,
     refundCardDetail: 'Es fa sol, i no cal cap responsable.',
-    refundTerminal: (amount: Cents) => `Fes la devolució de ${eur(amount)} al datàfon`,
-    refundTerminalDetail: 'Queda apuntada, i no cal cap responsable.',
+    refundTerminal: (amount: Cents) => `Torna ${eur(amount)} amb el datàfon`,
+    refundTerminalDetail: 'Queda apuntat, i no cal cap responsable.',
     notPaid: 'No estava pagada: no cal tornar res',
     notPaidDetail: (owed: Cents) => (owed > 0 ? `Ara només cal cobrar ${eur(owed)}.` : 'No queda res per cobrar.'),
     rest: (lines: readonly string[]) => `Lliura-li la resta: ${joinCa(lines)}.`,
@@ -266,7 +264,7 @@ export const s = {
   approval: {
     title: 'Cal un responsable',
     who: 'Qui ho aprova?',
-    ask: (name: string) => `Que ${withArticle(name)} hi posi el seu PIN`,
+    ask: (name: string) => `${name}, posa el teu PIN`,
     ready: 'PIN posat. Ja pots confirmar.',
     none: 'Cap responsable té PIN. Demana a un responsable que en posi un a Jo.',
     offline: 'Cal connexió per comprovar el PIN.',
@@ -281,7 +279,7 @@ export const s = {
     carryingDetail: "La resta ja veu que les portes tu. Toca'n una per obrir-la.",
     myTables: 'Les meves taules',
     myTablesDetail: (labels: readonly string[]) =>
-      labels.length === 1 ? `Tens assignada la ${labels.join('')}` : `Tens assignades la ${joinCa(labels)}`,
+      labels.length === 1 ? `La teva taula: ${labels.join('')}` : `Les teves taules: ${joinCa(labels)}`,
     myTablesEmpty: 'Ara no hi ha res llest a les teves taules.',
     others: 'Altres taules',
     othersDetail: 'Si et queden de pas, també te les pots endur.',
@@ -316,7 +314,7 @@ export const s = {
   me: {
     cashBox: 'La meva caixa',
     stationBox: (label: string) => `Caixa de ${label}`,
-    expected: 'Hi hauria de tenir',
+    expected: "Hi hauria d'haver",
     cashBoxDetail: (float: Cents, payments: Cents, refunds: Cents) =>
       [
         ...(float > 0 ? [`Fons ${eur(float)}`] : []),
@@ -341,11 +339,11 @@ export const s = {
     pinHint: 'Serveix per aprovar coses a la tauleta.',
     pinNew: 'Tria un PIN nou',
     pinRepeat: 'Repeteix-lo',
-    pinMismatch: 'No coincideixen. Torna-hi.',
+    pinMismatch: 'No coincideixen. Torna-ho a provar.',
     pinSaved: 'PIN desat',
     notifications: 'Avisos',
     notificationsDetail: 'Quan una comanda de les teves taules estigui llesta.',
-    notificationsWeb: 'Al web no hi ha avisos. Fes servir l’app.',
+    notificationsWeb: "Al web no hi ha avisos. Fes servir l'app.",
     notificationsDenied: 'Activa els avisos de comandes a la configuració del mòbil.',
     notificationsOn: 'Avisos activats',
     notificationsOff: 'Avisos desactivats',

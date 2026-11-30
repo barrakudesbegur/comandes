@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import type { Cents, OrderStatus, PaymentState } from '@comandes/domain';
@@ -57,13 +57,24 @@ export interface PillProps {
   readonly glyph?: GlyphName;
   readonly size?: 'sm' | 'md';
   readonly style?: StyleProp<ViewStyle>;
+  /** What screen readers say instead of `label`, when the label is a symbol («+18»: «només per a majors d'edat»). */
+  readonly accessibilityLabel?: string;
 }
 
-export function Pill({ label, tone = 'neutral', glyph, size = 'sm', style }: PillProps): ReactNode {
+export function Pill({ label, tone = 'neutral', glyph, size = 'sm', style, accessibilityLabel }: PillProps): ReactNode {
   const { colors } = useTheme();
   const { background, foreground } = pillColors(colors, tone);
+  // A spoken label replaces the text: one element on native; on the web a labelled image, since a plain element
+  // can't carry a label there.
+  const spoken =
+    accessibilityLabel === undefined
+      ? {}
+      : Platform.OS === 'web'
+        ? { role: 'img' as const, accessibilityLabel }
+        : { accessible: true, accessibilityLabel };
   return (
     <View
+      {...spoken}
       style={[
         {
           flexDirection: 'row',
@@ -195,7 +206,7 @@ export function Badge({ count, style }: { readonly count: number; readonly style
       style={[
         {
           minWidth: 20,
-          height: 20,
+          minHeight: 20,
           paddingHorizontal: 5,
           borderRadius: 10,
           borderWidth: 2,
@@ -209,7 +220,13 @@ export function Badge({ count, style }: { readonly count: number; readonly style
       ]}
       aria-hidden
     >
-      <Text variant="label" size={11} color={theme.colors.onCount} style={{ lineHeight: 14 }}>
+      <Text
+        variant="label"
+        size={11}
+        color={theme.colors.onCount}
+        maxFontSizeMultiplier={1.2}
+        style={{ lineHeight: 14 }}
+      >
         {count > 99 ? '99+' : String(count)}
       </Text>
     </Animated.View>

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { canWorkAt } from '@comandes/domain';
+
 import { defineQuery } from '../framework.ts';
 import { menuView } from '../views.ts';
 
@@ -12,6 +14,9 @@ export const get = defineQuery({
   input: z.object({}),
   access: { callers: ['member', 'customer', 'client', 'secret', 'pay'] },
   run(ctx) {
-    return menuView(ctx.room, ctx.caller.kind === 'member' || ctx.caller.kind === 'system' ? 'member' : 'customer');
+    // Members see every entry only at an event they can work at; anyone else sees what customers see.
+    const { caller } = ctx;
+    const member = caller.kind === 'member' && canWorkAt(caller.member, ctx.room.eventId);
+    return menuView(ctx.room, member || caller.kind === 'system' ? 'member' : 'customer');
   },
 });

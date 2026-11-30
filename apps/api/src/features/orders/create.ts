@@ -30,6 +30,7 @@ import {
   insertCustomer,
   type NewCustomerToken,
   prepareCustomer,
+  recordedToken,
   requireCustomer,
 } from '../../room/handlers/customers.ts';
 import type { RoomState } from '../../room/state.ts';
@@ -113,6 +114,26 @@ function resolveHandover(room: RoomState, handover: HandoverIn): Handover {
   return { kind: 'delivery', destination: { kind: 'table', tableId: table.id, tableLabel: table.label } };
 }
 
+/**
+ * Orders paid now that a customer may have waiting for their payment at once. Each holds its stock for 15 minutes,
+ * and the unpaid limits don't count them, so without a cap one customer could hold every limited entry. The customer
+ * app keeps one (a changed cart cancels the old one first); two leave room for a second tab.
+ */
+export const MAX_AWAITING_PAYMENT_PER_CUSTOMER = 2;
+
+/** Refuses a customer's order paid now while they have too many still waiting for their payment. */
+function checkAwaitingPayment(room: RoomState, customerId: CustomerId | undefined, nowMs: number): void {
+  if (customerId === undefined) return;
+  const waiting = customerOrderDocs(room, customerId).filter((doc) => doc.status === 'awaitingPayment');
+  if (waiting.length < MAX_AWAITING_PAYMENT_PER_CUSTOMER) return;
+  const soonest = Math.min(...waiting.map((doc) => (doc.expiresAt === undefined ? nowMs : Date.parse(doc.expiresAt))));
+  throw new ApiProblem(
+    'rateLimited',
+    { retryAfterSeconds: Math.max(1, Math.ceil((soonest - nowMs) / 1000)) },
+    'Too many orders waiting for their payment: pay or cancel one first.',
+  );
+}
+
 /** What a customer's open orders paid at handover still owe: the unpaid limits count them. */
 function openUnpaidBalances(room: RoomState, customerId: CustomerId | undefined): Cents[] {
   if (customerId === undefined) return [];
@@ -152,6 +173,8 @@ function plan(
       totalCents: ZERO_CENTS, // Not used for an order paid now.
     });
     if (!gate.ok) throw fromDomainProblem(gate.error);
+    // Before any stock is reserved for it.
+    if (input.paymentChoice === 'payNow') checkAwaitingPayment(room, customer?.id, Date.now());
     if (input.handover.kind === 'onTheSpot') {
       throw new ApiProblem('validation', { issues: [{ path: ['handover', 'kind'], message: 'Members only' }] });
     }
@@ -210,7 +233,8 @@ export const create = defineCommand({
   async prepare(ctx, input): Promise<Prepared> {
     const orderId = newId('order');
     const channel = channelOf(ctx.caller);
-    const customer = ctx.caller.kind === 'client' ? await prepareCustomer(ctx.config.sessionPepper) : undefined;
+    const customer =
+      ctx.caller.kind === 'client' ? await prepareCustomer(ctx.config.sessionPepper, ctx.idempotencyKey) : undefined;
     if (channel !== 'customer' || input.paymentChoice !== 'payNow') return { orderId, ...opt('customer', customer) };
     if (ctx.caller.kind === 'customer' && existingCustomer(ctx.room, ctx.caller) === undefined) {
       throw new ApiProblem('unauthorized', {}, 'Unknown customer token for this event.');
@@ -342,4 +366,9 @@ export const create = defineCommand({
       ...opt('payment', payment),
     };
   },
+  // A first order's customer token is kept sealed in the idempotency record (S7).
+  recordAs: (output, prepared) =>
+    output.customer === undefined || prepared.customer === undefined
+      ? output
+      : { ...output, customer: { ...output.customer, token: recordedToken(prepared.customer) } },
 });

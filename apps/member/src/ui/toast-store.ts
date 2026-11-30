@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useId, useSyncExternalStore } from 'react';
+
+import { announce, isScreenReaderOn } from '@/platform/announce';
 
 /**
  * Toasts, outside React so anything can raise one: a screen, a mutation's rollback, the live socket. `<ToastHost>`
@@ -19,7 +21,10 @@ export interface ToastOptions {
   readonly tone?: ToastTone;
   /** A button on the toast, such as «Desfer». The toast stays longer when it has one. */
   readonly action?: ToastAction;
-  /** In ms. Defaults: 3 s, 5 s with an action, 4 s for errors. */
+  /**
+   * In ms. Defaults: 3 s, 6 s for errors, 5 s with an action, or 20 s with an action while a screen reader is on, so
+   * there's time to reach the button (WCAG 2.2.1).
+   */
   readonly duration?: number;
 }
 
@@ -45,9 +50,14 @@ function dismiss(id?: number): void {
   emit();
 }
 
+function defaultDuration(tone: ToastTone, hasAction: boolean): number {
+  if (hasAction) return isScreenReaderOn() ? 20_000 : 5000;
+  return tone === 'error' ? 6000 : 3000;
+}
+
 function show(options: ToastOptions): number {
   const tone = options.tone ?? 'ok';
-  const duration = options.duration ?? (options.action !== undefined ? 5000 : tone === 'error' ? 4000 : 3000);
+  const duration = options.duration ?? defaultDuration(tone, options.action !== undefined);
   const id = nextId;
   nextId += 1;
   current = { id, message: options.message, tone, duration, action: options.action };
@@ -56,6 +66,8 @@ function show(options: ToastOptions): number {
     dismiss(id);
   }, duration);
   emit();
+  // The host draws it inside a live region, which Android and the web read; iOS is told.
+  announce(options.message, { assertive: tone === 'error', liveRegion: true });
   return id;
 }
 
@@ -109,4 +121,45 @@ function readOffset(): number {
 
 export function useToastOffsetValue(): number {
   return useSyncExternalStore(subscribeOffset, readOffset, readOffset);
+}
+
+// Which host draws ----------------------------------------------------------------------------------------------
+
+/**
+ * Sheets and dialogs are modals, drawn in a window of their own: toasts drawn by the root's host would sit under them,
+ * dimmed and hidden from screen readers. So each open modal mounts a host of its own, and only the newest host draws;
+ * the root's draws when no modal is open.
+ */
+let layers: readonly string[] = [];
+const layerListeners = new Set<() => void>();
+const ROOT_LAYER = 'root';
+
+function setLayers(next: readonly string[]): void {
+  layers = next;
+  for (const listener of layerListeners) listener();
+}
+
+function subscribeLayers(listener: () => void): () => void {
+  layerListeners.add(listener);
+  return () => {
+    layerListeners.delete(listener);
+  };
+}
+
+function readTopLayer(): string {
+  return layers.at(-1) ?? ROOT_LAYER;
+}
+
+/** Whether the calling host is the one that draws. `layered`: a modal's host; otherwise the root's. */
+export function useIsTopToastLayer(layered: boolean): boolean {
+  const id = useId();
+  useEffect(() => {
+    if (!layered) return;
+    setLayers([...layers, id]);
+    return () => {
+      setLayers(layers.filter((layer) => layer !== id));
+    };
+  }, [layered, id]);
+  const top = useSyncExternalStore(subscribeLayers, readTopLayer, readTopLayer);
+  return top === (layered ? id : ROOT_LAYER);
 }

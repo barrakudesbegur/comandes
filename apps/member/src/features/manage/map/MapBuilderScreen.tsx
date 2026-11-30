@@ -199,7 +199,7 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
   const order = new Map(
     [...roster].sort((a, b) => a.shortName.localeCompare(b.shortName, 'ca')).map((member, index) => [member.id, index]),
   );
-  const colorOf = (memberId: MemberId) => memberColors(colors, order.get(memberId) ?? 0);
+  const colorOf = (memberId: MemberId) => memberColors(theme, order.get(memberId) ?? 0);
 
   const change = (next: Draft): void => {
     setHistory(push(history, next));

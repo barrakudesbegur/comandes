@@ -2,13 +2,12 @@ import { router } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { useOptimisticMutation } from '@/api';
 import { skipPin, useMe } from '@/auth/session';
 import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { Button, Card, PinPad, Screen, Text, toast } from '@/ui';
 
-import { setPin } from './mutations.ts';
+import { useSetPin } from './mutations.ts';
 
 /**
  * The first-time PIN (screens.md › Getting in): four digits, typed twice. A manager needs one to approve things on
@@ -16,7 +15,7 @@ import { setPin } from './mutations.ts';
  */
 export function PinSetupScreen(): ReactNode {
   const { me } = useMe();
-  const save = useOptimisticMutation(setPin);
+  const pinSaver = useSetPin();
   const [first, setFirst] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
 
@@ -35,19 +34,15 @@ export function PinSetupScreen(): ReactNode {
       setError(t.pin.mismatch);
       return;
     }
-    save.mutate(
-      { pin },
-      {
-        onSuccess: () => {
-          haptics.success();
-          toast.show({ message: t.pin.saved });
-          done();
-        },
-        onError: () => {
-          setFirst(undefined);
-        },
-      },
-    );
+    void pinSaver.save(pin).then((result) => {
+      if (result === 'saved') {
+        haptics.success();
+        toast.show({ message: t.pin.saved });
+        done();
+      } else {
+        setFirst(undefined);
+      }
+    });
   };
 
   return (
@@ -59,7 +54,7 @@ export function PinSetupScreen(): ReactNode {
         <Text variant="body" size={16} tone="secondary" align="center">
           {t.pin.setupDetail}
         </Text>
-        <PinPad onComplete={onComplete} error={error} busy={save.isPending} />
+        <PinPad onComplete={onComplete} error={error} busy={pinSaver.busy} />
       </Card>
       <View style={{ gap: 8 }}>
         <Button

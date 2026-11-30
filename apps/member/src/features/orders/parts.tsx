@@ -148,7 +148,7 @@ export function LineRow({ line, tag, showAlcohol = true, divider = true, style }
         </Text>
         {alcohol || tag !== undefined ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {alcohol ? <Pill label={t.orders.alcohol} tone="info" /> : null}
+            {alcohol ? <Pill label={t.orders.alcohol} accessibilityLabel={t.orders.alcoholA11y} tone="info" /> : null}
             {tag === undefined ? null : <Pill label={tag.label} tone={tag.tone} />}
           </View>
         ) : null}

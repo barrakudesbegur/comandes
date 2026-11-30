@@ -78,7 +78,7 @@ describe('the menu grid', () => {
 
     const cervesa = entryCard(entry(menu, 'Cervesa'), menu.categories);
     expect(cervesa.tags[0]).toMatchObject({ label: '+18', ink: 'bad' });
-    expect(cervesa.accessibilityLabel).toBe('Cervesa, 2,50\u00a0€, +18');
+    expect(cervesa.accessibilityLabel).toBe("Cervesa, 2,50\u00a0€, amb alcohol, només per a majors d'edat");
     expect(entryCard(entry(menu, 'Cartró normal'), menu.categories).tags[0]?.label).toBe('Quina 3');
   });
 

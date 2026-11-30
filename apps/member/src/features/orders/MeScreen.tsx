@@ -5,9 +5,9 @@ import { Platform, View } from 'react-native';
 
 import { formatEur, ZERO_CENTS } from '@comandes/domain';
 
-import { useOptimisticMutation, type Me } from '@/api';
+import type { Me } from '@/api';
 import { signOut, useMe } from '@/auth/session';
-import { setPin } from '@/features/session/mutations';
+import { useSetPin } from '@/features/session/mutations';
 import { haptics } from '@/platform/haptics';
 import { pushAvailable, pushEnabled, setPushEnabled } from '@/platform/push';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
@@ -297,7 +297,7 @@ function TapToPayRow(): ReactNode {
 
 /** Changing my PIN: four digits, twice. */
 function PinSheet({ onClose }: { readonly onClose: () => void }): ReactNode {
-  const save = useOptimisticMutation(setPin);
+  const pinSaver = useSetPin();
   const [first, setFirst] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
 
@@ -312,10 +312,16 @@ function PinSheet({ onClose }: { readonly onClose: () => void }): ReactNode {
       setError(s.me.pinMismatch);
       return;
     }
-    save.mutate({ pin });
-    haptics.success();
-    toast.show({ message: s.me.pinSaved });
-    onClose();
+    // Online only, never queued: a PIN is never stored on the device (useSetPin).
+    void pinSaver.save(pin).then((result) => {
+      if (result === 'saved') {
+        haptics.success();
+        toast.show({ message: s.me.pinSaved });
+        onClose();
+      } else {
+        setFirst(undefined);
+      }
+    });
   };
 
   return (
@@ -323,7 +329,13 @@ function PinSheet({ onClose }: { readonly onClose: () => void }): ReactNode {
       <Text variant="body" tone="secondary" align="center">
         {s.me.pinHint}
       </Text>
-      <PinPad key={first === undefined ? 'first' : 'second'} onComplete={onComplete} error={error} size="compact" />
+      <PinPad
+        key={first === undefined ? 'first' : 'second'}
+        onComplete={onComplete}
+        error={error}
+        busy={pinSaver.busy}
+        size="compact"
+      />
     </Sheet>
   );
 }

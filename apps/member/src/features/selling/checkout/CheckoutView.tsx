@@ -131,11 +131,12 @@ export function CheckoutView({
         <Text variant="h" accessibilityRole="header">
           {s.checkout.handover}
         </Text>
-        <View style={{ flexDirection: 'row', gap: 8 }} accessibilityRole="radiogroup">
+        <View style={{ flexDirection: 'row', gap: 8 }} role="radiogroup" accessibilityLabel={s.checkout.handover}>
           {HANDOVER_CHOICES.map((choice) => (
             <Chip
               key={choice}
               label={CHOICE_LABEL[choice]}
+              role="radio"
               selected={state.handover === choice}
               size="lg"
               style={{ flex: 1 }}
@@ -165,7 +166,13 @@ export function CheckoutView({
               </Text>
             </View>
             <Chip
-              label={state.destination === undefined ? s.checkout.pickTable : s.checkout.change}
+              label={
+                state.destination === undefined
+                  ? s.checkout.pickTable
+                  : state.destination.kind === 'place'
+                    ? s.checkout.changePlace
+                    : s.checkout.changeTable
+              }
               variant="soft"
               onPress={() => {
                 setPicking(true);

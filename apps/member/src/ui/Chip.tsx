@@ -32,10 +32,15 @@ export interface ChipProps {
   readonly disabled?: boolean;
   readonly haptic?: HapticKind | false;
   readonly accessibilityLabel?: string;
+  /**
+   * What it is to screen readers. `button` (default): announced as selected when picked. `radio`: one of a group's
+   * exclusive options (inside a `role="radiogroup"` with a label), announced as checked. `tab`: a tab in a tab list.
+   */
+  readonly role?: 'button' | 'radio' | 'tab';
   readonly style?: StyleProp<ViewStyle>;
 }
 
-/** A pill to pick or filter with (`.pa-chip`). Its pressed state is announced as selected. */
+/** A pill to pick or filter with (`.pa-chip`). Its pressed state is announced as selected (or checked, as a radio). */
 export function Chip({
   label,
   onPress,
@@ -49,6 +54,7 @@ export function Chip({
   disabled = false,
   haptic = 'selection',
   accessibilityLabel,
+  role = 'button',
   style,
 }: ChipProps): ReactNode {
   const theme = useTheme();
@@ -62,8 +68,9 @@ export function Chip({
       onPress={onPress}
       disabled={disabled}
       haptic={haptic}
+      accessibilityRole={role}
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ selected }}
+      accessibilityState={role === 'radio' ? { checked: selected } : { selected }}
       containerStyle={style}
       style={{
         flexDirection: 'row',
@@ -100,7 +107,8 @@ export function Chip({
         variant={font === 'text' ? 'bodyStrong' : 'name'}
         size={font === 'text' ? 15 : size === 'lg' ? 16 : 15}
         color={foreground}
-        numberOfLines={font === 'text' ? 3 : 1}
+        // Two lines before it's cut, so «Recollida» survives the largest text sizes.
+        numberOfLines={font === 'text' ? 3 : 2}
       >
         {label}
       </Text>

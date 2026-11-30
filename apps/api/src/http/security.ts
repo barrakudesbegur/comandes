@@ -24,8 +24,18 @@ const API_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /** The docs page loads Scalar from jsDelivr, pinned. */
+/**
+ * The API reference's script (Scalar), pinned to one file of one version with Subresource Integrity: a changed file
+ * on the CDN doesn't run on this origin, where the customer tokens are. The hash is the npm file's (jsDelivr lists
+ * the same sha256). To update: bump the version, then `curl -s <url> | openssl dgst -sha384 -binary | openssl base64`.
+ */
+export const DOCS_SCRIPT = {
+  url: 'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.78.1/dist/browser/standalone.js',
+  integrity: 'sha384-HVpqul+lojb2wwVK554SYr5rD2XqgJZqkYKGl4MyZarBSg+rHR9F0x1LVgzgj7JZ',
+} as const;
+
 export const DOCS_CSP =
-  "default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' " +
+  `default-src 'none'; script-src 'self' 'unsafe-inline' ${DOCS_SCRIPT.url}; style-src 'self' 'unsafe-inline' ` +
   'https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src https://fonts.gstatic.com https://cdn.jsdelivr.net; ' +
   "img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
 

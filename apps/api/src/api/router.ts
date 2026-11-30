@@ -42,7 +42,13 @@ export const PLATFORM_PROCEDURES = {
     getRoster: events.getRoster,
   },
   menu: { get: customers.getMenu },
-  customers: { create: customers.create, list: customers.list, block: customers.block, unblock: customers.unblock },
+  customers: {
+    create: customers.create,
+    getMe: customers.getMe,
+    list: customers.list,
+    block: customers.block,
+    unblock: customers.unblock,
+  },
   ...platform.PROCEDURES,
 };
 

@@ -147,6 +147,34 @@ export async function updateApiClient(
   await run(db, `UPDATE api_clients SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
 }
 
+// Proof keys --------------------------------------------------------------------------------------------------------
+
+/** The client's sealed proof key (src/auth/sealed.ts), if it has one. */
+export async function sealedProofKey(db: D1Database, id: ApiClientId): Promise<string | undefined> {
+  const row = await first(db, z.object({ proof_key: nullableText }), 'SELECT proof_key FROM api_clients WHERE id = ?', [
+    id,
+  ]);
+  return row?.proof_key;
+}
+
+/**
+ * Stores a sealed proof key. `onlyIfMissing`: keeps one another request stored first (two first uses at once), and
+ * says whether this one was stored.
+ */
+export async function setSealedProofKey(
+  db: D1Database,
+  id: ApiClientId,
+  sealed: string,
+  options: { readonly onlyIfMissing: boolean },
+): Promise<boolean> {
+  const changed = await run(
+    db,
+    `UPDATE api_clients SET proof_key = ? WHERE id = ?${options.onlyIfMissing ? ' AND proof_key IS NULL' : ''}`,
+    [sealed, id],
+  );
+  return changed > 0;
+}
+
 /** Every origin any active client allows, for CORS preflights (which carry no key). */
 export async function allAllowedOrigins(db: D1Database): Promise<Set<string>> {
   const rows = await all(
@@ -197,6 +225,8 @@ export function listWebhookEndpoints(db: D1Database, apiClientId?: ApiClientId):
 export async function insertWebhookEndpoint(
   db: D1Database,
   input: {
+    /** Made by the caller when it needs the id first (to seal the secret for this endpoint). */
+    readonly id?: string;
     readonly apiClientId: ApiClientId;
     readonly url: string;
     readonly secret: string;
@@ -206,7 +236,7 @@ export async function insertWebhookEndpoint(
   },
   now: string,
 ): Promise<WebhookEndpointRecord> {
-  const id = newId('webhookEndpoint');
+  const id = input.id ?? newId('webhookEndpoint');
   await run(
     db,
     `INSERT INTO webhook_endpoints (id, api_client_id, url, secret, event_types, event_ids, status, created_at, updated_at)

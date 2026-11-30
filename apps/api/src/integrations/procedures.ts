@@ -88,7 +88,7 @@ const testWebhookEndpointProcedure = os.apiClients.testWebhookEndpoint.handler(a
   await authorizeMember(ctx, 'apiClient.manage');
   const endpoint = await requireEndpoint(ctx.env.DB, input.params.clientId, input.params.endpointId);
   await eventFor(ctx.env.DB, input.body.eventId);
-  return sendTestWebhook(ctx.env, endpoint, input.body.eventId, ctx.now.getTime());
+  return sendTestWebhook(ctx.env, ctx.config.sessionPepper, endpoint, input.body.eventId, ctx.now.getTime());
 });
 
 const listWebhookDeliveriesProcedure = os.apiClients.listWebhookDeliveries.handler(async ({ context: ctx, input }) => {

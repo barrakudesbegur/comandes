@@ -1,21 +1,26 @@
 import { idempotencyKeyValue } from '@comandes/contract';
 import {
   type Action,
+  type ApiClientId,
   approvalCovers,
   type Authorized,
   authorize,
+  type CustomerId,
   type EventId,
   isAction,
   isId,
   isToken,
   type MemberAccess,
+  parseId,
   type RequestId,
 } from '@comandes/domain';
 
 import type { Caller } from '../auth/caller.ts';
 import { hashToken } from '../auth/crypto.ts';
+import { proofFor } from '../auth/customer-proofs.ts';
+import { CUSTOMER_WEB_CLIENT_ID } from '../db/api-clients.ts';
 import { audit } from '../db/audit.ts';
-import { type DeviceRecord, type SessionRecord, getApproval, useApproval } from '../db/devices.ts';
+import { type DeviceRecord, getApproval, releaseApproval, type SessionRecord, useApproval } from '../db/devices.ts';
 import { type EventRecord, getEvent } from '../db/events.ts';
 import { idempotent } from '../db/idempotency.ts';
 import { getMember, isManager, type MemberRecord, memberAccess } from '../db/members.ts';
@@ -303,8 +308,10 @@ export function idempotencyKeyOf(ctx: ApiContext): string | undefined {
 }
 
 /**
- * Runs a room command for this request: builds the room caller, passes the Idempotency-Key, and uses up the approval
- * if the room used it. This is what W2's procedures call.
+ * Runs a room command for this request: builds the room caller, passes the Idempotency-Key, and handles the approval
+ * a shared device sent. The approval is claimed in D1 before the room runs (one atomic update), so two requests sent
+ * at once can't both use it: the one that didn't get it goes to the room without it. It's given back if the room
+ * didn't need it, replayed an earlier answer, or failed. This is what W2's procedures call.
  */
 export async function runInRoom<N extends CommandName>(
   ctx: ApiContext,
@@ -313,15 +320,31 @@ export async function runInRoom<N extends CommandName>(
   input: CommandInput<N>,
   options: { readonly approvalAction?: Action } = {},
 ): Promise<RoomResult<CommandOutput<N>>> {
-  const caller = await roomCaller(ctx, eventId, options.approvalAction);
+  let caller = await roomCaller(ctx, eventId, options.approvalAction);
+  let claimed: { readonly hash: string; readonly at: string } | undefined;
+  if (caller.kind === 'member' && caller.approval !== undefined) {
+    const at = nowIso(ctx);
+    if (await useApproval(ctx.env.DB, caller.approval.hash, at)) {
+      claimed = { hash: caller.approval.hash, at };
+    } else {
+      const { approval: _usedElsewhere, ...withoutApproval } = caller;
+      caller = withoutApproval;
+    }
+  }
   const key = idempotencyKeyOf(ctx);
-  const result = await callRoom(ctx.env, eventId, command, input, {
-    caller,
-    requestId: ctx.requestId,
-    ...(key === undefined ? {} : { idempotencyKey: key }),
-  });
-  if (result.approvalUsed && caller.kind === 'member' && caller.approval !== undefined && !result.replayed) {
-    await useApproval(ctx.env.DB, caller.approval.hash, nowIso(ctx));
+  let result: RoomResult<CommandOutput<N>>;
+  try {
+    result = await callRoom(ctx.env, eventId, command, input, {
+      caller,
+      requestId: ctx.requestId,
+      ...(key === undefined ? {} : { idempotencyKey: key }),
+    });
+  } catch (error) {
+    if (claimed !== undefined) await releaseApproval(ctx.env.DB, claimed.hash, claimed.at);
+    throw error;
+  }
+  if (claimed !== undefined && (!result.approvalUsed || result.replayed)) {
+    await releaseApproval(ctx.env.DB, claimed.hash, claimed.at);
   }
   return result;
 }
@@ -344,7 +367,12 @@ export async function once<T>(
   }
   return idempotent(
     ctx.env.DB,
-    { scope: `${idempotencyScopeOf(ctx)}:${operation}`, header, fingerprint: { operation, input } },
+    {
+      scope: `${idempotencyScopeOf(ctx)}:${operation}`,
+      header,
+      fingerprint: { operation, input },
+      pepper: ctx.config.sessionPepper,
+    },
     work,
   );
 }
@@ -361,6 +389,22 @@ function idempotencyScopeOf(ctx: ApiContext): string {
     case 'pay':
       return `pay:${credential.tokenHash}`;
     case 'none':
-      return client === undefined ? `ip:${ctx.caller.ip}` : `cli:${client.id}`;
+      // Anonymous callers of one app are many people: keep their keys apart by IP too (as the room does).
+      return client === undefined ? `ip:${ctx.caller.ip}` : `cli:${client.id}:${ctx.caller.ip}`;
   }
+}
+
+/**
+ * The `customerProof` for a customer, signed by the calling app (its `Comandes-Client` key, or `customer-web` for our
+ * own app), or else by the app that issued the customer (src/auth/customer-proofs.ts).
+ */
+export async function proofForCaller(
+  ctx: ApiContext,
+  eventId: EventId,
+  customerId: CustomerId,
+  issuedBy?: ApiClientId,
+): Promise<string> {
+  const signer = ctx.caller.client?.id ?? issuedBy ?? parseId('apiClient', CUSTOMER_WEB_CLIENT_ID);
+  if (signer === undefined) throw new Error('CUSTOMER_WEB_CLIENT_ID is not an api client id');
+  return proofFor(ctx.env.DB, ctx.config.sessionPepper, signer, eventId, customerId);
 }

@@ -1,5 +1,7 @@
+import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
+import { config } from '../src/env.ts';
 import { call, field } from './helpers.ts';
 
 describe('the Worker', () => {
@@ -30,6 +32,18 @@ describe('the Worker', () => {
     const docs = await call('/docs');
     expect(docs.status).toBe(200);
     expect(String(docs.body)).toContain('@scalar/api-reference@');
+    // A pinned file, checked by the browser with Subresource Integrity, and the only script the CSP lets in.
+    expect(String(docs.body)).toMatch(/integrity="sha384-[\w+/=]+" crossorigin="anonymous"/u);
+    const csp = docs.headers.get('content-security-policy') ?? '';
+    const scripts = /script-src [^;]*/u.exec(csp)?.[0] ?? '';
+    expect(scripts).toContain('/dist/browser/standalone.js');
+    expect(`${scripts} `).not.toContain('https://cdn.jsdelivr.net ');
+  });
+
+  it('turns the dev login on only for a local Worker on a localhost origin', () => {
+    expect(config(env).devLogin).toBe(true);
+    expect(config({ ...env, PUBLIC_ORIGIN: 'https://comandes.barrakudesbegur.org' }).devLogin).toBe(false);
+    expect(config({ ...env, ENVIRONMENT: 'staging' }).devLogin).toBe(false);
   });
 
   it('answers a validation error with its issues', async () => {

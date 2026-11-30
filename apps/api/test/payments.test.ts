@@ -92,6 +92,63 @@ describe('payments', () => {
     expect(replay).toMatchObject({ value: { changed: false }, rowsWritten: 0 });
   });
 
+  it('lets a customer keep at most two orders waiting for their payment, refused before any stock is held', async () => {
+    fakeStripe();
+    const night = await openNight();
+    const { eventId } = night;
+    const payNow = (lines: unknown[], cents: number, token?: string) =>
+      customerOrder(eventId, { lines, handover: PICKUP, paymentChoice: 'payNow', expectedTotalCents: cents }, token);
+    const first = await payNow([line(night.aigua)], 150);
+    expectStatus(first, 201);
+    const token = text(first.body, 'customer', 'token');
+    expectStatus(await payNow([line(night.aigua)], 150, token), 201);
+    const third = await payNow([line(night.pizza, 2)], 700, token);
+    expectProblem(third, 429, 'rateLimited');
+    expect(third.headers.get('retry-after')).not.toBeNull();
+    const menu = await call(`/events/${eventId}/menu`, { headers: customerHeaders(token) });
+    expect(field(entryIn(menu.body, night.pizza.id), 'availability')).toEqual({ kind: 'limited', remaining: 2 });
+    // Cancelling one makes room.
+    const cancelled = await call(`/events/${eventId}/orders/${text(first.body, 'order', 'id')}/cancel`, {
+      method: 'POST',
+      headers: { ...customerHeaders(token), 'if-match': '"1"' },
+    });
+    expectStatus(cancelled, 200);
+    expectStatus(await payNow([line(night.pizza, 2)], 700, token), 201);
+  });
+
+  it('settles an order paid now only with the amount it asked for, in euros', async () => {
+    fakeStripe();
+    const night = await openNight();
+    const { eventId } = night;
+    const placed = await customerOrder(eventId, {
+      lines: [line(night.aigua)],
+      handover: PICKUP,
+      paymentChoice: 'payNow',
+      expectedTotalCents: 150,
+    });
+    expectStatus(placed, 201);
+    const orderId = text(placed.body, 'order', 'id');
+    const token = text(placed.body, 'customer', 'token');
+    const intent = (amountCents: number, currency: string) =>
+      callRoom(
+        env,
+        eventIdOf(eventId),
+        'payments.stripeIntentUpdated',
+        { paymentIntentId: 'pi_test_1', status: 'succeeded', amountCents, currency },
+        { caller: { kind: 'system' } },
+      ).then(
+        () => 'settled',
+        () => 'refused',
+      );
+    expect(await intent(100, 'eur')).toBe('refused');
+    expect(await intent(150, 'usd')).toBe('refused');
+    const waiting = await call(`/events/${eventId}/orders/${orderId}`, { headers: customerHeaders(token) });
+    expect(field(waiting.body, 'status')).toBe('awaitingPayment');
+    expect(await intent(150, 'eur')).toBe('settled');
+    const placedNow = await call(`/events/${eventId}/orders/${orderId}`, { headers: customerHeaders(token) });
+    expect(field(placedNow.body, 'status')).toBe('placed');
+  });
+
   it('expires an order paid now after 15 minutes, giving its stock back and cancelling its PaymentIntent', async () => {
     const stripe = fakeStripe();
     const night = await openNight();

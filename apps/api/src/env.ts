@@ -119,6 +119,15 @@ export class ConfigError extends Error {
 const cache = new WeakMap<object, Config>();
 
 /** The parsed config for this env. Throws `ConfigError` (a 500, logged) if something required is missing. */
+function isLocalhostOrigin(origin: string): boolean {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === 'localhost' || hostname === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
 export function config(env: Env): Config {
   const cached = cache.get(env);
   if (cached !== undefined) return cached;
@@ -135,7 +144,9 @@ export function config(env: Env): Config {
     tapToPayPlatforms: value.TAP_TO_PAY_PLATFORMS,
     sessionPepper: value.SESSION_PEPPER,
     pinPepper: value.PIN_PEPPER,
-    devLogin: value.ENVIRONMENT === 'local',
+    // Signs anyone in as anyone: only on a local Worker, and only when it also serves a localhost origin, so a
+    // deploy of the local config by mistake never turns it on (security review S10).
+    devLogin: value.ENVIRONMENT === 'local' && isLocalhostOrigin(value.PUBLIC_ORIGIN),
     ...(value.ACCESS_OIDC_ISSUER !== undefined && value.ACCESS_OIDC_CLIENT_ID !== undefined
       ? { access: { issuer: value.ACCESS_OIDC_ISSUER.replace(/\/$/u, ''), clientId: value.ACCESS_OIDC_CLIENT_ID } }
       : {}),

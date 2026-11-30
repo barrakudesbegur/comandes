@@ -4,6 +4,7 @@ import { ApiClientId as ApiClientIdSchema, CustomerId as CustomerIdSchema } from
 import type { ApiClientId, CustomerId, CustomerToken } from '@comandes/domain';
 
 import { hashToken, newId, token } from '../../auth/crypto.ts';
+import { sealForReplay } from '../../auth/sealed.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { type CommandContext, defineCommand, defineQuery } from '../framework.ts';
 import { docColumn, type RoomSql } from '../sql.ts';
@@ -42,12 +43,24 @@ export interface NewCustomerToken {
   readonly token: CustomerToken;
   readonly tokenHash: string;
   readonly id: CustomerId;
+  /** The token sealed for the command's idempotency record, when it has one (`recordAs`). */
+  readonly replayToken?: string;
 }
 
-/** Makes a token and its hash (async, so it runs in a command's `prepare`). */
-export async function prepareCustomer(pepper: string): Promise<NewCustomerToken> {
+/** Makes a token and its hash (async, so it runs in a command's `prepare`), sealed for the replay record too. */
+export async function prepareCustomer(pepper: string, idempotencyKey: string | undefined): Promise<NewCustomerToken> {
   const value = token('customer');
-  return { token: value, tokenHash: await hashToken(pepper, value), id: newId('customer') };
+  return {
+    token: value,
+    tokenHash: await hashToken(pepper, value),
+    id: newId('customer'),
+    ...(idempotencyKey === undefined ? {} : { replayToken: await sealForReplay(pepper, idempotencyKey, value) }),
+  };
+}
+
+/** The token as an idempotency record keeps it: sealed (or left out, with no record to keep). */
+export function recordedToken(prepared: NewCustomerToken): string {
+  return prepared.replayToken ?? '';
 }
 
 /** Writes a new customer (one row) and makes it the command's actor. */
@@ -88,13 +101,27 @@ export function requireCustomer(ctx: CommandContext<unknown>): CustomerDoc {
 export const create = defineCommand({
   input: z.object({}),
   access: { callers: ['client'] },
-  prepare: (ctx) => prepareCustomer(ctx.config.sessionPepper),
+  prepare: (ctx) => prepareCustomer(ctx.config.sessionPepper, ctx.idempotencyKey),
   run(ctx) {
     if (ctx.room.status !== 'open') throw new ApiProblem('eventNotOpen', { eventStatus: ctx.room.status });
     const prepared = ctx.prepared;
     const apiClientId = ctx.caller.kind === 'client' ? ctx.caller.apiClientId : undefined;
     insertCustomer(ctx, prepared, apiClientId);
     return { customerId: prepared.id, token: prepared.token };
+  },
+  // The new token is kept sealed in the idempotency record (S7).
+  recordAs: (output, prepared) => ({ ...output, token: recordedToken(prepared) }),
+});
+
+/** `GET …/customers/me`: who this token is, and the app that made it (the Worker signs its proof). */
+export const me = defineQuery({
+  input: z.object({}),
+  access: { callers: ['customer'] },
+  run(ctx) {
+    if (ctx.caller.kind !== 'customer') throw new ApiProblem('unauthorized');
+    const doc = customerByTokenHash(ctx.sql, ctx.caller.tokenHash);
+    if (doc === undefined) throw new ApiProblem('unauthorized', {}, 'Unknown customer token for this event.');
+    return { customerId: doc.id, ...(doc.apiClientId === undefined ? {} : { apiClientId: doc.apiClientId }) };
   },
 });
 

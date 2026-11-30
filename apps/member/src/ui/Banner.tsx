@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -6,6 +6,7 @@ import type { EventId } from '@comandes/domain';
 
 import { useLiveStatus, useOnline, usePendingChanges, type LiveStatus } from '@/api';
 import { fade, listItem } from '@/motion';
+import { announce } from '@/platform/announce';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
 
@@ -23,11 +24,31 @@ export interface BannerProps {
   readonly loud?: boolean;
   readonly action?: ReactNode;
   readonly style?: StyleProp<ViewStyle>;
+  /**
+   * Reads it out when it appears or changes, for a banner that shows up while someone is looking at the screen
+   * («Demana el DNI» in the handover). Leave it off for banners that are part of a screen from the start.
+   */
+  readonly announce?: boolean;
 }
 
-/** A coloured notice inside a screen (`.pa-banner`): "Demana el DNI", "Cal un responsable", offline. */
-export function Banner({ title, detail, tone = 'info', glyph, loud = false, action, style }: BannerProps): ReactNode {
+/**
+ * A coloured notice inside a screen (`.pa-banner`): "Demana el DNI", "Cal un responsable", offline. Errors are an
+ * `alert`; the rest a `status`.
+ */
+export function Banner({
+  title,
+  detail,
+  tone = 'info',
+  glyph,
+  loud = false,
+  action,
+  style,
+  announce: shouldAnnounce = false,
+}: BannerProps): ReactNode {
   const { colors } = useTheme();
+  useEffect(() => {
+    if (shouldAnnounce) announce(detail === undefined ? title : `${title}. ${detail}`, { assertive: tone === 'bad' });
+  }, [shouldAnnounce, title, detail, tone]);
   const palette = {
     info: { background: colors.infoBg, accent: colors.infoText },
     warn: { background: colors.warnBg, accent: colors.warnText },
@@ -36,7 +57,7 @@ export function Banner({ title, detail, tone = 'info', glyph, loud = false, acti
   }[tone];
   return (
     <View
-      accessibilityRole={tone === 'bad' || tone === 'warn' ? 'alert' : 'summary'}
+      role={tone === 'bad' ? 'alert' : 'status'}
       style={[
         {
           flexDirection: 'row',
@@ -70,13 +91,24 @@ export function Banner({ title, detail, tone = 'info', glyph, loud = false, acti
   );
 }
 
+/** Whether going offline has been read out, so each screen's banner doesn't say it again. */
+let offlineAnnounced = false;
+
 /**
  * The offline banner (ADR 0007): shown while the device has no network, with how many changes are waiting to be sent.
- * It slides in and out; nothing else on the screen moves abruptly.
+ * It slides in and out; nothing else on the screen moves abruptly. Losing the connection is read out once.
  */
 export function OfflineBanner({ style }: { readonly style?: StyleProp<ViewStyle> }): ReactNode {
   const online = useOnline();
   const pending = usePendingChanges();
+  useEffect(() => {
+    if (online) {
+      offlineAnnounced = false;
+    } else if (!offlineAnnounced) {
+      offlineAnnounced = true;
+      announce(t.connection.offlineBanner);
+    }
+  }, [online]);
   if (online) return null;
   return (
     <Animated.View entering={listItem.entering} exiting={fade.exiting} layout={listItem.layout} style={style}>

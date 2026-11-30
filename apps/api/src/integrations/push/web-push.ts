@@ -153,6 +153,31 @@ function topicOf(tag: string | undefined): string | undefined {
   return tag !== undefined && /^[A-Za-z0-9_-]{1,32}$/u.test(tag) ? tag : undefined;
 }
 
+/**
+ * The browsers' push services: a subscription's endpoint must be one of them, or comandes would POST wherever a
+ * customer pointed it (a blind request relay). Exact hosts, and suffixes for the services with many hosts.
+ */
+const PUSH_HOSTS: ReadonlySet<string> = new Set([
+  'fcm.googleapis.com',
+  'web.push.apple.com',
+  'updates.push.services.mozilla.com',
+]);
+const PUSH_HOST_SUFFIXES = ['.push.apple.com', '.push.services.mozilla.com', '.notify.windows.com'] as const;
+
+/** Whether an endpoint is a known push service. Locally (dev and tests), hosts under the reserved `.test` too. */
+export function isPushServiceEndpoint(endpoint: string, environment: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '') return false;
+  const host = url.hostname.toLowerCase();
+  if (environment === 'local' && host.endsWith('.test')) return true;
+  return PUSH_HOSTS.has(host) || PUSH_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
 export async function sendWebPush(
   config: WebPushConfig,
   subscription: StoredSubscription,
@@ -174,6 +199,8 @@ export async function sendWebPush(
         ...(topic === undefined ? {} : { topic }),
       },
       body,
+      // A push service answers itself; a redirect would send the request somewhere else.
+      redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     await response.body?.cancel();

@@ -13,10 +13,12 @@ import {
   pendingRetries,
   runWebhooks,
   type Subscription,
+  wants,
   webhookBody,
 } from '../src/integrations/webhooks/outbox.ts';
 import { messageIdFor, signWebhook, verifyWebhook } from '../src/integrations/webhooks/signing.ts';
 import type { AlarmHost } from '../src/room/alarms.ts';
+import type { LogEntry } from '../src/room/types.ts';
 import { eventIdOf, person } from './event-fixtures.ts';
 import { call, createEvent, expectStatus, field, fillOrganization, idempotencyKey, text } from './helpers.ts';
 import { appendEntries, type Captured, inRoom, stubFetch } from './integrations-host.ts';
@@ -40,8 +42,20 @@ function endpointId(): WebhookEndpointId {
   return id;
 }
 
+const CLIENT = parseId('apiClient', 'cli_01jfaaaaaaaaaaaaaaaaaaaaaa');
+
 function subscription(url: string, overrides: Partial<Subscription> = {}): Subscription {
-  return { id: endpointId(), url, secrets: [SECRET], types: new Set(['event.updated']), createdAtMs: 0, ...overrides };
+  if (CLIENT === undefined) throw new Error('Bad client id');
+  return {
+    id: endpointId(),
+    url,
+    secrets: [SECRET],
+    types: new Set(['event.updated']),
+    createdAtMs: 0,
+    apiClientId: CLIENT,
+    scopes: [],
+    ...overrides,
+  };
 }
 
 /** An open event whose log has three `event.updated` webhooks after the opening: opened, paused, resumed. */
@@ -109,6 +123,55 @@ describe('Standard Webhooks signatures', () => {
     expect(await messageIdFor(eventId, 7, a, 1766865600000)).toBe(first);
     expect(await messageIdFor(eventId, 7, b, 1766865600000)).not.toBe(first);
     expect(await messageIdFor(eventId, 8, a, 1766865600000)).not.toBe(first);
+  });
+});
+
+describe('which entries an endpoint hears about', () => {
+  it('its own app’s orders, the menu entries its scopes name, and the event’s own changes', () => {
+    const event = eventIdOf('evt_01jfaaaaaaaaaaaaaaaaaaaaaa');
+    const product = 'prd_01jfaaaaaaaaaaaaaaaaaaaaaa';
+    const quina = subscription('https://hooks.test/quina', {
+      types: new Set(['order.placed', 'menu.entry_updated', 'event.updated']),
+      scopes: [
+        {
+          kind: 'menuEntries',
+          productIds: [product].map((id) => {
+            const parsed = parseId('product', id);
+            if (parsed === undefined) throw new Error(id);
+            return parsed;
+          }),
+          fields: ['prices'],
+        },
+      ],
+    });
+    const entry = (type: LogEntry['type'], webhook: NonNullable<LogEntry['webhook']>): LogEntry => ({
+      seq: 1,
+      at: '2026-12-27T20:00:00.000Z',
+      type,
+      actor: { kind: 'system' },
+      webhook,
+    });
+    const order = (apiClientId?: string) =>
+      entry('order.placed', {
+        type: 'order.placed',
+        data: { order: { id: 'ord_1', ...(apiClientId === undefined ? {} : { apiClientId }) } },
+      });
+    expect(wants(quina, event, order(quina.apiClientId))).toBe(true);
+    expect(wants(quina, event, order('cli_0000000000000000000000cweb'))).toBe(false);
+    expect(wants(quina, event, order())).toBe(false);
+    const menu = (productId: string) =>
+      entry('menu.entry_updated', { type: 'menu.entry_updated', data: { entry: { id: 'ent_1', productId } } });
+    expect(wants(quina, event, menu(product))).toBe(true);
+    expect(wants(quina, event, menu('prd_01jfbbbbbbbbbbbbbbbbbbbbbb'))).toBe(false);
+    expect(wants(quina, event, entry('event.updated', { type: 'event.updated', data: {} }))).toBe(true);
+    // Never a type it didn't ask for.
+    expect(
+      wants(
+        quina,
+        event,
+        entry('order.ready', { type: 'order.ready', data: { order: { apiClientId: quina.apiClientId } } }),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -326,6 +389,12 @@ describe('«Send test» and «recent deliveries»', () => {
     expectStatus(created, 201);
     const endpoint = text(created.body, 'endpoint', 'id');
     const secret = text(created.body, 'signingSecret');
+    // D1 keeps it sealed, never in clear.
+    const stored = await env.DB.prepare('SELECT secret FROM webhook_endpoints WHERE id = ?')
+      .bind(text(created.body, 'endpoint', 'id'))
+      .first('secret');
+    expect(String(stored)).toMatch(/^v1\./u);
+    expect(String(stored)).not.toContain(secret.slice('whsec_'.length));
     const captured = stubFetch('https://hooks.test/', () => new Response(null, { status: 200 }));
 
     const sent = await call(`/api-clients/${clientId}/webhook-endpoints/${endpoint}/test`, {

@@ -326,7 +326,8 @@ describe('texts and times', () => {
   it('joins in Catalan', () => {
     expect(joinCa(['10', '11', '12', '🌵'])).toBe('10, 11, 12 i 🌵');
     expect(joinCa(['10'])).toBe('10');
-    expect(s.deliver.myTablesDetail(['10'])).toBe('Tens assignada la 10');
+    expect(s.deliver.myTablesDetail(['10'])).toBe('La teva taula: 10');
+    expect(s.deliver.myTablesDetail(['10', '11', '🌵'])).toBe('Les teves taules: 10, 11 i 🌵');
   });
 
   it('says how the money goes back', () => {

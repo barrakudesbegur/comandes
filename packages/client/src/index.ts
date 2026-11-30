@@ -68,6 +68,8 @@ export {
   type MemberSocketOptions,
   type MemberSocketStatus,
   SeqGapError,
+  SOCKET_CLOSE_CODES,
+  type SocketRefusal,
   SocketRefusedError,
 } from './socket.ts';
 export {

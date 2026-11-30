@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { AdminSidebar, useAdminWide } from '@/features/admin/shell';
 import { ApprovalHost } from '@/features/manage/guard';
+import { useReducedMotion } from '@/motion';
 import { useTheme } from '@/theme';
 
 /**
@@ -13,7 +14,9 @@ import { useTheme } from '@/theme';
 export default function AdminLayout(): ReactNode {
   const wide = useAdminWide();
   const { colors } = useTheme();
-  const stack = <Stack screenOptions={{ headerShown: false, animation: wide ? 'fade' : 'default' }} />;
+  // Under reduced motion, screens cross-fade instead of sliding (react-native-screens doesn't follow the setting).
+  const reduced = useReducedMotion();
+  const stack = <Stack screenOptions={{ headerShown: false, animation: wide || reduced ? 'fade' : 'default' }} />;
   return (
     <>
       {wide ? (

@@ -311,6 +311,7 @@ function Invite({ eventId }: { readonly eventId: EventId }): ReactNode {
                     <Chip
                       variant="soft"
                       label={m.people.revoke}
+                      accessibilityLabel={m.people.revokeA11y(invitation.email)}
                       onPress={() => {
                         void cancel(invitation);
                       }}
@@ -382,6 +383,7 @@ function Devices({ eventId }: { readonly eventId: EventId }): ReactNode {
                       <Chip
                         variant="soft"
                         label={m.people.revokeDevice}
+                        accessibilityLabel={m.people.revokeDeviceA11y(name)}
                         onPress={() => {
                           void remove(device.id, name);
                         }}

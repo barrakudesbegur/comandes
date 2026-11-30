@@ -4,12 +4,14 @@
  */
 import type { GiveAwayReason, PaymentMethod, RefundReason } from '@comandes/domain';
 
+import { remainingVerb } from '@/strings';
+
 function plural(n: number, one: string, many: string): string {
   return `${String(n)} ${n === 1 ? one : many}`;
 }
 
 export const ms = {
-  title: 'Mètriques',
+  title: 'Xifres',
   live: (time: string) => `En directe · actualitzat a les ${time}`,
   stale: (time: string) => `Sense connexió · dades de les ${time}`,
   failed: 'No hem pogut carregar les xifres.',
@@ -43,7 +45,7 @@ export const ms = {
 
   top: 'Més venuts',
   units: 'unitats',
-  noSales: 'Encara no s’ha venut res.',
+  noSales: "Encara no s'ha venut res.",
   unitsAria: (name: string, units: number) => `${name}: ${plural(units, 'unitat', 'unitats')}`,
 
   recon: 'Com surt el total',
@@ -52,11 +54,11 @@ export const ms = {
   total: 'Total',
   giveAways: 'Invitacions, que no sumen',
 
-  stock: 'Estoc de les entrades limitades',
+  stock: 'Estoc dels productes limitats',
   stockHint: 'Avís als responsables a 5',
   left: 'queden',
-  noLimited: 'Cap entrada limitada ara mateix.',
-  leftAria: (name: string, n: number) => `${name}: en queden ${String(n)}`,
+  noLimited: 'Cap producte limitat ara mateix.',
+  leftAria: (name: string, n: number) => `${name}: en ${remainingVerb(n)} ${String(n)}`,
 
   channel: 'Qui fa les comandes',
   customers: 'Clients, des del seu mòbil',
@@ -69,10 +71,10 @@ export const ms = {
   sheet: 'Obrir el full de Google',
   sheetSync: 'Crear i obrir el full',
   sheetSyncAsk: 'Actualitzar el full de Google?',
-  sheetSyncDetail: 'S’hi escriuen les xifres d’ara. També s’actualitza sol cada 5 minuts.',
+  sheetSyncDetail: "S'hi escriuen les xifres d'ara. També s'actualitza sol cada 5 minuts.",
   sheetSyncYes: 'Sí, actualitzar',
   sheetOpening: "S'obre el full de Google · s'actualitza cada 5 minuts",
-  csv: 'Descarrega CSV',
+  csv: 'Descarregar el CSV',
   csvDone: (file: string) => `Descarregant ${file}`,
   csvShare: 'Informe en CSV',
   reportLinks: 'Informe',
@@ -82,10 +84,10 @@ export const ms = {
     title: 'Informe',
     final: 'Informe final',
     provisional: 'Informe provisional',
-    provisionalHint: 'Serà final quan l’esdeveniment estigui tancat i totes les caixes comptades.',
+    provisionalHint: "Serà final quan l'esdeveniment estigui tancat i totes les caixes comptades.",
     generated: (time: string) => `Fet a les ${time}`,
     unitsSold: 'Unitats venudes',
-    byEntry: 'Vendes per entrada',
+    byEntry: 'Vendes per producte',
     entryLine: (units: number, giveAways: number) =>
       giveAways === 0
         ? plural(units, 'unitat', 'unitats')
@@ -108,7 +110,7 @@ export const ms = {
     giveAwayReasons: {
       member: 'Membres',
       prize: 'Premis',
-      invitation: 'Invitacions',
+      invitation: 'Cortesies',
       other: 'Altres',
     } satisfies Record<GiveAwayReason, string>,
     giveAwayLine: (quantity: number) => plural(quantity, 'unitat', 'unitats'),
@@ -126,7 +128,7 @@ export const ms = {
     refundLine: (count: number) => plural(count, 'retorn', 'retorns'),
     vat: 'IVA',
     vatLine: (base: string, vat: string) => `Base ${base} · IVA ${vat}`,
-    vatRate: (rate: number) => `${String(rate).replace('.', ',')}%`,
+    vatRate: (rate: number) => `${String(rate).replace('.', ',')} %`,
     unpaid: 'Tancades sense cobrar',
     unpaidLine: (number: number | undefined) => (number === undefined ? 'Comanda' : `Comanda ${String(number)}`),
     none: 'Res.',

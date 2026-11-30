@@ -144,3 +144,21 @@ export function inProcessFetch(server: ReturnType<typeof setupServer>): FetchLik
     return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   };
 }
+
+/** The rest of a bearer `Session`: the times, the member and the device. */
+export const SESSION_TIMES = {
+  accessExpiresAt: '2026-12-27T20:15:00.000Z',
+  refreshExpiresAt: '2027-01-26T20:00:00.000Z',
+  member: {
+    id: exampleId('member'),
+    email: 'member@example.org',
+    name: 'Membre de prova',
+    shortName: 'Membre',
+    kind: 'barrakudes',
+    admin: false,
+    status: 'active',
+    hasPin: true,
+    pinLocked: false,
+  },
+  device: { id: exampleId('device'), kind: 'personal' },
+};

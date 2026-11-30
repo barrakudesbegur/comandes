@@ -44,11 +44,14 @@ export function CartBar({ count, totalCents, onPress, label = s.cart.continue, s
           accessibilityRole="button"
           accessibilityLabel={s.cart.label(count, formatEur(totalCents))}
           style={{
-            height: 58,
+            // It grows and wraps with large text rather than cutting it off.
+            minHeight: 58,
             flexDirection: 'row',
+            flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
+            paddingVertical: 10,
             paddingLeft: 22,
             paddingRight: 10,
             borderRadius: theme.radii.pill,
@@ -56,10 +59,10 @@ export function CartBar({ count, totalCents, onPress, label = s.cart.continue, s
             boxShadow: boxShadow(theme.shadows.card),
           }}
         >
-          <Text variant="name" size={16} color={colors.onPrimary} numberOfLines={1}>
+          <Text variant="name" size={16} color={colors.onPrimary} numberOfLines={2} style={{ flexShrink: 1 }}>
             {s.cart.count(count)}
           </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 'auto' }}>
             <Text variant="name" size={16} color={colors.onPrimary}>
               {label}
             </Text>

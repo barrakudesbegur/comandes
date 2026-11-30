@@ -5,7 +5,7 @@
  */
 import { formatEur, type Cents } from '@comandes/domain';
 
-import { withArticle } from '@/strings';
+import { t } from '@/strings';
 
 function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
@@ -31,7 +31,8 @@ export const tb = {
     label: 'Comandes de clients',
     open: 'obertes',
     paused: 'pausades',
-    aria: (paused: boolean) => `Comandes de clients: ${paused ? 'pausades' : 'obertes'}. Només responsables, amb PIN.`,
+    /** The switch's hint: its name is `label`, and its state (on or off) is read by the screen reader. */
+    hint: 'Només responsables, amb PIN',
     pauseTitle: 'Pausar les comandes de clients',
     resumeTitle: 'Obrir les comandes de clients',
     pauseDetail: 'Les comandes dels membres continuen entrant.',
@@ -48,12 +49,12 @@ export const tb = {
     reconnectingDetail: 'La cua pot anar una mica endarrerida. Segueix treballant.',
     offlineDetail: 'Segueix treballant: ho enviarem quan torni la connexió.',
     pending: (n: number) => `${count(n)} ${plural(n, 'canvi per enviar', 'canvis per enviar')}`,
-    retry: 'Reconnectar',
+    retry: 'Tornar-ho a provar',
   },
 
   queue: {
     title: 'Per fer',
-    count: (n: number) => `${count(n)} ${plural(n, 'tiquet', 'tiquets')}`,
+    count: (n: number) => `${count(n)} ${plural(n, 'comanda', 'comandes')}`,
     oldestFirst: 'les més antigues primer',
     emptyTitle: 'Tot fet',
     emptyDetail: 'Les comandes noves sortiran aquí, amb un so.',
@@ -72,30 +73,39 @@ export const tb = {
     age: (minutes: number) => `${count(minutes)} min`,
     pickup: 'Recollida',
     table: (label: string) => `Taula ${label}`,
-    waitingFor: (name: string) => `Ho espera ${withArticle(name)}`,
+    waitingFor: (name: string) => `Espera: ${name}`,
     paid: 'Pagada',
     unpaid: (owed: Cents) => `Per cobrar ${formatEur(owed)}`,
     partlyPaid: (owed: Cents) => `Falta ${formatEur(owed)}`,
-    nothingDue: 'Invitació',
+    nothingDue: 'Res a cobrar',
     alsoAt: (stations: string) => `També a ${stations}`,
     ready: 'Llest',
     note: (note: string) => `Nota: ${note}`,
     with: (options: readonly string[]) => `amb ${options.join(', ')}`,
-    lineAria: (quantity: number, name: string, done: boolean) =>
-      `${count(quantity)} ${name}, ${done ? 'fet' : 'per fer'}`,
+    /** A line as a checkbox: its state (ticked or not) is the checkbox's own, so it isn't repeated here. */
+    lineAria: (quantity: number, name: string, options: readonly string[], note: string | undefined) =>
+      [
+        `${count(quantity)} × ${name}`,
+        ...(options.length === 0 ? [] : [`amb ${options.join(', ')}`]),
+        ...(note === undefined ? [] : [`nota: ${note}`]),
+      ].join(', '),
     lineHint: 'Toca per ratllar-la',
-    aria: (label: string, kind: string, minutes: number) =>
-      `${label}, ${kind}, fa ${count(minutes)} ${plural(minutes, 'minut', 'minuts')}`,
+    /** The ticket's header, read as one heading: «Comanda 12, nova, Taula 5, Pau, fa 3 minuts». */
+    aria: (label: string, fresh: boolean, kind: string, customer: string | undefined, minutes: number) =>
+      [
+        label,
+        ...(fresh ? ['nova'] : []),
+        kind,
+        ...(customer === undefined ? [] : [customer]),
+        `fa ${count(minutes)} ${plural(minutes, 'minut', 'minuts')}`,
+      ].join(', '),
     orderLabel: (n: number) => `Comanda ${count(n)}`,
     spotLabel: 'Venda al moment',
     readyAria: (label: string) => `${label}: llest`,
     readyToast: (n: number | undefined, waitingFor: string | undefined) =>
-      n !== undefined
-        ? `Comanda ${count(n)} llesta`
-        : waitingFor === undefined
-          ? 'Llesta'
-          : `Llesta per a ${withArticle(waitingFor)}`,
-    unreadyToast: (n: number | undefined) => (n === undefined ? 'Torna a la cua' : `La ${count(n)} torna a la cua`),
+      n !== undefined ? `Comanda ${count(n)} llesta` : waitingFor === undefined ? 'Llesta' : `Llesta · ${waitingFor}`,
+    unreadyToast: (n: number | undefined) =>
+      n === undefined ? 'Torna a la cua' : `Comanda ${count(n)}: torna a la cua`,
   },
 
   sidebar: {
@@ -126,24 +136,23 @@ export const tb = {
     note: "Les accions quedaran al teu nom. No es verifica: queda marcat a l'historial.",
     manager: 'Responsable',
     empty: 'Encara no hi ha ningú per triar.',
-    loading: 'Carregant la gent…',
+    loading: 'Carregant els membres…',
     memberAria: (name: string, manager: boolean) => (manager ? `${name}, responsable` : name),
     confirmed: (name: string) => `Ara: ${name}`,
     confirmedDetail: 'Tot el que facis en aquesta tauleta quedarà al teu nom fins que algú altre triï el seu.',
     reviewHint: 'Ho pots revisar al teu mòbil, a Jo › Fet al teu nom.',
-    notMe: 'No sóc jo',
+    notMe: 'No soc jo',
     goToBar: 'Anar a la barra',
   },
 
   approval: {
     who: 'Qui ho aprova?',
     whoDetail: 'Ha de ser aquí, al costat, i posar el seu PIN de 4 xifres.',
-    askedBy: (name: string) => `Ho demana ${withArticle(name)}`,
+    askedBy: (name: string) => `Demanat per ${name}`,
     pinTitle: (name: string) => `${name}, posa el teu PIN`,
     change: 'Canviar',
-    wrong: (left: number) =>
-      left === 1 ? 'PIN incorrecte · queda 1 intent' : `PIN incorrecte · queden ${count(left)} intents`,
-    locked: (name: string) => `PIN bloquejat: ${withArticle(name)} ha d'entrar al seu mòbil`,
+    wrong: t.errors.pinIncorrect,
+    locked: (name: string) => `PIN bloquejat: ${name} ha d'entrar al seu mòbil`,
     lockedTag: 'PIN bloquejat',
     noPin: 'Sense PIN',
     notSet: (name: string) => `${name} encara no té PIN`,
@@ -172,15 +181,15 @@ export const tb = {
     defaultName: (station: string) => `Tauleta ${station}`,
     expires: "Caduca quan es tanqui l'esdeveniment",
     cash: (station: string) => `L'efectiu que s'hi cobri anirà a la caixa de: ${station}`,
-    revoke: 'Un responsable la pot revocar quan vulgui, des de Més › Gent.',
+    revoke: 'Un responsable la pot revocar quan vulgui, des de Més › Eines de responsable › Persones.',
     submit: 'Configurar',
-    session: (name: string) => `Sessió de ${withArticle(name)} · responsable`,
+    session: (name: string) => `Sessió: ${name} · responsable`,
     managersOnly: 'Només un responsable pot configurar la tauleta.',
     eventClosed: "L'esdeveniment ja està tancat.",
     done: 'Tauleta configurada',
-    doneDetail: (name: string) => `Caduca quan es tanqui l'esdeveniment. Configurada per ${withArticle(name)}.`,
+    doneDetail: (name: string) => `Caduca quan es tanqui l'esdeveniment. Configurada per ${name}.`,
     doneStation: (station: string, event: string) => `${station} · ${event}`,
-    again: 'Tornar-ho a fer',
+    again: 'Tornar-ho a provar',
     start: 'Qui fa servir la tauleta?',
     failed: "No s'ha pogut configurar. Torna-ho a provar.",
     noStations: 'Aquest esdeveniment encara no té estacions.',
@@ -188,8 +197,8 @@ export const tb = {
 
   station: {
     pick: 'On prepares?',
-    pickDetail: 'Tria l’estació. Ho recordarem en aquest aparell.',
-    change: 'Canviar d’estació',
+    pickDetail: "Tria l'estació. Ho recordarem en aquest aparell.",
+    change: "Canviar d'estació",
   },
 
   sale: {
@@ -197,8 +206,7 @@ export const tb = {
     title: 'Venda',
     close: 'Tancar',
     cart: 'La venda',
-    chargedByShared: (name: string, station: string) =>
-      `Ho cobra ${withArticle(name)} · l'efectiu va a la caixa de: ${station}`,
+    chargedByShared: (name: string, station: string) => `Cobra: ${name} · l'efectiu va a la caixa de: ${station}`,
     chargedByOwn: "L'efectiu va a la teva caixa",
     empty: 'Encara no hi ha res.',
     handover: 'Lliurament',
@@ -206,11 +214,11 @@ export const tb = {
     pickup: 'Recollida',
     charge: 'Cobrar',
     hint: 'Toca un producte per afegir-lo. Els que diuen «tria» et pregunten quin vols.',
-    minusAria: (name: string) => `Treure un ${name}`,
-    plusAria: (name: string) => `Afegir un ${name}`,
+    minusAria: (name: string) => `Treure'n un: ${name}`,
+    plusAria: (name: string) => `Afegir-ne un: ${name}`,
     soon: 'La venda arriba aviat',
     soonDetail: 'El menú i el cobrament de la tauleta encara no hi són. Fes servir un mòbil, a Nova.',
-    doneOnTheSpot: 'Lliurada al moment, sense número.',
+    doneOnTheSpot: 'Venda al moment, sense número.',
     donePickup: (n: number) => `Comanda ${count(n)}: ja és a la cua.`,
     newSale: 'Nova venda',
     backToQueue: 'Tornar a la cua',

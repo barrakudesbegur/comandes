@@ -43,6 +43,7 @@ import { ApiProblem } from '../../http/problem.ts';
 import { roomFor } from '../../room/stub.ts';
 import { type ApiContext, nowIso } from '../context.ts';
 import { os } from '../orpc.ts';
+import { requireWorksAt } from '../streams.ts';
 import { sessionView } from '../views.ts';
 
 /**
@@ -330,7 +331,7 @@ export const createStreamTicket = os.auth.createStreamTicket.handler(async ({ co
   const { credential } = ctx.caller;
   let subject: TicketSubject;
   if (credential.kind === 'session' && (stream === 'live' || stream === 'event')) {
-    if (credential.device.kind === 'shared' && credential.device.eventId !== eventId) throw new ApiProblem('forbidden');
+    await requireWorksAt(ctx.env.DB, credential.device, credential.account, eventId);
     subject = {
       kind: 'member',
       memberId: credential.account.id,

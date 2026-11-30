@@ -198,6 +198,31 @@ export async function setPinState(
   ]);
 }
 
+/**
+ * Claims one PIN attempt, atomically, before the PIN is checked: it counts the attempt and starts the wait before the
+ * next one (`retryAts[n - 1]` after the n-th attempt in a row), but only while the PIN is set, not locked, and no wait
+ * is running. So two attempts can never be checked at once, however many arrive together. Returns the attempts in a
+ * row, this one included, or `undefined` when it can't be tried now. A right PIN then resets the count
+ * (`setPinState`).
+ */
+export async function claimPinAttempt(
+  db: D1Database,
+  id: MemberId,
+  now: string,
+  retryAts: readonly [string, string, string, string],
+): Promise<number | undefined> {
+  const row = await first(
+    db,
+    z.object({ pin_failures: z.int().min(1) }),
+    `UPDATE members SET pin_failures = pin_failures + 1,
+       pin_retry_at = CASE pin_failures WHEN 0 THEN ? WHEN 1 THEN ? WHEN 2 THEN ? ELSE ? END
+     WHERE id = ? AND pin_hash IS NOT NULL AND pin_locked = 0 AND (pin_retry_at IS NULL OR pin_retry_at <= ?)
+     RETURNING pin_failures`,
+    [...retryAts, id, now],
+  );
+  return row?.pin_failures;
+}
+
 export async function setPinHash(db: D1Database, id: MemberId, pinHash: string, now: string): Promise<void> {
   await run(
     db,

@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -51,6 +51,9 @@ function Tab({ item }: { readonly item: TabItem }): ReactNode {
       accessibilityRole="tab"
       accessibilityState={{ selected: item.focused }}
       accessibilityLabel={item.accessibilityLabel}
+      // The label is capped at 1.3×; with the largest text sizes, a long press shows it big (iOS).
+      accessibilityShowsLargeContentViewer
+      accessibilityLargeContentTitle={item.label}
       onPress={() => {
         haptics.selection();
         item.onPress();
@@ -58,6 +61,8 @@ function Tab({ item }: { readonly item: TabItem }): ReactNode {
       {...(item.onLongPress === undefined ? {} : { onLongPress: item.onLongPress })}
       onPressIn={press.onPressIn}
       onPressOut={press.onPressOut}
+      // The raised "+" is drawn 24 px above the bar: taps there count too.
+      {...(item.primary === true ? { hitSlop: { top: 24 } } : {})}
       style={{ flex: 1, height: TAB_BAR_HEIGHT, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 10 }}
     >
       {item.primary === true ? (
@@ -91,10 +96,10 @@ function Tab({ item }: { readonly item: TabItem }): ReactNode {
       )}
       <Text
         variant={item.focused ? 'label' : 'caption'}
-        size={11}
+        size={12}
         color={color}
         maxFontSizeMultiplier={1.3}
-        style={{ lineHeight: 14 }}
+        style={{ lineHeight: 15 }}
         numberOfLines={1}
       >
         {item.label}
@@ -125,7 +130,8 @@ export function TabBar({ items }: { readonly items: readonly TabItem[] }): React
       }}
     >
       <View
-        accessibilityRole="tablist"
+        // iOS calls a bar of tabs a tab bar (VoiceOver then says «tab 2 of 5»); Android and the web, a tab list.
+        accessibilityRole={Platform.OS === 'ios' ? 'tabbar' : 'tablist'}
         style={{
           width: '100%',
           maxWidth: PHONE_CONTENT_MAX_WIDTH,

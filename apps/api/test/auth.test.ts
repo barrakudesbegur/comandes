@@ -306,7 +306,12 @@ describe('PINs, shared devices and approvals', () => {
     });
     expectStatus(roster, 200);
     expect(field(roster.body, 'members')).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: manager.id, manager: true, hasPin: true })]),
+      expect.arrayContaining([
+        expect.objectContaining({ id: manager.id, manager: true, hasPin: true }),
+        // An admin isn't named a manager of the event, but can approve there all the same.
+        expect.objectContaining({ id: owner.id, manager: true }),
+        expect.objectContaining({ id: tablet.id, manager: false }),
+      ]),
     );
 
     expectStatus(await call(`/events/${event.id}/open`, { method: 'POST', headers: owner.auth }), 200);
@@ -330,6 +335,9 @@ describe('PINs, shared devices and approvals', () => {
     expectStatus(wrong, 403);
     expect(field(wrong.body, 'code')).toBe('pinIncorrect');
     expect(field(wrong.body, 'attemptsLeft')).toBe(4);
+    // A wrong PIN makes the next try wait a second, the right one too.
+    expectStatus(await approve('4826'), 429);
+    await env.DB.prepare('UPDATE members SET pin_retry_at = NULL WHERE id = ?').bind(manager.id).run();
     const granted = await approve('4826');
     expectStatus(granted, 201);
     const approval = text(granted.body, 'approval');
@@ -377,6 +385,9 @@ describe('PINs, shared devices and approvals', () => {
     const clearWait = () =>
       env.DB.prepare('UPDATE members SET pin_retry_at = NULL WHERE id = ?').bind(manager.id).run();
     expect(field((await approve('0001')).body, 'attemptsLeft')).toBe(4);
+    // Every attempt starts a wait before the next (1 s after the first), so none can race another.
+    expectStatus(await approve('0002'), 429);
+    await clearWait();
     expect(field((await approve('0002')).body, 'attemptsLeft')).toBe(3);
     const tooSoon = await approve('0003');
     expectStatus(tooSoon, 429);

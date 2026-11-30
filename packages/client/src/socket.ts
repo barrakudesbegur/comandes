@@ -85,13 +85,46 @@ export class SeqGapError extends Error {
   }
 }
 
-/** The server closed the socket with a code that means "don't come back" (4400–4499, or 1008). */
+/**
+ * The member socket's close codes:
+ * - `normal` 1000, `goingAway` 1001: a normal close (a deploy restarting the server, say): it reconnects;
+ * - `policy` 1008: refused for good (`refused`);
+ * - `resync` 4000: this client closes with it to start over (a gap in `seq`, a message it can't read): it reconnects;
+ * - `sessionEnded` 4001, and the rest of 4001–4099: the API ended the socket's session or device (sign-out, a revoked
+ *   session or shared device, a closed event). The client tries one session refresh: if it works it reconnects,
+ *   otherwise it stops for good with `reason: 'sessionEnded'`, so the app signs out;
+ * - 4400–4499: refused for good (`refused`);
+ * - anything else (1006 dropped, 1011 a server error): it reconnects with backoff.
+ */
+export const SOCKET_CLOSE_CODES = {
+  normal: 1000,
+  goingAway: 1001,
+  policy: 1008,
+  resync: 4000,
+  sessionEnded: 4001,
+} as const;
+
+/** Why the server closed the socket for good: its session or device ended, or it refused it. */
+export type SocketRefusal = 'sessionEnded' | 'refused';
+
+function refusalOf(code: number): SocketRefusal | undefined {
+  if (code > SOCKET_CLOSE_CODES.resync && code < 4100) return 'sessionEnded';
+  if (code === SOCKET_CLOSE_CODES.policy || (code >= 4400 && code < 4500)) return 'refused';
+  return undefined;
+}
+
+/**
+ * The server closed the socket with a code that means "don't come back as you are": 4001–4099 (the session or device
+ * ended), 4400–4499, or 1008. `reason` says which.
+ */
 export class SocketRefusedError extends Error {
   override readonly name = 'SocketRefusedError';
   readonly code: number;
-  constructor(code: number, reason: string) {
-    super(reason === '' ? `The socket was refused (${String(code)})` : reason);
+  readonly reason: SocketRefusal;
+  constructor(code: number, message: string) {
+    super(message === '' ? `The socket was refused (${String(code)})` : message);
     this.code = code;
+    this.reason = refusalOf(code) ?? 'refused';
   }
 }
 
@@ -102,20 +135,15 @@ class SocketDeadError extends ComandesNetworkError {
 }
 
 const WEBSOCKET_OPEN = 1;
-const CLOSE_NORMAL = 1000;
-const CLOSE_GOING_AWAY = 1001;
-const CLOSE_POLICY = 1008;
-const CLOSE_RESYNC = 4000;
+const CLOSE_NORMAL: number = SOCKET_CLOSE_CODES.normal;
+const CLOSE_GOING_AWAY: number = SOCKET_CLOSE_CODES.goingAway;
+const CLOSE_RESYNC: number = SOCKET_CLOSE_CODES.resync;
 
 /**
  * The contract's `LIVE_SOCKET_PATH`. Spelled out because the contract exports it from its OpenAPI module, which would
  * pull the OpenAPI generator into every app's bundle; a test checks the two agree.
  */
 export const LIVE_PATH = '/events/{eventId}/live';
-
-function isRefusal(code: number): boolean {
-  return code === CLOSE_POLICY || (code >= 4400 && code < 4500);
-}
 
 export function connectMemberSocket(client: ComandesClient, options: MemberSocketOptions): MemberSocket {
   const transport = transportOf(client);
@@ -255,7 +283,7 @@ export function connectMemberSocket(client: ComandesClient, options: MemberSocke
         broadcast.push(message);
       };
       socket.onclose = (event: CloseEvent) => {
-        if (isRefusal(event.code)) settle(new SocketRefusedError(event.code, event.reason));
+        if (refusalOf(event.code) !== undefined) settle(new SocketRefusedError(event.code, event.reason));
         else if (event.code === CLOSE_NORMAL || event.code === CLOSE_GOING_AWAY) settle();
         else settle(new ComandesNetworkError(`The socket closed (${String(event.code)})`));
       };
@@ -269,7 +297,12 @@ export function connectMemberSocket(client: ComandesClient, options: MemberSocke
     connect,
     classify: async (error) => {
       if (error instanceof SeqGapError) return { retry: true, delayMs: 0 };
-      if (error instanceof SocketRefusedError) return { retry: false, reason: 'refused' };
+      if (error instanceof SocketRefusedError) {
+        if (error.reason === 'refused') return { retry: false, reason: 'refused' };
+        // The session or device ended. A refresh that works (the session was only rotated) comes back with backoff,
+        // so a server that keeps ending it can't make a storm; one that fails means it's over: the app signs out.
+        return (await transport.refreshSession()) ? { retry: true } : { retry: false, reason: 'sessionEnded' };
+      }
       return classifyStreamError(transport, error);
     },
     onStatus: (next) => {

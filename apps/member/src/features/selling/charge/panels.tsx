@@ -5,6 +5,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { formatEur, GIVE_AWAY_REASONS, type Cents, type GiveAwayReason } from '@comandes/domain';
 import { light } from '@comandes/theme';
 
+import { useAnnounceChange } from '@/platform/announce';
 import { useTheme } from '@/theme';
 import { Button, Card, Glyph, Keypad, SuccessCheck, Text, TextField, type GlyphName, type KeypadKey } from '@/ui';
 
@@ -29,6 +30,8 @@ export function AmountCard({
   readonly paidCents: Cents;
 }): ReactNode {
   const split = amountCents < balanceCents;
+  // Android and the web read the amount's live region; VoiceOver is told.
+  useAnnounceChange(`${s.charge.toCharge} ${formatEur(amountCents)}`);
   return (
     <Card padding={18} style={{ alignItems: 'center', gap: 2 }}>
       <Text variant="label" size={14}>
@@ -141,6 +144,7 @@ export function PartPanel({
   readonly onKey: (key: KeypadKey) => void;
 }): ReactNode {
   const tooMuch = entryCents > balanceCents;
+  useAnnounceChange(formatEur(entryCents));
   return (
     <View style={{ gap: 12 }}>
       <Text variant="section">{s.charge.partTitle}</Text>
@@ -178,6 +182,17 @@ export function CashPanel({
 }): ReactNode {
   const { colors } = useTheme();
   const summary = cashSummary(screen);
+  // What they gave, then the change (or what's missing): read from the live regions on Android and the web, told to
+  // VoiceOver.
+  useAnnounceChange(
+    !summary.enough
+      ? screen.tenderedCents > 0
+        ? s.cash.notEnough(formatEur(summary.missingCents))
+        : undefined
+      : summary.changeCents === undefined || summary.changeCents === 0
+        ? s.cash.noChange
+        : `${s.cash.change} ${formatEur(summary.changeCents)}`,
+  );
   return (
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', gap: 10 }}>

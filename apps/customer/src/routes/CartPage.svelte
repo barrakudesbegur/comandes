@@ -19,7 +19,7 @@
   import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
   import { eur, onlyLeft } from '../lib/format.ts';
-  import { illustrationUrl } from '../lib/illustration.ts';
+  import { illustrationUrl, PLACEHOLDER_ILLUSTRATION } from '../lib/illustration.ts';
   import { openUnpaidBalances, pickDetail } from '../lib/orders.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
@@ -123,6 +123,12 @@
     );
     if (error instanceof ApiProblem) {
       if (error.code === 'unpaidLimitReached') choice = 'payNow';
+      // The saved table is gone from the venue map: forget it, so the cart asks where to bring the order.
+      if (error.code === 'unknownTable') {
+        session.chooseTable(undefined);
+        destination = 'place';
+        session.retry();
+      }
       // The menu moved under us: fetch it again so the cart shows the new state.
       if (['priceChanged', 'soldOut', 'optionSoldOut', 'unavailable'].includes(error.code)) session.retry();
     }
@@ -271,7 +277,7 @@
         <div class="line" animate:flip={{ duration: reduced ? 0 : 200 }} out:slide={{ duration: reduced ? 0 : 180 }}>
           <Sticker
             src={item.entry === undefined
-              ? ''
+              ? PLACEHOLDER_ILLUSTRATION
               : illustrationUrl(item.entry, { variantId: item.line.variantId, optionIds: item.line.optionIds })}
             size={52}
             eager

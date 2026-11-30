@@ -10,7 +10,7 @@ import { checkReceipts, type ExpoMessage, RECEIPT_DELAY_MS, sendExpo } from './e
 import { type MemberTarget, planPushes, type PushJob } from './planner.ts';
 import { deleteTokens, recipientsFor } from './recipients.ts';
 import { deleteSubscription, forgetClosedCustomer, subscriptionsOf } from './subscriptions.ts';
-import { sendWebPush } from './web-push.ts';
+import { isPushServiceEndpoint, sendWebPush } from './web-push.ts';
 
 /**
  * The push outbox, run with the webhooks by the room's alarm: it reads the log after its cursor (in the room's
@@ -165,7 +165,10 @@ async function sendCustomerPushes(host: AlarmHost, jobs: readonly PushJob[]): Pr
   for (const job of jobs) {
     if (job.kind !== 'customer') continue;
     for (const subscription of subscriptionsOf(host.sql, job.customerId)) {
-      const result = await sendWebPush(webPush, subscription, job.payload);
+      // One saved before the push services were checked, pointing anywhere else, is dropped unsent.
+      const result = isPushServiceEndpoint(subscription.endpoint, host.config.environment)
+        ? await sendWebPush(webPush, subscription, job.payload)
+        : 'gone';
       if (result === 'gone') deleteSubscription(host.sql, subscription.id);
     }
   }

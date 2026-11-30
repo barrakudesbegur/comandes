@@ -6,6 +6,7 @@ import type { WebhookEndpointRecord } from '../../db/api-clients.ts';
 import { queryRoom } from '../../room/stub.ts';
 import { type DeliveryView, recordDeliveries } from './deliveries.ts';
 import { sendWebhook } from './outbox.ts';
+import { signingSecretsOf } from './secrets.ts';
 
 /**
  * «Send test» in the admin: one `webhook.test` message to an endpoint now, signed like any delivery, whatever types
@@ -17,6 +18,7 @@ export const TEST_MESSAGE = 'Prova de comandes: si veus això, el webhook funcio
 
 export async function sendTestWebhook(
   env: Env,
+  pepper: string,
   endpoint: WebhookEndpointRecord,
   eventId: EventId,
   nowMs: number,
@@ -32,14 +34,7 @@ export async function sendTestWebhook(
     data: { message: TEST_MESSAGE },
   });
   const messageId = newId('webhookMessage');
-  const secrets = [
-    endpoint.secret,
-    ...(endpoint.previousSecret !== undefined &&
-    endpoint.previousSecretExpiresAt !== undefined &&
-    Date.parse(endpoint.previousSecretExpiresAt) > nowMs
-      ? [endpoint.previousSecret]
-      : []),
-  ];
+  const secrets = await signingSecretsOf(pepper, endpoint, nowMs);
   const result = await sendWebhook({ url: endpoint.url, secrets }, messageId, JSON.stringify(payload), nowMs);
   const delivery: DeliveryView = {
     id: newId('webhookDelivery'),

@@ -249,6 +249,7 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
         <Banner
           tone="info"
           loud
+          announce
           glyph="idCard"
           title={s.handover.askId}
           detail={s.handover.askIdDetail(plan.alcohol.map(lineText))}

@@ -168,7 +168,7 @@ export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[],
   const extra = [
     state === 'soldOut' ? s.menu.soldOut : state === 'unavailable' ? s.menu.unavailable : undefined,
     left !== undefined && state === 'onSale' ? s.menu.left(left) : undefined,
-    entry.alcohol ? s.menu.adult : undefined,
+    entry.alcohol ? s.menu.adultA11y : undefined,
   ]
     .filter((part) => part !== undefined)
     .join(', ');

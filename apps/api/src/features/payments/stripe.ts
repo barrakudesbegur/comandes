@@ -42,8 +42,15 @@ import { commitSucceededPayment } from './settle.ts';
  *   number typed in its note, or kept as an unmatched payment for a manager to attach.
  */
 
+/**
+ * The payment this PaymentIntent is: only the intent comandes created and recorded. The Stripe account is shared
+ * with quina, so an intent's metadata proves nothing: another key on the account could name our order and payment.
+ */
 function paymentOf(doc: OrderDoc, paymentId: string | undefined, paymentIntentId: string): PaymentDoc | undefined {
-  return doc.payments.find((payment) => payment.id === paymentId || payment.stripePaymentIntentId === paymentIntentId);
+  return doc.payments.find(
+    (payment) =>
+      payment.stripePaymentIntentId === paymentIntentId && (paymentId === undefined || payment.id === paymentId),
+  );
 }
 
 function withPayment(doc: OrderDoc, payment: PaymentDoc): OrderDoc {
@@ -68,13 +75,15 @@ export const stripeIntentUpdated = defineCommand({
     paymentId: PaymentIdSchema.exactOptional(),
     status: z.enum(INTENT_STATUSES),
     amountCents: z.int().min(0),
+    /** ISO 4217, lowercase as Stripe sends it. */
+    currency: z.string().exactOptional(),
     failureReason: z.string().max(500).exactOptional(),
   }),
   access: { callers: [] },
   run(ctx, input) {
     const doc =
-      (input.orderId === undefined ? undefined : findOrder(ctx.room, input.orderId)) ??
-      orderByIntent(ctx.room, input.paymentIntentId);
+      orderByIntent(ctx.room, input.paymentIntentId) ??
+      (input.orderId === undefined ? undefined : findOrder(ctx.room, input.orderId));
     if (doc === undefined) throw new ApiProblem('notFound');
     const payment = paymentOf(doc, input.paymentId, input.paymentIntentId);
     if (payment === undefined) throw new ApiProblem('notFound');
@@ -82,13 +91,17 @@ export const stripeIntentUpdated = defineCommand({
     switch (input.status) {
       case 'succeeded': {
         if (payment.status === 'succeeded') return { changed: false };
+        // Exactly what we asked for, in euros: anything else isn't this payment (the webhook logs the refusal).
+        if (input.amountCents !== payment.amountCents || (input.currency ?? 'eur') !== 'eur') {
+          throw new ApiProblem(
+            'conflict',
+            {},
+            `PaymentIntent ${input.paymentIntentId} received ${String(input.amountCents)} ${input.currency ?? ''}, ` +
+              `not the payment's ${String(payment.amountCents)} eur.`,
+          );
+        }
         const { stripeCancel: _stripeCancel, failureReason: _failureReason, ...rest } = payment;
-        const succeeded: PaymentDoc = {
-          ...rest,
-          status: 'succeeded',
-          succeededAt: ctx.now,
-          amountCents: input.amountCents > 0 ? cents(input.amountCents) : payment.amountCents,
-        };
+        const succeeded: PaymentDoc = { ...rest, status: 'succeeded', succeededAt: ctx.now };
         commitSucceededPayment(ctx, doc, withPayment(doc, succeeded), payment.id, ['payment.updated'], action);
         return { changed: true };
       }

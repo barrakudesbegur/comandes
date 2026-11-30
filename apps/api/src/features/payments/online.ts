@@ -11,6 +11,7 @@ import {
 } from '@comandes/domain';
 
 import { hashToken, newId, token } from '../../auth/crypto.ts';
+import { sealForReplay } from '../../auth/sealed.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { type CommandContext, defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
 import { customerByTokenHash, requireCustomer } from '../../room/handlers/customers.ts';
@@ -205,7 +206,23 @@ export const createPayLink = defineCommand({
       throw new ApiProblem('featureDisabled', { feature: 'onlinePayments' });
     }
     const value: PayToken = token('pay');
-    return { token: value, tokenHash: await hashToken(ctx.config.sessionPepper, value) };
+    const pepper = ctx.config.sessionPepper;
+    const url = `${ctx.config.publicOrigin}/${ctx.room.event.slug}/pagar/${value}`;
+    const key = ctx.idempotencyKey;
+    return {
+      token: value,
+      tokenHash: await hashToken(pepper, value),
+      url,
+      // For the idempotency record (S7): the token, and the link that carries it, kept sealed.
+      ...(key === undefined
+        ? {}
+        : {
+            replay: {
+              payToken: await sealForReplay(pepper, key, value),
+              url: await sealForReplay(pepper, key, url),
+            },
+          }),
+    };
   },
   run(ctx, input) {
     const doc = targetOrder(ctx, input.orderId);
@@ -227,12 +244,13 @@ export const createPayLink = defineCommand({
       doc.id,
       expiresAt,
     );
-    return {
-      payToken: ctx.prepared.token,
-      url: `${ctx.config.publicOrigin}/${ctx.room.event.slug}/pagar/${ctx.prepared.token}`,
-      expiresAt,
-    };
+    return { payToken: ctx.prepared.token, url: ctx.prepared.url, expiresAt };
   },
+  recordAs: (output, prepared) => ({
+    ...output,
+    payToken: prepared.replay?.payToken ?? '',
+    url: prepared.replay?.url ?? '',
+  }),
 });
 
 type LineSummary = z.output<typeof OrderLineSummary>;

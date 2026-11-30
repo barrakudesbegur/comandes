@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentRef, ReactNode, Ref } from 'react';
 import { Text as NativeText, type StyleProp, type TextProps as NativeTextProps, type TextStyle } from 'react-native';
 
 import type { Colors } from '@comandes/theme';
@@ -43,6 +43,8 @@ export interface TextProps extends Omit<NativeTextProps, 'style'> {
   readonly strike?: boolean;
   readonly style?: StyleProp<TextStyle>;
   readonly children?: ReactNode;
+  /** For moving the screen reader's focus here (a sheet's title when it opens). */
+  readonly ref?: Ref<ComponentRef<typeof NativeText>>;
 }
 
 /**

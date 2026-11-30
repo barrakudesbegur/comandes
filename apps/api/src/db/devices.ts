@@ -449,6 +449,11 @@ export async function useApproval(db: D1Database, hash: string, now: string): Pr
   );
 }
 
+/** Gives back an approval this request claimed but didn't use (the room didn't need it, or the command failed). */
+export async function releaseApproval(db: D1Database, hash: string, usedAt: string): Promise<void> {
+  await run(db, 'UPDATE approvals SET used_at = NULL WHERE hash = ? AND used_at = ?', [hash, usedAt]);
+}
+
 // Expo push tokens ---------------------------------------------------------------------------------------------------
 
 export async function upsertExpoPushToken(

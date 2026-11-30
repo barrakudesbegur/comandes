@@ -49,7 +49,11 @@ export interface MutationDefinition<TInput, TResult> {
    * its payment). Default `comandes`: everything in sequence. `null`: runs alone, in parallel.
    */
   readonly scope?: string | null;
-  /** How many times to retry a retryable failure. Default 3. */
+  /**
+   * How many times to retry a retryable failure. By default, a failure with no answer at all is retried for about
+   * ten minutes (`NETWORK_RETRIES`), and any other retryable one 3 times. Set it for a change that's useless later
+   * (an approval that expires, a card payment the member is waiting on); those also aren't persisted while in flight.
+   */
   readonly retries?: number;
 }
 
@@ -94,6 +98,17 @@ export type DefinedMutationOptions<TInput, TResult> = MutationOptions<
 
 const MAX_RETRY_DELAY = 15_000;
 
+/**
+ * Retries of a failure with no answer (`kind: 'network'`): with the waits capped at 15 s, about ten minutes. A crowded
+ * network often fails requests while NetInfo still says online, so the mutation never pauses; without this, three
+ * quick retries (7 s) and the change was rolled back, losing a sale whose cash was already taken. The Idempotency-Key
+ * makes every retry safe.
+ */
+export const NETWORK_RETRIES = 40;
+
+/** The mutation's meta: whether it's persisted while in flight (`query-client.ts`), not only while paused. */
+export const PERSIST_IN_FLIGHT = 'persistInFlight';
+
 export function mutationOptionsFor<TInput, TResult>(
   client: QueryClient,
   definition: MutationDefinition<TInput, TResult>,
@@ -124,9 +139,14 @@ export function mutationOptionsFor<TInput, TResult>(
       const stale = definition.invalidate?.(variables.input) ?? [];
       await Promise.all(stale.map((queryKey) => client.invalidateQueries({ queryKey })));
     },
-    retry: (failureCount, error) => isRetryable(error) && failureCount < (definition.retries ?? 3),
+    retry: (failureCount, error) => {
+      if (!isRetryable(error)) return false;
+      if (definition.retries !== undefined) return failureCount < definition.retries;
+      return failureCount < (error.kind === 'network' ? NETWORK_RETRIES : 3);
+    },
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, MAX_RETRY_DELAY),
     networkMode: 'online',
+    meta: { [PERSIST_IN_FLIGHT]: definition.retries === undefined },
     ...(scope === null ? {} : { scope: { id: scope } }),
   };
 }

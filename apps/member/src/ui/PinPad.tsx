@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { boxShadow } from '@comandes/theme';
 
 import { useShake } from '@/motion';
+import { announce } from '@/platform/announce';
 import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
@@ -28,7 +29,10 @@ export interface PinPadProps {
 
 const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'backspace'] as const;
 
-/** A manager's PIN pad: the dots, the message, and the keys. It never shows the digits. */
+/**
+ * A manager's PIN pad: the dots, the message, and the keys. It never shows the digits. On the web the keyboard's
+ * digits and backspace type too.
+ */
 export function PinPad({
   onComplete,
   length = 4,
@@ -47,6 +51,8 @@ export function PinPad({
     if (error !== undefined && error !== lastErrorRef.current) {
       shake.shake();
       haptics.error();
+      // Android and the web read the message's live region; iOS is told.
+      announce(error, { assertive: true, liveRegion: true });
     }
     lastErrorRef.current = error;
   }, [error, shake]);
@@ -65,6 +71,27 @@ export function PinPad({
     setPin('');
     onComplete(next);
   };
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const onKey = (event: KeyboardEvent): void => {
+      const target = event.target;
+      // Not while typing somewhere else, nor with a modifier (a shortcut).
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === 'Backspace') {
+        event.preventDefault();
+        press('backspace');
+      } else if (/^[0-9]$/u.test(event.key)) {
+        event.preventDefault();
+        press(event.key as (typeof digits)[number]); // A single digit, checked just above.
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [press]);
 
   const keySize = size === 'large' ? 80 : 48;
   return (
@@ -92,7 +119,12 @@ export function PinPad({
           );
         })}
       </Animated.View>
-      <View accessibilityLiveRegion="polite" style={{ minHeight: 36, justifyContent: 'center' }}>
+      <View
+        collapsable={false}
+        accessibilityLiveRegion="assertive"
+        role="alert"
+        style={{ minHeight: 36, justifyContent: 'center' }}
+      >
         {error === undefined ? null : (
           <View
             style={{
@@ -136,7 +168,8 @@ export function PinPad({
                   press(key);
                 }}
                 style={{
-                  height: keySize,
+                  // The round keys stay round; the compact ones grow with large text.
+                  ...(size === 'large' ? { height: keySize } : { minHeight: keySize }),
                   borderRadius: size === 'large' ? keySize / 2 : 18,
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -148,7 +181,7 @@ export function PinPad({
                 {key === 'backspace' ? (
                   <Glyph name="backspace" color={colors.primary} size={size === 'large' ? 28 : 24} />
                 ) : (
-                  <Text variant="amount" size={size === 'large' ? 32 : 22}>
+                  <Text variant="amount" size={size === 'large' ? 32 : 22} maxFontSizeMultiplier={1.5}>
                     {key}
                   </Text>
                 )}

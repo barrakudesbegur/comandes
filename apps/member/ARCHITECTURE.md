@@ -13,7 +13,7 @@ Expo SDK 58 (React Native 0.88, React 19.3, the React Compiler), one app for iOS
 | `src/auth/` | Sign-in (Access PKCE), the session, signing out. |
 | `src/shell/` | App-wide glue: the current event (`useEventId`, `useCurrentEvent`, `useEventEyebrow`), placeholders. |
 | `src/motion/` | Springs, layout animations, `usePressScale`, `useBump`, `useShake`. |
-| `src/platform/` | Haptics, sounds, push, storage (MMKV), phone/tablet layout. |
+| `src/platform/` | Haptics, sounds, push, storage (MMKV), phone/tablet layout, over-the-air updates. |
 | `src/theme/` | `useTheme`, `makeStyles`, category tones, the per-device theme override. |
 | `src/art/` | Generated maps of the bundled illustrations and icons (`npm run sync-assets -w @comandes/member`). |
 | `src/strings.ts` | Every text, in Catalan. |
@@ -94,4 +94,6 @@ Colours, fonts, radii and shadows come from `useTheme()` (the @comandes/theme to
 - `npm run check -w @comandes/member`: typecheck (app and scripts), lint, format, tests.
 - `npm run dev -w @comandes/member`, then `w` for the web. Against `wrangler dev` on :8787 by default; `EXPO_PUBLIC_API_ORIGIN` picks another API. `EXPO_PUBLIC_FAKE_API=1` runs it on an in-memory fake instead (src/features/orders/dev/; sign in with «Entrada de prova»; any PIN but 0000 approves).
 - `npm run sync-assets -w @comandes/member` after changing design/illustrations or design/icons, then `npm run format -w @comandes/member`.
-- Build switches (app.config.ts): `EAS_PROJECT_ID` (push and updates), `TAP_TO_PAY=1` (Stripe Terminal's plugin and the entitlement).
+- Build switches (app.config.ts, checked with Zod): `APP_VARIANT` (`development` · `preview` · `production`: name, ids, icon), `APPLE_ACCOUNT=personal`, `TAP_TO_PAY_IOS=1` / `TAP_TO_PAY_ANDROID=1` (Stripe Terminal's plugin and the entitlement), `GOOGLE_SERVICES_JSON`. The EAS project id is `EAS_PROJECT` in the file. docs/ops/mobile.md has the details.
+- Updates (EAS Update, `fingerprint` runtime version): `src/platform/updates.ts` applies one at the next cold start, or after 8 s idle on the event picker, never mid-sale. Publish with `npm run update:production`, which refuses while an event is open.
+- Icon and splash: `python3 design/app-icon/build.py` (design/app-icon/README.md).

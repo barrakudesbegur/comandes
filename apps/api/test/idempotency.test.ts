@@ -1,9 +1,11 @@
+import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
 import { parseId } from '@comandes/domain';
 
-import { callRoom } from '../src/room/stub.ts';
+import type { EventRoom } from '../src/room/event-room.ts';
+import { callRoom, roomFor } from '../src/room/stub.ts';
 import { admin, call, createEvent, expectStatus, field, fillOrganization, idempotencyKey, unique } from './helpers.ts';
 
 function eventId(raw: string) {
@@ -111,5 +113,33 @@ describe('Idempotency-Key', () => {
       json: { name: unique('Categoria') },
     });
     expectStatus(category, 201);
+  });
+});
+
+describe('secrets in stored answers', () => {
+  it('replays a new customer’s token, but keeps it sealed in the room', async () => {
+    const owner = await admin();
+    await fillOrganization(owner);
+    const event = await createEvent(owner);
+    expectStatus(await call(`/events/${event.id}/open`, { method: 'POST', headers: owner.auth }), 200);
+    const key = idempotencyKey();
+    const create = () =>
+      call(`/events/${event.id}/customers`, {
+        method: 'POST',
+        headers: { origin: 'http://localhost:8787', 'cf-connecting-ip': '198.51.100.20', 'idempotency-key': key },
+      });
+    const first = await create();
+    expectStatus(first, 201);
+    const again = await create();
+    expectStatus(again, 201);
+    expect(again.body).toEqual(first.body);
+    const token = String(field(first.body, 'token'));
+    const eventId = parseId('event', event.id);
+    if (eventId === undefined) throw new Error('Not an event id');
+    const stored = await runInDurableObject(roomFor(env, eventId), (_room: EventRoom, state) =>
+      state.storage.sql.exec('SELECT response FROM idempotency').toArray(),
+    );
+    expect(JSON.stringify(stored)).not.toContain(token);
+    expect(JSON.stringify(stored)).toContain('sealed:v1.');
   });
 });

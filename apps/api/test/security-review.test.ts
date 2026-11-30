@@ -45,7 +45,7 @@ describe('security review', () => {
   });
 
   // S2: one approval, used twice by sending both requests at once.
-  it.fails('S2: a one-use approval approves only one of two simultaneous manager actions', async () => {
+  it('S2: a one-use approval approves only one of two simultaneous manager actions', async () => {
     const night = await openNight();
     const { owner, eventId, stationId } = night;
     await setPin(owner, '4826');
@@ -78,7 +78,7 @@ describe('security review', () => {
   });
 
   // S3: the member WebSocket (and its ticket) skip «can this member work at this event?».
-  it.fails('S3: a member who can’t work at an event can’t open its live channel', async () => {
+  it('S3: a member who can’t work at an event can’t open its live channel', async () => {
     const night = await openNight();
     const placed = await customerOrder(night.eventId, {
       lines: [line(night.aigua)],
@@ -105,7 +105,7 @@ describe('security review', () => {
   });
 
   // S4: anonymous callers of one app share one Idempotency-Key scope, so a replayed key hands out another's token.
-  it.fails('S4: two anonymous phones sending the same Idempotency-Key get their own customer tokens', async () => {
+  it('S4: two anonymous phones sending the same Idempotency-Key get their own customer tokens', async () => {
     const night = await openNight();
     const key = idempotencyKey();
     const create = (ip: string) =>
@@ -120,7 +120,7 @@ describe('security review', () => {
   });
 
   // S5: a PaymentIntent is matched to an order by the metadata it carries, not by the intent id comandes recorded.
-  it.fails('S5: only the PaymentIntent comandes created can settle its pending payment', async () => {
+  it('S5: only the PaymentIntent comandes created can settle its pending payment', async () => {
     fakeStripe();
     const night = await openNight();
     const placed = await customerOrder(night.eventId, {
@@ -147,7 +147,7 @@ describe('security review', () => {
   });
 
   // S6: Web Push subscriptions accept any https endpoint, which the Worker then POSTs to (blind SSRF).
-  it.fails('S6: a push subscription must point at a known push service', async () => {
+  it('S6: a push subscription must point at a known push service', async () => {
     const night = await openNight();
     const created = await call(`/events/${night.eventId}/customers`, { method: 'POST', headers: CUSTOMER_APP });
     expectStatus(created, 201);
@@ -171,10 +171,13 @@ describe('security review', () => {
   });
 
   // S7: the idempotency cache keeps a new secret key in clear for 24 h, although D1 otherwise keeps only its hash.
-  it.fails('S7: D1 never holds a secret key in clear', async () => {
+  it('S7: D1 never holds a secret key in clear', async () => {
     const owner = await person({ admin: true });
     await secretKey(owner, []);
-    const rows = await env.DB.prepare("SELECT count(*) AS n FROM idempotency_keys WHERE response LIKE '%csk_%'").first<{
+    // `instr`, not LIKE: LIKE ignores case and reads `_` as any character, so it matches sealed (random) text too.
+    const rows = await env.DB.prepare(
+      "SELECT count(*) AS n FROM idempotency_keys WHERE instr(response, 'csk_') > 0",
+    ).first<{
       n: number;
     }>();
     expect(rows?.n ?? 0).toBe(0);

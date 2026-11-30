@@ -168,6 +168,7 @@ async function handleIntent(
       ...(paymentId === undefined ? {} : { paymentId }),
       status,
       amountCents: status === 'succeeded' ? intent.amount_received : intent.amount,
+      currency: intent.currency,
       ...(failureReason === undefined ? {} : { failureReason }),
     });
   }

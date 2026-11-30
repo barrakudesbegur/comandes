@@ -428,7 +428,8 @@ export const getRoster = os.events.getRoster.handler(async ({ context: ctx, inpu
       id: row.id,
       shortName: row.short_name,
       name: row.name,
-      manager: managers.has(row.id),
+      // Whether they can approve a manager's action here with their PIN: an admin can at every event.
+      manager: row.admin || managers.has(row.id),
       hasPin: row.has_pin,
     }));
   return { members };

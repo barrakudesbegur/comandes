@@ -119,7 +119,7 @@ export function MenuGrid({
       <SearchField value={query} onChangeText={setQuery} placeholder={s.menu.search} autoFocus style={{ flex: 1 }} />
       <IconButton
         glyph="close"
-        accessibilityLabel={t.common.close}
+        accessibilityLabel={s.menu.closeSearch}
         onPress={() => {
           setSearching(false);
           setQuery('');
@@ -130,7 +130,8 @@ export function MenuGrid({
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      accessibilityRole="tablist"
+      // The chips filter the grid (they don't switch pages), so they're a labelled group of buttons, not tabs.
+      role="group"
       accessibilityLabel={s.menu.categories}
       contentContainerStyle={{ gap: 9, paddingHorizontal: 18, paddingTop: 6, paddingBottom: 12 }}
       style={{ flexGrow: 0 }}

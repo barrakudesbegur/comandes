@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Platform, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn } from 'react-native-reanimated';
 
 import { boxShadow } from '@comandes/theme';
@@ -10,6 +10,7 @@ import { useTheme, withAlpha } from '@/theme';
 
 import { Button } from './Button.tsx';
 import { Text } from './Text.tsx';
+import { ToastHost } from './Toast.tsx';
 
 export interface DialogProps {
   readonly open: boolean;
@@ -26,13 +27,16 @@ export interface DialogProps {
 
 const enter = ZoomIn.springify().duration(springs.snappy.duration).dampingRatio(0.9).reduceMotion(ReduceMotion.System);
 
-/** A confirm dialog: a centred card on the scrim with a title, a line of text and two buttons. */
+/**
+ * A confirm dialog: a centred card on the scrim with a title, a line of text and two buttons. Screen readers start on
+ * the title (the web on the first button, the safe one); the scrim, Android's back, Esc and VoiceOver's escape cancel.
+ */
 export function Dialog({
   open,
   title,
   message,
   confirmLabel = t.common.confirm,
-  cancelLabel = t.common.cancel,
+  cancelLabel = t.common.no,
   tone = 'primary',
   onConfirm,
   onCancel,
@@ -43,7 +47,15 @@ export function Dialog({
   if (!open) return null;
   const scrim = theme.name === 'dark' ? withAlpha(colors.bg, 0.74) : withAlpha(colors.text, 0.42);
   return (
-    <Modal transparent visible animationType="none" statusBarTranslucent onRequestClose={onCancel}>
+    <Modal
+      transparent
+      visible
+      animationType="none"
+      statusBarTranslucent
+      onRequestClose={onCancel}
+      // The web wraps the content in its own dialog: name it, and the card below isn't a second one there.
+      {...(Platform.OS === 'web' ? { 'aria-label': title } : {})}
+    >
       <Animated.View
         entering={FadeIn.duration(150).reduceMotion(ReduceMotion.System)}
         exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)}
@@ -52,17 +64,20 @@ export function Dialog({
           { backgroundColor: scrim, alignItems: 'center', justifyContent: 'center', padding: 24 },
         ]}
       >
-        <Pressable
+        {/* Tapping the scrim cancels, but it's no control of its own: screen readers and the keyboard use the cancel
+            button, so the scrim never takes the first focus. */}
+        <View
           style={StyleSheet.absoluteFill}
-          accessibilityRole="button"
-          accessibilityLabel={cancelLabel}
-          onPress={onCancel}
+          accessible={false}
+          aria-hidden
+          onStartShouldSetResponder={() => true}
+          onResponderRelease={onCancel}
         />
         <Animated.View
           entering={enter}
-          role="alertdialog"
-          aria-modal
+          {...(Platform.OS === 'web' ? {} : { role: 'alertdialog' as const, 'aria-modal': true })}
           accessibilityLabel={title}
+          onAccessibilityEscape={onCancel}
           style={{
             width: '100%',
             maxWidth: 420,
@@ -94,6 +109,7 @@ export function Dialog({
             />
           </View>
         </Animated.View>
+        <ToastHost layered />
       </Animated.View>
     </Modal>
   );

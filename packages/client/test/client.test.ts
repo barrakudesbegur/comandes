@@ -19,7 +19,17 @@ import {
   type UnknownString,
   type ValidationIssue,
 } from '../src/index.ts';
-import { BASE, CUSTOMER_TOKEN, EVENT_ID, FAST_RETRY, issuedCustomer, order, problem, useServer } from './fixtures.ts';
+import {
+  BASE,
+  CUSTOMER_TOKEN,
+  EVENT_ID,
+  FAST_RETRY,
+  issuedCustomer,
+  order,
+  problem,
+  SESSION_TIMES,
+  useServer,
+} from './fixtures.ts';
 
 const server = useServer();
 
@@ -610,24 +620,6 @@ describe('member sessions', () => {
     expect(requests[0]?.headers.get('authorization')).toBe('Bearer csk_0123456789abcdefghjkmnpqrstvwxyz');
   });
 });
-
-/** The rest of a bearer `Session`: the times, the member and the device. */
-const SESSION_TIMES = {
-  accessExpiresAt: '2026-12-27T20:15:00.000Z',
-  refreshExpiresAt: '2027-01-26T20:00:00.000Z',
-  member: {
-    id: exampleId('member'),
-    email: 'member@example.org',
-    name: 'Membre de prova',
-    shortName: 'Membre',
-    kind: 'barrakudes',
-    admin: false,
-    status: 'active',
-    hasPin: true,
-    pinLocked: false,
-  },
-  device: { id: exampleId('device'), kind: 'personal' },
-};
 
 describe('unreadable responses', () => {
   it('turns a success body that isn’t JSON into a ComandesResponseError, without retrying', async () => {

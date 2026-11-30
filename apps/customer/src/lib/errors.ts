@@ -43,6 +43,8 @@ export function errorMessage(
       return 'Ara no es pot pagar amb targeta. Prova-ho en un moment.';
     case 'amountTooLow':
       return "L'import és massa petit per pagar amb targeta.";
+    case 'unknownTable':
+      return 'Aquesta taula ja no hi és. Tria on ets.';
     case 'notFound':
       return 'No ho trobem.';
     default:

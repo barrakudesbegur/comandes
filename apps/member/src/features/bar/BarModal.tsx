@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, View, type DimensionValue } from 'react-native';
+import { Modal, Platform, StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeOut, ReduceMotion } from 'react-native-reanimated';
 
 import { boxShadow } from '@comandes/theme';
@@ -7,7 +7,7 @@ import { boxShadow } from '@comandes/theme';
 import { springs } from '@/motion';
 import { t } from '@/strings';
 import { useTheme, withAlpha } from '@/theme';
-import { IconButton, Text } from '@/ui';
+import { IconButton, Text, ToastHost } from '@/ui';
 
 /**
  * A centred card over the bar view (BarView › `.dlg` on `.scrim`): the name picker, the PIN pad, the station picker,
@@ -17,11 +17,16 @@ export interface BarModalProps {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly title?: string;
+  /** Its name for screen readers when it has no `title` (the approval's «Qui ho aprova?»). */
+  readonly accessibilityLabel?: string;
   readonly children: ReactNode;
   readonly width?: DimensionValue;
   readonly maxWidth?: number;
   readonly height?: DimensionValue;
-  /** Whether tapping the scrim closes it. Off while something is half done (a PIN being typed). */
+  /**
+   * Whether it can be closed: the scrim, the close button, Android's back, Esc on the web and VoiceOver's escape. Off
+   * while something is half done (a PIN being typed).
+   */
   readonly dismissible?: boolean;
   /** The card's own ground: `surface` (default) or the page's `bg` for a big panel like «Venda». */
   readonly ground?: 'surface' | 'bg';
@@ -39,6 +44,7 @@ export function BarModal({
   open,
   onClose,
   title,
+  accessibilityLabel,
   children,
   width = '100%',
   maxWidth = 640,
@@ -51,6 +57,10 @@ export function BarModal({
   const { colors } = theme;
   if (!open) return null;
   const scrim = withAlpha(colors.bg, 0.72);
+  const label = accessibilityLabel ?? title;
+  const close = (): void => {
+    if (dismissible) onClose();
+  };
   return (
     <Modal
       transparent
@@ -58,7 +68,9 @@ export function BarModal({
       animationType="none"
       statusBarTranslucent
       supportedOrientations={['landscape', 'portrait']}
-      onRequestClose={onClose}
+      onRequestClose={close}
+      // The web wraps the content in its own dialog: name it, and the card below isn't a second one there.
+      {...(Platform.OS === 'web' && label !== undefined ? { 'aria-label': label } : {})}
     >
       <Animated.View
         entering={FadeIn.duration(150).reduceMotion(ReduceMotion.System)}
@@ -73,17 +85,20 @@ export function BarModal({
           },
         ]}
       >
-        <Pressable
+        {/* Tapping the scrim closes it, but it's no control of its own: screen readers and the keyboard use the close
+            button (or escape), so the scrim never takes the first focus. */}
+        <View
           style={StyleSheet.absoluteFill}
-          accessibilityRole="button"
-          accessibilityLabel={t.common.close}
-          onPress={dismissible ? onClose : undefined}
+          accessible={false}
+          aria-hidden
+          onStartShouldSetResponder={() => true}
+          onResponderRelease={close}
         />
         <Animated.View
           entering={enter}
-          role="dialog"
-          aria-modal
-          {...(title === undefined ? {} : { accessibilityLabel: title })}
+          {...(Platform.OS === 'web' ? {} : { role: 'dialog' as const, 'aria-modal': true })}
+          {...(label === undefined ? {} : { accessibilityLabel: label })}
+          onAccessibilityEscape={close}
           style={{
             width,
             maxWidth,
@@ -102,11 +117,14 @@ export function BarModal({
               <Text variant="title" size={28} accessibilityRole="header" style={{ flex: 1 }}>
                 {title}
               </Text>
-              <IconButton glyph="close" accessibilityLabel={t.common.close} onPress={onClose} size={48} />
+              {dismissible ? (
+                <IconButton glyph="close" accessibilityLabel={t.common.close} onPress={close} size={48} />
+              ) : null}
             </View>
           )}
           {children}
         </Animated.View>
+        <ToastHost layered />
       </Animated.View>
     </Modal>
   );

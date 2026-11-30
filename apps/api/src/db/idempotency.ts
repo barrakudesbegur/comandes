@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { idempotencyKeyValue } from '@comandes/contract';
 
 import { canonicalJson, sha256Hex } from '../auth/crypto.ts';
+import { seal, unseal } from '../auth/sealed.ts';
 import { ApiProblem } from '../http/problem.ts';
 import { first, run } from './sql.ts';
 
@@ -15,6 +16,8 @@ import { first, run } from './sql.ts';
 
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
+const sealPurpose = (scope: string, key: string): string => `idempotency:${scope}:${key}`;
+
 const KeyRow = z.object({
   request_hash: z.string(),
   status: z.enum(['pending', 'done']),
@@ -22,6 +25,10 @@ const KeyRow = z.object({
   expires_at: z.string(),
 });
 
+/**
+ * Stored answers are sealed (src/auth/sealed.ts): some carry a secret shown once (a new `csk_` or `cpr_` key, a
+ * webhook signing secret, an approval), and D1 otherwise keeps only hashes of those. A retry gets the answer back.
+ */
 export interface IdempotencyRequest {
   /** Who is asking: a session, a device or an API client. */
   readonly scope: string;
@@ -29,6 +36,8 @@ export interface IdempotencyRequest {
   readonly header: string;
   /** What identifies the request: the operation and its input. */
   readonly fingerprint: unknown;
+  /** Seals the stored answers (SESSION_PEPPER). */
+  readonly pepper: string;
 }
 
 /**
@@ -62,13 +71,20 @@ export async function idempotent<T>(db: D1Database, request: IdempotencyRequest,
     if (existing === undefined) return idempotent(db, request, work);
     if (existing.request_hash !== hash) throw new ApiProblem('idempotencyKeyReused');
     if (existing.status === 'pending' || existing.response === null) throw new ApiProblem('idempotencyKeyInUse');
-    const stored: unknown = JSON.parse(existing.response);
+    // Answers stored before they were sealed are plain JSON, and expire within a day.
+    const text =
+      existing.response.startsWith('{') || existing.response === 'null'
+        ? existing.response
+        : await unseal(request.pepper, sealPurpose(request.scope, key), existing.response);
+    if (text === undefined) throw new Error(`The stored answer for ${request.scope} can't be opened`);
+    const stored: unknown = JSON.parse(text);
     return stored as T; // Stored by this function from a `T` (JSON round trip of the same operation's output).
   }
   try {
     const result = await work();
+    const sealed = await seal(request.pepper, sealPurpose(request.scope, key), JSON.stringify(result ?? null));
     await run(db, `UPDATE idempotency_keys SET status = 'done', response = ? WHERE scope = ? AND key = ?`, [
-      JSON.stringify(result ?? null),
+      sealed,
       request.scope,
       key,
     ]);

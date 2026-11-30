@@ -17,7 +17,9 @@ import {
 import type { StreamHandle } from './api/sse.ts';
 import { backoffDelay } from './api/sse.ts';
 import { errorMessage } from './errors.ts';
+import { handoffDecision, handoffHash } from './handoff.ts';
 import { applyCustomerEvent, NO_ORDERS, orderList, type OrdersState, upsertOrder } from './orders.ts';
+import { isStandalone } from './push.ts';
 import { customerToken, readJson, writeJson } from './storage.ts';
 import { toast } from './toasts.svelte.ts';
 
@@ -132,22 +134,19 @@ class Customer {
     }
   }
 
-  /**
-   * A Home Screen app on an iPhone has its own storage, apart from Safari's, so it starts without the token. Before
-   * adding the page to the Home Screen, the order page puts the token in the URL's fragment (never sent to a server),
-   * and the Home Screen app takes it from there on its first open, then clears it from the address.
-   */
+  /** The Home Screen app's first open: it may take the token from the fragment (handoff.ts says when). */
   #adoptHandoff(slug: string): void {
-    const match = /(?:^#|&)ct=(ct_[0-9a-z]+)/u.exec(location.hash);
-    const token = match?.[1];
-    if (token === undefined || !isToken('customer', token)) return;
-    customerToken.set(slug, token);
-    history.replaceState(history.state, '', location.pathname + location.search);
+    const decision = handoffDecision(location.hash, {
+      standalone: isStandalone(),
+      hasToken: customerToken.get(slug) !== undefined,
+    });
+    if (decision.clear) history.replaceState(history.state, '', location.pathname + location.search);
+    if (decision.adopt !== undefined) customerToken.set(slug, decision.adopt);
   }
 
-  /** The fragment that carries the token into a Home Screen app (see `#adoptHandoff`). */
+  /** The fragment that carries the token into a Home Screen app (handoff.ts). */
   handoffHash(): string | undefined {
-    return this.token === undefined ? undefined : `#ct=${this.token}`;
+    return this.token === undefined ? undefined : handoffHash(this.token);
   }
 
   #adopt(created: OrderCreated): void {

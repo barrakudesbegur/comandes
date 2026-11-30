@@ -11,15 +11,25 @@ function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
 
-/** `l'Arnau`, `la Júlia`, `en Pau`: the Catalan personal article. Unknown gender falls back to the bare name. */
-export function withArticle(name: string): string {
-  return /^[aeiouàèéíòóú]/iu.test(name) ? `l'${name}` : name;
+/** «queda» or «queden», to agree with how many are left. */
+export function remainingVerb(n: number): string {
+  return n === 1 ? 'queda' : 'queden';
+}
+
+/** «Queda 1», «Queden 3»: what's left of a limited entry (as the customer app's `leftTitle`). */
+export function remaining(n: number): string {
+  return `${n === 1 ? 'Queda' : 'Queden'} ${String(n)}`;
+}
+
+/** «Només en queda 1», «Només en queden 3». */
+export function onlyRemaining(n: number): string {
+  return `Només en ${remainingVerb(n)} ${String(n)}`;
 }
 
 export const t = {
   app: {
     name: 'comandes',
-    tagline: 'Comandes i cobraments de les festes.',
+    tagline: 'Comandes i cobraments dels esdeveniments.',
   },
 
   common: {
@@ -53,20 +63,22 @@ export const t = {
 
   errors: {
     generic: 'No ha anat bé. Torna-ho a provar.',
-    network: 'No hi ha connexió.',
+    network: 'Sense connexió. Torna-ho a provar.',
     forbidden: 'No tens permís per fer això.',
     unauthorized: 'Torna a entrar.',
     notFound: 'No ho trobem.',
     conflict: 'Algú ho ha canviat abans. Ho hem actualitzat.',
     rateLimited: 'Massa intents. Espera una mica.',
-    soldOut: (remaining: number) => (remaining === 0 ? 'Esgotat' : `Només en queden ${String(remaining)}`),
+    soldOut: (left: number) => (left === 0 ? 'Esgotat' : onlyRemaining(left)),
     priceChanged: 'El preu ha canviat.',
     eventNotOpen: "L'esdeveniment no està obert.",
     approvalRequired: 'Cal un responsable.',
     featureDisabled: 'Ara no està disponible.',
-    pinIncorrect: (left: number) => `PIN incorrecte. ${String(left)} ${plural(left, 'intent', 'intents')} més.`,
+    pinIncorrect: (left: number) =>
+      `PIN incorrecte · ${remainingVerb(left)} ${String(left)} ${plural(left, 'intent', 'intents')}`,
     pinLocked: 'PIN bloquejat. Entra des del teu mòbil.',
     signIn: "No s'ha pogut entrar.",
+    outdated: "Actualitza l'app per veure-ho.",
   },
 
   auth: {
@@ -83,7 +95,7 @@ export const t = {
     logout: 'Sortir',
     logoutConfirm: 'Vols sortir?',
     logoutDetail: 'Els canvis pendents es perdran si no hi ha connexió.',
-    completing: 'Acabant d’entrar…',
+    completing: "Acabant d'entrar…",
   },
 
   events: {
@@ -91,7 +103,7 @@ export const t = {
     pick: 'On treballes avui?',
     none: 'No tens cap esdeveniment obert.',
     noneDetail: 'Quan un responsable obri un esdeveniment, sortirà aquí.',
-    status: { draft: 'En preparació', open: 'Oberta', closed: 'Tancada' },
+    status: { draft: 'En preparació', open: 'Obert', closed: 'Tancat' },
     eyebrow: (name: string, status: string) => `${name} · ${status}`,
     manager: 'Responsable',
   },
@@ -100,9 +112,10 @@ export const t = {
     setupTitle: 'Tria un PIN',
     setupDetail: 'Quatre xifres. Serveix per aprovar coses a la tauleta de la barra.',
     repeat: 'Repeteix-lo',
-    mismatch: 'No coincideixen. Torna-hi.',
+    mismatch: 'No coincideixen. Torna-ho a provar.',
     saved: 'PIN desat',
-    skipHint: 'Si no seràs responsable, el pots saltar.',
+    needsConnection: 'Cal connexió per desar el PIN',
+    skipHint: "Si no has de ser responsable, te'l pots saltar.",
     enter: (name: string) => `${name}, posa el teu PIN`,
     dots: (filled: number, length: number) => `${String(filled)} de ${String(length)} xifres`,
   },
@@ -131,7 +144,7 @@ export const t = {
 
   orders: {
     status: {
-      awaitingPayment: 'Pendent de pagar',
+      awaitingPayment: 'Pendent de cobrar',
       placed: 'Rebuda',
       ready: 'Llesta',
       taken: 'De camí',
@@ -147,6 +160,8 @@ export const t = {
       refunded: 'Retornada',
     },
     alcohol: '+18',
+    /** What screen readers say for «+18», which they'd read as "més divuit". */
+    alcoholA11y: "només per a majors d'edat",
     askId: 'Demana el DNI',
   },
 
@@ -185,6 +200,12 @@ export const t = {
   keypad: {
     backspace: 'Esborrar',
     comma: 'Coma',
+  },
+
+  /** The − and + of a quantity, for screen readers on the web («Quantitat: una menys»). */
+  stepper: {
+    less: (what: string) => `${what}: una menys`,
+    more: (what: string) => `${what}: una més`,
   },
 
   push: {

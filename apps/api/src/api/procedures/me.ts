@@ -126,6 +126,8 @@ export const createApproval = os.approvals.create.handler(async ({ context: ctx,
   const actor = await requireMember(ctx, { requireActing: false });
   await limit(ctx.env, 'RL_AUTH', `approval:${actor.device.id}`);
   const { memberId, pin, action, eventId, targetId } = input.body;
+  // Per approver too: a new device per Access sign-in would get round a per-device limit.
+  await limit(ctx.env, 'RL_AUTH', `pin:${memberId}`);
   return once(
     ctx,
     'createApproval',

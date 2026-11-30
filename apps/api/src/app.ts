@@ -20,7 +20,7 @@ import { illustrationRoutes } from './files/routes.ts';
 import { applyCors, preflight } from './http/cors.ts';
 import { ApiProblem, internalProblem, PROBLEM_CONTENT_TYPE, problemResponse, toApiProblem } from './http/problem.ts';
 import { limit } from './http/rate-limit.ts';
-import { applySecurityHeaders, DOCS_CSP, requestIdFor } from './http/security.ts';
+import { applySecurityHeaders, DOCS_CSP, DOCS_SCRIPT, requestIdFor } from './http/security.ts';
 import { integrationRoutes } from './integrations/routes.ts';
 import { roomFor } from './room/stub.ts';
 import { runSeed, SeedInput } from './seed/run.ts';
@@ -131,8 +131,6 @@ app.get('/v1/openapi.json', (c) => {
   return c.json(document, 200, { 'cache-control': 'public, max-age=300' });
 });
 
-const SCALAR_VERSION = '1.78.1';
-
 app.get('/v1/docs', (c) =>
   c.html(
     `<!doctype html>
@@ -144,7 +142,7 @@ app.get('/v1/docs', (c) =>
   </head>
   <body>
     <script id="api-reference" data-url="/v1/openapi.json"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@${SCALAR_VERSION}"></script>
+    <script src="${DOCS_SCRIPT.url}" integrity="${DOCS_SCRIPT.integrity}" crossorigin="anonymous"></script>
   </body>
 </html>`,
     200,

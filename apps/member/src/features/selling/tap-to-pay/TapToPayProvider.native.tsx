@@ -126,7 +126,7 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
         const permissions = await requestNeededAndroidPermissions({
           accessFineLocation: {
             title: s.tap.title,
-            message: "La ubicació cal per cobrar amb targeta a l'esdeveniment.",
+            message: s.tap.locationNeeded,
             buttonPositive: s.tapSettings.understood,
           },
         });

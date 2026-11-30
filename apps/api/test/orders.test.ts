@@ -154,6 +154,8 @@ describe('orders', () => {
     });
     expect(field(first.body, 'order')).not.toHaveProperty('history');
     const token = text(first.body, 'customer', 'token');
+    // The new customer comes with our app's proof, for an app's own server (src/auth/customer-proofs.ts).
+    expect(text(first.body, 'customer', 'customerProof')).toMatch(/^[\w-]{43}$/u);
 
     // The price changed meanwhile: refused with the new total.
     const priceChanged = await customerOrder(

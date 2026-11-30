@@ -9,10 +9,11 @@ import {
   createComandesClient,
   type MemberSocketMessage,
   type MemberSocketStatus,
+  SOCKET_CLOSE_CODES,
   SocketRefusedError,
 } from '../src/index.ts';
 import { LIVE_PATH } from '../src/socket.ts';
-import { AT, BASE, EVENT_ID, FAST_RECONNECT, STREAM_TICKET, useServer } from './fixtures.ts';
+import { AT, BASE, EVENT_ID, FAST_RECONNECT, problem, SESSION_TIMES, STREAM_TICKET, useServer } from './fixtures.ts';
 
 const server = useServer();
 const live = ws.link('wss://api.test/v1/events/:eventId/live');
@@ -226,5 +227,72 @@ describe('connectMemberSocket', () => {
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SocketRefusedError);
     expect(socket.status).toMatchObject({ state: 'closed', reason: 'refused' });
+  });
+
+  it('stops with sessionEnded when the API ends the session (4001) and a refresh can’t bring it back', async () => {
+    const { connections } = fakeLive((client) => {
+      client.send(resumed(1));
+      client.close(SOCKET_CLOSE_CODES.sessionEnded, 'Session ended');
+    });
+    let refreshes = 0;
+    server.use(
+      http.post(`${BASE}/auth/refresh`, () => {
+        refreshes += 1;
+        return problem('unauthorized');
+      }),
+    );
+    const set = vi.fn();
+    const client = createComandesClient({
+      baseUrl: BASE,
+      auth: { kind: 'member', tokens: { get: () => ({ accessToken: 'mat_a', refreshToken: 'rtk_a' }), set } },
+    });
+    const socket = connectMemberSocket(client, { eventId: EVENT_ID, reconnect: FAST_RECONNECT });
+    await vi.waitFor(() => {
+      expect(socket.status.state).toBe('closed');
+    });
+    expect(socket.status).toMatchObject({ state: 'closed', reason: 'sessionEnded', online: false });
+    expect(socket.status.error).toBeInstanceOf(SocketRefusedError);
+    expect(socket.status.error).toMatchObject({ code: 4001, reason: 'sessionEnded' });
+    expect(refreshes).toBe(1);
+    expect(set).toHaveBeenCalledWith(undefined);
+    expect(connections).toHaveLength(1);
+  });
+
+  it('reconnects after a 4001 when the session refresh works', async () => {
+    const { connections } = fakeLive((client, index) => {
+      client.send(resumed(1));
+      if (index === 0) client.close(SOCKET_CLOSE_CODES.sessionEnded, 'Session ended');
+    });
+    server.use(
+      http.post(`${BASE}/auth/refresh`, () =>
+        HttpResponse.json({
+          transport: 'bearer',
+          accessToken: 'mat_0123456789abcdefghjkmnpqrstvwxyz',
+          refreshToken: 'rtk_0123456789abcdefghjkmnpqrstvwxyz',
+          ...SESSION_TIMES,
+        }),
+      ),
+    );
+    const socket = connectMemberSocket(memberClient(), { eventId: EVENT_ID, reconnect: FAST_RECONNECT });
+    await vi.waitFor(() => {
+      expect(connections).toHaveLength(2);
+    });
+    await vi.waitFor(() => {
+      expect(socket.status.state).toBe('open');
+    });
+    socket.close();
+  });
+
+  it('keeps reconnecting after a drop or a server error', async () => {
+    const { connections } = fakeLive((client, index) => {
+      client.send(resumed(1));
+      if (index === 0) client.close(1011, 'Error');
+    });
+    const socket = connectMemberSocket(memberClient(), { eventId: EVENT_ID, reconnect: FAST_RECONNECT });
+    await vi.waitFor(() => {
+      expect(connections).toHaveLength(2);
+    });
+    expect(socket.status.state).not.toBe('closed');
+    socket.close();
   });
 });

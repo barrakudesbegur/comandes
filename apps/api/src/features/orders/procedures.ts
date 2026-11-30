@@ -1,6 +1,6 @@
 import { versionFromIfMatch } from '@comandes/contract';
 
-import { roomCaller, runInRoom } from '../../api/context.ts';
+import { proofForCaller, roomCaller, runInRoom } from '../../api/context.ts';
 import { os } from '../../api/orpc.ts';
 import { limit } from '../../http/rate-limit.ts';
 import { queryRoom } from '../../room/stub.ts';
@@ -23,8 +23,14 @@ const create = os.orders.create.handler(async ({ context: ctx, input }) => {
   if (credential.kind === 'customer' || credential.kind === 'none') {
     await limit(ctx.env, 'RL_ORDERS_IP', ctx.caller.ip);
   }
-  const { value } = await runInRoom(ctx, input.params.eventId, 'orders.create', input.body);
-  return value;
+  // A first order also makes a customer: the same per-IP ceiling as `POST …/customers`, so a script can't make a
+  // fresh customer (and a fresh allowance) with every order.
+  if (credential.kind === 'none') await limit(ctx.env, 'RL_CUSTOMERS_IP', ctx.caller.ip);
+  const { eventId } = input.params;
+  const { value } = await runInRoom(ctx, eventId, 'orders.create', input.body);
+  const { customer, ...rest } = value;
+  if (customer === undefined) return rest;
+  return { ...rest, customer: { ...customer, customerProof: await proofForCaller(ctx, eventId, customer.customerId) } };
 });
 
 const list = os.orders.list.handler(async ({ context: ctx, input }) => {

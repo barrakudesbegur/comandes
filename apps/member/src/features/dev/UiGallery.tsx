@@ -531,7 +531,7 @@ function Column(): ReactNode {
               tone: 'danger',
               confirmLabel: 'Cancel·lar',
             }).then((yes) => {
-              toast.info(yes ? 'Cancel·lada' : 'No s’ha cancel·lat');
+              toast.info(yes ? 'Cancel·lada' : "No s'ha cancel·lat");
             });
           }}
         />

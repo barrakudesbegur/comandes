@@ -190,19 +190,23 @@ export function VenueMapView({
           const picked = table.id === selected || table.id === highlight;
           const w = table.width * scale;
           const h = table.height * scale;
+          // The table is drawn at the map's scale, but its target is never under 44 pt.
+          const targetW = Math.max(w, theme.sizes.touchTarget);
+          const targetH = Math.max(h, theme.sizes.touchTarget);
           return (
             <View
               key={table.id}
               style={{
                 position: 'absolute',
-                left: table.x * scale - w / 2,
-                top: table.y * scale - h / 2,
-                width: w,
-                height: h,
+                left: table.x * scale - targetW / 2,
+                top: table.y * scale - targetH / 2,
+                width: targetW,
+                height: targetH,
                 transform: [{ rotate: `${String(table.rotation)}deg` }],
               }}
             >
               <PressableScale
+                containerStyle={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
                 disabled={onPick === undefined}
                 accessibilityRole="button"
                 accessibilityLabel={s.table.tableA11y(table.label, undefined)}

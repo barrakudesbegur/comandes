@@ -150,7 +150,12 @@ function MemberGrid({
   const basis = `${String(100 / columns - 2)}%` as const;
   if (roster.data === undefined) {
     return (
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }} accessibilityLabel={tb.picker.loading}>
+      <View
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}
+        accessible
+        role="progressbar"
+        accessibilityLabel={tb.picker.loading}
+      >
         {Array.from({ length: 8 }, (_, index) => (
           <Skeleton key={index} width={basis} height={size === 'large' ? 150 : 116} radius={22} />
         ))}

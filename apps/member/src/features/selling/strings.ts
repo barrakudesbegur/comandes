@@ -5,6 +5,8 @@
  */
 import { formatEur, type Cents } from '@comandes/domain';
 
+import { onlyRemaining, remaining } from '@/strings';
+
 function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
@@ -15,11 +17,14 @@ export const s = {
   menu: {
     all: 'Tot',
     search: 'Cerca al menú',
+    closeSearch: 'Tancar la cerca',
     soldOut: 'Esgotat',
     unavailable: 'No disponible',
-    left: (n: number) => `Queden ${String(n)}`,
+    left: remaining,
     choose: 'tria',
     adult: '+18',
+    /** «+18» for screen readers, as the customer app says it. */
+    adultA11y: "amb alcohol, només per a majors d'edat",
     customAmount: 'Import lliure',
     noResults: 'Res amb aquest nom',
     noResultsDetail: 'Prova amb una altra paraula o mira a «Tot».',
@@ -29,7 +34,7 @@ export const s = {
     categories: 'Categories',
     entryLabel: (name: string, price: string, extra: string) =>
       extra === '' ? `${name}, ${price}` : `${name}, ${price}, ${extra}`,
-    added: (name: string) => `${name} afegit`,
+    added: (name: string) => `Afegit: ${name}`,
   },
 
   product: {
@@ -47,7 +52,7 @@ export const s = {
     optional: 'opcional',
     missing: (group: string) => `Falta triar: ${group}`,
     atMax: (n: number) => `Com a molt ${String(n)}`,
-    optionSoldOut: 'esgotat',
+    optionSoldOut: 'no en queda',
     delta: (delta: Cents) => (delta > 0 ? `+${eur(delta)}` : eur(delta)),
   },
 
@@ -69,11 +74,11 @@ export const s = {
     empty: 'La comanda és buida',
     emptyDetail: 'Tria productes al menú.',
     remove: 'Treure',
-    less: (name: string) => `Un ${name} menys`,
-    more: (name: string) => `Un ${name} més`,
+    less: (name: string) => `Treure'n un: ${name}`,
+    more: (name: string) => `Afegir-ne un: ${name}`,
     lineSoldOut: 'Esgotat: treu-lo',
     lineUnavailable: 'Ara no es ven',
-    lineTooMany: (left: number) => `Només en queden ${String(left)}`,
+    lineTooMany: onlyRemaining,
     lineChanged: 'Ha canviat: torna-ho a triar',
     tooManyLines: (max: number) => `Com a molt ${String(max)} línies per comanda`,
     clear: 'Buidar',
@@ -90,10 +95,12 @@ export const s = {
     pickup: 'Recollida',
     tableLabel: 'Taula',
     placeLabel: 'Lloc',
-    pickTable: 'Tria la taula',
+    pickTable: 'Triar taula',
     change: 'Canviar',
-    customerName: 'Nom del client (opcional)',
-    namePlaceholder: 'Com el cridem?',
+    changeTable: 'Canviar taula',
+    changePlace: 'Canviar lloc',
+    customerName: 'Nom (opcional)',
+    namePlaceholder: 'Com es diu?',
     payLater: 'Cobrar després',
     payNow: 'Cobrar ara',
     needsTable: 'Tria a quina taula va',
@@ -103,7 +110,7 @@ export const s = {
   },
 
   table: {
-    title: 'A quina taula?',
+    title: 'Triar taula',
     search: 'Cerca la taula',
     otherPlace: 'Un altre lloc',
     placeTitle: 'On és?',
@@ -120,14 +127,14 @@ export const s = {
   done: {
     title: 'Fet!',
     sent: 'Comanda enviada',
-    number: (n: number) => `Número ${String(n)}`,
+    number: (n: number) => `Comanda ${String(n)}`,
     numberPending: 'El número arriba en un moment',
     queued: "S'enviarà quan torni la connexió",
-    unpaidNow: 'Lliurada ara, pendent de cobrar',
-    preparing: 'Ho preparen a la barra',
-    preparingDetail: "T'avisarem quan estigui llest.",
-    preparingUnpaid: (owed: string) => `Ho preparen a la barra · pendent de cobrar ${owed}`,
-    unpaid: (owed: string) => `Pendent de cobrar ${owed}`,
+    unpaidNow: 'Venda al moment · per cobrar',
+    preparing: 'La preparen a la barra',
+    preparingDetail: "T'avisarem quan estigui llesta.",
+    preparingUnpaid: (owed: string) => `La preparen a la barra · per cobrar ${owed}`,
+    unpaid: (owed: string) => `Per cobrar ${owed}`,
     newOrder: 'Nova comanda',
   },
 
@@ -157,7 +164,7 @@ export const s = {
     alreadyPaid: 'Ja hi ha un pagament',
     sending: 'Enviant la comanda…',
     closeConfirm: 'Deixar-ho sense cobrar?',
-    closeConfirmDetail: 'La comanda queda enviada i pendent de cobrar.',
+    closeConfirmDetail: 'La comanda queda enviada, per cobrar.',
     closeConfirmYes: 'Sí, després',
     keepCharging: 'Seguir cobrant',
   },
@@ -165,7 +172,7 @@ export const s = {
   cash: {
     given: 'Et donen',
     exact: 'Exacte',
-    clear: 'Esborra',
+    clear: 'Esborrar',
     change: 'Torna',
     noChange: 'No cal tornar res',
     notEnough: (missing: string) => `Falten ${missing}`,
@@ -178,7 +185,7 @@ export const s = {
 
   terminal: {
     title: 'Cobra-ho al datàfon',
-    detail: 'Passa la targeta pel datàfon del banc i, quan surti el tiquet, confirma-ho aquí.',
+    detail: 'Passa la targeta pel datàfon del banc i, quan surti el rebut, confirma-ho aquí.',
     confirm: (amount: string) => `Cobrat ${amount} al datàfon`,
   },
 
@@ -198,12 +205,12 @@ export const s = {
     reasons: {
       member: 'Membre de Barrakudes',
       prize: 'Premi',
-      invitation: 'Invitació',
+      invitation: 'Cortesia',
       other: 'Una altra (amb nota)',
     },
     note: 'Nota',
     notePlaceholder: 'Per què?',
-    confirm: 'Convidar',
+    confirm: 'Invitar',
     needsNote: 'Escriu el motiu',
     detail: (reason: string) => `Motiu: ${reason} · no compta com a cobrament`,
   },
@@ -218,13 +225,14 @@ export const s = {
     processingHint: 'No el treguis encara',
     cancel: 'Cancel·lar el cobrament',
     retry: 'Tornar-ho a provar',
-    useOther: 'Cobra amb un altre mètode',
+    useOther: "Cobrar d'una altra manera",
     fallback: 'Fes servir Datàfon o QR per pagar.',
     unavailable: 'Tap to Pay no està disponible',
     notConnected: 'El lector no està a punt',
     declined: 'Targeta rebutjada',
     connecting: 'Connectant…',
     ready: 'A punt',
+    locationNeeded: 'Cal la ubicació per cobrar amb targeta.',
   },
 
   done2: {
@@ -247,7 +255,7 @@ export const s = {
     statusTitle: 'Estat',
     status: {
       off: 'Desactivat en aquesta versió',
-      unsupported: 'Aquest mòbil no pot',
+      unsupported: 'No va en aquest mòbil',
       disabled: 'Desactivat per a aquest esdeveniment',
       idle: 'Encara no connectat',
       connecting: 'Connectant…',
@@ -260,12 +268,12 @@ export const s = {
     terms: "Acceptar les condicions d'Apple",
     termsDetail: 'Només un administrador, la primera vegada.',
     termsAdminOnly: "Un administrador ha d'acceptar les condicions d'Apple abans de cobrar amb Tap to Pay.",
-    reconnect: 'Tornar a connectar',
+    reconnect: 'Tornar-ho a provar',
     stepsTitle: 'Cobrar amb Tap to Pay',
     steps: [
-      'Tria «Tap to Pay» al cobrar.',
+      'Tria «Tap to Pay» en cobrar.',
       'El client apropa la targeta o el mòbil a la part de dalt del teu mòbil.',
-      "Espera la vibració i el senyal verd. Si cal PIN, que l'escrigui ell.",
+      "Espera la vibració i el senyal verd. Si cal PIN, que l'escrigui el client.",
     ],
     understood: 'Entesos',
   },

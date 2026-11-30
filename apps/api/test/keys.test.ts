@@ -1,6 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
+import { verifyCustomerProof } from '@comandes/contract';
+
 import {
   admin,
   call,
@@ -30,6 +32,7 @@ async function quinaClient() {
     id: text(created.body, 'client', 'id'),
     publishableKey: text(created.body, 'client', 'publishableKey'),
     secretKey: text(created.body, 'secretKey'),
+    proofKey: text(created.body, 'proofKey'),
   };
 }
 
@@ -145,5 +148,56 @@ describe('CORS', () => {
     const unknown = await preflight('https://unknown.example');
     expect(unknown.status).toBe(403);
     expect(unknown.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});
+
+describe('customer proofs', () => {
+  it('sign each customer with the calling app’s proof key, which D1 keeps sealed', async () => {
+    const client = await quinaClient();
+    expect(client.proofKey).toMatch(/^cpr_/u);
+    const event = await createEvent(client.owner);
+    await fillOrganization(client.owner);
+    expectStatus(await call(`/events/${event.id}/open`, { method: 'POST', headers: client.owner.auth }), 200);
+    const fromQuina = { 'comandes-client': client.publishableKey, origin: QUINA };
+    const issued = await call(`/events/${event.id}/customers`, {
+      method: 'POST',
+      headers: { ...fromQuina, 'idempotency-key': idempotencyKey() },
+    });
+    expectStatus(issued, 201);
+    const customerId = text(issued.body, 'customerId');
+    const proof = text(issued.body, 'customerProof');
+    expect(await verifyCustomerProof(client.proofKey, event.id, customerId, proof)).toBe(true);
+    expect(await verifyCustomerProof(client.proofKey, event.id, 'cus_01jfaaaaaaaaaaaaaaaaaaaaaa', proof)).toBe(false);
+    // The phone can ask again, with its token.
+    const me = await call(`/events/${event.id}/customers/me`, {
+      headers: { ...fromQuina, authorization: `Bearer ${text(issued.body, 'token')}` },
+    });
+    expectStatus(me, 200);
+    expect(me.body).toEqual({ customerId, customerProof: proof });
+    // Our own app signs with its own key (made on first use): another proof for the same customer.
+    const ours = await call(`/events/${event.id}/customers/me`, {
+      headers: { origin: ORIGIN, authorization: `Bearer ${text(issued.body, 'token')}` },
+    });
+    expect(field(ours.body, 'customerProof')).not.toBe(proof);
+    const stored = await env.DB.prepare('SELECT proof_key FROM api_clients WHERE id = ?').bind(client.id).first();
+    expect(String(field(stored, 'proof_key'))).toMatch(/^v1\./u);
+    expect(JSON.stringify(stored)).not.toContain(client.proofKey);
+
+    // Rotating `proof` makes a new key, and every proof changes.
+    const rotated = await call(`/api-clients/${client.id}/rotate-keys`, {
+      method: 'POST',
+      headers: { ...client.owner.auth, 'idempotency-key': idempotencyKey() },
+      json: { keys: ['proof'] },
+    });
+    expectStatus(rotated, 200);
+    const newKey = text(rotated.body, 'proofKey');
+    expect(newKey).not.toBe(client.proofKey);
+    expect(rotated.body).not.toHaveProperty('secretKey');
+    const after = await call(`/events/${event.id}/customers/me`, {
+      headers: { ...fromQuina, authorization: `Bearer ${text(issued.body, 'token')}` },
+    });
+    const newProof = text(after.body, 'customerProof');
+    expect(newProof).not.toBe(proof);
+    expect(await verifyCustomerProof(newKey, event.id, customerId, newProof)).toBe(true);
   });
 });

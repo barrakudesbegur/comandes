@@ -88,6 +88,12 @@ export interface CommandSpec<I, O, P = undefined> {
   readonly idempotent?: boolean;
   readonly prepare?: (ctx: PrepareContext, input: I) => Promise<P>;
   readonly run: (ctx: CommandContext<P>, input: I) => O;
+  /**
+   * What the idempotency record keeps instead of the output, when the output carries a secret shown once (a new
+   * customer token, a pay link): the secret replaced by its sealed form (`sealForReplay`, made in `prepare`), which
+   * a replay opens again. Left out, the output itself is kept.
+   */
+  readonly recordAs?: (output: NoInfer<O>, prepared: NoInfer<P>) => unknown;
 }
 
 export interface QueryContext {

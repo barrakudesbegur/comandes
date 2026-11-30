@@ -10,12 +10,15 @@ import {
   admin,
   call,
   createEvent,
+  devLogin,
   expectStatus,
+  field,
   fillOrganization,
   idempotencyKey,
   type Member,
   ORIGIN,
   text,
+  unique,
 } from './helpers.ts';
 import { fakeStripe, line, memberOrder, openNight, PICKUP, stripeSucceeded, TO_TABLE } from './order-fixtures.ts';
 
@@ -290,5 +293,37 @@ describe('a pay token’s stream', () => {
       headers: { origin: ORIGIN, authorization: `Bearer ptk_${'a'.repeat(32)}` },
     });
     expect(unknown.status).toBe(401);
+  });
+});
+
+describe('who may follow an event live', () => {
+  it('only members who can work at it: no ticket, no socket and no member menu for anyone else', async () => {
+    const night = await openNight();
+    // An external member with no invitation to this event (dev login: no Access in the tests).
+    const outsider = await devLogin(`${unique('outsider')}@example.org`);
+    for (const stream of ['live', 'event']) {
+      const ticket = await call('/stream-tickets', {
+        method: 'POST',
+        headers: outsider.auth,
+        json: { eventId: night.eventId, stream },
+      });
+      expectStatus(ticket, 403);
+    }
+    // The menu: what customers see, not the member view (hidden entries, stock).
+    const hidden = await call(`/events/${night.eventId}/menu/entries/${night.aigua.id}`, {
+      method: 'PATCH',
+      headers: night.owner.auth,
+      json: { customerVisible: false },
+    });
+    expectStatus(hidden, 200);
+    const asOutsider = await call(`/events/${night.eventId}/menu`, { headers: outsider.auth });
+    expectStatus(asOutsider, 200);
+    const ids = (body: unknown) => {
+      const entries = field(body, 'entries');
+      return Array.isArray(entries) ? entries.map((_: unknown, index) => text(entries, index, 'id')) : [];
+    };
+    expect(ids(asOutsider.body)).not.toContain(night.aigua.id);
+    const asOwner = await call(`/events/${night.eventId}/menu`, { headers: night.owner.auth });
+    expect(ids(asOwner.body)).toContain(night.aigua.id);
   });
 });

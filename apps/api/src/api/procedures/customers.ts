@@ -1,6 +1,6 @@
 import { limit } from '../../http/rate-limit.ts';
 import { queryRoom } from '../../room/stub.ts';
-import { roomCaller, runInRoom } from '../context.ts';
+import { proofForCaller, roomCaller, runInRoom } from '../context.ts';
 import { os } from '../orpc.ts';
 
 /**
@@ -15,8 +15,19 @@ export const getMenu = os.menu.get.handler(async ({ context: ctx, input }) => {
 
 export const create = os.customers.create.handler(async ({ context: ctx, input }) => {
   await limit(ctx.env, 'RL_CUSTOMERS_IP', ctx.caller.ip);
-  const { value } = await runInRoom(ctx, input.params.eventId, 'customers.create', {});
-  return value;
+  const { eventId } = input.params;
+  const { value } = await runInRoom(ctx, eventId, 'customers.create', {});
+  return { ...value, customerProof: await proofForCaller(ctx, eventId, value.customerId) };
+});
+
+/** Who this customer token is, with the calling app's proof: what a phone sends its own server, not the token. */
+export const getMe = os.customers.getMe.handler(async ({ context: ctx, input }) => {
+  const { eventId } = input.params;
+  const me = await queryRoom(ctx.env, eventId, 'customers.me', {}, await roomCaller(ctx, eventId));
+  return {
+    customerId: me.customerId,
+    customerProof: await proofForCaller(ctx, eventId, me.customerId, me.apiClientId),
+  };
 });
 
 export const list = os.customers.list.handler(async ({ context: ctx, input }) => {

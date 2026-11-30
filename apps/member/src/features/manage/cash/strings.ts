@@ -52,7 +52,7 @@ export const cashStrings = {
   total: 'Total comptat',
   note: 'Nota (opcional)',
   notePlaceholder: 'Per exemple: un bitllet de 5 € estripat',
-  save: 'Desar recompte',
+  save: 'Desar el recompte',
   saveAsk: (label: string, total: Cents) => `Desar el recompte de ${label}: ${formatEur(total)}?`,
   saveDetail: (difference: string) => `${difference}. Si la tornes a comptar, aquest recompte se substitueix.`,
   saveYes: 'Sí, desar',

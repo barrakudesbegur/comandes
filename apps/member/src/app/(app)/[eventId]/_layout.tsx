@@ -7,6 +7,7 @@ import type { EventId as EventIdValue } from '@comandes/domain';
 import { useLiveConnection } from '@/api';
 // W6: Stripe Terminal for the whole event (warm-up at launch; the charge sheet is on several screens).
 import { TapToPayProvider } from '@/features/selling/tap-to-pay/TapToPayProvider';
+import { useReducedMotion } from '@/motion';
 import { EventProvider } from '@/shell/event-context';
 
 /**
@@ -15,13 +16,15 @@ import { EventProvider } from '@/shell/event-context';
  */
 export default function EventLayout(): ReactNode {
   const params = useLocalSearchParams<{ eventId: string }>();
+  // Under reduced motion, screens cross-fade instead of sliding (react-native-screens doesn't follow the setting).
+  const reduced = useReducedMotion();
   const parsed = EventId.safeParse(params.eventId);
   if (!parsed.success) return <Redirect href={{ pathname: '/events', params: { pick: '1' } }} />;
   return (
     <EventProvider eventId={parsed.data}>
       <LiveEvent eventId={parsed.data} />
       <TapToPayProvider eventId={parsed.data}>
-        <Stack screenOptions={{ headerShown: false }}>
+        <Stack screenOptions={{ headerShown: false, ...(reduced ? { animation: 'fade' } : {}) }}>
           <Stack.Screen name="index" />
           <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
           <Stack.Screen name="bar" options={{ animation: 'fade' }} />

@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
-import { type EventId, isToken, parseId } from '@comandes/domain';
+import { canWorkAt, type EventId, isToken, parseId } from '@comandes/domain';
 
 import type { Caller } from '../auth/caller.ts';
 import { hashToken } from '../auth/crypto.ts';
-import { type StreamKind, streamTicket } from '../db/devices.ts';
+import { type DeviceRecord, type StreamKind, streamTicket } from '../db/devices.ts';
 import { getEvent } from '../db/events.ts';
+import { type MemberRecord, memberAccess } from '../db/members.ts';
 import type { Config } from '../env.ts';
 import { ApiProblem } from '../http/problem.ts';
 import { type StreamSubject, SUBJECT_HEADER } from '../room/event-room.ts';
@@ -63,6 +64,25 @@ function forward(
   return roomFor(env, eventId).fetch(new Request(target, { headers, signal: request.signal }));
 }
 
+/**
+ * The live channel is for members who can work at the event (or admins), as REST is: a shared device only at its own
+ * event, a personal one only for a member who may work there (domain › canWorkAt).
+ */
+export async function requireWorksAt(
+  db: D1Database,
+  device: Pick<DeviceRecord, 'kind' | 'eventId'>,
+  account: MemberRecord,
+  eventId: EventId,
+): Promise<void> {
+  if (device.kind === 'shared') {
+    if (device.eventId !== eventId) throw new ApiProblem('forbidden');
+    return;
+  }
+  if (!canWorkAt(await memberAccess(db, account), eventId)) {
+    throw new ApiProblem('forbidden', {}, 'This member can’t work at this event.');
+  }
+}
+
 export async function openStream(
   env: Env,
   config: Config,
@@ -99,7 +119,7 @@ export async function openStream(
       if (fromTicket?.kind === 'member') subject = fromTicket;
       else if (caller.credential.kind === 'session') {
         const { device, session, account } = caller.credential;
-        if (device.kind === 'shared' && device.eventId !== eventId) throw new ApiProblem('forbidden');
+        await requireWorksAt(env.DB, device, account, eventId);
         subject = { kind: 'member', memberId: account.id, sessionId: session.id, deviceId: device.id };
       }
       if (subject === undefined) throw new ApiProblem('unauthorized', {}, 'A member session or a ticket is needed.');

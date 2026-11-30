@@ -183,7 +183,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
               setView('menu');
             }}
           />
-          {cart.lines.length === 0 ? (
+          {saleSent ? null : cart.lines.length === 0 ? (
             <EmptyState
               title={s.cart.empty}
               detail={s.cart.emptyDetail}
@@ -243,6 +243,11 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
           doneLabel={s.done.newOrder}
           onCharged={() => {
             setSaleSent(true);
+            // The sale is an order now, and the sheet carries its lines. Clearing the persisted cart at once (as the
+            // bar's Venda does) means a reload, or leaving by the tab bar before «Nova comanda», can't bring the
+            // paid lines back into the next sale.
+            cart.clear();
+            setCheckout(INITIAL_CHECKOUT);
           }}
           onClose={() => {
             setChargeOpen(false);

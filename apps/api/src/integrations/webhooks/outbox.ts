@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { WebhookPayload } from '@comandes/contract';
 import {
+  type ApiClientId,
+  type ApiClientScope,
   type EventId,
   nextWebhookAttemptAt,
   WEBHOOK_RETRY_DELAYS_MS,
@@ -10,13 +12,14 @@ import {
 } from '@comandes/domain';
 
 import { newId } from '../../auth/crypto.ts';
-import { listWebhookEndpoints } from '../../db/api-clients.ts';
+import { listApiClients, listWebhookEndpoints } from '../../db/api-clients.ts';
 import type { AlarmHost } from '../../room/alarms.ts';
 import { docColumn } from '../../room/sql.ts';
 import type { RoomState } from '../../room/state.ts';
 import type { LogEntry } from '../../room/types.ts';
 import { type Failing, markDirty, type OutboxDoc, outboxDoc } from '../outbox-state.ts';
 import { type DeliveryView, pruneDeliveries, recordDeliveries } from './deliveries.ts';
+import { signingSecretsOf } from './secrets.ts';
 import { messageIdFor, webhookHeaders } from './signing.ts';
 
 /**
@@ -56,6 +59,9 @@ export interface Subscription {
   readonly secrets: readonly string[];
   readonly types: ReadonlySet<WebhookEventType>;
   readonly createdAtMs: number;
+  /** Whose endpoint it is, and that client's scopes: which orders and menu entries it hears about. */
+  readonly apiClientId: ApiClientId;
+  readonly scopes: readonly ApiClientScope[];
 }
 
 const RetryDoc = z.object({
@@ -171,29 +177,58 @@ async function loadSubscriptions(
   if (cached !== undefined && nowMs - cached.loadedAt < ENDPOINTS_TTL_MS) return cached.list;
   try {
     const eventId = host.room.eventId;
-    const endpoints = await listWebhookEndpoints(host.env.DB);
-    const list = endpoints
-      .filter((endpoint) => endpoint.eventIds === undefined || endpoint.eventIds.includes(eventId))
-      .map((endpoint): Subscription => ({
-        id: endpoint.id,
-        url: endpoint.url,
-        secrets: [
-          endpoint.secret,
-          ...(endpoint.previousSecret !== undefined &&
-          endpoint.previousSecretExpiresAt !== undefined &&
-          Date.parse(endpoint.previousSecretExpiresAt) > nowMs
-            ? [endpoint.previousSecret]
-            : []),
-        ],
-        types: new Set(endpoint.eventTypes),
-        createdAtMs: Date.parse(endpoint.createdAt),
-      }));
+    const [endpoints, clients] = await Promise.all([listWebhookEndpoints(host.env.DB), listApiClients(host.env.DB)]);
+    const scopesOf = new Map(clients.map((client) => [client.id, client.scopes]));
+    const list = await Promise.all(
+      endpoints
+        .filter((endpoint) => endpoint.eventIds === undefined || endpoint.eventIds.includes(eventId))
+        .map(async (endpoint): Promise<Subscription> => ({
+          id: endpoint.id,
+          url: endpoint.url,
+          secrets: await signingSecretsOf(host.config.sessionPepper, endpoint, nowMs),
+          types: new Set(endpoint.eventTypes),
+          createdAtMs: Date.parse(endpoint.createdAt),
+          apiClientId: endpoint.apiClientId,
+          scopes: scopesOf.get(endpoint.apiClientId) ?? [],
+        })),
+    );
     memory.subscriptions = { list, loadedAt: nowMs, atSeq };
     return list;
   } catch (error) {
     console.error('Could not read the webhook endpoints', error);
     return cached?.list ?? [];
   }
+}
+
+const OrderData = z.object({ order: z.object({ apiClientId: z.string().optional() }) });
+const EntryData = z.object({ entry: z.object({ productId: z.string() }) });
+
+/**
+ * Whether an endpoint hears about this entry. Besides the types it asked for, an app hears only about its own
+ * business (security review P1): the orders placed through it (`apiClientId`), the menu entries of the products its
+ * key's scopes name at this event, and the event's own changes. quina's cloud therefore gets its players' orders, not the bar's or the
+ * customer app's, and the card entries it prices.
+ */
+export function wants(subscription: Subscription, eventId: EventId, entry: LogEntry): boolean {
+  const { webhook } = entry;
+  if (webhook === undefined || !subscription.types.has(webhook.type)) return false;
+  if (webhook.type === 'menu.entry_updated') {
+    const data = EntryData.safeParse(webhook.data);
+    if (!data.success) return false;
+    const { productId } = data.data.entry;
+    return subscription.scopes.some(
+      (scope) =>
+        scope.kind === 'menuEntries' &&
+        (scope.eventIds === undefined || scope.eventIds.includes(eventId)) &&
+        scope.productIds.some((id) => id === productId),
+    );
+  }
+  if (webhook.type.startsWith('order.')) {
+    const data = OrderData.safeParse(webhook.data);
+    return data.success && data.data.order.apiClientId === subscription.apiClientId;
+  }
+  // The event itself (opened, closed, ordering paused): every app's business.
+  return true;
 }
 
 /** An endpoint seen for the first time starts at its creation: it gets what happened after it was added. */
@@ -318,10 +353,7 @@ async function deliverEntries(
   const startSeq = cursor.seq;
   for (const entry of entries) {
     if (entry.seq <= cursor.seq) continue;
-    const message =
-      entry.webhook !== undefined && subscription.types.has(entry.webhook.type)
-        ? webhookBody(eventId, entry)
-        : undefined;
+    const message = wants(subscription, eventId, entry) ? webhookBody(eventId, entry) : undefined;
     if (message === undefined) {
       cursor.seq = entry.seq;
       continue;
@@ -407,11 +439,7 @@ async function runRetries(
     if (retry.nextAt > nowMs) continue;
     const subscription = subscriptions.find((candidate) => candidate.id === retry.endpointId);
     const entry = host.log.since(retry.seq - 1, 1).entries[0];
-    const wanted =
-      subscription !== undefined &&
-      entry?.seq === retry.seq &&
-      entry.webhook !== undefined &&
-      subscription.types.has(entry.webhook.type);
+    const wanted = subscription !== undefined && entry?.seq === retry.seq && wants(subscription, eventId, entry);
     const message = wanted ? webhookBody(eventId, entry) : undefined;
     // The endpoint was removed, or no longer wants it: nothing left to retry.
     if (subscription === undefined || entry === undefined || message === undefined) {

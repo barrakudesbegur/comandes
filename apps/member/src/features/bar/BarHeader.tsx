@@ -111,7 +111,8 @@ function OrderingSwitch({
       onPress={onPress}
       accessibilityRole="switch"
       accessibilityState={{ checked: !paused }}
-      accessibilityLabel={tb.ordering.aria(paused)}
+      accessibilityLabel={tb.ordering.label}
+      accessibilityHint={tb.ordering.hint}
       style={{
         flexDirection: 'row',
         alignItems: 'center',

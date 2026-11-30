@@ -1,7 +1,7 @@
 import { type DeviceId, MAX_PIN_FAILURES, recordPinAttempt, type RequestId } from '@comandes/domain';
 
 import { audit } from '../db/audit.ts';
-import { type MemberRecord, setPinState } from '../db/members.ts';
+import { claimPinAttempt, getMember, type MemberRecord, setPinState } from '../db/members.ts';
 import { ApiProblem } from '../http/problem.ts';
 import { constantTimeEqual, hashPin } from './crypto.ts';
 
@@ -10,12 +10,19 @@ import { constantTimeEqual, hashPin } from './crypto.ts';
  * the PIN is stored as HMAC-SHA256(PIN_PEPPER, memberId:PIN). With 10⁴ PINs no hash would resist an offline search
  * anyway; what protects a PIN is that the pepper is a Worker secret (a copy of D1 alone can't be searched) and that
  * guessing online is throttled:
- * - after each wrong PIN the next try waits (`PIN_BACKOFF_MS`), however the requests are sent;
+ * - each attempt is claimed in D1 before the PIN is checked (`claimPinAttempt`): one atomic update counts it and
+ *   starts the wait before the next, so attempts sent at once are refused (`rateLimited`) instead of each being
+ *   checked against a count read before the others were written;
+ * - after the n-th attempt in a row the next waits `PIN_BACKOFF_MS[n - 1]`; a right PIN ends the wait and the count;
  * - five wrong PINs in a row lock the PIN until the member signs in again on their own phone (domain › permissions).
  */
 
-/** The wait before the next attempt, after 1, 2, 3 and 4 wrong PINs in a row. */
-export const PIN_BACKOFF_MS: readonly number[] = [0, 2_000, 5_000, 15_000];
+/** The wait before the next attempt, after 1, 2, 3 and 4 (or more) attempts in a row. Never 0: see above. */
+export const PIN_BACKOFF_MS = [1_000, 2_000, 5_000, 15_000] as const;
+
+function retryAfterSeconds(retryAt: string | undefined, now: Date): number {
+  return retryAt === undefined ? 1 : Math.max(1, Math.ceil((Date.parse(retryAt) - now.getTime()) / 1000));
+}
 
 export async function verifyPin(
   db: D1Database,
@@ -27,24 +34,32 @@ export async function verifyPin(
   if (member.pinHash === undefined) throw new ApiProblem('pinNotSet');
   if (member.pinLocked) throw new ApiProblem('pinLocked');
   const nowIso = context.now.toISOString();
-  if (member.pinRetryAt !== undefined && member.pinRetryAt > nowIso) {
-    const seconds = Math.max(1, Math.ceil((Date.parse(member.pinRetryAt) - context.now.getTime()) / 1000));
-    throw new ApiProblem('rateLimited', { retryAfterSeconds: seconds }, 'Wait a moment before trying the PIN again.');
+  const at = (ms: number) => new Date(context.now.getTime() + ms).toISOString();
+  const attempts = await claimPinAttempt(db, member.id, nowIso, [
+    at(PIN_BACKOFF_MS[0]),
+    at(PIN_BACKOFF_MS[1]),
+    at(PIN_BACKOFF_MS[2]),
+    at(PIN_BACKOFF_MS[3]),
+  ]);
+  if (attempts === undefined) {
+    // Locked, or another attempt's wait is running (maybe one sent at the same moment): say which.
+    const current = await getMember(db, member.id);
+    if (current?.pinHash === undefined) throw new ApiProblem('pinNotSet');
+    if (current.pinLocked) throw new ApiProblem('pinLocked');
+    throw new ApiProblem(
+      'rateLimited',
+      { retryAfterSeconds: retryAfterSeconds(current.pinRetryAt, context.now) },
+      'Wait a moment before trying the PIN again.',
+    );
   }
   const correct = constantTimeEqual(await hashPin(pepper, member.id, pin), member.pinHash);
-  const { state, outcome } = recordPinAttempt({ failures: member.pinFailures, locked: member.pinLocked }, correct);
+  const { state, outcome } = recordPinAttempt({ failures: attempts - 1, locked: false }, correct);
   if (outcome.ok) {
-    if (member.pinFailures > 0 || member.pinRetryAt !== undefined) {
-      await setPinState(db, member.id, { failures: 0, locked: false });
-    }
+    await setPinState(db, member.id, { failures: 0, locked: false });
     return;
   }
-  const wait = PIN_BACKOFF_MS[Math.min(state.failures, PIN_BACKOFF_MS.length) - 1] ?? 0;
-  await setPinState(db, member.id, {
-    failures: state.failures,
-    locked: state.locked,
-    ...(wait > 0 && !state.locked ? { retryAt: new Date(context.now.getTime() + wait).toISOString() } : {}),
-  });
+  // The wrong attempt is already counted and its wait running; only the lock is left to write.
+  if (state.locked) await setPinState(db, member.id, { failures: state.failures, locked: true });
   await audit(
     db,
     {

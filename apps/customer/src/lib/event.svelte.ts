@@ -129,6 +129,11 @@ class EventSession {
       if (this.slug !== slug) return;
       this.menu = menu;
       this.tables = tables;
+      // A saved table that the event no longer has (a QR from another night, a map that changed) is forgotten, so
+      // the cart asks where to bring it instead of showing one place and sending a table the API refuses.
+      if (this.tableId !== undefined && !tables.tables.some((table) => table.id === this.tableId)) {
+        this.chooseTable(undefined);
+      }
       this.status = 'ready';
       this.stale = false;
       writeJson(`event:${slug}`, { event, menu, tables });

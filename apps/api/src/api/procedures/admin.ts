@@ -1,7 +1,8 @@
 import { type ApiClientId, type EventId, isId } from '@comandes/domain';
 
 import { forgetCachedClients } from '../../auth/caller.ts';
-import { hashToken, randomBytes, token } from '../../auth/crypto.ts';
+import { hashToken, newId, randomBytes, token } from '../../auth/crypto.ts';
+import { newProofKey } from '../../auth/customer-proofs.ts';
 import {
   type ApiClientRecord,
   deleteWebhookEndpoint,
@@ -12,6 +13,7 @@ import {
   listApiClients,
   listWebhookEndpoints,
   updateApiClient,
+  setSealedProofKey,
   updateWebhookEndpoint,
   type WebhookEndpointRecord,
 } from '../../db/api-clients.ts';
@@ -50,6 +52,7 @@ import {
 import { forgetCachedOrigins } from '../../http/cors.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { accessList } from '../../integrations/access-sync.ts';
+import { sealWebhookSecret } from '../../integrations/webhooks/secrets.ts';
 import { queryRoom } from '../../room/stub.ts';
 import { type ApiContext, auditActor, authorizeMember, nowIso, once, requireMember } from '../context.ts';
 import { os } from '../orpc.ts';
@@ -566,6 +569,8 @@ export const createApiClientProcedure = os.apiClients.create.handler(async ({ co
         },
         nowIso(ctx),
       );
+      const proof = await newProofKey(ctx.config.sessionPepper, client.id);
+      await setSealedProofKey(ctx.env.DB, client.id, proof.sealed, { onlyIfMissing: false });
       forgetCachedOrigins();
       await audit(
         ctx.env.DB,
@@ -578,7 +583,7 @@ export const createApiClientProcedure = os.apiClients.create.handler(async ({ co
         },
         nowIso(ctx),
       );
-      return { client: clientView(client), secretKey: keys.secretKey };
+      return { client: clientView(client), secretKey: keys.secretKey, proofKey: proof.proofKey };
     },
     { required: true },
   );
@@ -616,6 +621,8 @@ export const rotateKeysProcedure = os.apiClients.rotateKeys.handler(async ({ con
   const client = await requireClient(ctx, input.params.clientId);
   const keys = await newKeys(ctx.config.sessionPepper);
   const which = new Set(input.body.keys);
+  const proof = which.has('proof') ? await newProofKey(ctx.config.sessionPepper, client.id) : undefined;
+  if (proof !== undefined) await setSealedProofKey(ctx.env.DB, client.id, proof.sealed, { onlyIfMissing: false });
   await updateApiClient(
     ctx.env.DB,
     client.id,
@@ -640,6 +647,7 @@ export const rotateKeysProcedure = os.apiClients.rotateKeys.handler(async ({ con
   return {
     client: clientView(await requireClient(ctx, client.id)),
     ...(which.has('secret') ? { secretKey: keys.secretKey } : {}),
+    ...(proof === undefined ? {} : { proofKey: proof.proofKey }),
   };
 });
 
@@ -661,12 +669,14 @@ export const createWebhookEndpointProcedure = os.apiClients.createWebhookEndpoin
       { clientId: client.id, body: input.body },
       async () => {
         const signingSecret = newWebhookSecret();
+        const id = newId('webhookEndpoint');
         const endpoint = await insertWebhookEndpoint(
           ctx.env.DB,
           {
+            id,
             apiClientId: client.id,
             url: input.body.url,
-            secret: signingSecret,
+            secret: await sealWebhookSecret(ctx.config.sessionPepper, id, signingSecret),
             eventTypes: input.body.eventTypes,
             ...(input.body.enabled === undefined ? {} : { enabled: input.body.enabled }),
           },
@@ -753,7 +763,8 @@ export const rotateWebhookSecretProcedure = os.apiClients.rotateWebhookSecret.ha
       ctx.env.DB,
       endpointId,
       {
-        secret: signingSecret,
+        secret: await sealWebhookSecret(ctx.config.sessionPepper, endpoint.id, signingSecret),
+        // As stored: sealed, or clear for an endpoint made before secrets were sealed.
         previousSecret: endpoint.secret,
         previousSecretExpiresAt: new Date(ctx.now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
       },

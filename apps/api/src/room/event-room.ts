@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { parseId } from '@comandes/domain';
 
 import { canonicalJson, sha256Hex } from '../auth/crypto.ts';
+import { openForReplay } from '../auth/sealed.ts';
 import { type Config, config } from '../env.ts';
 import { ApiProblem, toApiProblem, validationProblem, zodIssues } from '../http/problem.ts';
 import { type AlarmHost, nextAlarmAt, runDueTasks } from './alarms.ts';
@@ -101,7 +102,7 @@ export class EventRoom extends DurableObject<Env> {
         const existing = this.#idempotency.find(key, Date.now());
         if (existing !== undefined) {
           if (existing.hash !== hash) throw new ApiProblem('idempotencyKeyReused');
-          return this.#ok(existing.response, false, true);
+          return this.#ok(await openForReplay(this.#config.sessionPepper, key, existing.response), false, true);
         }
         if (!this.#idempotency.claim(key)) throw new ApiProblem('idempotencyKeyInUse', { retryAfterSeconds: 1 });
         claimed = key;
@@ -139,7 +140,8 @@ export class EventRoom extends DurableObject<Env> {
           output = spec.run(context, input);
           entries = this.#log.flush();
           if (idempotency !== undefined) {
-            this.#idempotency.record(idempotency.key, envelope.command, idempotency.hash, output, context.nowMs);
+            const recorded = spec.recordAs === undefined ? output : spec.recordAs(output, prepared);
+            this.#idempotency.record(idempotency.key, envelope.command, idempotency.hash, recorded, context.nowMs);
           }
         });
       } catch (error) {
