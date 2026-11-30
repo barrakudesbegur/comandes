@@ -29,8 +29,9 @@ Several agents were writing when the session ended. Run `git status`, read each 
 
 1. Get the tree green (`npm run check`), commit it in sensible pieces, and deploy staging and production from a clean worktree.
 2. Tell quina the new menu ids and the give-away enum values it will see.
-3. Real devices: Tap to Pay on an unrooted Android phone with the Play build (Stripe refuses rooted phones), and TestFlight on an iPhone.
-4. The 22 Dec rehearsal, following `docs/ops/rehearsal.md`, then the night, following `docs/ops/runbook.md`.
+3. TestFlight testers: as members accept Apple's team invitation, add them to the «Membres Barrakudes» group with `node ~/.config/comandes/invite-testers.mjs --group`, and rerun it until everyone is in. The App Store Connect app is named «Comandes Barrakudes (prova)»; its icon only shows in the app list once a build is attached to an App Store version, so the placeholder there is expected.
+4. Real devices: Tap to Pay on an unrooted Android phone with the Play build (Stripe refuses rooted phones), and TestFlight on an iPhone.
+5. The 22 Dec rehearsal, following `docs/ops/rehearsal.md`, then the night, following `docs/ops/runbook.md`.
 
 ## Waiting on the user
 
