@@ -1,11 +1,17 @@
-import type { TableShape } from './enums.ts';
+import type { LandmarkIcon, TableShape } from './enums.ts';
 import type { AreaId, LandmarkId, MemberId, TableId } from './ids.ts';
 import type { ValidationIssue } from './problems.ts';
 import { err, ok, type Result } from './result.ts';
 
 /**
- * The venue map (domain.md › Venue map): one document per event, saved whole with `If-Match`. Positions and sizes are
- * in map units (one unit is about 10 cm); rotation is in degrees, clockwise.
+ * The venue map (domain.md › Venue map): one document per event, saved whole with `If-Match`.
+ *
+ * Coordinates are map units, as on a screen: the map runs from its top-left corner (0, 0) to (`width`, `height`), x to
+ * the right and y down. One unit draws as one pixel at zoom 1; there is no physical scale. Every app that draws the
+ * map (the table picker, the map highlight, the map builder) follows this:
+ * - a table's `x`, `y` is its centre, and it turns about its centre by `rotation` degrees, clockwise;
+ * - an area's `x`, `y` is its top-left corner, and areas never turn;
+ * - a landmark's `x`, `y` is its point: the centre of its label.
  */
 export interface VenueTable {
   /** Kept when the map is copied, so printed QR links keep working. Never changes. */
@@ -13,10 +19,12 @@ export interface VenueTable {
   /** Short and unique within the event: a number, a word or an emoji. Can change. */
   readonly label: string;
   readonly shape: TableShape;
+  /** The centre. */
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  /** Degrees, clockwise, about the centre. */
   readonly rotation: number;
   readonly areaId?: AreaId;
 }
@@ -24,18 +32,46 @@ export interface VenueTable {
 export interface Landmark {
   readonly id: LandmarkId;
   readonly label: string;
+  /** The point it marks: the centre of its label. */
   readonly x: number;
   readonly y: number;
+  /** Free text; `landmarkIcon` says which icon it shows. */
   readonly icon?: string;
 }
 
 export interface Area {
   readonly id: AreaId;
   readonly label: string;
+  /** The top-left corner. */
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
+}
+
+/** The words each icon answers to, in English (what the map builder saves) and in Catalan. */
+const LANDMARK_ICON_WORDS: Readonly<Record<Exclude<LandmarkIcon, 'pin'>, readonly string[]>> = {
+  bar: ['bar', 'barra'],
+  stage: ['stage', 'escenari'],
+  entrance: ['entrance', 'door', 'entrada', 'porta'],
+  wc: ['wc', 'toilets', 'lavabo', 'lavabos'],
+};
+
+/**
+ * Which icon a landmark shows: `bar`, `stage`, `entrance` or `wc` when its `icon` names one (in either language,
+ * ignoring case and spaces), otherwise `pin`. Every app that draws the map shows the same one.
+ */
+export function landmarkIcon(icon: string | undefined): LandmarkIcon {
+  const word = icon?.trim().toLocaleLowerCase('ca');
+  if (word === undefined || word === '') return 'pin';
+  for (const [kind, words] of Object.entries(LANDMARK_ICON_WORDS)) {
+    if (words.includes(word) && isNamedIcon(kind)) return kind;
+  }
+  return 'pin';
+}
+
+function isNamedIcon(value: string): value is Exclude<LandmarkIcon, 'pin'> {
+  return Object.hasOwn(LANDMARK_ICON_WORDS, value);
 }
 
 export interface VenueMapContent {

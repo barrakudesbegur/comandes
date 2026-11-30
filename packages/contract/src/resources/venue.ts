@@ -39,25 +39,43 @@ export const VenueTable = component(
     y: coordinate,
     width: size,
     height: size,
-    rotation: z.number().min(0).lt(360).meta({ description: 'Degrees, clockwise.' }),
+    rotation: z.number().min(0).lt(360).meta({ description: 'Degrees, clockwise, about its centre.' }),
     areaId: AreaId.exactOptional(),
   }),
-  { description: 'A table on the map. Positions and sizes are in map units (about 10 cm).' },
+  { description: 'A table on the map. `x`, `y` is its centre, and it turns about its centre by `rotation`.' },
 );
 
 export const Landmark = component(
   'Landmark',
-  z.object({ id: LandmarkId, label: text(40), x: coordinate, y: coordinate, icon: text(40).exactOptional() }),
+  z.object({
+    id: LandmarkId,
+    label: text(40),
+    x: coordinate,
+    y: coordinate,
+    icon: text(40)
+      .exactOptional()
+      .meta({
+        description:
+          'Which icon to show: `bar`, `stage`, `entrance` or `wc` (the map builder saves these). Anything else, or ' +
+          'none, shows a pin. `landmarkIcon` in @comandes/domain also reads the Catalan names (`barra`, `escenari`, ' +
+          '`entrada`, `lavabos`).',
+        examples: ['bar'],
+      }),
+  }),
   {
     description:
-      'A named point that helps people find their way: the bar, the stage, the entrance. Never a destination.',
+      'A named point that helps people find their way: the bar, the stage, the entrance. Never a destination. `x`, ' +
+      '`y` is the point it marks: the centre of its label.',
   },
 );
 
 export const Area = component(
   'Area',
   z.object({ id: AreaId, label: text(40), x: coordinate, y: coordinate, width: size, height: size }),
-  { description: 'A named part of the map, such as «Carpa».' },
+  {
+    description:
+      'A named part of the map, such as «Carpa»: a rectangle from its top-left corner `x`, `y`. Never turned.',
+  },
 );
 
 const venueMapContent = {
@@ -69,7 +87,10 @@ const venueMapContent = {
 };
 
 export const VenueMap = component('VenueMap', z.object({ ...venueMapContent, version: Version }), {
-  description: 'The whole venue map, saved whole with `If-Match`.',
+  description:
+    'The whole venue map, saved whole with `If-Match`. Coordinates are map units, as on a screen: from the top-left ' +
+    'corner (0, 0) to (`width`, `height`), x to the right and y down. One unit draws as 1 px at zoom 1; there is no ' +
+    'physical scale. Tables are placed by their centre, areas by their top-left corner, landmarks by their point.',
 });
 
 export const VenueMapInput = component('VenueMapInput', z.object(venueMapContent), {

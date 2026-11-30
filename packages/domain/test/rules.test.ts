@@ -18,6 +18,8 @@ import {
   FRESH_PIN_STATE,
   hasGap,
   isWeakPin,
+  LANDMARK_ICONS,
+  landmarkIcon,
   type MemberAccess,
   mayChangeMenuEntry,
   mayReadOrders,
@@ -413,6 +415,16 @@ describe('the venue map', () => {
       ],
     });
     expect(result.ok).toBe(false);
+  });
+
+  it('shows a landmark’s icon from its name in English or Catalan, and a pin otherwise', () => {
+    expect(
+      ['bar', ' Barra ', 'escenari', 'stage', 'door', 'Entrada', 'porta', 'WC', 'lavabos'].map(landmarkIcon),
+    ).toEqual(['bar', 'bar', 'stage', 'stage', 'entrance', 'entrance', 'entrance', 'wc', 'wc']);
+    expect([undefined, '', '  ', 'pin', 'guarda-roba', 'constructor'].map(landmarkIcon)).toEqual(
+      Array.from({ length: 6 }, () => 'pin'),
+    );
+    for (const icon of LANDMARK_ICONS) expect(landmarkIcon(icon)).toBe(icon);
   });
 
   it('keeps every table id when copied to another event', () => {
