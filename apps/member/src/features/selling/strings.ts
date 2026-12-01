@@ -299,13 +299,12 @@ export const s = {
    * l'iPhone» on iPhone, never shortened there (Apple's marketing rules), «Tap to Pay» on Android.
    */
   tap: {
-    present: 'Apropa la targeta o el mòbil',
-    presentHint: 'A la part de dalt del mòbil, fins que vibri',
     /** Apple 3.9.1 and 5.7: pressed while the phone is still being set up. */
     notReady: (name: string) => `${name} encara no està a punt`,
     notReadyHint: 'Un moment: es cobrarà tan bon punt estigui a punt.',
     configuring: (percent: number) => `Configurant el mòbil… ${String(percent)}\u00a0%`,
-    creating: 'Preparant el cobrament…',
+    /** On the button while it gets ready, makes the payment and opens Apple's screen (5.6). */
+    preparing: 'Preparant…',
     /** Apple 5.8: after Apple's screen read the card. */
     processing: 'Processant el pagament…',
     processingHint: 'Esperant la resposta del banc',
@@ -315,8 +314,6 @@ export const s = {
       timedOut: 'Temps esgotat',
       failed: "No s'ha cobrat",
     },
-    blocked: 'Ara no es pot cobrar així',
-    cancel: 'Cancel·lar el cobrament',
     retry: 'Tornar-ho a provar',
     useOther: "Cobrar d'una altra manera",
     fallback: 'Fes servir Datàfon o QR per pagar.',

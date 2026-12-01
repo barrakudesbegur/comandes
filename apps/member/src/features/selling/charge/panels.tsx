@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import Animated from 'react-native-reanimated';
@@ -6,8 +6,8 @@ import Animated from 'react-native-reanimated';
 import { formatEur, type Cents } from '@comandes/domain';
 import { light } from '@comandes/theme';
 
-import { arrival } from '@/motion';
-import { useAnnounceChange } from '@/platform/announce';
+import { arrival, listItem } from '@/motion';
+import { announce, useAnnounceChange } from '@/platform/announce';
 import { useTheme } from '@/theme';
 import { Button, Card, Glyph, Keypad, SuccessCheck, Text, type GlyphName, type KeypadKey } from '@/ui';
 
@@ -18,9 +18,11 @@ import {
   cashSummary,
   pieceLabel,
   QUICK_NOTES,
+  tapInFlight,
   type ChargeMethod,
   type ChargeView,
   type MethodState,
+  type TapInline,
 } from './charge-machine.ts';
 
 /** The amount card (`A cobrar` + 60 px amount), with what's paid and left on a split. */
@@ -81,16 +83,27 @@ export function methodLabel(method: ChargeMethod): string {
 /**
  * The methods (Main mockup › CHARGE): Tap to Pay big and first (or, where it can't be used, Stripe's app in its
  * place), then a 2 × 2 grid, each with why it can't be used now. The Tap to Pay button is never greyed out (Apple's
- * review guide, 5.1–5.3): when it can't charge now, pressing it says why (`onBlocked`).
+ * review guide, 5.1–5.3): when it can't charge now, pressing it says why, under it (`onBlocked`).
+ *
+ * A Tap to Pay attempt stays on this view until a card is read (`tap`): the button spins, keeping Apple's label (5.3),
+ * with «Preparant…» under it, or Apple's «not ready yet» and its progress while Apple configures the phone (5.7). Apple's screen opens over
+ * the sheet (5.6). A failure before a card was read shows under the button; pressing it again retries. The other
+ * methods stay usable meanwhile: picking one drops the attempt.
  */
 export function MethodsPanel({
   methods,
+  tap,
+  progress,
   onChoose,
   onBlocked,
   onPart,
   partLabel,
 }: {
   readonly methods: readonly MethodState[];
+  /** Tap to Pay on this view, before a card is read. */
+  readonly tap: TapInline | undefined;
+  /** The phone's setup progress (0–100) while Apple configures it, when known. */
+  readonly progress: number | undefined;
   readonly onChoose: (method: ChargeMethod) => void;
   readonly onBlocked: (message: string) => void;
   readonly onPart: () => void;
@@ -99,52 +112,142 @@ export function MethodsPanel({
   const shown = methods.filter((method) => method.shown);
   const card = shown.find((method) => method.method === 'tapToPay' || method.method === 'stripeApp');
   const rest = shown.filter((method) => method.method !== 'tapToPay' && method.method !== 'stripeApp');
+  const busy = card?.method === 'tapToPay' && tapInFlight(tap);
   return (
     <View style={{ gap: 10 }}>
       {card === undefined ? null : (
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: 6 }}>
           <Button
+            // Apple 5.3: the button keeps Apple's label while it works; «Preparant…» goes under it (TapLine).
             label={METHOD_LABEL[card.method]}
             icon={METHOD_GLYPH[card.method]}
             variant="primary"
             size="lg"
+            loading={busy}
             disabled={!card.enabled}
+            accessibilityLabel={busy ? `${METHOD_LABEL[card.method]}: ${s.tap.preparing}` : METHOD_LABEL[card.method]}
             {...(card.hint === undefined ? {} : { accessibilityHint: card.hint })}
             onPress={() => {
               if (card.blocked === undefined) onChoose(card.method);
               else onBlocked(card.blocked);
             }}
           />
-          {card.hint === undefined ? null : (
+          {card.method === 'tapToPay' && tap !== undefined ? (
+            <TapLine tap={tap} progress={progress} />
+          ) : card.hint === undefined ? null : (
             <Text variant="sub" align="center">
               {card.hint}
             </Text>
           )}
         </View>
       )}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-        {rest.map((method) => (
-          <View key={method.method} style={{ width: '48%', flexGrow: 1, gap: 4 }}>
-            <Button
-              label={METHOD_LABEL[method.method]}
-              icon={METHOD_GLYPH[method.method]}
-              disabled={!method.enabled}
-              style={{ minHeight: 60 }}
-              {...(method.hint === undefined ? {} : { accessibilityHint: method.hint })}
-              onPress={() => {
-                onChoose(method.method);
-              }}
-            />
-            {method.hint === undefined || method.enabled ? null : (
-              <Text variant="caption" align="center" numberOfLines={2}>
-                {method.hint}
-              </Text>
-            )}
-          </View>
-        ))}
-      </View>
-      <Button label={partLabel} variant="tint" size="sm" onPress={onPart} style={{ alignSelf: 'center' }} />
+      <Animated.View layout={listItem.layout} style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          {rest.map((method) => (
+            <View key={method.method} style={{ width: '48%', flexGrow: 1, gap: 4 }}>
+              <Button
+                label={METHOD_LABEL[method.method]}
+                icon={METHOD_GLYPH[method.method]}
+                disabled={!method.enabled}
+                style={{ minHeight: 60 }}
+                {...(method.hint === undefined ? {} : { accessibilityHint: method.hint })}
+                onPress={() => {
+                  onChoose(method.method);
+                }}
+              />
+              {method.hint === undefined || method.enabled ? null : (
+                <Text variant="caption" align="center" numberOfLines={2}>
+                  {method.hint}
+                </Text>
+              )}
+            </View>
+          ))}
+        </View>
+        <Button label={partLabel} variant="tint" size="sm" onPress={onPart} style={{ alignSelf: 'center' }} />
+      </Animated.View>
     </View>
+  );
+}
+
+/**
+ * What's under the Tap to Pay button during an attempt: Apple's «not ready yet» with the progress while it configures
+ * the phone (5.7), «Preparant…» while it creates the payment (the button keeps Apple's label, 5.3), or why it can't
+ * charge or failed before a card was read, as an alert.
+ */
+function TapLine({ tap, progress }: { readonly tap: TapInline; readonly progress: number | undefined }): ReactNode {
+  switch (tap.phase) {
+    case 'preparing':
+      return (
+        <Animated.View entering={listItem.entering} exiting={listItem.exiting}>
+          {progress === undefined ? (
+            <Text variant="sub" align="center" accessibilityLiveRegion="polite">
+              {s.tap.notReady(TAP_TO_PAY_NAME)}
+            </Text>
+          ) : (
+            <SetupProgress percent={progress} />
+          )}
+        </Animated.View>
+      );
+    case 'creating':
+    case 'waiting':
+      return (
+        <Animated.View entering={listItem.entering} exiting={listItem.exiting}>
+          <Text variant="sub" align="center" accessibilityLiveRegion="polite">
+            {s.tap.preparing}
+          </Text>
+        </Animated.View>
+      );
+    case 'blocked':
+    case 'failed':
+      return (
+        <TapNotice
+          key={`${tap.phase}:${tap.message}`}
+          tone={tap.phase === 'failed' ? 'bad' : 'warn'}
+          message={tap.message}
+        />
+      );
+  }
+}
+
+/** A reason under the Tap to Pay button, read out at once: «No s'ha cobrat» and why, or why it can't charge now. */
+function TapNotice({ tone, message }: { readonly tone: 'bad' | 'warn'; readonly message: string }): ReactNode {
+  const { colors } = useTheme();
+  const title = tone === 'bad' ? s.tap.failure.failed : undefined;
+  const spoken = title === undefined ? message : `${title}. ${message}`;
+  useEffect(() => {
+    // Android and the web read the live region; VoiceOver is told.
+    announce(spoken, { assertive: tone === 'bad', liveRegion: true });
+  }, [spoken, tone]);
+  return (
+    <Animated.View
+      entering={listItem.entering}
+      exiting={listItem.exiting}
+      role="alert"
+      accessible
+      accessibilityLiveRegion={tone === 'bad' ? 'assertive' : 'polite'}
+      accessibilityLabel={spoken}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingVertical: 10,
+        paddingHorizontal: 14,
+        borderRadius: 18,
+        backgroundColor: tone === 'bad' ? colors.badBg : colors.warnBg,
+      }}
+    >
+      <Glyph name="warning" size={22} color={tone === 'bad' ? colors.badText : colors.warnText} />
+      <View style={{ flex: 1, gap: 2 }}>
+        {title === undefined ? null : (
+          <Text variant="bodyStrong" tone="bad">
+            {title}
+          </Text>
+        )}
+        <Text variant="body" {...(tone === 'bad' ? { tone: 'bad' as const } : { tone: 'warn' as const })}>
+          {message}
+        </Text>
+      </View>
+    </Animated.View>
   );
 }
 
@@ -513,47 +616,15 @@ export function QrPanel({
 }
 
 /**
- * Tap to Pay (Main mockup › TAP TO PAY): the big ring, the amount, and an honest line about where it's at (Apple's
- * review guide): still being set up, with the progress (3.9.1, 5.7); waiting for the card under Apple's screen; the
- * card read and the bank asked (5.8); and how it ended (5.9: declined, timed out). `blocked` says why it can't charge
- * now (5.3).
+ * Tap to Pay once Apple's screen read a card (Main mockup › TAP TO PAY): the big ring, the amount, and an honest line
+ * (Apple's review guide): the bank asked (5.8), then how it ended when it didn't go through (5.9: declined, timed
+ * out, or failed). Everything before the card was read happens on the methods view.
  */
-export function TapPanel({
-  screen,
-  progress,
-}: {
-  readonly screen: Extract<ChargeView, { view: 'tapToPay' }>;
-  /** The phone's setup progress (0–100) while it's still being set up, when known. */
-  readonly progress: number | undefined;
-}): ReactNode {
+export function TapPanel({ screen }: { readonly screen: Extract<ChargeView, { view: 'tapToPay' }> }): ReactNode {
   const { colors } = useTheme();
   const failed = screen.phase === 'failed';
-  const blocked = screen.phase === 'blocked';
-  const bad = failed || blocked;
-  const title =
-    screen.phase === 'blocked'
-      ? (screen.message ?? s.tap.blocked)
-      : screen.phase === 'preparing'
-        ? s.tap.notReady(TAP_TO_PAY_NAME)
-        : screen.phase === 'creating'
-          ? s.tap.creating
-          : screen.phase === 'waiting'
-            ? s.tap.present
-            : screen.phase === 'processing'
-              ? s.tap.processing
-              : s.tap.failure[screen.failure ?? 'failed'];
-  const hint =
-    screen.phase === 'preparing'
-      ? s.tap.notReadyHint
-      : screen.phase === 'waiting'
-        ? s.tap.presentHint
-        : screen.phase === 'processing'
-          ? s.tap.processingHint
-          : failed
-            ? `${screen.message ?? s.tap.unavailable} ${s.tap.fallback}`
-            : undefined;
-  // Still being set up: Apple's guide wants that said, with the progress when the SDK gives it.
-  const settingUp = screen.phase === 'preparing' && progress !== undefined;
+  const title = failed ? s.tap.failure[screen.failure ?? 'failed'] : s.tap.processing;
+  const hint = failed ? `${screen.message ?? s.tap.unavailable} ${s.tap.fallback}` : s.tap.processingHint;
   return (
     <View
       accessible
@@ -565,7 +636,7 @@ export function TapPanel({
         borderRadius: 28,
         borderWidth: 3,
         borderStyle: 'dashed',
-        borderColor: failed ? colors.badText : blocked ? colors.warnText : colors.primary,
+        borderColor: failed ? colors.badText : colors.primary,
         backgroundColor: colors.surface,
       }}
     >
@@ -576,41 +647,26 @@ export function TapPanel({
           borderRadius: 75,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: failed ? colors.badBg : blocked ? colors.warnBg : colors.primarySoft,
+          backgroundColor: failed ? colors.badBg : colors.primarySoft,
         }}
       >
-        {screen.phase === 'preparing' || screen.phase === 'creating' || screen.phase === 'processing' ? (
-          <ActivityIndicator color={colors.primary} size="large" />
-        ) : (
-          <Animated.View key={screen.phase} entering={arrival.entering}>
-            <Glyph
-              name={bad ? 'warning' : 'tapToPay'}
-              size={92}
-              color={failed ? colors.badText : blocked ? colors.warnText : colors.primary}
-            />
+        {failed ? (
+          <Animated.View entering={arrival.entering}>
+            <Glyph name="warning" size={92} color={colors.badText} />
           </Animated.View>
+        ) : (
+          <ActivityIndicator color={colors.primary} size="large" />
         )}
       </View>
       <Text variant="amount" size={56} style={{ lineHeight: 58 }}>
         {formatEur(screen.amountCents)}
       </Text>
-      {settingUp ? (
-        <SetupProgress percent={progress} />
-      ) : (
-        <Text
-          variant="section"
-          size={22}
-          align="center"
-          {...(failed ? { tone: 'bad' as const } : blocked ? { tone: 'warn' as const } : {})}
-        >
-          {title}
-        </Text>
-      )}
-      {hint === undefined || settingUp ? null : (
-        <Text variant="sub" size={14} align="center">
-          {hint}
-        </Text>
-      )}
+      <Text variant="section" size={22} align="center" {...(failed ? { tone: 'bad' as const } : {})}>
+        {title}
+      </Text>
+      <Text variant="sub" size={14} align="center">
+        {hint}
+      </Text>
     </View>
   );
 }

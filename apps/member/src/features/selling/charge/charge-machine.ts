@@ -22,11 +22,13 @@ import { EMPTY_GIVE_AWAY, giveAwayReducer, type GiveAwayDraft, type GiveAwayEven
  * test/selling-charge.test.ts.
  *
  * - `methods`: the amount and the methods, in the spec's order. «Cobrar una part» picks a smaller amount (split).
+ *   Tap to Pay runs here until a card is read (`tap`, `TapInline`): its button shows it getting ready, Apple's screen
+ *   opens over the sheet (Apple's review guide, 5.6: no screen in between), and a reason it can't charge (5.3) or a
+ *   failure before a card was read shows under the button, the other methods still there.
  * - `cash`: what the customer hands over (quick notes add up, or the keypad), the change shown big.
  * - `terminal`: Datàfon, a confirm.
- * - `tapToPay`: honest phases, from preparing the reader to the card being processed, then how it ended (Apple's
- *   review guide, 5.7–5.9). When it can't charge now (offline, under the minimum, Apple's terms an admin must accept,
- *   an iOS to update), the button still works and this view says why (5.3): `blocked`.
+ * - `tapToPay`: after Apple's screen read a card, the bank asked (5.8), then how it ended when it didn't go through
+ *   (5.9: declined, timed out, or failed), with its receipt (5.10). Approved goes to `success`.
  * - `stripeApp`: where Tap to Pay can't be used, Stripe's own Terminal app (stripe-app.ts): a sale's order is sent
  *   first («Cobrar després»), then the amount and the order number for its note, until the order's balance drops.
  * - `qr`: the pay QR until the order's balance drops.
@@ -45,20 +47,43 @@ export const CHARGE_METHODS: readonly ChargeMethod[] = [
   'giveAway',
 ];
 
-export type TapPhase = 'blocked' | 'preparing' | 'creating' | 'waiting' | 'processing' | 'failed';
+/**
+ * Tap to Pay on the methods view, before a card is read (Apple's review guide, 5.3–5.7):
+ * - `preparing`: the reader is connecting, or Apple is still configuring the phone («not ready yet», 5.7);
+ * - `creating`: our API makes the PaymentIntent;
+ * - `waiting`: Apple's screen is up, over the sheet, waiting for a card;
+ * - `blocked`: why it can't charge now (offline, under the minimum, an iOS to update, terms for an admin), on press;
+ * - `failed`: why it failed before a card was read (the connection, the SDK, our API, the system cancelling it).
+ * The first three are in flight: the button shows it. The last two show under the button; pressing it again retries.
+ */
+export type TapInline =
+  | { readonly phase: 'preparing' | 'creating'; readonly amountCents: Cents }
+  | { readonly phase: 'waiting'; readonly amountCents: Cents; readonly paymentId?: PaymentId }
+  | { readonly phase: 'blocked' | 'failed'; readonly message: string };
+
+/** Where a Tap to Pay attempt is: on the methods view (`TapInline`), or past Apple's screen (`processing`). */
+export type TapPhase = TapInline['phase'] | 'processing';
+
+/** Whether a Tap to Pay attempt is under way on the methods view: the button shows it, and leaving drops it. */
+export function tapInFlight(
+  tap: TapInline | undefined,
+): tap is Extract<TapInline, { readonly phase: 'preparing' | 'creating' | 'waiting' }> {
+  return tap !== undefined && (tap.phase === 'preparing' || tap.phase === 'creating' || tap.phase === 'waiting');
+}
 
 /** How a Tap to Pay payment that didn't go through ended (Apple 5.9: declined or timed out, or another failure). */
 export type TapFailure = 'declined' | 'timedOut' | 'failed';
 
 export type ChargeView =
-  | { readonly view: 'methods' }
+  | { readonly view: 'methods'; readonly tap?: TapInline }
   | { readonly view: 'part'; readonly entry: string }
   | { readonly view: 'cash'; readonly amountCents: Cents; readonly entry: string; readonly tenderedCents: Cents }
   | { readonly view: 'terminal'; readonly amountCents: Cents }
   | {
       readonly view: 'tapToPay';
       readonly amountCents: Cents;
-      readonly phase: TapPhase;
+      /** `processing`: the card was read and the bank asked (5.8). `failed`: it didn't go through (5.9). */
+      readonly phase: 'processing' | 'failed';
       readonly message?: string;
       readonly paymentId?: PaymentId;
       /** A card was read (the phase reached `processing`): a failure then has a receipt to give (Apple 5.10). */
@@ -120,12 +145,12 @@ export type ChargeEvent =
   | { readonly type: 'cashClear' }
   | {
       readonly type: 'tap';
-      readonly phase: TapPhase;
+      readonly phase: Exclude<TapPhase, 'blocked'>;
       readonly message?: string;
       readonly paymentId?: PaymentId;
       readonly failure?: TapFailure;
     }
-  /** The Tap to Pay button, pressed when it can't charge now: the view says why (Apple 5.3). */
+  /** The Tap to Pay button, pressed when it can't charge now: why shows under it (Apple 5.3). */
   | { readonly type: 'tapBlocked'; readonly message: string }
   | { readonly type: 'qrIssued'; readonly url: string; readonly expiresAt: string }
   | { readonly type: 'qrFailed' }
@@ -174,7 +199,8 @@ function choose(state: ChargeState, method: ChargeMethod, amount: Cents, context
     case 'externalTerminal':
       return { ...state, screen: { view: 'terminal', amountCents: amount } };
     case 'tapToPay':
-      return { ...state, screen: { view: 'tapToPay', amountCents: amount, phase: 'preparing' } };
+      // The methods stay: the button shows the attempt, and Apple's screen opens over the sheet (5.6).
+      return { ...state, screen: { view: 'methods', tap: { phase: 'preparing', amountCents: amount } } };
     case 'stripeApp':
       return {
         ...state,
@@ -190,6 +216,62 @@ function choose(state: ChargeState, method: ChargeMethod, amount: Cents, context
   }
 }
 
+/**
+ * A Tap to Pay step. Until a card is read it stays on the methods view; Apple's screen reading the card opens the
+ * `tapToPay` view (5.8). A failure after that, or a decline or a timeout (5.9: outcomes of the payment), shows there,
+ * with its receipt; any other failure before a card was read goes under the button.
+ */
+function tapStep(screen: ChargeView, event: Extract<ChargeEvent, { readonly type: 'tap' }>): ChargeView {
+  const inline = screen.view === 'methods' && tapInFlight(screen.tap) ? screen.tap : undefined;
+  switch (event.phase) {
+    case 'preparing':
+    case 'creating':
+      return inline === undefined
+        ? screen
+        : { view: 'methods', tap: { phase: event.phase, amountCents: inline.amountCents } };
+    case 'waiting':
+      return inline === undefined
+        ? screen
+        : {
+            view: 'methods',
+            tap: {
+              phase: 'waiting',
+              amountCents: inline.amountCents,
+              ...(event.paymentId === undefined ? {} : { paymentId: event.paymentId }),
+            },
+          };
+    case 'processing': {
+      if (inline === undefined) return screen;
+      const paymentId = event.paymentId ?? (inline.phase === 'waiting' ? inline.paymentId : undefined);
+      return {
+        view: 'tapToPay',
+        amountCents: inline.amountCents,
+        phase: 'processing',
+        read: true,
+        ...(paymentId === undefined ? {} : { paymentId }),
+      };
+    }
+    case 'failed': {
+      const failure = event.failure ?? 'failed';
+      const message = event.message ?? s.tap.unavailable;
+      if (screen.view === 'tapToPay' && screen.phase === 'processing') {
+        return { ...screen, phase: 'failed', failure, message };
+      }
+      if (inline === undefined) return screen;
+      if (failure === 'failed') return { view: 'methods', tap: { phase: 'failed', message } };
+      const paymentId = event.paymentId ?? (inline.phase === 'waiting' ? inline.paymentId : undefined);
+      return {
+        view: 'tapToPay',
+        amountCents: inline.amountCents,
+        phase: 'failed',
+        failure,
+        message,
+        ...(paymentId === undefined ? {} : { paymentId }),
+      };
+    }
+  }
+}
+
 export function chargeReducer(state: ChargeState, event: ChargeEvent, context: ChargeContext): ChargeState {
   const screen = state.screen;
   const amount = chargeAmount(state, context);
@@ -197,7 +279,11 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent, context: C
     case 'choose':
       return screen.view === 'methods' ? choose(state, event.method, amount, context) : state;
     case 'back':
-      if (screen.view === 'methods' || screen.view === 'success') return state;
+      // On the methods view, it clears Tap to Pay's line (an attempt dropped, or cancelled on Apple's screen).
+      if (screen.view === 'methods') {
+        return screen.tap === undefined ? state : { ...state, screen: { view: 'methods' } };
+      }
+      if (screen.view === 'success') return state;
       if (screen.view === 'tapToPay' && screen.phase === 'processing') return state;
       return { ...state, screen: { view: 'methods' } };
     case 'editPart':
@@ -241,24 +327,11 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent, context: C
     case 'cashClear':
       if (screen.view !== 'cash') return state;
       return { ...state, screen: { ...screen, tenderedCents: ZERO_CENTS, entry: '' } };
-    case 'tap': {
-      if (screen.view !== 'tapToPay') return state;
-      const { message: _message, failure: _failure, ...kept } = screen;
-      return {
-        ...state,
-        screen: {
-          ...kept,
-          phase: event.phase,
-          ...(event.message === undefined ? {} : { message: event.message }),
-          ...(event.paymentId === undefined ? {} : { paymentId: event.paymentId }),
-          ...(event.phase === 'processing' ? { read: true } : {}),
-          ...(event.phase === 'failed' ? { failure: event.failure ?? 'failed' } : {}),
-        },
-      };
-    }
+    case 'tap':
+      return { ...state, screen: tapStep(screen, event) };
     case 'tapBlocked':
-      if (screen.view !== 'methods') return state;
-      return { ...state, screen: { view: 'tapToPay', amountCents: amount, phase: 'blocked', message: event.message } };
+      if (screen.view !== 'methods' || tapInFlight(screen.tap)) return state;
+      return { ...state, screen: { view: 'methods', tap: { phase: 'blocked', message: event.message } } };
     case 'qrIssued':
       if (screen.view !== 'qr') return state;
       return { ...state, screen: { ...screen, phase: 'showing', url: event.url, expiresAt: event.expiresAt } };
@@ -478,7 +551,8 @@ export function isBusy(screen: ChargeView): boolean {
 }
 
 /**
- * What closing the sheet, «Cancel·lar el cobrament» or «Cobrar d'una altra manera» does to a Tap to Pay attempt:
+ * What closing the sheet, or leaving the methods view (another method, «Cobrar una part»), does to a Tap to Pay
+ * attempt:
  * - `wait`: a read card is with the bank. Never dropped half-way: the SDK answers, and the sheet says how it ended.
  * - `abandon`: before a card was read. The attempt is dropped at once: its run ends (late answers are ignored), the
  *   SDK is told to stop, and our pending payment is cancelled. It doesn't wait for the SDK, which may never have
@@ -488,16 +562,6 @@ export function isBusy(screen: ChargeView): boolean {
 export type TapTeardown = 'wait' | 'abandon' | 'none';
 
 export function tapTeardown(screen: ChargeView): TapTeardown {
-  if (screen.view !== 'tapToPay') return 'none';
-  switch (screen.phase) {
-    case 'processing':
-      return 'wait';
-    case 'preparing':
-    case 'creating':
-    case 'waiting':
-      return 'abandon';
-    case 'blocked':
-    case 'failed':
-      return 'none';
-  }
+  if (screen.view === 'methods') return tapInFlight(screen.tap) ? 'abandon' : 'none';
+  return screen.view === 'tapToPay' && screen.phase === 'processing' ? 'wait' : 'none';
 }

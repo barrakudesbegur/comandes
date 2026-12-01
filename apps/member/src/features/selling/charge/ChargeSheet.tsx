@@ -382,10 +382,11 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
   };
 
   /**
-   * Tap to Pay (Apple's review guide, 5.x): get ready (Apple's terms first for an admin, then its education), create
-   * the PaymentIntent, Apple's screen, then the bank, saying when the card was read (5.8), and how it ended (5.9),
-   * with a receipt either way (5.10). A payment that didn't go through while the member was away from the app is
-   * also a local notification (5.12).
+   * Tap to Pay (Apple's review guide, 5.x), from its button on the methods view, which shows the attempt: get ready
+   * (Apple's terms first for an admin, then its education), create the PaymentIntent, and Apple's screen over the
+   * sheet with nothing in between (5.6). Then the bank, saying when the card was read (5.8), and how it ended (5.9),
+   * with a receipt either way (5.10). A failure before a card was read shows under the button instead. A payment that
+   * didn't go through while the member was away from the app is also a local notification (5.12).
    */
   const runTap = async (amountCents: Cents): Promise<void> => {
     if (target === undefined) return;
@@ -438,7 +439,8 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       setCard(undefined);
       const away = !appInForeground();
       const described = error instanceof TapError ? error.info : undefined;
-      // The member or the customer cancelled on screen: back to the methods. Cancelled by the app going away isn't.
+      // The member or the customer cancelled on Apple's screen: back to the idle button. Cancelled by the app going
+      // away isn't.
       if (described?.kind === 'cancelled' && !away) {
         dispatch({ type: 'back' });
         return;
@@ -463,6 +465,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         void notifyNotCharged(s.tap.notifyTitle, s.tap.notifyBody(formatEur(amountCents), number));
       }
       haptics.error();
+      // Declined or timed out, or anything after a card was read: the outcome view (5.9). Else under the button.
       dispatch({ type: 'tap', phase: 'failed', message, failure });
     }
   };
@@ -496,14 +499,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     toast.error(s.stripeApp.openFailed);
   };
 
-  const choose = (method: ChargeMethod): void => {
-    dispatch({ type: 'choose', method });
-    if (method === 'payLink') void runQr();
-    if (method === 'tapToPay') void runTap(amount);
-    if (method === 'stripeApp') void runStripeApp();
-  };
-
-  /** The Tap to Pay button when it can't charge now: it says why, in the sheet (Apple 5.3). */
+  /** The Tap to Pay button when it can't charge now: it says why, under the button (Apple 5.3). */
   const tapBlocked = (message: string): void => {
     haptics.warning();
     dispatch({ type: 'tapBlocked', message });
@@ -526,6 +522,15 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     else tapRunRef.current += 1;
     setShowReceipt(false);
     dispatch({ type: 'back' });
+  };
+
+  const choose = (method: ChargeMethod): void => {
+    // Another method while Tap to Pay gets ready (the methods stay usable): that attempt is dropped.
+    if (method !== 'tapToPay' && tapTeardown(state.screen) === 'abandon') abandonTap();
+    dispatch({ type: 'choose', method });
+    if (method === 'payLink') void runQr();
+    if (method === 'tapToPay') void runTap(amount);
+    if (method === 'stripeApp') void runStripeApp();
   };
 
   const methods = methodStates({
@@ -596,7 +601,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         />
       ) : screen.view !== 'methods' &&
         screen.view !== 'success' &&
-        !(screen.view === 'tapToPay' && screen.phase !== 'failed' && screen.phase !== 'blocked') ? (
+        !(screen.view === 'tapToPay' && screen.phase === 'processing') ? (
         <BackChip label={s.charge.methods} onPress={leaveTap} />
       ) : null}
       <Animated.View
@@ -609,11 +614,19 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
             <AmountCard amountCents={amount} balanceCents={balance} paidCents={paid} />
             <MethodsPanel
               methods={methods}
+              tap={screen.tap}
+              progress={progressPercent(tap.status)}
               onChoose={choose}
               onBlocked={tapBlocked}
               partLabel={state.partCents === undefined ? s.charge.part : s.charge.whole}
               onPart={() => {
-                dispatch(state.partCents === undefined ? { type: 'editPart' } : { type: 'wholeBalance' });
+                if (state.partCents === undefined) {
+                  // Picking a part drops a Tap to Pay attempt getting ready: it was for the whole amount.
+                  if (tapTeardown(state.screen) === 'abandon') abandonTap();
+                  dispatch({ type: 'editPart' });
+                } else {
+                  dispatch({ type: 'wholeBalance' });
+                }
               }}
             />
           </>
@@ -647,7 +660,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
           <ReceiptPanel text={receiptText(shownReceipt)} />
         ) : screen.view === 'tapToPay' ? (
           <>
-            <TapPanel screen={screen} progress={progressPercent(tap.status)} />
+            <TapPanel screen={screen} />
             {screen.phase === 'failed' && tapOutcome !== undefined ? <ReceiptButton onPress={openReceipt} /> : null}
           </>
         ) : screen.view === 'stripeApp' ? (
@@ -752,13 +765,8 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
             </Row>
           );
         }
-        // Blocked, or still getting ready: another method at once (the attempt is dropped).
-        if (screen.phase === 'blocked' || screen.phase === 'preparing') {
-          return <Button label={s.tap.useOther} variant="soft" onPress={leaveTap} />;
-        }
-        return screen.phase === 'processing' ? undefined : (
-          <Button label={s.tap.cancel} variant="danger" onPress={leaveTap} />
-        );
+        // A read card with the bank: nothing to do but wait for its answer (5.8).
+        return undefined;
       case 'stripeApp':
         if (screen.phase === 'failed') {
           return (

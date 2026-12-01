@@ -186,15 +186,12 @@ describe('the Tap to Pay view', () => {
   const step = (state: ChargeState, ...events: Parameters<typeof chargeReducer>[1][]): ChargeState =>
     events.reduce((current, event) => chargeReducer(current, event, balance), state);
 
-  it('says why it can’t charge when the button is pressed, and goes back to the methods', () => {
+  it('says why it can’t charge under the button when it’s pressed, the methods still there (5.3)', () => {
     const blocked = step(INITIAL_CHARGE, { type: 'tapBlocked', message: 'Cal connexió' });
-    expect(blocked.screen).toStrictEqual({
-      view: 'tapToPay',
-      amountCents: 750,
-      phase: 'blocked',
-      message: 'Cal connexió',
-    });
+    expect(blocked.screen).toStrictEqual({ view: 'methods', tap: { phase: 'blocked', message: 'Cal connexió' } });
     expect(step(blocked, { type: 'back' }).screen).toStrictEqual({ view: 'methods' });
+    // Another method straight from there.
+    expect(step(blocked, { type: 'choose', method: 'cash' }).screen).toMatchObject({ view: 'cash' });
   });
 
   it('knows the card was read once it’s processing, and how it ended (5.8, 5.9)', () => {
@@ -206,9 +203,16 @@ describe('the Tap to Pay view', () => {
       { type: 'tap', phase: 'failed', message: 'Targeta rebutjada', failure: 'declined' },
     );
     expect(declined.screen).toMatchObject({ phase: 'failed', read: true, failure: 'declined' });
-    const failed = step(INITIAL_CHARGE, { type: 'choose', method: 'tapToPay' }, { type: 'tap', phase: 'failed' });
-    expect(failed.screen).toMatchObject({ phase: 'failed', failure: 'failed' });
-    expect(failed.screen).not.toHaveProperty('read');
+    // A failure before a card was read isn't an outcome: it goes under the button.
+    const failed = step(
+      INITIAL_CHARGE,
+      { type: 'choose', method: 'tapToPay' },
+      { type: 'tap', phase: 'failed', message: 'Sense connexió. Torna-ho a provar.' },
+    );
+    expect(failed.screen).toStrictEqual({
+      view: 'methods',
+      tap: { phase: 'failed', message: 'Sense connexió. Torna-ho a provar.' },
+    });
   });
 
   it('shows the setup progress as a whole percentage (3.9.1)', () => {

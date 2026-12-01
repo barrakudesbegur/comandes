@@ -166,7 +166,7 @@ describe('the charge sheet', () => {
       { type: 'tap', phase: 'creating' },
       { type: 'tap', phase: 'waiting', paymentId },
     ]);
-    // Before a card is read, closing or «Cancel·lar» drops the attempt without waiting on the SDK, which may never
+    // Before a card is read, closing or another method drops the attempt without waiting on the SDK, which may never
     // have started collecting (it failed connecting): the sheet can always be closed.
     for (const screen of [preparing, creating, waiting]) {
       expect(isBusy(screen)).toBe(false);
@@ -184,23 +184,99 @@ describe('the charge sheet', () => {
     expect(isBusy(processing)).toBe(true);
     expect(tapTeardown(processing)).toBe('wait');
 
-    // The SDK failed before asking Stripe for the payment (1 Dec 2026): a failure with a way out, not a stuck sheet.
+    // The SDK failed before asking Stripe for the payment (1 Dec 2026): a line under the button, not a stuck sheet.
     const failed = run([
       { type: 'choose', method: 'tapToPay' },
       { type: 'tap', phase: 'creating' },
       { type: 'tap', phase: 'waiting', paymentId },
       { type: 'tap', phase: 'failed', message: "No s'ha pogut parlar amb el servidor." },
     ]);
-    expect(failed.screen).toMatchObject({ view: 'tapToPay', phase: 'failed', failure: 'failed' });
+    expect(failed.screen).toStrictEqual({
+      view: 'methods',
+      tap: { phase: 'failed', message: "No s'ha pogut parlar amb el servidor." },
+    });
     expect(isBusy(failed.screen)).toBe(false);
     expect(tapTeardown(failed.screen)).toBe('none');
-    expect(chargeReducer(failed, { type: 'back' }, { balanceCents: cents(750) }).screen).toStrictEqual({
-      view: 'methods',
-    });
 
     const blocked = run([{ type: 'tapBlocked', message: 'Ara no es pot cobrar així' }]).screen;
     expect(tapTeardown(blocked)).toBe('none');
     expect(tapTeardown(INITIAL_CHARGE.screen)).toBe('none');
+  });
+
+  it('runs Tap to Pay from its button: the methods stay until Apple’s screen reads a card (5.6–5.8)', () => {
+    const paymentId = fakeId('payment', 3);
+    const balance = { balanceCents: cents(750) };
+    const preparing = run([{ type: 'choose', method: 'tapToPay' }]);
+    expect(preparing.screen).toStrictEqual({ view: 'methods', tap: { phase: 'preparing', amountCents: 750 } });
+    const waiting = run([
+      { type: 'choose', method: 'tapToPay' },
+      { type: 'tap', phase: 'creating' },
+      { type: 'tap', phase: 'waiting', paymentId },
+    ]);
+    expect(waiting.screen).toStrictEqual({
+      view: 'methods',
+      tap: { phase: 'waiting', amountCents: 750, paymentId },
+    });
+    // Pressed again while it's under way (the button spins, so it shouldn't be): «why not» doesn't replace it.
+    expect(chargeReducer(waiting, { type: 'tapBlocked', message: 'Cal connexió' }, balance)).toBe(waiting);
+    // The card read: the processing view, with the payment it's for.
+    expect(chargeReducer(waiting, { type: 'tap', phase: 'processing' }, balance).screen).toStrictEqual({
+      view: 'tapToPay',
+      amountCents: 750,
+      phase: 'processing',
+      read: true,
+      paymentId,
+    });
+    // Approved straight from Apple's screen: «Fet!».
+    expect(
+      chargeReducer(waiting, { type: 'paid', method: 'tapToPay', amountCents: cents(750) }, balance).screen,
+    ).toMatchObject({ view: 'success', method: 'tapToPay', amountCents: 750, leftCents: 0 });
+    // Cancelled on Apple's screen: the idle button again.
+    expect(chargeReducer(waiting, { type: 'back' }, balance).screen).toStrictEqual({ view: 'methods' });
+    // Another method while it gets ready: the attempt goes (the sheet drops it), the new view shows.
+    expect(chargeReducer(preparing, { type: 'choose', method: 'cash' }, balance).screen).toMatchObject({
+      view: 'cash',
+    });
+    // A step for an attempt that's gone does nothing.
+    expect(run([{ type: 'tap', phase: 'processing' }]).screen).toStrictEqual({ view: 'methods' });
+  });
+
+  it('shows a decline or a timeout as the payment’s outcome, and any other failure under the button (5.9)', () => {
+    const balance = { balanceCents: cents(750) };
+    const waiting = run([
+      { type: 'choose', method: 'tapToPay' },
+      { type: 'tap', phase: 'creating' },
+      { type: 'tap', phase: 'waiting' },
+    ]);
+    const timedOut = chargeReducer(
+      waiting,
+      { type: 'tap', phase: 'failed', message: "No s'ha llegit cap targeta a temps.", failure: 'timedOut' },
+      balance,
+    );
+    expect(timedOut.screen).toStrictEqual({
+      view: 'tapToPay',
+      amountCents: 750,
+      phase: 'failed',
+      failure: 'timedOut',
+      message: "No s'ha llegit cap targeta a temps.",
+    });
+    expect(isBusy(timedOut.screen)).toBe(false);
+    expect(chargeReducer(timedOut, { type: 'back' }, balance).screen).toStrictEqual({ view: 'methods' });
+
+    const failed = chargeReducer(
+      waiting,
+      { type: 'tap', phase: 'failed', message: 'El lector està ocupat. Espera un moment.' },
+      balance,
+    );
+    expect(failed.screen).toStrictEqual({
+      view: 'methods',
+      tap: { phase: 'failed', message: 'El lector està ocupat. Espera un moment.' },
+    });
+    // Pressing the button again retries, from the start.
+    expect(chargeReducer(failed, { type: 'choose', method: 'tapToPay' }, balance).screen).toStrictEqual({
+      view: 'methods',
+      tap: { phase: 'preparing', amountCents: 750 },
+    });
   });
 
   it('sends a sale’s order for Stripe’s app, shows its number, and succeeds when the payment reaches it', () => {
