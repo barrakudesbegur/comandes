@@ -6,6 +6,7 @@ import { parseId } from '@comandes/domain';
 import { canonicalJson, sha256Hex } from '../auth/crypto.ts';
 import { openForReplay } from '../auth/sealed.ts';
 import { type Config, config } from '../env.ts';
+import { venueMapVersion } from '../features/venue/venue.ts';
 import { ApiProblem, toApiProblem, validationProblem, zodIssues } from '../http/problem.ts';
 import { type AlarmHost, nextAlarmAt, runDueTasks } from './alarms.ts';
 import {
@@ -342,6 +343,7 @@ export class EventRoom extends DurableObject<Env> {
             at: new Date().toISOString(),
             event: eventStateView(this.#state),
             readyBoard: orderViews.readyBoard(this.#state),
+            venueMapVersion: venueMapVersion(this.#sql),
           }),
         });
       case '/stream/customer': {

@@ -159,6 +159,23 @@ class EventSession {
     }
   }
 
+  /** Fetches the tables again when the venue map is newer than the copy shown (labels may have changed). */
+  #refreshTables(version: number): void {
+    const { event, slug, tables } = this;
+    if (event === undefined || slug === undefined || tables === undefined || version <= tables.version) return;
+    void api
+      .tables(event.id)
+      .then((fresh) => {
+        if (this.slug !== slug || this.tables === undefined || fresh.version <= this.tables.version) return;
+        this.tables = fresh;
+        if (this.tableId !== undefined && !fresh.tables.some((table) => table.id === this.tableId)) {
+          this.chooseTable(undefined);
+        }
+        if (this.menu !== undefined) writeJson(`event:${slug}`, { event: this.event, menu: this.menu, tables: fresh });
+      })
+      .catch(() => undefined); // The next change or snapshot tries again.
+  }
+
   #apply(streamed: PublicStreamEvent): void {
     const { event, menu } = this;
     this.board = applyBoardEvent(this.board, streamed);
@@ -172,6 +189,10 @@ class EventSession {
             this.menu = fresh;
           });
         }
+        this.#refreshTables(streamed.venueMapVersion);
+        break;
+      case 'venue_map.updated':
+        this.#refreshTables(streamed.version);
         break;
       case 'event.updated':
         if (event !== undefined) this.event = { ...event, ...streamed.event };

@@ -97,6 +97,7 @@ export const importTemplate = defineCommand({
       ctx.emit({
         type: 'venue_map.updated',
         members: { type: 'changed', resource: 'venueMap', change: ctx.change('venue_map.updated') },
+        public: { type: 'venue_map.updated', version },
         audit: { action: 'venueMap.edit', target: { kind: 'venueMap', id: ctx.room.eventId } },
       });
     }

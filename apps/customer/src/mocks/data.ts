@@ -306,7 +306,10 @@ export function mockMenu(): Menu {
   return { categories, entries: SPECS.map((spec, i) => entry(spec, i + 1)) };
 }
 
-/** The tables: 1 to 28 and a cactus, with stable ids. Table 12 is the spec's example, `k7m2q`. */
+/**
+ * The tables: 1 to 28 and a cactus, with stable ids. Table 12 is the spec's example, `k7m2q`. On the map they're five
+ * rows of six round tables, under the stage, with the bar along the bottom.
+ */
 export function mockTables(): Tables {
   const labels = [...Array.from({ length: 28 }, (_, i) => String(i + 1)), '🌵'];
   const tables = labels.map((label, i) => {
@@ -318,5 +321,23 @@ export function mockTables(): Tables {
     const tableId: TableId = id;
     return { id: tableId, label };
   });
-  return { tables, areas: [], version: 1 };
+  const map = {
+    width: 360,
+    height: 400,
+    tables: tables.map(({ id }, i) => ({
+      id,
+      shape: 'round' as const,
+      x: 40 + (i % 6) * 56,
+      y: 90 + Math.floor(i / 6) * 56,
+      width: 44,
+      height: 44,
+      rotation: 0,
+    })),
+    landmarks: [
+      { id: mockId('landmark', 1), label: 'Escenari', x: 180, y: 28, width: 320, height: 40, icon: 'stage' },
+      { id: mockId('landmark', 2), label: 'Barra', x: 180, y: 372, width: 320, height: 40, icon: 'bar' },
+    ],
+    areas: [],
+  };
+  return { tables, areas: [], version: 1, map };
 }

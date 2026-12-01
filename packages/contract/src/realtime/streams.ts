@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { ORDER_WEBHOOK_EVENT_TYPES } from '@comandes/domain';
 
-import { MenuEntryId, Seq, Timestamp } from '../primitives.ts';
+import { MenuEntryId, Seq, Timestamp, Version } from '../primitives.ts';
 import { component } from '../registry.ts';
 import { CustomerOrdering, EventStatus } from '../resources/event.ts';
 import { MenuEntry } from '../resources/menu.ts';
@@ -36,7 +36,18 @@ const at = Timestamp;
 export const PublicStreamEvent = component(
   'PublicStreamEvent',
   z.discriminatedUnion('type', [
-    z.object({ type: z.literal('snapshot'), seq: Seq, at, event: EventState, readyBoard: ReadyBoard }),
+    z.object({
+      type: z.literal('snapshot'),
+      seq: Seq,
+      at,
+      event: EventState,
+      readyBoard: ReadyBoard,
+      venueMapVersion: Version.meta({
+        description:
+          'The venue map’s version now (`Tables.version`). If yours is older, fetch `GET /events/{eventId}/tables` ' +
+          'again: you may have missed a `venue_map.updated`.',
+      }),
+    }),
     z.object({ type: z.literal('event.updated'), seq: Seq, at, event: EventState }),
     z.object({
       type: z.literal('menu.entry_updated'),
@@ -54,11 +65,21 @@ export const PublicStreamEvent = component(
         .object({ kind: z.enum(['preparing', 'ready', 'gone']), number: z.int().min(1) })
         .meta({ description: 'What changed: chime and highlight on `ready`.' }),
     }),
+    z.object({
+      type: z.literal('venue_map.updated'),
+      seq: Seq,
+      at,
+      version: Version.meta({
+        description:
+          'The venue map’s new version (`Tables.version`): fetch `GET /events/{eventId}/tables` again if yours is ' +
+          'older.',
+      }),
+    }),
   ]),
   {
     description:
-      'The public stream: the event opening or closing, customer ordering paused or resumed, menu changes, and the ' +
-      'ready board.',
+      'The public stream: the event opening or closing, customer ordering paused or resumed, menu changes, the ' +
+      'ready board, and the venue map being saved.',
   },
 );
 export type PublicStreamEvent = z.output<typeof PublicStreamEvent>;

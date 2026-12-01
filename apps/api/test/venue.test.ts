@@ -124,12 +124,15 @@ describe('the venue map', () => {
   it('lists the tables for customers, sorted by label, and keeps table ids when copied to another event', async () => {
     const owner = await person({ admin: true });
     const event = await createEvent(owner);
-    await putMap(
-      event.id,
-      owner.auth,
-      '1',
-      venueMap([table('k7m2q', '10', { areaId: AREA.id }), table('a1b2c', '2'), table('zz9yx', '🌵')]),
-    );
+    const stage = { id: 'lmk_01kb0000000000000000000002', label: 'Escenari', x: 268, y: 28, width: 168, height: 40 };
+    await putMap(event.id, owner.auth, '1', {
+      ...venueMap([
+        table('k7m2q', '10', { areaId: AREA.id }),
+        table('a1b2c', '2', { shape: 'rect', x: 110, y: 90, width: 56, height: 52, rotation: 90 }),
+        table('zz9yx', '🌵'),
+      ]),
+      landmarks: [LANDMARK, { ...stage, icon: 'stage' }],
+    });
 
     const tables = await call(`/events/${event.id}/tables`, { headers: CUSTOMER_APP });
     expectStatus(tables, 200);
@@ -142,7 +145,24 @@ describe('the venue map', () => {
       ],
       areas: [{ id: AREA.id, label: 'Carpa' }],
       version: 2,
+      // The map to draw them on, in the map's own order: geometry only, labels and areas stay above.
+      map: {
+        width: 400,
+        height: 250,
+        tables: [
+          { id: 'k7m2q', shape: 'round', x: 10, y: 10, width: 8, height: 8, rotation: 0 },
+          { id: 'a1b2c', shape: 'rect', x: 110, y: 90, width: 56, height: 52, rotation: 90 },
+          { id: 'zz9yx', shape: 'round', x: 10, y: 10, width: 8, height: 8, rotation: 0 },
+        ],
+        landmarks: [LANDMARK, { ...stage, icon: 'stage' }],
+        areas: [AREA],
+      },
     });
+    // Servers and members read the same.
+    const asMember = await call(`/events/${event.id}/tables`, { headers: owner.auth });
+    expect(asMember.body).toEqual(tables.body);
+    // Never cached: a saved map shows at once.
+    expect(tables.headers.get('cache-control')).toBe('no-store');
 
     const next = await createEvent(owner, 'Assaig');
     const copied = await call(`/events/${next.id}/copy-from`, {
@@ -153,6 +173,7 @@ describe('the venue map', () => {
     expectStatus(copied, 200);
     const copiedTables = await call(`/events/${next.id}/tables`, { headers: CUSTOMER_APP });
     expect(field(copiedTables.body, 'tables')).toEqual(field(tables.body, 'tables'));
+    expect(field(copiedTables.body, 'map')).toEqual(field(tables.body, 'map'));
     // The copy is a new version: an editor holding the old empty map can't overwrite it.
     const stale = await putMap(next.id, owner.auth, '1', venueMap([]));
     expectStatus(stale, 412);

@@ -107,6 +107,7 @@ const snapshot = (seq: number) => ({
   at: AT,
   event: { status: 'open', customerOrdering: { paused: false } },
   readyBoard: { ready: [], preparing: [] },
+  venueMapVersion: 1,
 });
 
 /** A customer's client. Through the global fetch (msw's interceptor) or, for tests that drop connections, in-process. */
@@ -202,6 +203,32 @@ describe('subscribeEvents', () => {
     await vi.waitFor(() => {
       expect(sse.last.cancelled).toBe(true);
     });
+  });
+
+  it('delivers a saved venue map as a known event, so it moves on without starting over', async () => {
+    const sse = new FakeSseServer();
+    server.use(sse.handler(`${BASE}/events/:eventId/stream`));
+    const issues: ValidationIssue[] = [];
+    const events: PublicStreamEvent[] = [];
+    const subscription = subscribeEvents(client('inProcess', { onValidationIssue: (issue) => issues.push(issue) }), {
+      stream: 'event',
+      eventId: EVENT_ID,
+      reconnect: FAST_RECONNECT,
+      onEvent: (event) => events.push(event),
+    });
+    await vi.waitFor(() => {
+      expect(sse.connections).toHaveLength(1);
+    });
+    const saved = { type: 'venue_map.updated', seq: 5, at: AT, version: 2 };
+    sse.send(snapshot(4));
+    sse.send(saved);
+    await vi.waitFor(() => {
+      expect(subscription.lastEventId).toBe('5');
+    });
+    expect(events).toEqual([snapshot(4), saved]);
+    expect(issues).toEqual([]);
+    expect(sse.connections).toHaveLength(1);
+    await sse.close(subscription);
   });
 
   it('resumes after a drop with Last-Event-ID, and skips what it already had', async () => {

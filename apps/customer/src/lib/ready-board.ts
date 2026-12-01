@@ -35,6 +35,7 @@ export function applyBoardEvent(state: BoardState, event: PublicStreamEvent): Bo
     case 'event.updated':
     case 'menu.entry_updated':
     case 'menu.entry_removed':
+    case 'venue_map.updated':
       return { ...state, seq: Math.max(state.seq, event.seq) };
   }
 }

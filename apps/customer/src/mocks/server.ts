@@ -188,6 +188,7 @@ export class MockServer {
       at: now(),
       event: { status: this.state.event.status, customerOrdering: this.state.event.customerOrdering },
       readyBoard: this.readyBoard(),
+      venueMapVersion: this.state.tables.version,
     });
     return () => this.#public.delete(listener);
   }

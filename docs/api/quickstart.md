@@ -204,13 +204,28 @@ curl "$API/events/$EVENT_ID/tables" -H "Comandes-Client: $CPK"
     { "id": "k7m2q", "label": "🌵", "areaId": "are_01mawhdag13000000000000001" }
   ],
   "areas": [{ "id": "are_01mawhdag13000000000000001", "label": "Carpa" }],
-  "version": 4
+  "version": 4,
+  "map": {
+    "width": 360,
+    "height": 388,
+    "tables": [
+      { "id": "p3xw9", "shape": "rect", "x": 40, "y": 90, "width": 56, "height": 52, "rotation": 0 },
+      { "id": "k7m2q", "shape": "round", "x": 110, "y": 90, "width": 52, "height": 52, "rotation": 0 }
+    ],
+    "landmarks": [
+      { "id": "lmk_01mawhdag13000000000000001", "label": "Escenari", "x": 180, "y": 28, "width": 344, "height": 40, "icon": "stage" }
+    ],
+    "areas": [{ "id": "are_01mawhdag13000000000000001", "label": "Carpa", "x": 4, "y": 56, "width": 352, "height": 270 }]
+  }
 }
 ```
 
 ```ts
-const { tables, areas } = await client.venue.listTables({ params: { eventId } });
+const { tables, areas, map } = await client.venue.listTables({ params: { eventId } });
 ```
+
+- **`map`** is the venue map to draw a table picker on, in map units, as on a screen: (0, 0) top-left, x right, y down, from 0 to `width` and `height`. A table's `x`, `y` is its centre, and it turns clockwise about it by `rotation` degrees. An area's `x`, `y` is its top-left corner. A landmark's `x`, `y` is the centre of its label or, when it has a `width` and a `height`, of its band (the stage along one side, say). Its `icon` is `bar`, `stage`, `prizes`, `entrance` or `wc`; anything else shows a pin. Labels are only in `tables`: match them by `id`.
+- **`version`** is the venue map's. The public stream sends `venue_map.updated` with the new one when a manager saves the map, and its snapshot carries `venueMapVersion` ([streams.md](streams.md)): fetch the tables again when yours is older.
 
 ## 4. Get a customer token (optional)
 

@@ -89,8 +89,10 @@ export const listTables = operation({
   operationId: 'listTables',
   summary: 'List the tables',
   description:
-    'Tables (`id`, `label`, `areaId`) and areas, for pickers and for showing the label of a saved table id. Table ids ' +
-    'survive copying the venue map, so a saved id stays valid at later events.',
+    'Tables (`id`, `label`, `areaId`) and areas, for pickers and for showing the label of a saved table id, and the ' +
+    'venue map to draw them on (`map`: where each table, landmark and area is). Table ids survive copying the venue ' +
+    'map, so a saved id stays valid at later events. `version` is the map’s; the public stream’s ' +
+    '`venue_map.updated` says when it changes.',
   tag: 'Venue',
   auth: ['client', 'member', 'secret'],
   quina: true,
@@ -305,8 +307,9 @@ export const streamEvent = operation({
   operationId: 'streamEvent',
   summary: 'Stream the event’s public changes (SSE)',
   description:
-    'The event opening or closing, customer ordering paused or resumed, menu changes (prices, availability) and the ' +
-    'ready board. Each SSE message’s `id` is the `seq`; reconnecting with `Last-Event-ID` sends what was missed.',
+    'The event opening or closing, customer ordering paused or resumed, menu changes (prices, availability), the ' +
+    'ready board, and the venue map being saved. Each SSE message’s `id` is the `seq`; reconnecting with ' +
+    '`Last-Event-ID` sends what was missed.',
   tag: 'Streams',
   auth: ['client', 'member', 'ticket', 'public'],
   quina: true,

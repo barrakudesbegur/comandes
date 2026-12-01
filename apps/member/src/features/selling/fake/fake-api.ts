@@ -26,7 +26,7 @@ import { keys, queryClient, upsertOrder, type Api, type Event } from '@/api';
 import { strictClient } from '@/api/strict';
 
 import { fakeMemberId } from './fake-ids.ts';
-import { FAKE_AREAS, fakeId, fakeTables, tableIdOf } from './fake-menu.ts';
+import { fakeVenueMap } from './fake-menu.ts';
 import { FakeProblem, FakeRoom, type FakeReply } from './fake-orders.ts';
 
 /**
@@ -106,24 +106,7 @@ function event(eventId: EventId): Event {
 }
 
 function venueMap(): unknown {
-  return {
-    width: 600,
-    height: 600,
-    version: 1,
-    areas: Object.values(FAKE_AREAS),
-    landmarks: [{ id: fakeId('landmark', 1), label: 'Barra', x: 300, y: 330, icon: 'bar' }],
-    tables: fakeTables().map((table, index) => ({
-      id: tableIdOf(index),
-      label: table.label,
-      shape: table.shape,
-      x: table.x,
-      y: table.y,
-      width: table.shape === 'round' ? 56 : 64,
-      height: table.shape === 'round' ? 56 : 48,
-      rotation: 0,
-      areaId: FAKE_AREAS[table.area].id,
-    })),
-  };
+  return { ...fakeVenueMap(), version: 1 };
 }
 
 /** Writes what the socket would have sent: the order, and the menu and stock items after a stock change. */

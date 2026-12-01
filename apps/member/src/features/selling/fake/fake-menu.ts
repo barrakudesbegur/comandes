@@ -479,7 +479,29 @@ export function fakeTables(): readonly FakeTable[] {
   return tables;
 }
 
+/** The fake venue map (without its version): the tables where `fakeTables` puts them, the two areas and the bar. */
+export function fakeVenueMap() {
+  return {
+    width: 600,
+    height: 600,
+    areas: Object.values(FAKE_AREAS),
+    landmarks: [{ id: fakeId('landmark', 1), label: 'Barra', x: 300, y: 330, icon: 'bar' }],
+    tables: fakeTables().map((table, index) => ({
+      id: tableIdOf(index),
+      label: table.label,
+      shape: table.shape,
+      x: table.x,
+      y: table.y,
+      width: table.shape === 'round' ? 56 : 64,
+      height: table.shape === 'round' ? 56 : 48,
+      rotation: 0,
+      areaId: FAKE_AREAS[table.area].id,
+    })),
+  };
+}
+
 export function fakeTablesList(): Tables {
+  const map = fakeVenueMap();
   return {
     tables: fakeTables().map((table, index) => ({
       id: tableIdOf(index),
@@ -488,6 +510,18 @@ export function fakeTablesList(): Tables {
     })),
     areas: Object.values(FAKE_AREAS).map((area) => ({ id: area.id, label: area.label })),
     version: 1,
+    map: {
+      ...map,
+      tables: map.tables.map(({ id, shape, x, y, width, height, rotation }) => ({
+        id,
+        shape,
+        x,
+        y,
+        width,
+        height,
+        rotation,
+      })),
+    },
   };
 }
 

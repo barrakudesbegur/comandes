@@ -193,6 +193,73 @@ describe('the public SSE stream', () => {
     await caughtUp.close();
   });
 
+  it('says when the venue map is saved or copied, and the snapshot carries its version', async () => {
+    const { owner, event, pause } = await openEvent();
+    const openPublic = async (id: string) => {
+      const response = await exports.default.fetch(new Request(`${ORIGIN}/v1/events/${id}/stream`));
+      return new SseReader(response);
+    };
+    const reader = await openPublic(event.id);
+    expect((await reader.next()).data).toMatchObject({ type: 'snapshot', venueMapVersion: 1 });
+
+    const map = {
+      width: 360,
+      height: 388,
+      tables: [{ id: 'k7m2q', label: 'A1', shape: 'rect', x: 40, y: 90, width: 56, height: 52, rotation: 0 }],
+      landmarks: [{ id: 'lmk_01kb0000000000000000000001', label: 'Barra', x: 180, y: 360, width: 344, height: 40 }],
+      areas: [],
+    };
+    const saved = await call(`/events/${event.id}/venue-map`, {
+      method: 'PUT',
+      headers: { ...owner.auth, 'if-match': '"1"' },
+      json: map,
+    });
+    expectStatus(saved, 200);
+    const updated = await reader.next();
+    const { at, ...rest } = updated.data;
+    expect(rest).toEqual({ type: 'venue_map.updated', seq: updated.id, version: 2 });
+    expect(typeof at).toBe('string');
+    // Saving the same map again changes nothing, so nothing is sent: the next message is the pause.
+    expectStatus(
+      await call(`/events/${event.id}/venue-map`, {
+        method: 'PUT',
+        headers: { ...owner.auth, 'if-match': '"2"' },
+        json: map,
+      }),
+      200,
+    );
+    expectStatus(await pause(true), 200);
+    expect((await reader.next()).data).toMatchObject({ type: 'event.updated' });
+    await reader.close();
+
+    // A copy from another event is a save too.
+    const next = await createEvent(owner, 'Assaig');
+    const copyReader = await openPublic(next.id);
+    expect((await copyReader.next()).data).toMatchObject({ type: 'snapshot', venueMapVersion: 1 });
+    const copied = await call(`/events/${next.id}/copy-from`, {
+      method: 'POST',
+      headers: owner.auth,
+      json: { sourceEventId: event.id, parts: ['venueMap'] },
+    });
+    expectStatus(copied, 200);
+    expect((await copyReader.next()).data).toMatchObject({ type: 'venue_map.updated', version: 2 });
+    await copyReader.close();
+
+    // A client that missed it catches up from Last-Event-ID, or sees the version in a fresh snapshot.
+    const caughtUp = new SseReader(
+      await exports.default.fetch(
+        new Request(`${ORIGIN}/v1/events/${event.id}/stream`, { headers: { 'last-event-id': String(updated.id - 1) } }),
+      ),
+    );
+    expect((await caughtUp.next()).data).toMatchObject({ type: 'venue_map.updated', version: 2 });
+    await caughtUp.close();
+    const fresh = await openPublic(event.id);
+    expect((await fresh.next()).data).toMatchObject({ type: 'snapshot', venueMapVersion: 2 });
+    await fresh.close();
+    const tables = await call(`/events/${event.id}/tables`, { headers: owner.auth });
+    expect(field(tables.body, 'version')).toBe(2);
+  });
+
   it('works with ?ticket= for EventSource, and refuses expired or foreign tickets', async () => {
     const { owner, event } = await openEvent();
     const issued = await call('/stream-tickets', {

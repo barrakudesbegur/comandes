@@ -23,12 +23,6 @@ export const TableSummary = component(
 
 export const AreaSummary = component('AreaSummary', z.object({ id: AreaId, label: text(40) }));
 
-export const Tables = component(
-  'Tables',
-  z.object({ tables: z.array(TableSummary), areas: z.array(AreaSummary), version: Version }),
-  { description: 'The event’s tables and areas, sorted by label.' },
-);
-
 export const VenueTable = component(
   'VenueTable',
   z.object({
@@ -111,6 +105,51 @@ const MAP_UNITS =
 export const VenueMap = component('VenueMap', z.object({ ...venueMapContent, version: Version }), {
   description: `The whole venue map, saved whole with \`If-Match\`. ${MAP_UNITS}`,
 });
+
+export const TableGeometry = component(
+  'TableGeometry',
+  VenueTable.pick({ id: true, shape: true, x: true, y: true, width: true, height: true, rotation: true }),
+  {
+    description:
+      'Where a table is drawn: its centre `x`, `y`, its size and its `rotation` (degrees, clockwise, about its ' +
+      'centre). Its label and area are in `Tables.tables`, by `id`.',
+  },
+);
+
+export const VenueMapGeometry = component(
+  'VenueMapGeometry',
+  z.object({
+    width: size,
+    height: size,
+    tables: z.array(TableGeometry).max(500),
+    landmarks: z.array(Landmark).max(100),
+    areas: z.array(Area).max(50),
+  }),
+  {
+    description:
+      `The venue map to draw a table picker on: every table’s place, the landmarks and the areas, in the map’s own ` +
+      `order (later ones drawn over earlier ones). ${MAP_UNITS}`,
+  },
+);
+
+export const Tables = component(
+  'Tables',
+  z.object({
+    tables: z.array(TableSummary),
+    areas: z.array(AreaSummary),
+    version: Version.meta({
+      description:
+        'The venue map’s version: it goes up with every save of the map. The public stream’s `venue_map.updated` ' +
+        'carries the new one, and its `snapshot` the current one (`venueMapVersion`).',
+    }),
+    map: VenueMapGeometry,
+  }),
+  {
+    description:
+      'The event’s tables and areas, sorted by label, for pickers and for showing a saved table id’s label, and the ' +
+      'map to draw them on.',
+  },
+);
 
 export const VenueMapInput = component('VenueMapInput', z.object(venueMapContent), {
   strategy: 'input',

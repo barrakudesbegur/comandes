@@ -4,7 +4,7 @@ Every change at an event goes into its **event log**, numbered by `seq`: 1, 2, 3
 
 | Channel | Path | For |
 |---|---|---|
-| The public stream (SSE) | `GET /events/{eventId}/stream` | Anyone: the event opening, closing or pausing, menu changes, and the ready board. |
+| The public stream (SSE) | `GET /events/{eventId}/stream` | Anyone: the event opening, closing or pausing, menu changes, the ready board, and the venue map being saved. |
 | A customer's stream (SSE) | `GET /events/{eventId}/customers/me/stream` | One customer's orders, or the one order a pay token reaches. |
 | The member WebSocket | `GET /events/{eventId}/live` | Comandes' own member app only. |
 
@@ -19,7 +19,7 @@ retry: 3000
 
 id: 1236
 event: message
-data: {"type":"snapshot","seq":1236,"at":"2026-12-27T20:00:20.000Z","event":{"status":"open","customerOrdering":{"paused":false}},"readyBoard":{"ready":[7,9],"preparing":[11,12]}}
+data: {"type":"snapshot","seq":1236,"at":"2026-12-27T20:00:20.000Z","event":{"status":"open","customerOrdering":{"paused":false}},"readyBoard":{"ready":[7,9],"preparing":[11,12]},"venueMapVersion":4}
 
 : ping
 
@@ -86,19 +86,26 @@ The public stream needs no credential, so `EventSource` can open it directly, fr
 
 ## The public stream
 
-`GET /events/{eventId}/stream`. For customer apps (the menu stays current, ordering pauses show at once) and for ready boards.
+`GET /events/{eventId}/stream`. For customer apps (the menu and the table picker stay current, ordering pauses show at once) and for ready boards.
 
 | `type` | Fields | What |
 |---|---|---|
-| `snapshot` | `event`, `readyBoard` | The event's state and the ready board now. |
+| `snapshot` | `event`, `readyBoard`, `venueMapVersion` | The event's state, the ready board and the venue map's version now. |
 | `event.updated` | `event` | Opened, closed or reopened, or customer ordering paused or resumed. |
 | `menu.entry_updated` | `entry` | A menu entry as it is now: prices, availability, sold-out options. Entries hidden from customers are never sent. |
 | `menu.entry_removed` | `menuEntryId` | Taken off the menu. |
 | `ready_board.updated` | `readyBoard`, `change` | A pickup number is `preparing` (placed, or «ready» undone), became `ready` (chime and highlight it), or is `gone` (collected or cancelled). |
+| `venue_map.updated` | `version` | The venue map was saved, or copied from another event: tables, labels, landmarks or areas may have changed. |
 
 Every message also has `seq` and `at`. `event` is `{ status, customerOrdering: { paused, message? } }`, and `readyBoard` is `{ ready: [...], preparing: [...] }`: pickup numbers, oldest first. Deliveries and on-the-spot orders are never on the ready board.
 
 The snapshot doesn't carry the menu. After a snapshot, fetch `GET /events/{eventId}/menu` again: you may have missed menu changes.
+
+Nor does it carry the tables. `GET /events/{eventId}/tables` answers the venue map's `version`; when a `venue_map.updated` or a snapshot's `venueMapVersion` is higher than yours, fetch it again. A table id you saved may be gone from the new map.
+
+```json
+{ "type": "venue_map.updated", "seq": 1244, "at": "2026-12-27T19:12:00.000Z", "version": 5 }
+```
 
 ```json
 {

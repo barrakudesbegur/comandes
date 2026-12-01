@@ -23,8 +23,10 @@ import {
   problemFromDomain,
   problemType,
   PublicEvent,
+  PublicStreamEvent,
   Session,
   TableId,
+  Tables,
   toProblemBody,
   versionFromIfMatch,
   WebhookHeaders,
@@ -194,6 +196,47 @@ describe('venue', () => {
     expect(heightOnly.error?.issues.map((issue) => issue.path)).toEqual([['width']]);
     expect(Landmark.safeParse({ ...stage, width: 0, height: 40 }).success).toBe(false);
     expect(Landmark.safeParse({ ...stage, width: null, height: null }).success).toBe(false);
+  });
+
+  it('gives the tables with the map to draw them on, labels in the list only', () => {
+    const tables = Tables.parse({
+      tables: [{ id: 'k7m2q', label: 'A1' }],
+      areas: [],
+      version: 3,
+      map: {
+        width: 360,
+        height: 388,
+        tables: [{ id: 'k7m2q', shape: 'rect', x: 40, y: 90, width: 56, height: 52, rotation: 0, label: 'A1' }],
+        landmarks: [{ ...stage, width: 168, height: 40 }],
+        areas: [],
+      },
+    });
+    // A label sent with the geometry isn't part of it: it's stripped.
+    expect(tables.map.tables[0]).toEqual({
+      id: 'k7m2q',
+      shape: 'rect',
+      x: 40,
+      y: 90,
+      width: 56,
+      height: 52,
+      rotation: 0,
+    });
+    expect(Tables.safeParse({ tables: [], areas: [], version: 3 }).success).toBe(false);
+  });
+
+  it('streams the venue map’s version: in the snapshot, and when it’s saved', () => {
+    const snapshot = {
+      type: 'snapshot',
+      seq: 4,
+      at: T,
+      event: { status: 'open', customerOrdering: { paused: false } },
+      readyBoard: { ready: [], preparing: [] },
+      venueMapVersion: 2,
+    };
+    expect(PublicStreamEvent.parse(snapshot)).toEqual(snapshot);
+    const updated = { type: 'venue_map.updated', seq: 5, at: T, version: 3 };
+    expect(PublicStreamEvent.parse(updated)).toEqual(updated);
+    expect(PublicStreamEvent.safeParse({ ...updated, version: 0 }).success).toBe(false);
   });
 });
 

@@ -21,7 +21,8 @@ import { docColumn, type RoomSql } from '../../room/sql.ts';
  * tables are announced to them (W2a, with the domain's `deliveryAudience`).
  *
  * Rows written: a map save is the map row and the log row; an assignment is that member's row and the log row.
- * Saving what's already there writes nothing.
+ * Saving what's already there writes nothing. A map save goes out to members (`changed: venueMap`) and on the public
+ * stream (`venue_map.updated` with the new version), so a table picker knows to fetch `GET /tables` again.
  */
 
 type VenueMapContent = z.output<typeof VenueMapInput>;
@@ -65,7 +66,10 @@ function byLabel(a: { readonly label: string }, b: { readonly label: string }): 
   return a.label.localeCompare(b.label, 'ca', { numeric: true });
 }
 
-/** `GET /tables`: for pickers and for showing a saved table id's label. Customers, apps, servers and members. */
+/**
+ * `GET /tables`: for pickers and for showing a saved table id's label, and the map to draw a picker on (where each
+ * table, landmark and area is; labels stay in `tables`). Customers, apps, servers and members.
+ */
 export const listTables = defineQuery({
   input: z.object({}),
   access: { callers: ['member', 'customer', 'client', 'secret', 'pay'] },
@@ -81,9 +85,29 @@ export const listTables = defineQuery({
         .sort(byLabel),
       areas: doc.areas.map((area) => ({ id: area.id, label: area.label })).sort(byLabel),
       version,
+      map: {
+        width: doc.width,
+        height: doc.height,
+        tables: doc.tables.map(({ id, shape, x, y, width, height, rotation }) => ({
+          id,
+          shape,
+          x,
+          y,
+          width,
+          height,
+          rotation,
+        })),
+        landmarks: doc.landmarks,
+        areas: doc.areas,
+      },
     };
   },
 });
+
+/** The venue map's version, without reading the map: for the public stream's snapshot. */
+export function venueMapVersion(sql: RoomSql): number {
+  return sql.one(z.object({ version: z.int().min(1) }), 'SELECT version FROM venue_map WHERE id = 1')?.version ?? 1;
+}
 
 export const putMap = defineCommand({
   input: z.object({ ifMatch: z.int().min(1), map: VenueMapInput }),
@@ -118,6 +142,7 @@ export const putMap = defineCommand({
     ctx.emit({
       type: 'venue_map.updated',
       members: { type: 'changed', resource: 'venueMap', change: ctx.change('venue_map.updated') },
+      public: { type: 'venue_map.updated', version },
       audit: {
         action: 'venueMap.edit',
         target: { kind: 'venueMap', id: ctx.room.eventId },

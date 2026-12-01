@@ -322,6 +322,21 @@ export function tables(): Tables {
     })),
     areas: map.areas.map((area) => ({ id: area.id, label: area.label })),
     version: map.version,
+    map: {
+      width: map.width,
+      height: map.height,
+      tables: map.tables.map(({ id, shape, x, y, width, height, rotation }) => ({
+        id,
+        shape,
+        x,
+        y,
+        width,
+        height,
+        rotation,
+      })),
+      landmarks: map.landmarks,
+      areas: map.areas,
+    },
   };
 }
 

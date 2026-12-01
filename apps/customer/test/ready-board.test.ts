@@ -12,6 +12,7 @@ describe('the ready board', () => {
     at,
     event,
     readyBoard: { ready: [12, 15], preparing: [21] },
+    venueMapVersion: 1,
   });
 
   it('opens from a snapshot, the last ready number highlighted, without a chime', () => {
@@ -53,6 +54,11 @@ describe('the ready board', () => {
       change: { kind: 'gone', number: 12 },
     });
     expect(stale).toBe(start);
+  });
+
+  it('leaves the board as it is when the venue map is saved', () => {
+    const next = applyBoardEvent(start, { type: 'venue_map.updated', seq: 6, at, version: 2 });
+    expect(next).toEqual({ ...start, seq: 6 });
   });
 
   it('grows the grid in columns as numbers pile up', () => {
