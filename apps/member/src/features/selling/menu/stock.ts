@@ -1,6 +1,6 @@
 import { showsVariants, type MenuEntry, type MenuEntryId, type OptionId, type VariantId } from '@comandes/domain';
 
-import type { Problem } from '@/api';
+import type { ApiProblem } from '@/api';
 import { t } from '@/strings';
 
 import { s } from '../strings.ts';
@@ -60,7 +60,7 @@ export function shortageMessage(shortage: Shortage): string {
  * other problem.
  */
 export function soldOutMessage(
-  problem: Problem | undefined,
+  problem: ApiProblem | undefined,
   entryOf: (id: MenuEntryId) => MenuEntry | undefined,
 ): string | undefined {
   if (problem === undefined) return undefined;

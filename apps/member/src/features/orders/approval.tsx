@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import type { Action, EventId, MemberId } from '@comandes/domain';
 
-import { api, newIdempotencyKey, toApiError, useOnline } from '@/api';
+import { api, errorMessage, logApiError, newIdempotencyKey, toApiError, useOnline } from '@/api';
 import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
@@ -36,13 +36,14 @@ export async function requestApproval(input: {
     return { ok: true, approval: issued.approval, approverId: issued.approverId };
   } catch (thrown) {
     const error = toApiError(thrown);
+    logApiError('approval', error);
     if (error.kind === 'network') return { ok: false, message: s.approval.offline, locked: false };
     const problem = error.problem;
     if (problem?.code === 'pinIncorrect') {
       return { ok: false, message: t.errors.pinIncorrect(problem.attemptsLeft), locked: problem.attemptsLeft === 0 };
     }
     if (problem?.code === 'pinLocked') return { ok: false, message: t.errors.pinLocked, locked: true };
-    return { ok: false, message: problem?.detail ?? t.errors.generic, locked: false };
+    return { ok: false, message: errorMessage(error), locked: false };
   }
 }
 

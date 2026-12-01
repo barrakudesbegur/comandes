@@ -19,7 +19,18 @@ export {
   type Api,
 } from './client.ts';
 export { apiBase, apiOrigin, devLoginEnabled, transport } from './config.ts';
-export { ApiError, errorMessage, isApiError, isRetryable } from './errors.ts';
+export {
+  ApiError,
+  errorFamily,
+  errorMessage,
+  isApiError,
+  isRetryable,
+  logApiError,
+  logFailure,
+  type ApiProblem,
+  type ApiProblemOf,
+  type ErrorFamily,
+} from './errors.ts';
 export { keys, type LiveResource, type OrderListFilters } from './keys.ts';
 export {
   isOpenOrder,

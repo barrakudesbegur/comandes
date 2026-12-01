@@ -10,6 +10,7 @@ import {
   INITIAL_CHARGE,
   isBusy,
   methodStates,
+  tapTeardown,
   pieceLabel,
   type ChargeEvent,
   type ChargeState,
@@ -154,6 +155,52 @@ describe('the charge sheet', () => {
     expect(chargeReducer(failed, { type: 'back' }, { balanceCents: cents(750) }).screen).toStrictEqual({
       view: 'methods',
     });
+  });
+
+  it('always leaves a way out of Tap to Pay, except while a read card is with the bank', () => {
+    const paymentId = fakeId('payment', 2);
+    const at = (events: readonly ChargeEvent[]) => run([{ type: 'choose', method: 'tapToPay' }, ...events]).screen;
+    const preparing = at([]);
+    const creating = at([{ type: 'tap', phase: 'creating' }]);
+    const waiting = at([
+      { type: 'tap', phase: 'creating' },
+      { type: 'tap', phase: 'waiting', paymentId },
+    ]);
+    // Before a card is read, closing or «Cancel·lar» drops the attempt without waiting on the SDK, which may never
+    // have started collecting (it failed connecting): the sheet can always be closed.
+    for (const screen of [preparing, creating, waiting]) {
+      expect(isBusy(screen)).toBe(false);
+      expect(tapTeardown(screen)).toBe('abandon');
+    }
+    expect(chargeReducer({ screen: waiting }, { type: 'back' }, { balanceCents: cents(750) }).screen).toStrictEqual({
+      view: 'methods',
+    });
+
+    const processing = at([
+      { type: 'tap', phase: 'creating' },
+      { type: 'tap', phase: 'waiting', paymentId },
+      { type: 'tap', phase: 'processing' },
+    ]);
+    expect(isBusy(processing)).toBe(true);
+    expect(tapTeardown(processing)).toBe('wait');
+
+    // The SDK failed before asking Stripe for the payment (1 Dec 2026): a failure with a way out, not a stuck sheet.
+    const failed = run([
+      { type: 'choose', method: 'tapToPay' },
+      { type: 'tap', phase: 'creating' },
+      { type: 'tap', phase: 'waiting', paymentId },
+      { type: 'tap', phase: 'failed', message: "No s'ha pogut parlar amb el servidor." },
+    ]);
+    expect(failed.screen).toMatchObject({ view: 'tapToPay', phase: 'failed', failure: 'failed' });
+    expect(isBusy(failed.screen)).toBe(false);
+    expect(tapTeardown(failed.screen)).toBe('none');
+    expect(chargeReducer(failed, { type: 'back' }, { balanceCents: cents(750) }).screen).toStrictEqual({
+      view: 'methods',
+    });
+
+    const blocked = run([{ type: 'tapBlocked', message: 'Ara no es pot cobrar així' }]).screen;
+    expect(tapTeardown(blocked)).toBe('none');
+    expect(tapTeardown(INITIAL_CHARGE.screen)).toBe('none');
   });
 
   it('sends a sale’s order for Stripe’s app, shows its number, and succeeds when the payment reaches it', () => {

@@ -35,4 +35,4 @@ export type StockItem = z.output<typeof StockItemSchema>;
 export type Collaborator = z.output<typeof CollaboratorSchema>;
 export type Tables = z.output<typeof TablesSchema>;
 
-export type { MemberPushData, MemberSocketMessage, Problem } from '@comandes/contract';
+export type { MemberPushData, MemberSocketMessage } from '@comandes/contract';

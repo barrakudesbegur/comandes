@@ -5,10 +5,20 @@
  *
  * Add texts next to the feature that uses them (`t.orders…`), and write plurals as functions.
  */
-import { formatEur, type Cents } from '@comandes/domain';
+import { formatEur, type Cents, type SelectionIssue } from '@comandes/domain';
+
+// Type only, so no cycle at runtime: the data layer imports these texts.
+import type { ProblemMessages } from '@/api/errors';
 
 function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
+}
+
+/** «5 segons», «1 minut», «3 minuts»: how long the API asked to wait. */
+export function waitText(seconds: number): string {
+  if (seconds < 60) return `${String(seconds)} ${plural(seconds, 'segon', 'segons')}`;
+  const minutes = Math.ceil(seconds / 60);
+  return `${String(minutes)} ${plural(minutes, 'minut', 'minuts')}`;
 }
 
 /** «queda» or «queden», to agree with how many are left. */
@@ -90,6 +100,8 @@ export const t = {
     pinLocked: 'PIN bloquejat. Entra des del teu mòbil.',
     signIn: "No s'ha pogut entrar.",
     outdated: "Actualitza l'app per veure-ho.",
+    /** A failed payment whose problem this version doesn't know. */
+    payment: 'El pagament no ha anat bé. Torna-ho a provar.',
   },
 
   auth: {
@@ -238,3 +250,105 @@ export const t = {
     dark: 'Fosc',
   },
 } as const;
+
+/** Why a pick doesn't fit its menu entry (`invalidSelection`), with the limit when the API sends it. */
+const selectionIssues: Readonly<
+  Record<SelectionIssue, (limits: { readonly min?: number; readonly max?: number }) => string>
+> = {
+  unknownVariant: () => 'Aquesta variant ja no hi és.',
+  unknownOption: () => 'Aquesta opció ja no hi és.',
+  duplicateOption: () => 'Hi ha una opció repetida.',
+  tooFewOptions: ({ min }) => (min === undefined ? 'Falten opcions.' : `Tria'n almenys ${String(min)}.`),
+  tooManyOptions: ({ max }) => (max === undefined ? 'Sobren opcions.' : `Tria'n com a molt ${String(max)}.`),
+  notesNotAllowed: () => 'Aquest producte no porta notes.',
+  noteTooLong: () => 'La nota és massa llarga.',
+  badQuantity: () => 'La quantitat no va bé.',
+  negativePrice: () => 'El preu no pot ser negatiu.',
+  customAmountNotAllowed: () => 'Aquí no es pot posar un import a mà.',
+  descriptionRequired: () => 'Cal dir què és.',
+  giveAwayNotAllowed: () => 'Això no es pot convidar.',
+  giveAwayNoteRequired: () => 'Cal una nota per a la invitació.',
+  giveAwayCollaboratorRequired: () => 'Cal triar a qui es convida.',
+  giveAwayCollaboratorUnknown: () => 'Aquest col·laborador ja no hi és.',
+  giveAwayRecipientMismatch: () => 'La invitació no quadra amb qui la rep.',
+};
+
+/** Stripe's decline codes worth their own words; any other decline says the card was refused. */
+const declines: Readonly<Record<string, string>> = {
+  insufficient_funds: 'No hi ha prou saldo a la targeta.',
+  expired_card: 'La targeta ha caducat.',
+  incorrect_cvc: 'El codi de seguretat no és correcte.',
+  incorrect_pin: 'El PIN de la targeta no és correcte.',
+  pin_try_exceeded: 'Massa intents de PIN. Prova una altra targeta.',
+  card_velocity_exceeded: "La targeta ha arribat al límit. Prova'n una altra.",
+};
+
+/** What a switched-off feature (`featureDisabled`) means here. */
+const features: Readonly<Record<string, string>> = {
+  tapToPay: 'Ara no es pot cobrar amb targeta al mòbil.',
+  onlinePayments: 'Ara el QR per pagar no va.',
+  webPush: 'Ara no es poden activar els avisos.',
+  sheets: 'Ara no es pot passar al full de càlcul.',
+};
+
+/**
+ * The words for every problem the API can send, by its `code`, with its typed fields filled in. Exhaustive: a code
+ * added to the contract fails the typecheck here until it has its words. The API's own `title` and `detail` are
+ * English, for logs, and never shown (docs/plan.md › Decisions log, 1 Dec 2026). Screens with something better to
+ * say (a sold-out entry by name) say it themselves; this is what everything else shows.
+ */
+export const problemMessages: ProblemMessages = {
+  validation: ({ issues }) =>
+    issues.length === 1 ? 'Hi ha una dada que no va bé.' : `Hi ha ${String(issues.length)} dades que no van bé.`,
+  unauthorized: () => t.errors.unauthorized,
+  forbidden: () => t.errors.forbidden,
+  approvalRequired: () => t.errors.approvalRequired,
+  notFound: () => t.errors.notFound,
+  versionConflict: () => t.errors.conflict,
+  preconditionRequired: () => t.errors.generic,
+  idempotencyKeyMissing: () => t.errors.generic,
+  idempotencyKeyReused: () => t.errors.generic,
+  idempotencyKeyInUse: ({ retryAfterSeconds }) =>
+    retryAfterSeconds === undefined
+      ? 'Encara ho estem enviant. Espera un moment.'
+      : `Encara ho estem enviant. Espera ${waitText(retryAfterSeconds)}.`,
+  rateLimited: ({ retryAfterSeconds }) => `Massa intents. Espera ${waitText(retryAfterSeconds)}.`,
+  eventNotOpen: ({ eventStatus }) =>
+    eventStatus === 'draft'
+      ? "L'esdeveniment encara no ha obert."
+      : eventStatus === 'closed'
+        ? "L'esdeveniment ja ha tancat."
+        : t.errors.eventNotOpen,
+  orderingPaused: () => 'Les comandes dels clients estan aturades.',
+  customerBlocked: () => 'Aquest client no pot demanar.',
+  unpaidLimitReached: ({ openTotalCents }) =>
+    `Ja té ${formatEur(openTotalCents)} per pagar al lliurament. Aquesta, cobra-la ara.`,
+  soldOut: ({ remaining }) => t.errors.soldOut(remaining),
+  optionSoldOut: ({ remaining }) =>
+    remaining === undefined || remaining === 0
+      ? "Una opció s'ha esgotat."
+      : `${onlyRemaining(remaining)} amb aquesta opció.`,
+  unavailable: ({ reason }) => (reason === undefined ? 'Ara no es ven.' : `Ara no es ven · ${reason}`),
+  priceChanged: ({ totalCents }) => `El preu ha canviat: ara són ${formatEur(totalCents)}.`,
+  invalidSelection: ({ issue, min, max }) =>
+    selectionIssues[issue]({ ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }),
+  invalidTransition: ({ orderStatus }) =>
+    `Ja no es pot: la comanda està ${t.orders.status[orderStatus].toLocaleLowerCase('ca')}.`,
+  cancelNeedsBar: () => "Una part s'ha pagat a la barra: cancel·la-la allà.",
+  unknownTable: () => 'Aquesta taula ja no hi és.',
+  amountTooHigh: ({ balanceCents }) => `És més del que falta: ${formatEur(balanceCents)}.`,
+  amountTooLow: ({ minimumCents }) => `Amb targeta, com a mínim ${formatEur(minimumCents)}.`,
+  refundTooHigh: ({ refundableCents }) => `Com a molt es poden retornar ${formatEur(refundableCents)}.`,
+  paymentFailed: ({ declineCode }) =>
+    declineCode === undefined ? t.errors.payment : (declines[declineCode] ?? "Targeta rebutjada. Prova'n una altra."),
+  paymentProviderUnavailable: ({ retryAfterSeconds }) =>
+    retryAfterSeconds === undefined
+      ? 'Ara no es pot cobrar amb targeta. Torna-ho a provar en una estona.'
+      : `Ara no es pot cobrar amb targeta. Torna-ho a provar d'aquí a ${waitText(retryAfterSeconds)}.`,
+  pinIncorrect: ({ attemptsLeft }) => t.errors.pinIncorrect(attemptsLeft),
+  pinLocked: () => t.errors.pinLocked,
+  pinNotSet: () => 'Aquest membre encara no té PIN.',
+  featureDisabled: ({ feature }) => features[feature] ?? t.errors.featureDisabled,
+  conflict: () => t.errors.conflict,
+  internal: () => 'Error al servidor. Torna-ho a provar.',
+};

@@ -464,12 +464,40 @@ export function methodStates(context: MethodContext): readonly MethodState[] {
   });
 }
 
-/** Whether closing now would leave a half-done payment: then the sheet asks first. */
+/**
+ * Whether closing now would leave a half-done payment, so the sheet can't be closed. For Tap to Pay that's only a read
+ * card with the bank (`processing`): before that, closing drops the attempt (`tapTeardown`), so the sheet always has a
+ * way out, even when the SDK never started collecting.
+ */
 export function isBusy(screen: ChargeView): boolean {
   return (
-    (screen.view === 'tapToPay' &&
-      (screen.phase === 'creating' || screen.phase === 'waiting' || screen.phase === 'processing')) ||
+    (screen.view === 'tapToPay' && screen.phase === 'processing') ||
     (screen.view === 'qr' && screen.phase !== 'failed') ||
     (screen.view === 'stripeApp' && screen.phase === 'placing')
   );
+}
+
+/**
+ * What closing the sheet, «Cancel·lar el cobrament» or «Cobrar d'una altra manera» does to a Tap to Pay attempt:
+ * - `wait`: a read card is with the bank. Never dropped half-way: the SDK answers, and the sheet says how it ended.
+ * - `abandon`: before a card was read. The attempt is dropped at once: its run ends (late answers are ignored), the
+ *   SDK is told to stop, and our pending payment is cancelled. It doesn't wait for the SDK, which may never have
+ *   started collecting (it failed connecting, or fetching the PaymentIntent) and then would never answer a cancel.
+ * - `none`: nothing is running (blocked, failed, or another view).
+ */
+export type TapTeardown = 'wait' | 'abandon' | 'none';
+
+export function tapTeardown(screen: ChargeView): TapTeardown {
+  if (screen.view !== 'tapToPay') return 'none';
+  switch (screen.phase) {
+    case 'processing':
+      return 'wait';
+    case 'preparing':
+    case 'creating':
+    case 'waiting':
+      return 'abandon';
+    case 'blocked':
+    case 'failed':
+      return 'none';
+  }
 }

@@ -11,6 +11,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { slide } from 'svelte/transition';
 
+  import { logFailure, stripeErrorMessage } from '../../lib/errors.ts';
   import { bodyFontUrl } from '../../lib/fonts.ts';
 
   /**
@@ -141,7 +142,9 @@
       redirect: 'if_required',
     });
     if (error !== undefined) {
-      onError(error.message ?? 'El pagament no ha anat bé. Prova-ho una altra vegada.');
+      // Stripe's `message` is English (or Spanish): it goes to the console, and the page says it in Catalan by code.
+      logFailure('Stripe', `${error.type} ${error.code ?? ''} ${error.decline_code ?? ''}: ${error.message ?? ''}`);
+      onError(stripeErrorMessage(error));
       return false;
     }
     onPaid();

@@ -43,6 +43,51 @@ const noColourLiterals = {
   message: 'Use a theme token (@comandes/theme) instead of a colour literal.',
 };
 
+/**
+ * Words on screen come from each app's own Catalan, by problem code (docs/plan.md › Decisions log, 1 Dec 2026), never
+ * from a problem's `title` or `detail` or an error's `message`: those are English, from the API, Stripe or an SDK.
+ * Passing them to a `log…` call is fine. The apps' API layers, which build the errors, don't get this rule.
+ */
+const errorNames = '/^(error|err|e|failure|thrown|cause|reason|problem)$/';
+const noApiProseMessage =
+  'English from the API or an SDK never reaches the screen: show the Catalan for its code (errorMessage), and log the rest.';
+const noApiProse = [
+  {
+    selector: `MemberExpression[property.name=/^(detail|title)$/][object.name=${errorNames}]`,
+    message: noApiProseMessage,
+  },
+  {
+    selector: "MemberExpression[property.name=/^(detail|title)$/][object.property.name='problem']",
+    message: noApiProseMessage,
+  },
+  {
+    selector: `MemberExpression[property.name='message'][object.name=${errorNames}]:not(CallExpression[callee.name=/^log/] *)`,
+    message: noApiProseMessage,
+  },
+];
+
+const memberRestrictions = [
+  { selector: 'TSEnumDeclaration', message: 'Use a union of literals.' },
+  noColourLiterals,
+  // What eslint-plugin-expo checks (it isn't on ESLint 10 yet): Expo inlines only `process.env.EXPO_PUBLIC_X`
+  // written out in full, and `boxShadow` replaces the old shadow props.
+  {
+    selector:
+      "MemberExpression[computed=true][property.type!='Literal'][object.type='MemberExpression'][object.object.name='process'][object.property.name='env']",
+    message: 'Write process.env.EXPO_PUBLIC_NAME out in full: Expo inlines only static names.',
+  },
+  {
+    selector: "VariableDeclarator[id.type='ObjectPattern'][init.object.name='process'][init.property.name='env']",
+    message: 'Write process.env.EXPO_PUBLIC_NAME out in full: Expo inlines only static names.',
+  },
+  {
+    selector: 'Property[key.name=/^(shadowColor|shadowOffset|shadowOpacity|shadowRadius|elevation)$/]',
+    message: 'Use boxShadow with a theme shadow (boxShadow(theme.shadows.card)).',
+  },
+];
+
+const customerRestrictions = [{ selector: 'TSEnumDeclaration', message: 'Use a union of literals.' }, noColourLiterals];
+
 export default defineConfig(
   globalIgnores([
     '**/node_modules/',
@@ -245,27 +290,13 @@ export default defineConfig(
       // The React Compiler memoizes context values and default props itself.
       '@eslint-react/no-unstable-context-value': 'off',
       '@eslint-react/no-unstable-default-props': 'off',
-      'no-restricted-syntax': [
-        'error',
-        { selector: 'TSEnumDeclaration', message: 'Use a union of literals.' },
-        noColourLiterals,
-        // What eslint-plugin-expo checks (it isn't on ESLint 10 yet): Expo inlines only `process.env.EXPO_PUBLIC_X`
-        // written out in full, and `boxShadow` replaces the old shadow props.
-        {
-          selector:
-            "MemberExpression[computed=true][property.type!='Literal'][object.type='MemberExpression'][object.object.name='process'][object.property.name='env']",
-          message: 'Write process.env.EXPO_PUBLIC_NAME out in full: Expo inlines only static names.',
-        },
-        {
-          selector: "VariableDeclarator[id.type='ObjectPattern'][init.object.name='process'][init.property.name='env']",
-          message: 'Write process.env.EXPO_PUBLIC_NAME out in full: Expo inlines only static names.',
-        },
-        {
-          selector: 'Property[key.name=/^(shadowColor|shadowOffset|shadowOpacity|shadowRadius|elevation)$/]',
-          message: 'Use boxShadow with a theme shadow (boxShadow(theme.shadows.card)).',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...memberRestrictions],
     },
+  },
+  {
+    files: ['apps/member/src/**/*.{ts,tsx}'],
+    ignores: ['apps/member/src/api/**'],
+    rules: { 'no-restricted-syntax': ['error', ...memberRestrictions, ...noApiProse] },
   },
 
   // The customer app: Svelte 5.
@@ -276,11 +307,7 @@ export default defineConfig(
       globals: { ...globals.browser },
     },
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        { selector: 'TSEnumDeclaration', message: 'Use a union of literals.' },
-        noColourLiterals,
-      ],
+      'no-restricted-syntax': ['error', ...customerRestrictions],
       'svelte/block-lang': ['error', { script: 'ts', style: null }],
       'svelte/button-has-type': 'error',
       'svelte/no-target-blank': 'error',
@@ -291,6 +318,11 @@ export default defineConfig(
       'import-x/no-duplicates': 'off',
       'no-duplicate-imports': ['error', { allowSeparateTypeImports: true }],
     },
+  },
+  {
+    files: ['apps/customer/src/**/*.{ts,svelte}'],
+    ignores: ['apps/customer/src/lib/api/**', 'apps/customer/src/mocks/**'],
+    rules: { 'no-restricted-syntax': ['error', ...customerRestrictions, ...noApiProse] },
   },
   {
     files: ['apps/customer/**/*.svelte', 'apps/customer/**/*.svelte.ts'],

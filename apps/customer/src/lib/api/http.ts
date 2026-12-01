@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { Problem } from '@comandes/contract';
 import { PROBLEM_CODES, type ProblemCode } from '@comandes/domain';
 
 /**
@@ -13,41 +14,48 @@ import { PROBLEM_CODES, type ProblemCode } from '@comandes/domain';
 export const API_BASE = '/v1';
 const TIMEOUT_MS = 15_000;
 
-/** The problem fields the app reads. Extension members (`remaining`, `totalCents`…) stay in `data`. */
+/** The problem's base members: enough to log it and to tell its code, whatever its extension members are. */
 const ProblemBody = z.looseObject({
   code: z.string(),
   status: z.int(),
   title: z.string(),
   detail: z.string().optional(),
+  requestId: z.string().optional(),
 });
 
 function isProblemCode(code: string): code is ProblemCode {
   return (PROBLEM_CODES as readonly string[]).includes(code);
 }
 
-/** The API answered with a problem. */
+/** Leaves `K` out of each member of a union, keeping it a discriminated union. */
+type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/**
+ * A problem as the app may use it: its `code` and that code's typed fields (`remaining`, `retryAfterSeconds`…). The
+ * API's `title` and `detail` are English, for developers and logs, so they're left out of the type: words on screen
+ * come from lib/errors.ts, by code.
+ */
+export type CustomerProblem = OmitEach<Problem, 'title' | 'detail'>;
+
+/** The API answered with a problem. Its `message` is for the log (the code, status and English `detail`). */
 export class ApiProblem extends Error {
-  readonly code: ProblemCode;
+  /** The stable code to switch on; `unknown` for a code newer than this app. */
+  readonly code: ProblemCode | 'unknown';
   readonly status: number;
-  readonly data: Readonly<Record<string, unknown>>;
+  /** The problem with its code's typed fields, when it matches the contract. */
+  readonly problem: CustomerProblem | undefined;
+  /** The API's `requestId`, to find the request in its logs. */
+  readonly requestId: string | undefined;
 
-  constructor(status: number, code: ProblemCode, title: string, data: Readonly<Record<string, unknown>>) {
-    super(title);
+  /** `body` is the problem+json the API sent. */
+  constructor(body: z.output<typeof ProblemBody>) {
+    super(`${body.code} ${String(body.status)}: ${body.detail ?? body.title}`);
     this.name = 'ApiProblem';
-    this.status = status;
-    this.code = code;
-    this.data = data;
-  }
-
-  /** A numeric extension member, such as `remaining` for `soldOut`. */
-  number(field: string): number | undefined {
-    const value = this.data[field];
-    return typeof value === 'number' ? value : undefined;
-  }
-
-  string(field: string): string | undefined {
-    const value = this.data[field];
-    return typeof value === 'string' ? value : undefined;
+    this.status = body.status;
+    this.code = isProblemCode(body.code) ? body.code : 'unknown';
+    const typed = Problem.safeParse(body);
+    this.problem = typed.success ? typed.data : undefined;
+    this.requestId = body.requestId;
   }
 }
 
@@ -102,8 +110,12 @@ async function problemFrom(response: Response): Promise<Error> {
   }
   const parsed = ProblemBody.safeParse(body);
   if (!parsed.success) return new InvalidResponse(response.status, parsed.error);
-  const { code, status, title, ...data } = parsed.data;
-  return new ApiProblem(status, isProblemCode(code) ? code : 'internal', title, data);
+  const problem = new ApiProblem(parsed.data);
+  // The API's English `detail` goes to the console only, for whoever's debugging: the screen says it in Catalan.
+  const request = problem.requestId === undefined ? '' : ` [request ${problem.requestId}]`;
+  // eslint-disable-next-line no-console -- The one place API problems are logged, for debugging in the browser.
+  console.info(`[comandes] ${problem.message}${request}`);
+  return problem;
 }
 
 /** Calls the API and checks the answer with `schema` (`undefined` for an empty 204). */

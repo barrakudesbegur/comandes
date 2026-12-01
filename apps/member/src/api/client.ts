@@ -98,14 +98,22 @@ export const lenientClient: ComandesClient = createComandesClient({
 
 export const api: Api = strictClient(lenientClient);
 
+/** A refusal as the log shows it: «soldOut 409: Sold out». The API's English stays in the log (errors.ts). */
+function forTheLog(error: ComandesError): string {
+  const body = error.problem.code === 'unknown' ? error.problem.body : undefined;
+  const code = typeof body === 'object' && body !== null && 'code' in body ? String(body.code) : error.code;
+  return `${code} ${String(error.status)}: ${error.detail ?? error.title}`;
+}
+
 /** Whatever a call threw, as an `ApiError`. */
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
   if (error instanceof ComandesError) {
     const problem = Problem.safeParse(error.problem);
-    return new ApiError('problem', error.title, {
+    return new ApiError('problem', forTheLog(error), {
       status: error.status,
       ...(problem.success ? { problem: problem.data } : {}),
+      ...(error.requestId === undefined ? {} : { requestId: error.requestId }),
       cause: error,
     });
   }
@@ -144,7 +152,14 @@ export async function devSignIn(email: string): Promise<Session> {
   if (!response.ok) {
     const problem = Problem.safeParse(body);
     throw problem.success
-      ? new ApiError('problem', problem.data.title, { status: response.status, problem: problem.data })
+      ? new ApiError(
+          'problem',
+          `${problem.data.code} ${String(response.status)}: ${problem.data.detail ?? problem.data.title}`,
+          {
+            status: response.status,
+            problem: problem.data,
+          },
+        )
       : new ApiError('unexpected', `Dev sign-in failed with ${String(response.status)}`, { status: response.status });
   }
   return SessionSchema.parse(body);

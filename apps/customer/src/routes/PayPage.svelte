@@ -57,7 +57,7 @@
       return payment.clientSecret;
     } catch (error) {
       haptics.error();
-      toast(errorMessage(error), 'error');
+      toast(errorMessage(error, undefined, 'payment'), 'error');
       return undefined;
     }
   }

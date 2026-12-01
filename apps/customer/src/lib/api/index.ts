@@ -27,7 +27,14 @@ import type {
  * is the only one that knows URLs; `@comandes/client` (W4) replaces its insides later without changing its callers.
  */
 
-export { ApiProblem, InvalidResponse, isRetryable, NetworkError, newIdempotencyKey } from './http.ts';
+export {
+  ApiProblem,
+  InvalidResponse,
+  isRetryable,
+  NetworkError,
+  newIdempotencyKey,
+  type CustomerProblem,
+} from './http.ts';
 export type { StreamState } from './sse.ts';
 export type * from './types.ts';
 

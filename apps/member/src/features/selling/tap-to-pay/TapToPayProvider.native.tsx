@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { z } from 'zod';
 
-import { meQuery, toApiError } from '@/api';
+import { logFailure, meQuery, toApiError } from '@/api';
 
 import { terminalQuery } from '../data/queries.ts';
 import { sellingApi } from '../data/source.ts';
@@ -84,6 +84,11 @@ function cardOf(intent: PaymentIntent.Type | undefined): TapCard | undefined {
 
 function tapError(error: StripeError): TapError {
   const metadata = ErrorMetadata.parse(error.metadata);
+  // The SDK's English goes to the log only: the screen shows tap-errors.ts' words for its code.
+  logFailure(
+    'Tap to Pay',
+    `${error.code} (${error.nativeErrorCode}${metadata.tapToPayReaderErrorName === undefined ? '' : `, ${metadata.tapToPayReaderErrorName}`}): ${error.message}`,
+  );
   return new TapError(
     error.code,
     describeTapError(error.code, {
@@ -310,22 +315,34 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
       return connect(admin);
     },
     collect: async (clientSecret, hooks) => {
-      if (!connectedRef.current) await connect(admin);
-      const retrieved = await sdk.retrievePaymentIntent(clientSecret);
-      if (retrieved.error !== undefined) throw tapError(retrieved.error);
-      collectingRef.current = { hooks, sawInput: false, read: false };
-      try {
-        // Apple's screen (the card or the phone, and the PIN when the bank asks for it), then the bank.
-        const processed = await sdk.processPaymentIntent({ paymentIntent: retrieved.paymentIntent });
-        if (processed.error !== undefined) throw tapError(processed.error);
-        const card = cardOf(processed.paymentIntent) ?? {};
-        const state = processed.paymentIntent.status;
-        if (state !== 'succeeded' && state !== 'requiresCapture' && state !== 'processing') {
-          throw new TapError('DECLINED_BY_READER', describeTapError('DECLINED_BY_READER'), card);
+      const once = async (): Promise<TapCard> => {
+        const retrieved = await sdk.retrievePaymentIntent(clientSecret);
+        if (retrieved.error !== undefined) throw tapError(retrieved.error);
+        collectingRef.current = { hooks, sawInput: false, read: false };
+        try {
+          // Apple's screen (the card or the phone, and the PIN when the bank asks for it), then the bank.
+          const processed = await sdk.processPaymentIntent({ paymentIntent: retrieved.paymentIntent });
+          if (processed.error !== undefined) throw tapError(processed.error);
+          const card = cardOf(processed.paymentIntent) ?? {};
+          const state = processed.paymentIntent.status;
+          if (state !== 'succeeded' && state !== 'requiresCapture' && state !== 'processing') {
+            throw new TapError('DECLINED_BY_READER', describeTapError('DECLINED_BY_READER'), card);
+          }
+          return card;
+        } finally {
+          collectingRef.current = undefined;
         }
-        return card;
-      } finally {
-        collectingRef.current = undefined;
+      };
+      if (!connectedRef.current) await connect(admin);
+      try {
+        return await once();
+      } catch (error) {
+        // The SDK can lose the reader with no disconnect callback while the app still shows it ready (an iPhone on
+        // iOS 18.6.2, 1 Dec): connect again and try once more, before the member sees an error.
+        if (!(error instanceof TapError && error.code === 'NOT_CONNECTED_TO_READER')) throw error;
+        connectedRef.current = false;
+        await connect(admin);
+        return once();
       }
     },
     cancel: async () => {

@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Platform, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn } from 'react-native-reanimated';
 
@@ -162,10 +162,55 @@ function subscribe(listener: () => void): () => void {
 
 const read = (): PendingDialog | null => pending;
 
-/** Mount once in the root layout. */
-export function DialogHost(): ReactNode {
+/*
+ * Which host draws the dialog. React Native presents a Modal from the view controller it's mounted under, so on iOS
+ * the root's host can't present over an open Sheet (that controller is already presenting the sheet): the dialog
+ * never shows and `confirm` never answers, which once left the charge sheet impossible to close. So each Sheet
+ * mounts a host of its own, and only the newest host draws; the root's draws when no sheet is open (as ToastHost).
+ */
+let hosts: readonly string[] = [];
+const hostListeners = new Set<() => void>();
+const ROOT_HOST = 'root';
+
+function setHosts(next: readonly string[]): void {
+  hosts = next;
+  for (const listener of hostListeners) listener();
+}
+
+function subscribeHosts(listener: () => void): () => void {
+  hostListeners.add(listener);
+  return () => {
+    hostListeners.delete(listener);
+  };
+}
+
+function readTopHost(): string {
+  return hosts.at(-1) ?? ROOT_HOST;
+}
+
+function useIsTopDialogHost(layered: boolean): boolean {
+  const id = useId();
+  useEffect(() => {
+    if (!layered) return;
+    setHosts([...hosts, id]);
+    return () => {
+      setHosts(hosts.filter((host) => host !== id));
+    };
+  }, [layered, id]);
+  const top = useSyncExternalStore(subscribeHosts, readTopHost, readTopHost);
+  return top === (layered ? id : ROOT_HOST);
+}
+
+export interface DialogHostProps {
+  /** A Sheet's own host, which draws over the sheet while it's the newest one open. */
+  readonly layered?: boolean;
+}
+
+/** Mount once in the root layout, and in each Sheet (`layered`). */
+export function DialogHost({ layered = false }: DialogHostProps): ReactNode {
+  const top = useIsTopDialogHost(layered);
   const current = useSyncExternalStore(subscribe, read, read);
-  if (current === null) return null;
+  if (current === null || !top) return null;
   const { resolve: _resolve, ...props } = current;
   return (
     <Dialog

@@ -73,6 +73,7 @@ import {
   chargeAmount,
   chargeReducer,
   isBusy,
+  tapTeardown,
   methodStates,
   type ChargeEvent,
   type ChargeMethod,
@@ -409,6 +410,11 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       started = { orderId: result.orderId, paymentId: result.payment.id };
       setOrderId(result.orderId);
       markSent();
+      if (tapRunRef.current !== run) {
+        // Dropped while the payment was being made (the sheet closed, «Cancel·lar»): it goes at once.
+        cancelCard.mutate({ eventId, ...started, ...actingInput });
+        return;
+      }
       setCard(started);
       dispatch({ type: 'tap', phase: 'waiting', paymentId: result.payment.id });
       const tapped = await tap.collect(result.clientSecret, {
@@ -418,14 +424,18 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         },
       });
       noteCardPaid(queryClient, eventId, result.orderId, result.payment.id);
+      // Charged although it was dropped meanwhile: the order counts it (just above), and the sheet has moved on.
+      if (tapRunRef.current !== run) return;
       setCard(undefined);
       setTapOutcome({ result: 'approved', amountCents, card: tapped, at: new Date(), orderId: result.orderId });
       dispatch({ type: 'paid', method: 'tapToPay', amountCents });
       charged('tapToPay', amountCents);
     } catch (error) {
+      // Dropped meanwhile (abandonTap): that cancelled our payment, and the sheet has moved on, maybe to a new attempt
+      // whose card this mustn't clear.
+      if (tapRunRef.current !== run) return;
       if (started !== undefined) cancelCard.mutate({ eventId, ...started, ...actingInput });
       setCard(undefined);
-      if (tapRunRef.current !== run) return;
       const away = !appInForeground();
       const described = error instanceof TapError ? error.info : undefined;
       // The member or the customer cancelled on screen: back to the methods. Cancelled by the app going away isn't.
@@ -438,8 +448,8 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         described !== undefined
           ? described.message
           : isApiError(error)
-            ? (saleProblemMessage(error, pricing.menu) ?? errorMessage(error))
-            : t.errors.generic;
+            ? (saleProblemMessage(error, pricing.menu) ?? errorMessage(error, 'payment'))
+            : t.errors.payment;
       const id = started?.orderId;
       if (progress.read || failure === 'declined') {
         const tapped = error instanceof TapError ? error.card : undefined;
@@ -475,7 +485,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       if (soldOut === undefined) haptics.error();
       dispatch({
         type: 'stripeAppFailed',
-        message: soldOut ?? (isApiError(error) ? errorMessage(error) : t.errors.generic),
+        message: soldOut ?? (isApiError(error) ? errorMessage(error, 'payment') : t.errors.payment),
       });
     }
   };
@@ -499,9 +509,21 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     dispatch({ type: 'tapBlocked', message });
   };
 
-  /** Leaves Tap to Pay for the methods, dropping an attempt still getting ready. */
-  const leaveTap = (): void => {
+  /**
+   * Drops a Tap to Pay attempt before a card was read (`tapTeardown`): its run ends, the SDK is told to stop, and our
+   * pending payment is cancelled, without waiting on the SDK, which may never have started collecting.
+   */
+  const abandonTap = (): void => {
     tapRunRef.current += 1;
+    void tap.cancel();
+    if (card !== undefined) cancelCard.mutate({ eventId, ...card, ...actingInput });
+    setCard(undefined);
+  };
+
+  /** Leaves Tap to Pay for the methods, dropping an attempt that hasn't read a card. */
+  const leaveTap = (): void => {
+    if (tapTeardown(state.screen) === 'abandon') abandonTap();
+    else tapRunRef.current += 1;
     setShowReceipt(false);
     dispatch({ type: 'back' });
   };
@@ -538,12 +560,10 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
   };
 
   const requestClose = async (): Promise<void> => {
-    if (screen.view === 'tapToPay' && screen.phase === 'processing') return;
-    if (screen.view === 'tapToPay' && screen.phase === 'preparing') tapRunRef.current += 1;
-    if (screen.view === 'tapToPay' && card !== undefined) {
-      await tap.cancel();
-      return;
-    }
+    const teardown = tapTeardown(screen);
+    // A read card is with the bank: the SDK answers either way, and the sheet says how it ended.
+    if (teardown === 'wait') return;
+    if (teardown === 'abandon') leaveTap();
     if (sale !== undefined && sent && balance > 0 && screen.view !== 'success') {
       const leave = await confirm({
         title: s.charge.closeConfirm,
@@ -737,12 +757,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
           return <Button label={s.tap.useOther} variant="soft" onPress={leaveTap} />;
         }
         return screen.phase === 'processing' ? undefined : (
-          <Button
-            label={s.tap.cancel}
-            variant="danger"
-            onPress={() => void tap.cancel()}
-            disabled={card === undefined}
-          />
+          <Button label={s.tap.cancel} variant="danger" onPress={leaveTap} />
         );
       case 'stripeApp':
         if (screen.phase === 'failed') {

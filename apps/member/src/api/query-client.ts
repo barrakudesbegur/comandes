@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { storage, storageKeys } from '@/platform/storage';
 
 import { noticeSessionError } from './client.ts';
-import { isRetryable, type ApiError } from './errors.ts';
+import { isRetryable, logApiError, type ApiError } from './errors.ts';
 import { PERSIST_IN_FLIGHT } from './mutation-core.ts';
 
 declare module '@tanstack/react-query' {
@@ -29,9 +29,20 @@ const DAY = 24 * 60 * 60 * 1000;
  *   is killed, keeps what's on screen and the taps they made.
  */
 export const queryClient = new QueryClient({
-  // A 401 that got this far ends the session (src/api/client.ts › noticeSessionError).
-  queryCache: new QueryCache({ onError: noticeSessionError }),
-  mutationCache: new MutationCache({ onError: noticeSessionError }),
+  // A 401 that got this far ends the session (src/api/client.ts › noticeSessionError). Every final failure goes to the
+  // device log with the API's code and `detail`, which the screen never shows (errors.ts › logApiError).
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      noticeSessionError(error);
+      logApiError(`query ${JSON.stringify(query.queryKey)}`, error);
+    },
+  }),
+  mutationCache: new MutationCache({
+    onError: (error, _variables, _context, mutation) => {
+      noticeSessionError(error);
+      logApiError(`mutation ${JSON.stringify(mutation.options.mutationKey ?? [])}`, error);
+    },
+  }),
   defaultOptions: {
     queries: {
       networkMode: 'offlineFirst',

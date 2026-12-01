@@ -28,6 +28,7 @@ import { springs } from '@/motion';
 import { t } from '@/strings';
 import { useTheme, withAlpha } from '@/theme';
 
+import { DialogHost } from './Dialog.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Text } from './Text.tsx';
 import { ToastHost } from './Toast.tsx';
@@ -58,6 +59,8 @@ export interface SheetProps {
 const MAX_FRACTION = 0.92;
 const CLOSE_DISTANCE = 120;
 const CLOSE_VELOCITY = 900;
+/** How much of a drag below its lowest rest point a sheet that can't close now follows: it stretches, then springs back. */
+const RUBBER_BAND = 0.3;
 
 /**
  * A bottom sheet (`.pa-sheet`): 28 px top corners, a grab handle, a tinted scrim. It springs up, follows the finger
@@ -136,20 +139,23 @@ export function Sheet({
     },
     onUpdate: (event) => {
       'worklet';
-      offset.set(Math.max(0, dragStart.get() + event.translationY));
+      const next = dragStart.get() + event.translationY;
+      const past = next - lowestOffset;
+      offset.set(Math.max(0, dismissible || past <= 0 ? next : lowestOffset + past * RUBBER_BAND));
     },
     onDeactivate: (event) => {
       'worklet';
       const at = offset.get();
-      if (dismissible && (event.velocityY > CLOSE_VELOCITY || at - lowestOffset > CLOSE_DISTANCE)) {
-        scheduleOnRN(close);
-        return;
-      }
       let nearest = restOffsets[0] ?? 0;
       for (const candidate of restOffsets) {
         if (Math.abs(candidate - at) < Math.abs(nearest - at)) nearest = candidate;
       }
-      offset.set(withSpring(nearest, springs.gentle));
+      // Back to where it rests, carrying the fling. When it closes, closing takes over from wherever it is; when it
+      // stays open (it asks first, or it can't close now), it's never left half-dragged.
+      offset.set(withSpring(nearest, { ...springs.gentle, velocity: event.velocityY }));
+      if (dismissible && (event.velocityY > CLOSE_VELOCITY || at - lowestOffset > CLOSE_DISTANCE)) {
+        scheduleOnRN(close);
+      }
     },
   });
 
@@ -250,6 +256,8 @@ export function Sheet({
           </Animated.View>
         </KeyboardAvoidingView>
         <ToastHost layered offset={footer === undefined ? 24 : footerHeight + 26} />
+        {/* A `confirm` asked while the sheet is open shows over it (Dialog.tsx › DialogHost). */}
+        <DialogHost layered />
       </GestureHandlerRootView>
     </Modal>
   );
