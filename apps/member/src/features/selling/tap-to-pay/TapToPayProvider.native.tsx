@@ -129,6 +129,8 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
   const initializedRef = useRef(false);
   const connectedRef = useRef(false);
   const inFlightRef = useRef<Promise<boolean> | undefined>(undefined);
+  /** The SDK reconnecting by itself (autoReconnectOnUnexpectedDisconnect, e.g. after a phone call): wait for it. */
+  const reconnectRef = useRef<{ promise: Promise<boolean>; settle: (ok: boolean) => void } | undefined>(undefined);
   const acceptedNowRef = useRef(false);
   /** The payment being collected: who to tell when the card is read. */
   const collectingRef = useRef<{ hooks: TapCollectHooks | undefined; sawInput: boolean; read: boolean } | undefined>(
@@ -139,14 +141,25 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
     onDidStartReaderReconnect: () => {
       connectedRef.current = false;
       setStatus({ kind: 'connecting' });
+      if (reconnectRef.current === undefined) {
+        let settle: (ok: boolean) => void = () => undefined;
+        const promise = new Promise<boolean>((resolve) => {
+          settle = resolve;
+        });
+        reconnectRef.current = { promise, settle };
+      }
     },
     onDidSucceedReaderReconnect: () => {
       connectedRef.current = true;
       setStatus({ kind: 'ready' });
+      reconnectRef.current?.settle(true);
+      reconnectRef.current = undefined;
     },
     onDidFailReaderReconnect: () => {
       connectedRef.current = false;
       setStatus({ kind: 'idle' });
+      reconnectRef.current?.settle(false);
+      reconnectRef.current = undefined;
     },
     onDidDisconnect: () => {
       connectedRef.current = false;
@@ -243,7 +256,10 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
         tosAcceptancePermitted: allowTerms,
         autoReconnectOnUnexpectedDisconnect: true,
       });
-      if (result.error !== undefined) throw tapError(result.error);
+      // The SDK reconnected by itself meanwhile (1 Dec, a phone call during a sale): that's connected, not a failure.
+      if (result.error !== undefined && result.error.code !== 'ALREADY_CONNECTED_TO_READER') {
+        throw tapError(result.error);
+      }
       connectedRef.current = true;
       setStatus({ kind: 'ready' });
       return termsAcceptedNow() || (allowTerms && termsBefore);
@@ -269,6 +285,8 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
    * one stopped at Apple's terms and this call may show them, it tries again showing them.
    */
   const connect = async (allowTerms: boolean): Promise<boolean> => {
+    const reconnecting = reconnectRef.current;
+    if (reconnecting !== undefined && (await reconnecting.promise)) return false;
     const running = inFlightRef.current;
     if (running !== undefined) {
       try {
