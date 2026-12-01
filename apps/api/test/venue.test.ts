@@ -64,6 +64,36 @@ describe('the venue map', () => {
     expect(same.value.version).toBe(2);
   });
 
+  it('keeps a landmark’s band size, and refuses a width without a height or a height without a width', async () => {
+    const owner = await person({ admin: true });
+    const event = await createEvent(owner);
+    const stage = { id: 'lmk_01kb0000000000000000000002', label: 'Escenari', x: 268, y: 28, icon: 'stage' };
+    const prizes = { id: 'lmk_01kb0000000000000000000003', label: 'Premis', x: 92, y: 28, icon: 'premis' };
+    const map = (landmarks: unknown[]) => ({ ...venueMap([]), landmarks });
+
+    const saved = await putMap(event.id, owner.auth, '1', map([{ ...stage, width: 168, height: 40 }, prizes]));
+    expectStatus(saved, 200);
+    expect(field(saved.body, 'landmarks')).toEqual([{ ...stage, width: 168, height: 40 }, prizes]);
+    const read = await call(`/events/${event.id}/venue-map`, { headers: owner.auth });
+    expect(field(read.body, 'landmarks', 0)).toEqual({ ...stage, width: 168, height: 40 });
+
+    for (const [half, path] of [
+      [{ width: 168 }, 'height'],
+      [{ height: 40 }, 'width'],
+    ] as const) {
+      const refused = await putMap(event.id, owner.auth, '2', map([{ ...stage, ...half }]));
+      expectStatus(refused, 400);
+      expect(refused.body).toMatchObject({
+        code: 'validation',
+        issues: [
+          { path: ['body', 'landmarks', 0, path], message: 'A landmark has both a width and a height, or neither' },
+        ],
+      });
+    }
+    const flat = await putMap(event.id, owner.auth, '2', map([{ ...stage, width: 168, height: 0 }]));
+    expectStatus(flat, 400);
+  });
+
   it('keeps labels unique and never gives a removed table’s id to another', async () => {
     const owner = await person({ admin: true });
     const event = await createEvent(owner);

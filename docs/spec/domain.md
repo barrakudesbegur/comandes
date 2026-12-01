@@ -119,7 +119,9 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
     - A table's `id` is a short code: 5 lowercase Crockford base32 characters (no i, l, o or u), e.g. `k7m2q`.
     - It's unique within the event and **kept when the map is copied to another event**. So a QR printed once (on a table, or on a corn-seed bowl) keeps working at the rehearsal, next year, and any event that copies the map.
     - Labels can change; ids never do.
-  - **landmarks:** `label`, position, an optional icon
+  - **landmarks:** `label`, position, an optional size, an optional icon
+    - Without a size, a landmark is a label at its point. With `width` and `height` (both or neither), it's a band of that size centred on its point, such as the stage along one side of the venue.
+    - The icon is `bar`, `stage`, `prizes`, `entrance` or `wc` (also read in Catalan: `barra`, `escenari`, `premis`, `entrada`, `lavabos`); anything else shows a pin. The apps draw it at both ends of the band, or on both sides of the label.
   - **areas:** `label`, rectangle
 - **Assigned tables:** pairs of member and table, changeable at any time.
 

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { MAX_TABLE_LABEL_LENGTH, TABLE_SHAPES } from '@comandes/domain';
 
-import { AreaId, LandmarkId, MemberId, TableId, text, Version } from '../primitives.ts';
+import { AreaId, exampleId, LandmarkId, MemberId, TableId, text, Version } from '../primitives.ts';
 import { component } from '../registry.ts';
 
 const coordinate = z.number().min(-100_000).max(100_000);
@@ -47,25 +47,42 @@ export const VenueTable = component(
 
 export const Landmark = component(
   'Landmark',
-  z.object({
-    id: LandmarkId,
-    label: text(40),
-    x: coordinate,
-    y: coordinate,
-    icon: text(40)
-      .exactOptional()
-      .meta({
-        description:
-          'Which icon to show: `bar`, `stage`, `entrance` or `wc` (the map builder saves these). Anything else, or ' +
-          'none, shows a pin. `landmarkIcon` in @comandes/domain also reads the Catalan names (`barra`, `escenari`, ' +
-          '`entrada`, `lavabos`).',
-        examples: ['bar'],
-      }),
-  }),
+  z
+    .object({
+      id: LandmarkId,
+      label: text(40),
+      x: coordinate,
+      y: coordinate,
+      width: size.exactOptional().meta({ description: 'With `height`: the landmark is a band this wide.' }),
+      height: size.exactOptional().meta({ description: 'With `width`: the landmark is a band this tall.' }),
+      icon: text(40)
+        .exactOptional()
+        .meta({
+          description:
+            'Which icon to show: `bar`, `stage`, `prizes`, `entrance` or `wc` (the map builder saves these). ' +
+            'Anything else, or none, shows a pin. `landmarkIcon` in @comandes/domain also reads the Catalan names ' +
+            '(`barra`, `escenari`, `premis`, `entrada`, `lavabos`).',
+          examples: ['bar', 'prizes'],
+        }),
+    })
+    .refine((value) => value.height === undefined || value.width !== undefined, {
+      error: 'A landmark has both a width and a height, or neither',
+      path: ['width'],
+    })
+    .refine((value) => value.width === undefined || value.height !== undefined, {
+      error: 'A landmark has both a width and a height, or neither',
+      path: ['height'],
+    }),
   {
     description:
-      'A named point that helps people find their way: the bar, the stage, the entrance. Never a destination. `x`, ' +
-      '`y` is the point it marks: the centre of its label.',
+      'A named place that helps people find their way: the bar, the stage, the entrance. Never a destination. ' +
+      'Without a size, `x`, `y` is the point it marks: the centre of its label. With `width` and `height` (both or ' +
+      'neither), it’s a band of that size centred on `x`, `y`, such as the stage along one side of the venue. ' +
+      'Landmarks never turn.',
+    examples: [
+      { id: exampleId('landmark', 1), label: 'Escenari', x: 268, y: 28, width: 168, height: 40, icon: 'stage' },
+      { id: exampleId('landmark', 2), label: 'Lavabos', x: 340, y: 200, icon: 'wc' },
+    ],
   },
 );
 
@@ -86,11 +103,13 @@ const venueMapContent = {
   areas: z.array(Area).max(50),
 };
 
+const MAP_UNITS =
+  'Coordinates are map units, as on a screen: from the top-left corner (0, 0) to (`width`, `height`), x to the right ' +
+  'and y down. One unit draws as 1 px at zoom 1; there is no physical scale. Tables are placed by their centre, areas ' +
+  'by their top-left corner, landmarks by their point (or their band’s centre).';
+
 export const VenueMap = component('VenueMap', z.object({ ...venueMapContent, version: Version }), {
-  description:
-    'The whole venue map, saved whole with `If-Match`. Coordinates are map units, as on a screen: from the top-left ' +
-    'corner (0, 0) to (`width`, `height`), x to the right and y down. One unit draws as 1 px at zoom 1; there is no ' +
-    'physical scale. Tables are placed by their centre, areas by their top-left corner, landmarks by their point.',
+  description: `The whole venue map, saved whole with \`If-Match\`. ${MAP_UNITS}`,
 });
 
 export const VenueMapInput = component('VenueMapInput', z.object(venueMapContent), {

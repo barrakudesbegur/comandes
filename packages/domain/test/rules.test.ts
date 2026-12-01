@@ -421,10 +421,34 @@ describe('the venue map', () => {
     expect(result.ok).toBe(false);
   });
 
+  it('takes a landmark’s size whole: a width and a height for a band, or neither for a label', () => {
+    const landmark = { id: id('landmark'), label: 'Escenari', x: 268, y: 28 };
+    const band = { ...landmark, width: 168, height: 40 };
+    expect(validateVenueMap({ ...map, landmarks: [landmark, { ...band, id: id('landmark') }] }).ok).toBe(true);
+    const result = validateVenueMap({
+      ...map,
+      landmarks: [
+        { ...landmark, width: 168 },
+        { ...landmark, id: id('landmark'), height: 40 },
+        { ...band, id: id('landmark'), height: 0 },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toEqual([
+      { path: ['landmarks', 0, 'height'], message: 'A landmark has both a width and a height, or neither' },
+      { path: ['landmarks', 1, 'width'], message: 'A landmark has both a width and a height, or neither' },
+      { path: ['landmarks', 2], message: 'Size must be positive' },
+    ]);
+  });
+
   it('shows a landmark’s icon from its name in English or Catalan, and a pin otherwise', () => {
     expect(
       ['bar', ' Barra ', 'escenari', 'stage', 'door', 'Entrada', 'porta', 'WC', 'lavabos'].map(landmarkIcon),
     ).toEqual(['bar', 'bar', 'stage', 'stage', 'entrance', 'entrance', 'entrance', 'wc', 'wc']);
+    expect(['prizes', 'Premis', ' premi ', 'prize'].map(landmarkIcon)).toEqual(
+      Array.from({ length: 4 }, () => 'prizes'),
+    );
     expect([undefined, '', '  ', 'pin', 'guarda-roba', 'constructor'].map(landmarkIcon)).toEqual(
       Array.from({ length: 6 }, () => 'pin'),
     );

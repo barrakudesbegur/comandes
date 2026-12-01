@@ -145,7 +145,7 @@ A place customers sit, named by a short label that can be a number, a word or an
 _Avoid_: Seat, spot
 
 **Landmark**:
-A named point on the venue map that helps people find their way, such as the bar, the stage or the entrance. Orders are never delivered to it.
+A named place on the venue map that helps people find their way, such as the bar, the stage or the entrance: a point, or a band such as the stage along one side. Orders are never delivered to it.
 _Avoid_: Point of interest, marker
 
 **Area**:

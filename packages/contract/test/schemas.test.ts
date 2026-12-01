@@ -13,6 +13,7 @@ import {
   IdempotencyKey,
   idempotencyKeyValue,
   IfMatch,
+  Landmark,
   MemberSocketMessage,
   MenuEntryPatch,
   Order,
@@ -178,6 +179,21 @@ describe('menu', () => {
       prices: { variants: [{ variantId: exampleId('variant'), priceCents: 300 }] },
     });
     expect(patch.prices?.variants?.[0]?.priceCents).toBe(300);
+  });
+});
+
+describe('venue', () => {
+  const stage = { id: exampleId('landmark'), label: 'Escenari', x: 268, y: 28, icon: 'stage' };
+
+  it('takes a landmark as a point, or as a band with both a width and a height', () => {
+    expect(Landmark.parse(stage)).toEqual(stage);
+    expect(Landmark.parse({ ...stage, width: 168, height: 40 })).toEqual({ ...stage, width: 168, height: 40 });
+    const widthOnly = Landmark.safeParse({ ...stage, width: 168 });
+    expect(widthOnly.error?.issues.map((issue) => issue.path)).toEqual([['height']]);
+    const heightOnly = Landmark.safeParse({ ...stage, height: 40 });
+    expect(heightOnly.error?.issues.map((issue) => issue.path)).toEqual([['width']]);
+    expect(Landmark.safeParse({ ...stage, width: 0, height: 40 }).success).toBe(false);
+    expect(Landmark.safeParse({ ...stage, width: null, height: null }).success).toBe(false);
   });
 });
 

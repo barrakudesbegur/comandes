@@ -11,7 +11,8 @@ import { err, ok, type Result } from './result.ts';
  * map (the table picker, the map highlight, the map builder) follows this:
  * - a table's `x`, `y` is its centre, and it turns about its centre by `rotation` degrees, clockwise;
  * - an area's `x`, `y` is its top-left corner, and areas never turn;
- * - a landmark's `x`, `y` is its point: the centre of its label.
+ * - a landmark's `x`, `y` is its point: the centre of its label. A landmark with a `width` and a `height` is a band of
+ *   that size centred on `x`, `y` (the stage along one side, the bar along another), and never turns either.
  */
 export interface VenueTable {
   /** Kept when the map is copied, so printed QR links keep working. Never changes. */
@@ -32,9 +33,12 @@ export interface VenueTable {
 export interface Landmark {
   readonly id: LandmarkId;
   readonly label: string;
-  /** The point it marks: the centre of its label. */
+  /** The point it marks: the centre of its label, or of its band when it has a size. */
   readonly x: number;
   readonly y: number;
+  /** A band's size: both or neither. Without them, the landmark is a label at its point. */
+  readonly width?: number;
+  readonly height?: number;
   /** Free text; `landmarkIcon` says which icon it shows. */
   readonly icon?: string;
 }
@@ -53,13 +57,14 @@ export interface Area {
 const LANDMARK_ICON_WORDS: Readonly<Record<Exclude<LandmarkIcon, 'pin'>, readonly string[]>> = {
   bar: ['bar', 'barra'],
   stage: ['stage', 'escenari'],
+  prizes: ['prizes', 'prize', 'premis', 'premi'],
   entrance: ['entrance', 'door', 'entrada', 'porta'],
   wc: ['wc', 'toilets', 'lavabo', 'lavabos'],
 };
 
 /**
- * Which icon a landmark shows: `bar`, `stage`, `entrance` or `wc` when its `icon` names one (in either language,
- * ignoring case and spaces), otherwise `pin`. Every app that draws the map shows the same one.
+ * Which icon a landmark shows: `bar`, `stage`, `prizes`, `entrance` or `wc` when its `icon` names one (in either
+ * language, ignoring case and spaces), otherwise `pin`. Every app that draws the map shows the same one.
  */
 export function landmarkIcon(icon: string | undefined): LandmarkIcon {
   const word = icon?.trim().toLocaleLowerCase('ca');
@@ -94,7 +99,10 @@ export function labelKey(label: string): string {
   return label.normalize('NFC').trim().toLocaleLowerCase('ca');
 }
 
-/** Checks what a save must keep true: table ids and labels unique, labels short, areas referenced exist. */
+/**
+ * Checks what a save must keep true: table ids and labels unique, labels short, areas referenced exist, and a
+ * landmark's size given whole (a width and a height, or neither).
+ */
 export function validateVenueMap(map: VenueMapContent): Result<void, readonly ValidationIssue[]> {
   const issues: ValidationIssue[] = [];
   const ids = new Set<string>();
@@ -120,6 +128,16 @@ export function validateVenueMap(map: VenueMapContent): Result<void, readonly Va
     }
     if (table.width <= 0 || table.height <= 0) {
       issues.push({ path: ['tables', index], message: 'Size must be positive' });
+    }
+  }
+  for (const [index, landmark] of map.landmarks.entries()) {
+    if ((landmark.width === undefined) !== (landmark.height === undefined)) {
+      issues.push({
+        path: ['landmarks', index, landmark.width === undefined ? 'width' : 'height'],
+        message: 'A landmark has both a width and a height, or neither',
+      });
+    } else if ((landmark.width ?? 1) <= 0 || (landmark.height ?? 1) <= 0) {
+      issues.push({ path: ['landmarks', index], message: 'Size must be positive' });
     }
   }
   const otherIds = new Set<string>();

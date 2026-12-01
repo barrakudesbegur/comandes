@@ -67,7 +67,7 @@ export const TABLE_SHAPES = ['round', 'rect'] as const;
 export type TableShape = (typeof TABLE_SHAPES)[number];
 
 /** The icons a landmark can show. `pin` is for any other landmark, or one without an icon (see `landmarkIcon`). */
-export const LANDMARK_ICONS = ['bar', 'stage', 'entrance', 'wc', 'pin'] as const;
+export const LANDMARK_ICONS = ['bar', 'stage', 'prizes', 'entrance', 'wc', 'pin'] as const;
 export type LandmarkIcon = (typeof LANDMARK_ICONS)[number];
 
 // Orders ------------------------------------------------------------------------------------------------------

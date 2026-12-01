@@ -152,7 +152,7 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
 - **Col·laboradors:** the DJ, the band, the crew, the town hall. Each shows its kind, what it was given and its allowance with quick ±; add, edit, and remove one that was given nothing.
 - **Venue map builder:**
   - A canvas with a grid.
-  - Add tables (label, round or rectangle, size, rotation), landmarks (label and icon) and areas (label and rectangle).
+  - Add tables (label, round or rectangle, size, rotation), landmarks (label, icon, and a size when they're a band) and areas (label and rectangle).
   - Drag to move, pinch to zoom, multi-select to align or duplicate.
   - "Copiar d'un altre esdeveniment".
 - **Assigned tables:** the map, where you select tables by tapping or dragging over them, then pick members. Each member's tables show in their colour. «Algú altre» opens the member picker for someone who can't work here yet: they're invited, then get the picked tables.

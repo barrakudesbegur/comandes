@@ -38,6 +38,8 @@ function landmarkFill(colors: Colors, icon: string | undefined): string {
       return colors.catMix;
     case 'bar':
       return colors.catDrink;
+    case 'prizes':
+      return colors.catBeer;
     case 'entrance':
       return colors.catFood;
     case 'wc':
