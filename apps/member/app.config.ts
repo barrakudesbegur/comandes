@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 import { dark, light } from '@comandes/theme';
 
+import { withAppleTapToPayAssets } from './plugins/with-apple-tap-to-pay-assets.ts';
+
 /**
  * The member app's Expo config (ADR 0006: one app for iOS, Android and the web).
  *
@@ -87,7 +89,7 @@ const LIGHT_GROUND = light.colors.bg;
 const DARK_GROUND = dark.colors.bg;
 const GRAPE = light.colors.primary;
 
-export default ({ config }: ConfigContext): ExpoConfig => ({
+const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name,
   slug: 'comandes',
@@ -238,3 +240,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     tapToPay: { ios: tapToPayIos, android: tapToPayAndroid },
   },
 });
+
+// Apple's Tap to Pay on iPhone toolkit images (gitignored) go into the iPhone bundle when they're there. A function
+// plugin can't sit in `plugins` above (ExpoConfig types it as names only), so it wraps the config, and only for
+// builds with Tap to Pay on iPhone.
+export default (context: ConfigContext): ExpoConfig => {
+  const expo = appConfig(context);
+  return tapToPayIos ? withAppleTapToPayAssets(expo) : expo;
+};
