@@ -113,6 +113,7 @@ export function MethodsPanel({
   const card = shown.find((method) => method.method === 'tapToPay' || method.method === 'stripeApp');
   const rest = shown.filter((method) => method.method !== 'tapToPay' && method.method !== 'stripeApp');
   const busy = card?.method === 'tapToPay' && tapInFlight(tap);
+  const { colors } = useTheme();
   return (
     <View style={{ gap: 10 }}>
       {card === undefined ? null : (
@@ -123,11 +124,14 @@ export function MethodsPanel({
             icon={METHOD_GLYPH[card.method]}
             variant="primary"
             size="lg"
-            loading={busy}
+            // Apple 5.3, 5.5: the label and SF Symbol never change; the spinner is added after them, and a press
+            // while it works is ignored (not `loading`, which would swap the symbol for the spinner).
+            trailing={busy ? <ActivityIndicator color={colors.onPrimary} size="small" /> : undefined}
             disabled={!card.enabled}
             accessibilityLabel={busy ? `${METHOD_LABEL[card.method]}: ${s.tap.preparing}` : METHOD_LABEL[card.method]}
             {...(card.hint === undefined ? {} : { accessibilityHint: card.hint })}
             onPress={() => {
+              if (busy) return;
               if (card.blocked === undefined) onChoose(card.method);
               else onBlocked(card.blocked);
             }}

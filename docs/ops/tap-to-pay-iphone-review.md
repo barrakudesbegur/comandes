@@ -188,6 +188,18 @@ Fallback payment method: not required in Spain (4.8). If asked, show «Cobrar d'
 | PIN fallback | None: Spain isn't in the list of regions that need one. Other methods remain (the bank's card terminal, the pay QR, cash) |
 | Terms acceptance | By an admin only, in the app (announcement, settings, checkout) or on the web through Apple Business (done 1 Dec) |
 
+## Checked against Apple's HIG (1 Dec)
+
+The Human Interface Guidelines' «Tap to Pay on iPhone» page, read on 1 Dec, against the checkout as it is now:
+
+- "Let merchants select the checkout option and then display a progress indicator… indeterminate… determinate if configuration is ongoing": the spinner beside the button's label, and Apple's progress bar under it.
+- "Automatically display the Tap to Pay on iPhone screen when configuration completes": no screen of ours before Apple's.
+- The label «Tap to Pay a l’iPhone», the SF Symbol `wave.3.right.circle` (kept while it works: the spinner is added after the label, never in the symbol's place), and the app's own button style.
+- "Display a progress indicator while payment is authorizing" («Processant el pagament…»), "clearly display the result" and "offer a digital receipt, such as through a QR code" («Rebut»).
+- "Reuse your checkout screen, letting merchants accept an alternate form of payment" when it can't complete: the failure shows under the button, the other methods stay.
+- **Not done yet:** "make it easy for merchants to get help with issues they can't resolve" (a help link from the errors a member can't fix on the spot).
+- Apple's review guide also mentions "an intermediate initializing screen (if Tap to Pay on iPhone takes more than 300 ms to open)": here it's the «Preparant…» line and the spinner on the checkout screen, which the HIG allows. If the reviewer wants a fuller screen, it's a small change.
+
 ## What only a real iPhone can confirm
 
 - The iOS error number and reader error name for an old iOS (1.4) and for terms not accepted (`3930`, `accountNotLinked`): the mapping relies on Stripe's documented `SCPError` numbers and Apple's `PaymentCardReaderError` names.
