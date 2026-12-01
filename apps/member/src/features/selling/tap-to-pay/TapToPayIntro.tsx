@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Modal, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { SlideInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { light } from '@comandes/theme';
 
-import { listItem, useReducedMotion } from '@/motion';
+import { fade, listItem, useReducedMotion } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { readString, storage, storageKeys } from '@/platform/storage';
 import { useEventId } from '@/shell/event-context';
@@ -18,6 +18,7 @@ import { toast } from '@/ui/toast-store';
 
 import { s } from '../strings.ts';
 import { TapError, tapOffered, useTapToPay } from './context.ts';
+import { canShowAppleEducation } from './education.ts';
 import { EducationSteps } from './EducationSteps.tsx';
 import { heroLayout, type HeroLayout } from './hero.ts';
 import { introMode, IntroSeen, type IntroMode } from './intro.ts';
@@ -87,10 +88,16 @@ export function TapToPayIntro(): ReactNode {
     finish(step === 'intro' ? mode : 'ready');
   };
 
-  /** Apple 4.2: the education, Apple's own where it can show, ours otherwise. Then «Tot a punt» (3.9). */
-  const educate = async (): Promise<void> => {
-    const shown = await tap.showEducation();
-    setFlow({ mode, step: shown ? 'done' : 'steps' });
+  /**
+   * Apple 4.2: the education, Apple's own where it can show, ours otherwise, over «Tot a punt» (3.9) or the setup
+   * progress (3.9.1). Not awaited: on iOS 18.6.2 Apple's sheet never reported its dismissal (1 Dec, filming for the
+   * review), which left the announcement waiting on the Hero tile. So the next step is already there underneath.
+   */
+  const educate = (): void => {
+    setFlow({ mode, step: canShowAppleEducation() ? 'done' : 'steps' });
+    void tap.showEducation().then((shown) => {
+      if (!shown) setFlow({ mode, step: 'steps' });
+    });
   };
 
   const act = async (): Promise<void> => {
@@ -107,7 +114,7 @@ export function TapToPayIntro(): ReactNode {
         await tap.acceptTerms();
         haptics.success();
       }
-      await educate();
+      educate();
     } catch (failure) {
       // Closing Apple's sheet isn't an error worth a message.
       if (!(failure instanceof TapError && failure.info.kind === 'cancelled')) {
@@ -126,7 +133,15 @@ export function TapToPayIntro(): ReactNode {
   };
 
   return (
-    <Modal visible animationType={reduced ? 'fade' : 'slide'} presentationStyle="fullScreen" onRequestClose={later}>
+    // A full-screen layer in the app's own view, not a native <Modal>: Apple's «How to Tap» sheet, presented over a
+    // native modal, took that modal down with it when swiped away while React still showed it, which flashed «Tot a
+    // punt», closed it and left an invisible layer swallowing every tap (1 Dec, iOS 18.6.2). iPhone only, so no back
+    // button to handle.
+    <Animated.View
+      entering={reduced ? fade.entering : SlideInDown.duration(280)}
+      accessibilityViewIsModal
+      style={[StyleSheet.absoluteFill, { zIndex: 1000 }]}
+    >
       {/* The Hero tile is white in either theme, so its screen is too. */}
       {hero ? <StatusBar style="dark" /> : null}
       <View
@@ -256,7 +271,7 @@ export function TapToPayIntro(): ReactNode {
         )}
       </View>
       <ToastHost layered />
-    </Modal>
+    </Animated.View>
   );
 }
 
