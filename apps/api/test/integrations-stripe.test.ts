@@ -184,7 +184,9 @@ describe('the Stripe client', () => {
       idempotencyKey: 'key-1',
     });
     const params = form(captured[0]?.body ?? '');
-    expect(params['payment_method_types[0]']).toBe('card_present');
+    // The endive API version refuses `payment_method_types` (400); `allowed_payment_method_types` replaces it.
+    expect(params['allowed_payment_method_types[0]']).toBe('card_present');
+    expect(params).not.toHaveProperty('payment_method_types[0]');
     expect(params['capture_method']).toBe('automatic');
     expect(params).not.toHaveProperty('automatic_payment_methods[enabled]');
     // The configuration is for the customer's own phone; card_present intents never take it.

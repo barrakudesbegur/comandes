@@ -200,8 +200,11 @@ export function paymentsWith(client: StripeClient, options: PaymentsOptions = {}
       });
     },
 
+    // `allowed_payment_method_types`: since the endive API version (STRIPE_API_VERSION) Stripe refuses the old
+    // `payment_method_types` parameter with a 400 (`payment_method_types_no_longer_supported`; found filming Tap to
+    // Pay on 1 Dec). The PaymentIntent still reports `payment_method_types`, which the webhook reads.
     createTerminalIntent: (input) =>
-      createIntent(input, { payment_method_types: ['card_present'], capture_method: 'automatic' }),
+      createIntent(input, { allowed_payment_method_types: ['card_present'], capture_method: 'automatic' }),
 
     async retrieveIntent(paymentIntentId) {
       const intent = await call(() =>
