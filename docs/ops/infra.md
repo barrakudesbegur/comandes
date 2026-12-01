@@ -115,11 +115,11 @@ Checked with the Stripe CLI (logged in to "Barrakudes de Begur"), in test mode a
 | | Test mode | Live mode |
 |---|---|---|
 | Country, currency | ES, EUR | ES, EUR |
-| Card statements | | Descriptor `BARRAKUDES DE BEGUR` (prefix `BARRAKUDES`). MCC **5734** (computer software), which banking apps show as "Shopping"; changing it is the user's call, in Settings › Business details › Industry |
+| Card statements | | **1 Dec:** descriptor changed from `BARRAKUDES DE BEGUR` to `BARRAKUDES BEGUR` (prefix `BARRAKUDES`), to match the brand name, the domain and the Brandfetch profile; the trading name stays «Barrakudes de Begur». MCC changed from 5734 (computer software, "Shopping" in banking apps) to **8641** (civic, social and fraternal associations). Logo in banking apps: submitted to Ethoca (Sep 2024) and claimed on Brandfetch, but Brandfetch's Transaction API doesn't match the descriptor yet (its profile has no location; reported to Brandfetch 1 Dec) |
 | Account type | Standard, non-profit | the same |
 | Charges, payouts | enabled, enabled | enabled, enabled |
 | `card_payments` capability | active | active |
-| Requirements due | none | none |
+| Requirements due | none | none until 1 Dec. **Since the 1 Dec edits to the business details:** `company.verification.document` (a document proving the association), due **Tue 15 Dec**. The user uploads it in the Dashboard |
 | Terminal | a connection token was created fine; one default Terminal configuration exists | the same |
 | Terminal Locations, readers | none yet (Comandes creates one Location per event) | **1 Dec:** one Location per production event («Assaig», «Quina Musical»), made the way the API makes them (plan.md › 2026-12-01 · Terminal); ids in D1 `events.stripe_location_id`. No readers yet |
 | Team, for the Terminal app | | **1 Dec:** one member invited as Terminal Operator, for an iPhone (runbook.md › Stripe Terminal app on iPhones) |
