@@ -73,6 +73,28 @@ Tested on 30 Nov against local Workers (`--origin http://localhost:<port> --dev-
 
 Then hand `.secrets/quina-production.json` to the quina session, as for staging. Its event ids and card entry ids don't change.
 
+## The venue map (the user)
+
+The Quina venue is data, not drawing: `apps/api/src/seed/quina-venue.ts` has the map the user described on 1 Dec, and `apps/api/scripts/quina-venue.ts` saves it to one event through the API (`PUT /v1/events/{id}/venue-map` with `If-Match`), signed in as a manager of the event or an admin.
+
+- **The map:** 360 × 388 map units. Five long tables of five, each table a rectangle 56 × 52 (rotation 0), touching end to end: columns A to E from the left (centres x = 40, 110, 180, 250, 320), rows 1 to 5 from the top (y = 90, 142, 194, 246, 298), so A1 is the left table nearest the stage and E5 the right one nearest the bar. Three bands along the edges: «Premis» (icon `prizes`, centre 92, 28, 168 × 40) and «Escenari» (`stage`, 268, 28, 168 × 40) at the top, «Barra» (`bar`, 180, 360, 344 × 40) along the bottom. No areas. Every table stays 44 px or more on a 360 px phone.
+- **Ids:** each table gets a fresh 5-character id, kept forever. A rerun keeps the ids of the tables and landmarks it finds by label, so it's safe to run again: a map that's already this one isn't saved (the version stays).
+- **Only after the API that knows sized landmarks is deployed** (`npm run deploy:production`): an older API would drop the bands' size.
+
+From the repo root, on the laptop, with port 8081 free (stop Expo's dev server first), as for the data:
+
+```sh
+node apps/api/scripts/quina-venue.ts --event quina-2026 --dry-run   # what it would do
+node apps/api/scripts/quina-venue.ts --event quina-2026
+```
+
+1. It prints a link. Open it in the browser where your `@barrakudesbegur.org` Google account is signed in, and pick «Google · Compte personal Barrakudes» (Access, as `production-data.ts` does). The session ends when the script does.
+2. It prints the map it found, how many tables keep their id and how many are new, and saves. Then it lists each table's id by label (A1 `k7m2q`, …): the QR codes are printed from the map builder's «Imprimir QR», which uses the same ids.
+3. If the event's map has tables the Quina map doesn't (a test map, say), it stops before saving: their ids would be retired and their QR codes stop working. Add `--replace` once you're sure.
+4. «Assaig» gets the same map, with the same table ids, by copying it from «Quina Musical» («Copiar d'un altre esdeveniment» in Assaig's «Mapa del recinte»), not by running the script on it, which would give it other ids.
+
+`--origin https://comandes-staging.barrakudesbegur.org` does the same on staging (the same Access sign-in). On a local Worker, `--origin http://localhost:<port> --dev-login <email>` signs in with the dev login instead (tested on 1 Dec against `wrangler dev`: a map with two tables refused without `--replace`, then saved at version 3 keeping the id of the table labelled «a1» as A1, then a rerun saved nothing).
+
 ## What the user still has to do
 
 1. **Load the data** (above).
@@ -82,7 +104,7 @@ Then hand `.secrets/quina-production.json` to the quina session, as for staging.
    - the live Payment Method Configuration → `STRIPE_PAYMENT_METHOD_CONFIGURATION` (secrets.md has the Stripe CLI command). Without it, customers can't pay from their phones; Tap to Pay doesn't need it.
 3. **The Zero Trust token** on `comandes-access-sync` (secrets.md › `ZERO_TRUST_API_TOKEN`). Until then, external members can't sign in; `@barrakudesbegur.org` members can.
 4. **The venue address** of both events (Administració › Esdeveniments › «Adreça del recinte»), with a street, a postal code and the town: Stripe's Terminal Location, which Tap to Pay needs, is made from it. quina-musical's notes give 2025's venue (a tent on Plaça Esteva i Cruañas, Begur) but nothing confirmed for 2026.
-5. **The venue map** in the map builder, for «Quina Musical» (then «Assaig» can copy it), and the table QRs printed from it.
+5. **The venue map:** `node apps/api/scripts/quina-venue.ts --event quina-2026` ([above](#the-venue-map-the-user)), then «Assaig» copies it, and the table QRs printed from it.
 6. **VAT and stock**, and the start times (20:00 is a placeholder). The prices are the organizers' of 30 Nov; the cards' come from quina's cloud.
 7. **Members:** invite them, and make each event's managers. The director is done: on 30 Nov she was written into D1 as a member (`barrakudes`, **not** an admin) and as a manager of both events, with audit entries by `system`, because no admin session was at hand. Her first Google sign-in finds that record. One leftover: each event's room still holds the `managerIds` it was configured with, so «Persones» lists no manager until the next `event.configure`; the first event edit (the venue address, the start times) brings it in line. Her PIN she sets herself, in «Jo».
 8. **Optional:** `EXPO_ACCESS_TOKEN`, once Enhanced Security is on in the Expo project.
