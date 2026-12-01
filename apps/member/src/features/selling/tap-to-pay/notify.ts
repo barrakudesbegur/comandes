@@ -25,6 +25,17 @@ export async function notifyNotCharged(title: string, body: string): Promise<voi
   }
 }
 
+/** Whether iOS or Android would still ask about notifications (never answered). False when it can't tell. */
+export async function notificationsUndecided(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const current = await Notifications.getPermissionsAsync();
+    return !current.granted && current.canAskAgain && current.status === Notifications.PermissionStatus.UNDETERMINED;
+  } catch {
+    return false;
+  }
+}
+
 /** Asks for permission once, if it was never asked, so the notice above can show later. */
 export async function askNotificationPermission(): Promise<void> {
   if (Platform.OS === 'web') return;

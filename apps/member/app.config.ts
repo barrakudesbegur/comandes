@@ -123,7 +123,16 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
       NSBluetoothAlwaysUsageDescription: usage.bluetooth,
       NSBluetoothPeripheralUsageDescription: usage.bluetooth,
       NSLocalNetworkUsageDescription: usage.localNetwork,
-      ...(tapToPayIos ? { NFCReaderUsageDescription: usage.nfc } : {}),
+      ...(tapToPayIos
+        ? {
+            NFCReaderUsageDescription: usage.nfc,
+            // The region alone wasn't enough for Apple's own screens: with no localization declared, Tap to Pay on
+            // iPhone's payment and PIN screens came up in English and «How to Tap» in the phone's language (1 Dec,
+            // filming for Apple's review). Apple's guide asks the app to set its language so they're localized.
+            // Only in these builds: Android's fingerprint hashes the whole config, iOS keys included.
+            CFBundleLocalizations: ['ca'],
+          }
+        : {}),
       ITSAppUsesNonExemptEncryption: false,
     },
     ...(tapToPayIos ? { entitlements: { 'com.apple.developer.proximity-reader.payment.acceptance': true } } : {}),

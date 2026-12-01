@@ -21,14 +21,16 @@ import { TapError, tapOffered, useTapToPay } from './context.ts';
 import { canShowAppleEducation } from './education.ts';
 import { EducationSteps } from './EducationSteps.tsx';
 import { heroLayout, type HeroLayout } from './hero.ts';
-import { introMode, IntroSeen, type IntroMode } from './intro.ts';
+import { introMode, IntroSeen, type IntroMode, type PermissionAsk } from './intro.ts';
+import { askLocationPermission } from './location.ts';
 import { askNotificationPermission, scheduleLaunchNotice } from './notify.ts';
+import { pendingPermissions, PermissionsNote } from './PermissionsNote.tsx';
 import { SetupProgress } from './SetupProgress.tsx';
 import { TAP_TO_PAY_NAME } from './tap-name.ts';
 
 const IS_IPHONE = Platform.OS === 'ios' && !Platform.isPad;
 
-type Step = 'intro' | 'askAdmin' | 'steps' | 'done';
+type Step = 'intro' | 'permissions' | 'askAdmin' | 'steps' | 'done';
 type Cta = keyof typeof s.intro.cta;
 
 /** The close row above the Hero tile: the button and its gap. */
@@ -42,7 +44,9 @@ const TOP_ROW = 52;
  * It opens on Apple's «Hero» tile from the Marketing Toolkit (hero.ts), unaltered, with our call to action over its
  * placeholder pill: «Activa-ho ara» for an admin while Apple's terms wait (Apple's own sheet, then the education, then
  * «Tot a punt»), «Més informació» for anyone else then (an admin must turn it on, 3.8.1), «Primers passos» once it can
- * be used (the education, then «Tot a punt» with «Anar a cobrar», 3.9, or the setup progress, 3.9.1). Where the
+ * be used (the education, then «Tot a punt» with «Anar a cobrar», 3.9, or the setup progress, 3.9.1). Before iOS asks
+ * for location (Stripe's SDK needs it) and notifications (5.12), «Abans de començar» says why: Apple's guide wants a
+ * pre-alert, and the questions asked well before any payment (left to Stripe, location came after the PIN). Where the
  * toolkit's images aren't in the build, the same with Apple's copy as text and no artwork: no custom illustration may
  * depict Tap to Pay on iPhone or an iPhone.
  */
@@ -56,6 +60,8 @@ export function TapToPayIntro(): ReactNode {
   const [seen, setSeen] = useState(() => readString(storageKeys.tapToPayIntro, IntroSeen));
   /** Set once the member acts: the mode it opened in stays while it's open. */
   const [flow, setFlow] = useState<{ readonly mode: IntroMode; readonly step: Step } | undefined>(undefined);
+  /** The permissions «Abans de començar» explains. */
+  const [asks, setAsks] = useState<readonly PermissionAsk[]>([]);
   const [busy, setBusy] = useState(false);
   const [heroMissing, setHeroMissing] = useState(false);
 
@@ -85,7 +91,7 @@ export function TapToPayIntro(): ReactNode {
 
   /** «Ara no»: seen in the mode it opened in (an admin who waits sees it once more when it's ready). */
   const later = (): void => {
-    finish(step === 'intro' ? mode : 'ready');
+    finish(step === 'intro' || step === 'permissions' ? mode : 'ready');
   };
 
   /**
@@ -106,8 +112,22 @@ export function TapToPayIntro(): ReactNode {
       return;
     }
     setBusy(true);
-    setFlow({ mode, step: 'intro' });
+    const pending = await pendingPermissions();
+    setBusy(false);
+    if (pending.length > 0) {
+      setAsks(pending);
+      setFlow({ mode, step: 'permissions' });
+      return;
+    }
+    await run();
+  };
+
+  /** The system's questions (explained first, when any is left), then Apple's terms for an admin, then the education. */
+  const run = async (): Promise<void> => {
+    setBusy(true);
+    setFlow({ mode, step: step === 'permissions' ? 'permissions' : 'intro' });
     try {
+      await askLocationPermission();
       await askNotificationPermission();
       void scheduleLaunchNotice(s.intro.noticeTitle, s.intro.noticeBody);
       if (cta === 'enable') {
@@ -116,6 +136,7 @@ export function TapToPayIntro(): ReactNode {
       }
       educate();
     } catch (failure) {
+      setFlow({ mode, step: 'intro' });
       // Closing Apple's sheet isn't an error worth a message.
       if (!(failure instanceof TapError && failure.info.kind === 'cancelled')) {
         haptics.error();
@@ -185,6 +206,13 @@ export function TapToPayIntro(): ReactNode {
                     <Text variant="sub">{s.intro.legal}</Text>
                     {mode === 'ready' && !ready ? <SetupProgress percent={percent} /> : null}
                   </>
+                ) : step === 'permissions' ? (
+                  <>
+                    <Text variant="title" accessibilityRole="header">
+                      {s.permissions.title}
+                    </Text>
+                    <PermissionsNote asks={asks} />
+                  </>
                 ) : step === 'askAdmin' ? (
                   <>
                     <Text variant="title" accessibilityRole="header">
@@ -225,6 +253,17 @@ export function TapToPayIntro(): ReactNode {
                     loading={busy}
                     accessibilityHint={s.intro.ctaHint[cta]}
                     onPress={() => void act()}
+                  />
+                  <Button label={s.intro.later} variant="soft" disabled={busy} onPress={later} />
+                </>
+              ) : step === 'permissions' ? (
+                <>
+                  <Button
+                    label={s.permissions.continue}
+                    variant="primary"
+                    size="lg"
+                    loading={busy}
+                    onPress={() => void run()}
                   />
                   <Button label={s.intro.later} variant="soft" disabled={busy} onPress={later} />
                 </>

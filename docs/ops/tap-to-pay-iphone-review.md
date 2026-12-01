@@ -34,6 +34,8 @@ Context:
 | 1.7 Rec: Face ID or Touch ID sign-in (apps on the public App Store) | **Not done** | Unlisted. Sign-in is the association's Google account through Cloudflare Access, plus a 4-digit app PIN on shared devices | — |
 | 1.8 C: follow the Human Interface Guidelines (apps on the public App Store) | **N/A, followed anyway** | Unlisted. The HIG's label, symbol and flow are followed (Checked against Apple's HIG, below) | — |
 | 1.9 C: follow the Tap to Pay on iPhone Developer Marketing Guidelines and the Marketing Toolkit (apps on the public App Store) | **N/A, followed anyway** | Unlisted. The announcement is the toolkit's «Hero» tile, the copy is the toolkit's, the name is never shortened on iPhone, and no artwork of ours depicts an iPhone or Tap to Pay on iPhone | — |
+| Onboarding, prose: system permissions explained with a pre-alert screen and requested "well in advance of the checkout flow" | **Met** | Stripe's SDK needs location for every payment, and left to itself iOS asked after the PIN of the first one (1 Dec). Now the setup asks: the announcement's call to action first shows «Abans de començar» (location, "que Stripe necessita per cobrar amb targeta"; notifications, for 5.12), then iOS's questions, then Apple's terms; settings show the same note above «Activar». A member who skipped both is asked when pressing the checkout button, before Apple's screen. Code: `tap-to-pay/location.ts`, `PermissionsNote.tsx`, the local module's `requestLocation` | New User video, between «Activa-ho ara» and Apple's terms |
+| Regional, prose: "set the correct language … for the Tap to Pay on iPhone screens to be properly localized" | **Met** | iPhone Tap to Pay builds declare Catalan as the app's only localization (`CFBundleLocalizations: ['ca']`, with `CFBundleDevelopmentRegion` `ca`); before, Apple's payment and PIN screens came up in English and «How to Tap» in the phone's language | Every video: Apple's screens in Catalan |
 
 ### 2. Onboarding merchants
 
@@ -148,7 +150,7 @@ Guide v1.8: when merchant onboarding happens outside the app, "you must still pr
 | 1 | Notes card (text on screen or voice-over) | "Comandes is an internal app for one merchant, the association; members are invited by an admin and sign in with their association account, so there's no in-app sign-up or KYC (2.x don't apply to Unlisted apps). Apple's terms were accepted on the web through Apple Business (3.8.2); we unlinked them to show acceptance in the app." |
 | 2 | Open Comandes, sign in | The sign-in screen, the association's Google account |
 | 3 | The event opens | Nova, then the full-screen announcement: Apple's «Hero» tile with «Activa-ho ara» (3.1–3.3, 6.2) |
-| 4 | Tap «Activa-ho ara» | iOS asks for notifications (allow), then Apple's terms sheet: sign in with the association's Apple ID and accept (3.5, 3.8) |
+| 4 | Tap «Activa-ho ara» | «Abans de començar»: what the phone will ask and why; «Continuar». iOS asks for location, then notifications (allow both), then Apple's terms sheet: sign in with the association's Apple ID and accept (3.5, 3.8) |
 | 5 | Apple's «How to Tap» | Apple's screens, through to the end (4.1, 4.2) |
 | 6 | «Tot a punt» | If Apple is still configuring: «Tap to Pay a l’iPhone encara no està a punt» with the bar «Configurant el mòbil… 45 %» (3.9.1); then «Tot a punt» · «Anar a cobrar» (3.9) |
 | 7 | Settings | «Jo» › «Tap to Pay a l’iPhone»: «Estat» «A punt per cobrar», «Com es cobra» opens Apple's screens again (3.6, 4.3) |
@@ -237,4 +239,4 @@ The Human Interface Guidelines' «Tap to Pay on iPhone» page, read on 1 Dec, ag
 - The time from press to Apple's screen (5.6).
 - That the «Hero» images load from the bundle by file name, and that our pill covers «[Your CTA]» exactly on the phones used for filming.
 - The local notifications (5.12, 6.3) with notification permission granted.
-- The location prompt. Stripe's SDK asks for location itself (its iOS library calls `requestWhenInUseAuthorization`) when it first connects, which is the warm-up as an event opens, with our text «La ubicació cal per cobrar amb targeta a l'esdeveniment.». The guide's onboarding section (public App Store apps) wants a screen explaining such permissions before they're asked, well before checkout. Not done, since it doesn't bind Unlisted apps; add one if Apple asks. Check on a fresh install that the prompt does appear: without it the connection fails with «Activa la ubicació per cobrar targetes.».
+- That iOS asks for location in the setup («Abans de començar», then iOS's question) and never again in a payment, and that Apple's payment, PIN and «How to Tap» screens show in Catalan with `CFBundleLocalizations` (below).

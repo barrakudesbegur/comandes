@@ -11,7 +11,9 @@ import { BackChip, Banner, Button, Card, Pill, Screen, Sheet, Text, type PillTon
 import { s } from '../strings.ts';
 import { progressPercent, TapError, tapOffered, useTapToPay, type TapStatus } from './context.ts';
 import { EducationSteps } from './EducationSteps.tsx';
+import { askLocationPermission } from './location.ts';
 import { askNotificationPermission } from './notify.ts';
+import { PermissionsNote, usePendingPermissions } from './PermissionsNote.tsx';
 import { SetupProgress } from './SetupProgress.tsx';
 import { TAP_TO_PAY_NAME } from './tap-name.ts';
 
@@ -47,7 +49,8 @@ function statusLine(status: TapStatus): { readonly label: string; readonly tone:
 /**
  * Tap to Pay's settings (screens.md › Tap to Pay setup; Apple's review guide): how it's doing, with Apple's setup
  * progress while it configures the phone (3.9.1); turning it on outside the checkout (3.6) by accepting Apple's
- * terms, admins only (3.5, 3.8), anyone else told to ask an admin (3.8.1); Apple's «How to Tap» education (or our
+ * terms, admins only (3.5, 3.8), after saying which system permissions it will ask for and why (Apple's pre-alert;
+ * PermissionsNote), anyone else told to ask an admin (3.8.1); Apple's «How to Tap» education (or our
  * steps where Apple's can't show), right after the terms (4.2) and here for later (4.3); then «Tot a punt» with a way
  * to try it (3.9). «Jo» links here.
  */
@@ -63,6 +66,8 @@ export function TapToPaySettingsScreen(): ReactNode {
   const line = statusLine(status);
   const offered = tapOffered(status);
   const percent = progressPercent(status);
+  // Read again once «Activar» has asked.
+  const asks = usePendingPermissions(busy);
 
   const educate = async (): Promise<void> => {
     if (!(await tap.showEducation())) setSteps(true);
@@ -84,6 +89,7 @@ export function TapToPaySettingsScreen(): ReactNode {
 
   const enable = (): Promise<void> =>
     run(async () => {
+      await askLocationPermission();
       await askNotificationPermission();
       await tap.acceptTerms();
       haptics.success();
@@ -115,15 +121,22 @@ export function TapToPaySettingsScreen(): ReactNode {
       </Card>
       {status.kind === 'needsTerms' ? (
         status.canAccept ? (
-          <Button
-            label={s.tapSettings.terms(TAP_TO_PAY_NAME)}
-            icon="tapToPay"
-            variant="primary"
-            size="lg"
-            loading={busy}
-            accessibilityHint={s.tapSettings.termsDetail}
-            onPress={() => void enable()}
-          />
+          <>
+            {asks.length === 0 ? null : (
+              <Card padding={18}>
+                <PermissionsNote asks={asks} />
+              </Card>
+            )}
+            <Button
+              label={s.tapSettings.terms(TAP_TO_PAY_NAME)}
+              icon="tapToPay"
+              variant="primary"
+              size="lg"
+              loading={busy}
+              accessibilityHint={s.tapSettings.termsDetail}
+              onPress={() => void enable()}
+            />
+          </>
         ) : (
           <Banner tone="warn" glyph="lock" title={s.tap.askAdmin(TAP_TO_PAY_NAME)} />
         )

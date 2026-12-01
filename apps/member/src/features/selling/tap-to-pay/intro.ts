@@ -22,3 +22,25 @@ export function introMode(status: TapStatus, seen: IntroSeen | undefined, iphone
   if (status.kind === 'ready' || (status.kind === 'connecting' && status.progress !== undefined)) return 'ready';
   return undefined;
 }
+
+/** iOS's answer about location so far (location.ts reads it from the app's module). */
+export const LocationStatus = z.enum(['granted', 'denied', 'undetermined']);
+export type LocationStatus = z.infer<typeof LocationStatus>;
+
+/** A system permission the Tap to Pay setup asks for. */
+export type PermissionAsk = 'location' | 'notifications';
+
+/**
+ * What the Tap to Pay setup still has to ask, so it says why first (PermissionsNote) and then asks, before Apple's
+ * terms (Apple's review guide, Onboarding merchants: permissions explained with a pre-alert screen and requested "well
+ * in advance of the checkout flow"). Only what iOS would still ask: an answer, either way, isn't asked again.
+ */
+export function permissionsToAsk(
+  location: LocationStatus | undefined,
+  notificationsUndecided: boolean,
+): readonly PermissionAsk[] {
+  return [
+    ...(location === 'undetermined' ? (['location'] as const) : []),
+    ...(notificationsUndecided ? (['notifications'] as const) : []),
+  ];
+}

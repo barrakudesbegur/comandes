@@ -56,6 +56,7 @@ import {
   useTapToPay,
   type TapCard,
 } from '../tap-to-pay/context.ts';
+import { askLocationPermission } from '../tap-to-pay/location.ts';
 import { appInForeground, notifyNotCharged } from '../tap-to-pay/notify.ts';
 import {
   RECEIPT_MERCHANT,
@@ -399,6 +400,10 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     try {
       // Ready already (the usual case: it warmed up): straight on, no «not ready yet» flash.
       if (tap.status.kind === 'ready') dispatch({ type: 'tap', phase: 'creating' });
+      // iPhone, when the member skipped the setup that asks for it: iOS's location question now, before Apple's
+      // screen, rather than from Stripe's SDK after the PIN. Nothing once it's been answered (location.ts).
+      await askLocationPermission();
+      if (tapRunRef.current !== run) return;
       const accepted = await tap.prepare();
       if (accepted) {
         // Apple 4.2: its «How to Tap» right after the terms (iOS 18+; elsewhere it's in the settings). Then it charges.

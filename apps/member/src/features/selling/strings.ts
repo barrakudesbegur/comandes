@@ -404,6 +404,15 @@ export const s = {
     queued: "S'enviarà quan torni la connexió",
   },
 
+  /** Before the Tap to Pay setup asks for system permissions (PermissionsNote; Apple's guide wants a pre-alert). */
+  permissions: {
+    title: 'Abans de començar',
+    lead: 'El mòbil et demanarà permís per a:',
+    location: 'La ubicació, que Stripe necessita per cobrar amb targeta.',
+    notifications: "Les notificacions, per avisar-te si un cobrament no s'acaba.",
+    continue: 'Continuar',
+  },
+
   tapSettings: {
     statusTitle: 'Estat',
     status: {

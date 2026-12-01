@@ -21,7 +21,7 @@ import {
   type TapStatus,
 } from '../src/features/selling/tap-to-pay/context.ts';
 import { HERO_ASSETS, heroLayout } from '../src/features/selling/tap-to-pay/hero.ts';
-import { introMode } from '../src/features/selling/tap-to-pay/intro.ts';
+import { introMode, LocationStatus, permissionsToAsk } from '../src/features/selling/tap-to-pay/intro.ts';
 import {
   iosOlderThan,
   iphoneCanTapToPay,
@@ -245,6 +245,26 @@ describe('the announcement (3.3, 4.2)', () => {
     expect(introMode({ kind: 'idle' }, undefined, true)).toBeUndefined();
     expect(introMode({ kind: 'off' }, undefined, true)).toBeUndefined();
     expect(introMode({ kind: 'ready' }, undefined, false)).toBeUndefined();
+  });
+});
+
+describe('the system permissions the setup asks for (Apple: explained first, well before checkout)', () => {
+  it('explains and asks only what iOS would still ask', () => {
+    expect(permissionsToAsk('undetermined', true)).toStrictEqual(['location', 'notifications']);
+    expect(permissionsToAsk('undetermined', false)).toStrictEqual(['location']);
+    expect(permissionsToAsk('granted', true)).toStrictEqual(['notifications']);
+  });
+
+  it('asks nothing once answered, either way, or where the app doesn’t ask for location', () => {
+    expect(permissionsToAsk('granted', false)).toStrictEqual([]);
+    expect(permissionsToAsk('denied', false)).toStrictEqual([]);
+    expect(permissionsToAsk(undefined, false)).toStrictEqual([]);
+  });
+
+  it('reads the module’s answer through a schema, so an odd one is no question to explain', () => {
+    expect(LocationStatus.catch('denied').parse('undetermined')).toBe('undetermined');
+    expect(LocationStatus.catch('denied').parse('authorizedWhenInUse')).toBe('denied');
+    expect(permissionsToAsk(LocationStatus.catch('denied').parse(3), false)).toStrictEqual([]);
   });
 });
 
