@@ -21,7 +21,8 @@ Written on 30 Nov 2026, at the end of the second session (the first one built ev
 
 ## Done on 1 Dec
 
-- **Stripe's Terminal app for an iPhone member:** one member invited to Stripe as Terminal Operator (pending until they accept); both production events have their live Terminal Location (plan.md › 2026-12-01 · Terminal). Still to do: an admin accepts Apple's Tap to Pay terms from a web link (runbook.md › Stripe Terminal app on iPhones › Before), and the Stripe live keys and webhook, without which those payments never reach their orders.
+- **Stripe's Terminal app for an iPhone member:** one member invited to Stripe as Terminal Operator (pending until they accept); both production events have their live Terminal Location (plan.md › 2026-12-01 · Terminal). Apple's Tap to Pay terms accepted by the user with the association's Apple Account. Still to do: the Stripe live keys and webhook, without which those payments never reach their orders.
+- **The Tap to Pay on iPhone entitlement, requested from the personal team** for `org.barrakudesbegur.comandes.personal` and `….preview` (mobile.md › 5d has the next steps: development first, then reply to Apple's email for distribution, which TestFlight needs).
 - **«Cobrar amb l'app de Stripe» in the member app (plan.md › 2026-12-01 · W6):** where Tap to Pay can't be used, the charge sheet sends the order and shows the amount and the note big, and opens Stripe's app through its store page (Stripe offers no link that fills it in). JS only, so it ships as an EAS Update; not published yet. It shows only with Stripe on, so not on production until the live keys. Open: a sale «Ara» has no number, so it can't be charged this way.
 
 ## Done in the second session
@@ -57,7 +58,7 @@ Still to check, from the first session:
 ## Waiting on the user
 
 - The Stripe **live** restricted key and the publishable key (`docs/ops/secrets.md`), then the live webhook and the live payment-method configuration.
-- Apple's organization account, then the Tap to Pay entitlement for iPhone.
+- Apple's answer to the Tap to Pay entitlement request (sent 1 Dec from the personal team; mobile.md › 5d), then the reply asking for distribution. Apple's organization account, for the app's own bundle id later.
 - The organizers' answers: Red Bull alone at 2,00 € but +1,00 € in a combinat? Vermut? Any more spirits? The Nutella bikini at 3,50 €?
 - Real prices confirmed, the venue map drawn, and the members invited.
 

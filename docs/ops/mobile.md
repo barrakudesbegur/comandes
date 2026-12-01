@@ -160,6 +160,17 @@ While Beta App Review is pending (or if it's late), members install the same pro
 
 For `development` builds on an iPhone (ad hoc), register the phone first: `npm run eas -- device:create`, open the link on the phone, then build.
 
+### 5d. Tap to Pay on iPhone: the entitlement (requested 1 Dec, personal team)
+Two separate approvals, and Comandes needs both:
+- **The merchant's:** Apple's Tap to Pay terms, once per Stripe account. **Accepted 1 Dec** by the user in Apple Business with the association's own Apple Account (from a Stripe onboarding link, runbook.md › Stripe Terminal app on iPhones). It already lets Stripe's Terminal app charge for the association, and it stays when the app moves to the organization account.
+- **The app's:** the entitlement `com.apple.developer.proximity-reader.payment.acceptance`, granted to the developer team. **Requested 1 Dec from the personal team `QWUV9H4A3G`**, without waiting for the organization account (plan.md › 2026-12-01 · iPhone Tap to Pay), with Apple's form (developer.apple.com/tap-to-pay › Entitlement Request Form). Answers: PSP Stripe; no app on the App Store yet, 1 new app; 0–99 iPhones; specific third parties (unlisted); bundle ids `org.barrakudesbegur.comandes.personal` and `….preview`; one merchant, the association; Spain from Dec 2026.
+
+What follows:
+1. **Development entitlement** (Apple's email, usually a day or two). It works only in development-signed builds: TestFlight, ad hoc and App Store builds fail to sign with it.
+2. **Reply to that email asking for distribution** (TestFlight and App Store). Apple reviews the app: expect videos of the new-user, existing-user and checkout flows and their checklist (Stripe's Tap to Pay guide has the requirements). The «How to Tap» screen is already in the app (plan.md › W6).
+3. **Then:** add the capability to both App IDs (developer.apple.com › Identifiers, or let EAS sync it), `eas env:create … --name TAP_TO_PAY_IOS --value 1` in the build's environment, a new iPhone build (the fingerprint changes), and `ios` added to `TAP_TO_PAY_PLATFORMS` in `apps/api/wrangler.jsonc` (staging first), then deploy.
+- If Apple asks for the request to come from the merchant's own developer account, it waits for the organization account, and Stripe's Terminal app stays the way to charge on iPhones.
+
 ### 6. Google Play (done 30 Nov, except the last steps)
 Both apps live on the user's **personal** Play Console developer account. Each is a free app (not a game), default language Catalan, with Play App Signing on: Google holds the app signing key, EAS holds the upload keystore.
 

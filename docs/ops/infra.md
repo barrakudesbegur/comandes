@@ -122,7 +122,7 @@ Checked with the Stripe CLI (logged in to "Barrakudes de Begur"), in test mode a
 | Terminal | a connection token was created fine; one default Terminal configuration exists | the same |
 | Terminal Locations, readers | none yet (Comandes creates one Location per event) | **1 Dec:** one Location per production event («Assaig», «Quina Musical»), made the way the API makes them (plan.md › 2026-12-01 · Terminal); ids in D1 `events.stripe_location_id`. No readers yet |
 | Team, for the Terminal app | | **1 Dec:** one member invited as Terminal Operator, for an iPhone (runbook.md › Stripe Terminal app on iPhones) |
-| Apple's Tap to Pay terms | | **not accepted, as far as we know** (1 Dec). An admin accepts them once, on the web, from a Terminal onboarding link (`POST /v1/terminal/onboarding_links`, `link_type=apple_terms_and_conditions`) with an Apple ID tied to the association |
+| Apple's Tap to Pay terms | | **accepted 1 Dec** by the user in Apple Business, with the association's own Apple Account. An admin accepts them once, on the web, from a Terminal onboarding link (`POST /v1/terminal/onboarding_links`, `link_type=apple_terms_and_conditions`) with an Apple ID tied to the association |
 | Webhook endpoints | none | none |
 
 **Payment-method domains** (ids not recorded: they contain part of the account id)

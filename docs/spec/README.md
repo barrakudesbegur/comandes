@@ -178,7 +178,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 
 **Approvals and platform**
 - **Apple Tap to Pay:**
-  - It needs the Barrakudes organization account, which is pending.
+  - It was thought to need the Barrakudes organization account, which is pending. On 1 Dec the entitlement was requested from the personal team instead, for the TestFlight app (docs/ops/mobile.md › 5d).
   - Then come the development approval (1–2 days) and the publishing approval (1–2 weeks, plus feedback rounds).
   - Until then, iPhones run TestFlight builds from the personal account with Tap to Pay off, and the Stripe Terminal app is the stopgap.
 - **Android Tap to Pay in Spain is a Stripe public preview.** Do a live-mode payment from a Play-installed build early, because of issue #1124.
