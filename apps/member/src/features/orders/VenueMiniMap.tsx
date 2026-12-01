@@ -6,14 +6,15 @@ import { landmarkIcon, type TableId } from '@comandes/domain';
 import type { Colors } from '@comandes/theme';
 
 import { fontFamily, useTheme } from '@/theme';
+import { scaleMetrics, SvgLandmark, type LandmarkMetrics } from '@/ui';
 
 import type { VenueMap } from './queries.ts';
 
 /**
  * The venue map, small, with one table marked (MemberDeliver › `.pa-map`): where to take an order. Drawn with
  * react-native-svg from the event's map, fitted into the box; tables by their centre, areas by their top-left corner,
- * landmarks as labelled pills (contract › VenueMap). The marked table is a grape pin with its label, at the same size
- * whatever the map's scale.
+ * landmarks as labelled pills, or bands when they have a size, with their icon at both ends (contract › VenueMap,
+ * ui/landmark.ts). The marked table is a grape pin with its label, at the same size whatever the map's scale.
  */
 export interface VenueMiniMapProps {
   readonly map: VenueMap;
@@ -23,6 +24,9 @@ export interface VenueMiniMapProps {
 }
 
 const PIN_RADIUS = 13;
+
+/** A landmark's pill and words, in screen pixels whatever the map's scale. */
+const LANDMARK: LandmarkMetrics = { fontSize: 11, height: 22, iconSize: 11, gap: 3, padding: 6 };
 
 /**
  * An element's `x` and `y`, spread onto it: react-native-svg's types mark `x`/`y` as deprecated (they merge in its old
@@ -80,29 +84,16 @@ export function VenueMiniMap({ map, tableId, accessibilityLabel, height = 112 }:
               strokeDasharray={`${String(3 * unit)} ${String(3 * unit)}`}
             />
           ))}
-          {map.landmarks.map((landmark) => {
-            const labelWidth = (landmark.label.length * 6.6 + 18) * unit;
-            return (
-              <G key={landmark.id}>
-                <Rect
-                  {...at(landmark.x - labelWidth / 2, landmark.y - 11 * unit)}
-                  width={labelWidth}
-                  height={22 * unit}
-                  rx={8 * unit}
-                  fill={landmarkFill(colors, landmark.icon)}
-                />
-                <SvgText
-                  {...at(landmark.x, landmark.y + 4 * unit)}
-                  textAnchor="middle"
-                  fontSize={11 * unit}
-                  fontFamily={labelFont}
-                  fill={colors.text}
-                >
-                  {landmark.label}
-                </SvgText>
-              </G>
-            );
-          })}
+          {map.landmarks.map((landmark) => (
+            <SvgLandmark
+              key={landmark.id}
+              landmark={landmark}
+              metrics={scaleMetrics(LANDMARK, unit)}
+              fill={landmarkFill(colors, landmark.icon)}
+              ink={colors.text}
+              fontFamily={labelFont}
+            />
+          ))}
           {map.tables.map((table) =>
             table.id === tableId ? null : table.shape === 'round' ? (
               <Circle

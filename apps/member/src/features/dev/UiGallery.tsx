@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg from 'react-native-svg';
 
-import { cents, formatEur, type OrderStatus, type PaymentState } from '@comandes/domain';
+import { cents, formatEur, LANDMARK_ICONS, type OrderStatus, type PaymentState } from '@comandes/domain';
 
 import { ICON_KEYS } from '@/art/icons';
 import { ILLUSTRATION_KEYS, type IllustrationKey } from '@/art/illustrations';
 import { sounds } from '@/platform/sounds';
 import { t } from '@/strings';
-import { ThemeScope, useTheme, type CardTone } from '@/theme';
+import { fontFamily, ThemeScope, useTheme, type CardTone } from '@/theme';
 import {
   Avatar,
   Badge,
@@ -26,6 +27,7 @@ import {
   Icon,
   IconButton,
   Keypad,
+  LandmarkGlyph,
   ListRow,
   MasonryList,
   OrderStatusPill,
@@ -40,6 +42,7 @@ import {
   Stepper,
   Sticker,
   SuccessCheck,
+  SvgLandmark,
   SwitchRow,
   TabBar,
   Tag,
@@ -210,6 +213,34 @@ function Column(): ReactNode {
             <Glyph key={name} name={name} color={colors.text} />
           ))}
         </Row>
+      </Section>
+
+      <Section title="Landmarks (maps)">
+        <Row>
+          {LANDMARK_ICONS.map((icon) => (
+            <LandmarkGlyph key={icon} icon={icon} size={24} color={colors.text} opacity={1} />
+          ))}
+        </Row>
+        <Svg width={300} height={110} aria-hidden>
+          <SvgLandmark
+            landmark={{ label: 'Escenari', x: 150, y: 26, width: 280, height: 40, icon: 'stage' }}
+            metrics={{ fontSize: 15, height: 44, iconSize: 20, gap: 6, padding: 12 }}
+            fill={colors.surface}
+            stroke={colors.line}
+            strokeWidth={2}
+            ink={colors.text}
+            fontFamily={fontFamily('body', 800)}
+          />
+          <SvgLandmark
+            landmark={{ label: 'Premis', x: 150, y: 82, icon: 'prizes' }}
+            metrics={{ fontSize: 15, height: 44, iconSize: 20, gap: 6, padding: 12 }}
+            fill={colors.surface}
+            stroke={colors.line}
+            strokeWidth={2}
+            ink={colors.text}
+            fontFamily={fontFamily('body', 800)}
+          />
+        </Svg>
       </Section>
 
       <Section title="Card">

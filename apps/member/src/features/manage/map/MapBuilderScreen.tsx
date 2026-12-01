@@ -55,6 +55,7 @@ import {
   redo,
   removeItems,
   replacePresent,
+  resizeLandmark,
   startHistory,
   toggleRef,
   toMap,
@@ -703,6 +704,9 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
         }}
         onLandmark={(id, patch) => {
           change(updateLandmark(draft, id, patch));
+        }}
+        onLandmarkSize={(id, size) => {
+          change(resizeLandmark(draft, id, size));
         }}
         onArea={(id, patch) => {
           change(updateArea(draft, id, patch));

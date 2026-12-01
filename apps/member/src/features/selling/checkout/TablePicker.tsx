@@ -2,11 +2,22 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 
-import type { EventId, TableId } from '@comandes/domain';
+import { landmarkIcon, type EventId, type TableId } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
 import { useTheme } from '@/theme';
-import { Button, Chip, PressableScale, SearchField, Sheet, Text, TextField } from '@/ui';
+import {
+  Button,
+  Chip,
+  LandmarkGlyph,
+  landmarkLayout,
+  PressableScale,
+  SearchField,
+  Sheet,
+  Text,
+  TextField,
+  type LandmarkMetrics,
+} from '@/ui';
 
 import { sellingTablesQuery, venueMapQuery, type VenueMap } from '../data/queries.ts';
 import { normalize } from '../menu/menu-view.ts';
@@ -115,7 +126,13 @@ export function TablePicker({ eventId, open, onClose, value, onPick }: TablePick
 
 const MIN_TABLE = 44;
 
-/** The venue map, read-only: areas as tinted panels, landmarks as labels, tables to tap (centred on their x, y). */
+/** A landmark's label and icons, in points whatever the map's scale. */
+const LANDMARK: LandmarkMetrics = { fontSize: 12, height: 26, iconSize: 14, gap: 6, padding: 10 };
+
+/**
+ * The venue map, read-only: areas as tinted panels, landmarks as labels (or bands, with a size) with their icon at
+ * both ends, tables to tap (centred on their x, y).
+ */
 export function VenueMapView({
   map,
   selected,
@@ -166,27 +183,61 @@ export function VenueMapView({
             <Text variant="label">{area.label}</Text>
           </View>
         ))}
-        {map.landmarks.map((landmark) => (
-          <View
-            key={landmark.id}
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: landmark.x * scale,
-              top: landmark.y * scale,
-              transform: [{ translateX: '-50%' }, { translateY: '-50%' }],
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              borderRadius: 999,
-              backgroundColor: colors.surface,
-              boxShadow: boxShadow(theme.shadows.small),
-            }}
-          >
-            <Text variant="label" size={12} color={colors.text}>
-              {landmark.label}
-            </Text>
-          </View>
-        ))}
+        {map.landmarks.map((landmark) => {
+          const icon = landmarkIcon(landmark.icon);
+          const layout = landmarkLayout(
+            {
+              label: landmark.label,
+              x: landmark.x * scale,
+              y: landmark.y * scale,
+              ...(landmark.width === undefined || landmark.height === undefined
+                ? {}
+                : { width: landmark.width * scale, height: landmark.height * scale }),
+            },
+            LANDMARK,
+          );
+          // A label sizes itself around its words; a band is its size, with the icons at its ends when they fit.
+          const icons = layout.icons.length > 0;
+          return (
+            <View
+              key={landmark.id}
+              pointerEvents="none"
+              style={[
+                {
+                  position: 'absolute',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: icons ? 'space-between' : 'center',
+                  gap: LANDMARK.gap,
+                  paddingHorizontal: LANDMARK.padding,
+                  borderRadius: layout.radius,
+                  backgroundColor: colors.surface,
+                  boxShadow: boxShadow(theme.shadows.small),
+                },
+                layout.kind === 'band'
+                  ? { left: layout.box.x, top: layout.box.y, width: layout.box.width, height: layout.box.height }
+                  : {
+                      left: landmark.x * scale,
+                      top: landmark.y * scale,
+                      minHeight: LANDMARK.height,
+                      transform: [{ translateX: '-50%' }, { translateY: '-50%' }],
+                    },
+              ]}
+            >
+              {icons ? <LandmarkGlyph icon={icon} size={LANDMARK.iconSize} color={colors.text} /> : null}
+              <Text
+                variant="label"
+                size={LANDMARK.fontSize}
+                color={colors.text}
+                numberOfLines={1}
+                style={{ flexShrink: 1, textAlign: 'center' }}
+              >
+                {landmark.label}
+              </Text>
+              {icons ? <LandmarkGlyph icon={icon} size={LANDMARK.iconSize} color={colors.text} /> : null}
+            </View>
+          );
+        })}
         {map.tables.map((table) => {
           const picked = table.id === selected || table.id === highlight;
           const w = table.width * scale;

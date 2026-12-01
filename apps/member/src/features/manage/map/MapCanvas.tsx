@@ -11,18 +11,16 @@ import {
 } from 'react-native-gesture-handler';
 import Svg, { Circle, Ellipse, G, Line, Path, Rect as SvgRect, Text as SvgText } from 'react-native-svg';
 
-import { landmarkIcon, LANDMARK_ICONS, type LandmarkIcon } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
 import { fontFamily, useTheme, withAlpha } from '@/theme';
-import { drawing } from '@/ui';
+import { drawing, SvgLandmark } from '@/ui';
 
 import {
   GRID,
-  LANDMARK_HEIGHT,
   hasRef,
   hitTest,
-  landmarkWidth,
+  LANDMARK_METRICS,
   rectFrom,
   toMap,
   zoomAt,
@@ -32,20 +30,6 @@ import {
   type Rect,
   type View as MapView,
 } from './geometry.ts';
-
-/** The landmark icons' strokes (MapBuilder.dc.html › icons()), on a 24-unit grid. */
-export const LANDMARK_PATHS: Readonly<Record<LandmarkIcon, string>> = {
-  bar: 'M5 8h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2 2 0 0 1 0 4h-2M8 4v2M11.5 4v2',
-  stage: 'M9 18V6l10-2v12M9 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0M19 16a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
-  prizes:
-    'M5 8h14a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM5.5 12v7a1 1 0 0 0 1 1h11a1 1 0 0 0 ' +
-    '1-1v-7M12 8v12M12 8C10.5 5 7.5 4.2 7.5 6.2C7.5 7.4 9 8 12 8C15 8 16.5 7.4 16.5 6.2C16.5 4.2 13.5 5 12 8',
-  entrance: 'M14 4h5v16h-5M3 12h11M10 8l4 4-4 4',
-  wc: 'M12 3a2 2 0 1 1 0 4a2 2 0 1 1 0-4M9 21v-6H7l2-6h6l2 6h-2v6',
-  pin: 'M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21zM12 8.5a2 2 0 1 1 0 4a2 2 0 1 1 0-4',
-};
-
-export const LANDMARK_CHOICES: readonly LandmarkIcon[] = LANDMARK_ICONS;
 
 /** A table's colour in the assign mode: its member's pair, with their initial. */
 export interface TablePaint {
@@ -269,42 +253,17 @@ export function MapCanvas({
                 })}
                 {draft.landmarks.map((landmark) => {
                   const chosen = mode === 'edit' && hasRef(selection, { kind: 'landmark', id: landmark.id });
-                  const width = landmarkWidth(landmark.label);
-                  const left = landmark.x - width / 2;
-                  const top = landmark.y - LANDMARK_HEIGHT / 2;
                   return (
-                    <G key={landmark.id}>
-                      <SvgRect
-                        {...at(left, top)}
-                        width={width}
-                        height={LANDMARK_HEIGHT}
-                        rx={LANDMARK_HEIGHT / 2}
-                        fill={chosen ? colors.primary : colors.surface}
-                        stroke={chosen ? colors.focus : colors.line}
-                        strokeWidth={chosen ? 3 : 2}
-                      />
-                      <Circle cx={left + 22} cy={landmark.y} r={18} fill={chosen ? colors.surface : colors.infoBg} />
-                      <G
-                        transform={`translate(${String(left + 12)} ${String(landmark.y - 10)}) scale(${String(20 / 24)})`}
-                      >
-                        <Path
-                          d={LANDMARK_PATHS[landmarkIcon(landmark.icon)]}
-                          stroke={colors.infoText}
-                          strokeWidth={2.2}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          fill="none"
-                        />
-                      </G>
-                      <SvgText
-                        {...at(left + 46, landmark.y + 5)}
-                        fontFamily={body}
-                        fontSize={15}
-                        fill={chosen ? colors.onPrimary : colors.text}
-                      >
-                        {landmark.label}
-                      </SvgText>
-                    </G>
+                    <SvgLandmark
+                      key={landmark.id}
+                      landmark={landmark}
+                      metrics={LANDMARK_METRICS}
+                      fill={chosen ? colors.primary : colors.surface}
+                      stroke={chosen ? colors.focus : colors.line}
+                      strokeWidth={chosen ? 3 : 2}
+                      ink={chosen ? colors.onPrimary : colors.text}
+                      fontFamily={body}
+                    />
                   );
                 })}
                 {draft.tables.map((table) => {

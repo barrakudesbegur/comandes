@@ -3,16 +3,18 @@ import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 
-import { landmarkIcon, MAX_TABLE_LABEL_LENGTH, type AreaId, type TableShape } from '@comandes/domain';
+import { LANDMARK_ICONS, landmarkIcon, MAX_TABLE_LABEL_LENGTH, type AreaId, type TableShape } from '@comandes/domain';
 
 import { fade } from '@/motion';
 import { useTheme } from '@/theme';
-import { Button, Chip, Divider, Glyph, IconButton, Text, TextField, type GlyphName } from '@/ui';
+import { Button, Chip, Divider, Glyph, IconButton, LandmarkGlyph, Text, TextField, type GlyphName } from '@/ui';
 
 import { InfoBox } from '../components.tsx';
 import { m } from '../strings.ts';
 import {
+  bandFor,
   labelTaken,
+  MIN_BAND,
   nextLabel,
   signedRotation,
   sizeIndex,
@@ -22,13 +24,14 @@ import {
   type ItemRef,
   type TablePatch,
 } from './geometry.ts';
-import { LANDMARK_CHOICES, LANDMARK_PATHS } from './MapCanvas.tsx';
 
 export interface InspectorProps {
   readonly draft: Draft;
   readonly selection: readonly ItemRef[];
   readonly onTable: (id: string, patch: TablePatch) => void;
   readonly onLandmark: (id: string, patch: { label?: string; icon?: string }) => void;
+  /** Makes a landmark a band of this size, or (`undefined`) a label at its point again. */
+  readonly onLandmarkSize: (id: string, size: { width: number; height: number } | undefined) => void;
   readonly onArea: (id: string, patch: { label?: string; width?: number; height?: number }) => void;
   readonly onNudge: (dx: number, dy: number) => void;
   readonly onRotate: (by: number) => void;
@@ -284,6 +287,7 @@ function LandmarkPanel({
   draft,
   landmarkId,
   onLandmark,
+  onLandmarkSize,
   onNudge,
   onRemove,
   onSelect,
@@ -294,6 +298,14 @@ function LandmarkPanel({
   if (landmark === undefined) return null;
   const value = label ?? landmark.label;
   const icon = landmarkIcon(landmark.icon);
+  const band =
+    landmark.width === undefined || landmark.height === undefined
+      ? undefined
+      : { width: landmark.width, height: landmark.height };
+  const resize = (key: 'width' | 'height', by: number): void => {
+    if (band === undefined) return;
+    onLandmarkSize(landmark.id, { ...band, [key]: Math.max(MIN_BAND, band[key] + by) });
+  };
   return (
     <>
       <Heading
@@ -315,7 +327,7 @@ function LandmarkPanel({
         }}
       />
       <Group title={m.map.icon}>
-        {LANDMARK_CHOICES.map((choice) => {
+        {LANDMARK_ICONS.map((choice) => {
           const selected = choice === icon;
           return (
             <Chip
@@ -333,19 +345,61 @@ function LandmarkPanel({
         })}
       </Group>
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }} aria-hidden>
-        <Svg
-          width={28}
-          height={28}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke={colors.infoText}
-          strokeWidth={2.2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <Path d={LANDMARK_PATHS[icon]} />
-        </Svg>
+        <LandmarkGlyph icon={icon} size={28} color={colors.infoText} opacity={1} />
       </View>
+      <Group title={m.map.shape}>
+        <Chip
+          variant="soft"
+          selected={band === undefined}
+          label={m.map.landmarkShapes.label}
+          onPress={() => {
+            if (band !== undefined) onLandmarkSize(landmark.id, undefined);
+          }}
+        />
+        <Chip
+          variant="soft"
+          selected={band !== undefined}
+          label={m.map.landmarkShapes.band}
+          onPress={() => {
+            if (band === undefined) onLandmarkSize(landmark.id, bandFor(landmark));
+          }}
+        />
+      </Group>
+      {band === undefined ? (
+        <Text variant="caption">{m.map.landmarkLabelNote}</Text>
+      ) : (
+        (['width', 'height'] as const).map((key) => {
+          const name = key === 'width' ? m.map.width : m.map.height;
+          return (
+            <View
+              key={key}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+            >
+              <Text variant="h">{name}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <IconButton
+                  glyph="minus"
+                  accessibilityLabel={`${name}: −10`}
+                  disabled={band[key] <= MIN_BAND}
+                  onPress={() => {
+                    resize(key, -10);
+                  }}
+                />
+                <Text variant="amount" size={20} style={{ minWidth: 48, textAlign: 'center' }}>
+                  {String(band[key])}
+                </Text>
+                <IconButton
+                  glyph="plus"
+                  accessibilityLabel={`${name}: +10`}
+                  onPress={() => {
+                    resize(key, 10);
+                  }}
+                />
+              </View>
+            </View>
+          );
+        })
+      )}
       <Moves onNudge={onNudge} />
       <Button label={m.map.removeLandmark} icon="trash" variant="danger" size="sm" onPress={onRemove} />
     </>

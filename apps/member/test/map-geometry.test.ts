@@ -8,12 +8,14 @@ import {
   type NewIds,
   addTable,
   align,
+  bandFor,
   distribute,
   duplicate,
   fitView,
   hitTest,
   itemsInRect,
   labelTaken,
+  landmarkBounds,
   moveItems,
   nextLabel,
   normalizeRotation,
@@ -21,6 +23,7 @@ import {
   redo,
   removeItems,
   replacePresent,
+  resizeLandmark,
   signedRotation,
   sizeIndex,
   snap,
@@ -214,6 +217,50 @@ describe('hit testing and the marquee', () => {
 
   it('picks what the marquee covers', () => {
     expect(itemsInRect(map, { x: 0, y: 100, width: 200, height: 100 })).toEqual([t(0), t(1)]);
+  });
+});
+
+describe('landmarks as bands', () => {
+  const stage = { id: exampleId('landmark', 2), label: 'Escenari', x: 268, y: 28, width: 168, height: 40 };
+  const venue: Draft = { ...map, width: 360, height: 388, landmarks: [...map.landmarks, stage] };
+  const lmk = { kind: 'landmark' as const, id: stage.id };
+
+  it('covers its band, so a tap anywhere on it picks it', () => {
+    expect(landmarkBounds(stage)).toEqual({ x: 184, y: 8, width: 168, height: 40 });
+    expect(hitTest(venue, { x: 190, y: 12 }, 0)).toEqual(lmk);
+    expect(hitTest(venue, { x: 350, y: 44 }, 0)).toEqual(lmk);
+  });
+
+  it('becomes a band as wide as its pill, and a label again, keeping everything else', () => {
+    const barraPill = landmarkBounds({ label: 'Barra', x: 276, y: 440 });
+    expect(bandFor({ label: 'Barra', x: 276, y: 440 })).toEqual({
+      width: Math.ceil(barraPill.width / 10) * 10,
+      height: 40,
+    });
+    const banded = resizeLandmark(map, barra, { width: 344, height: 40 });
+    expect(banded.landmarks[0]).toEqual({
+      id: barra,
+      label: 'Barra',
+      x: 276,
+      y: 440,
+      icon: 'bar',
+      width: 344,
+      height: 40,
+    });
+    expect(resizeLandmark(banded, barra, undefined).landmarks[0]).toEqual(map.landmarks[0]);
+  });
+
+  it('never grows past the map or under the smallest band, and moves in to stay on it', () => {
+    const wide = resizeLandmark(venue, stage.id, { width: 400, height: 5 }).landmarks[1];
+    expect(wide).toMatchObject({ width: 360, height: 20, x: 180, y: 28 });
+    const moved = moveItems(venue, [lmk], 200, -100).landmarks[1];
+    // Its right end at the map's edge, its top at the top.
+    expect(moved).toMatchObject({ x: 276, y: 20, width: 168, height: 40 });
+  });
+
+  it('keeps its size when duplicated', () => {
+    const copy = duplicate(venue, [lmk], ids()).draft.landmarks.at(-1);
+    expect(copy).toMatchObject({ label: 'Escenari', width: 168, height: 40 });
   });
 });
 

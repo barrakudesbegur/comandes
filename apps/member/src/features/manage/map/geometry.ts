@@ -1,5 +1,7 @@
 import { labelKey, type AreaId, type LandmarkId, type TableId, type TableShape } from '@comandes/domain';
 
+import { landmarkLayout, type LandmarkMetrics } from '@/ui/landmark.ts';
+
 import type { Area, Landmark, VenueMapInput, VenueTable } from '../data/types.ts';
 
 /**
@@ -7,7 +9,7 @@ import type { Area, Landmark, VenueMapInput, VenueTable } from '../data/types.ts
  *
  * Coordinates are map units, drawn as 1 px at zoom 1, like a screen: (0, 0) top-left, x right, y down
  * (domain.md › Venue map). A table's `x`, `y` is its centre and it turns clockwise about it; an area's `x`, `y` is its
- * top-left corner; a landmark's is the centre of its pill.
+ * top-left corner; a landmark's is the centre of its pill, or of its band when it has a size.
  */
 export type Draft = VenueMapInput;
 
@@ -47,12 +49,11 @@ export const TABLE_SIZES: Readonly<Record<TableShape, readonly (readonly [number
   ],
 };
 
-/** A landmark's pill is about this tall; its width follows the label. */
-export const LANDMARK_HEIGHT = 44;
+/** How the canvas draws landmarks, in map units: a pill 44 tall whose width follows the label, or the band's size. */
+export const LANDMARK_METRICS: LandmarkMetrics = { fontSize: 15, height: 44, iconSize: 20, gap: 6, padding: 12 };
 
-export function landmarkWidth(label: string): number {
-  return Math.round(54 + Array.from(label).length * 8.5);
-}
+/** A band's smallest side, and the size a landmark gets when it becomes a band. */
+export const MIN_BAND = 20;
 
 export function snap(value: number, step = SNAP): number {
   return Math.round(value / step) * step;
@@ -104,9 +105,9 @@ export function tableBounds(table: Pick<VenueTable, 'x' | 'y' | 'width' | 'heigh
   return { x: table.x - halfWidth, y: table.y - halfHeight, width: halfWidth * 2, height: halfHeight * 2 };
 }
 
-export function landmarkBounds(landmark: Pick<Landmark, 'x' | 'y' | 'label'>): Rect {
-  const width = landmarkWidth(landmark.label);
-  return { x: landmark.x - width / 2, y: landmark.y - LANDMARK_HEIGHT / 2, width, height: LANDMARK_HEIGHT };
+/** What a landmark covers: its band, or the pill around its label. */
+export function landmarkBounds(landmark: Pick<Landmark, 'x' | 'y' | 'label' | 'width' | 'height'>): Rect {
+  return landmarkLayout(landmark, LANDMARK_METRICS).box;
 }
 
 export function areaBounds(area: Pick<Area, 'x' | 'y' | 'width' | 'height'>): Rect {
@@ -234,11 +235,49 @@ export function updateTable(draft: Draft, id: string, patch: TablePatch): Draft 
   return { ...draft, tables: draft.tables.map((table) => (table.id === id ? withTable(table, patch) : table)) };
 }
 
-export function updateLandmark(draft: Draft, id: string, patch: Partial<Omit<Landmark, 'id'>>): Draft {
+export function updateLandmark(
+  draft: Draft,
+  id: string,
+  patch: Partial<Omit<Landmark, 'id' | 'width' | 'height'>>,
+): Draft {
   return {
     ...draft,
     landmarks: draft.landmarks.map((landmark) => (landmark.id === id ? { ...landmark, ...patch } : landmark)),
   };
+}
+
+/**
+ * Makes a landmark a band of this size (both sides at least `MIN_BAND`, and no bigger than the map), or, with
+ * `undefined`, a label at its point again. A band is kept on the map: its centre moves in if it would stick out.
+ */
+export function resizeLandmark(
+  draft: Draft,
+  id: string,
+  size: { readonly width: number; readonly height: number } | undefined,
+): Draft {
+  return {
+    ...draft,
+    landmarks: draft.landmarks.map((landmark) => {
+      if (landmark.id !== id) return landmark;
+      const { width: _width, height: _height, ...point } = landmark;
+      if (size === undefined) return point;
+      const width = clamp(Math.round(size.width), MIN_BAND, draft.width);
+      const height = clamp(Math.round(size.height), MIN_BAND, draft.height);
+      return {
+        ...point,
+        x: clamp(landmark.x, width / 2, draft.width - width / 2),
+        y: clamp(landmark.y, height / 2, draft.height - height / 2),
+        width,
+        height,
+      };
+    }),
+  };
+}
+
+/** The band a landmark becomes: as wide as its pill (snapped up to the grid), and 40 tall. */
+export function bandFor(landmark: Pick<Landmark, 'x' | 'y' | 'label'>): { width: number; height: number } {
+  const pill = landmarkBounds(landmark);
+  return { width: Math.ceil(pill.width / SNAP) * SNAP, height: 40 };
 }
 
 export function updateArea(draft: Draft, id: string, patch: Partial<Omit<Area, 'id'>>): Draft {
@@ -274,12 +313,13 @@ export function moveItems(
     const y = place(table.y + dy, table.height / 2, from.height - table.height / 2);
     return withTable(table, { x, y, areaId: areaAt({ areas }, { x, y }) });
   });
+  // A band stays whole on the map; a label's point stays on it.
   const landmarks = from.landmarks.map((landmark) =>
     hasRef(selection, { kind: 'landmark', id: landmark.id })
       ? {
           ...landmark,
-          x: place(landmark.x + dx, 0, from.width),
-          y: place(landmark.y + dy, 0, from.height),
+          x: place(landmark.x + dx, (landmark.width ?? 0) / 2, from.width - (landmark.width ?? 0) / 2),
+          y: place(landmark.y + dy, (landmark.height ?? 0) / 2, from.height - (landmark.height ?? 0) / 2),
         }
       : landmark,
   );
@@ -483,8 +523,8 @@ export function duplicate(
       landmarks.push({
         ...landmark,
         id,
-        x: clamp(landmark.x + offset, 0, draft.width),
-        y: clamp(landmark.y + offset, 0, draft.height),
+        x: clamp(landmark.x + offset, (landmark.width ?? 0) / 2, draft.width - (landmark.width ?? 0) / 2),
+        y: clamp(landmark.y + offset, (landmark.height ?? 0) / 2, draft.height - (landmark.height ?? 0) / 2),
       });
       copies.push({ kind: 'landmark', id });
     } else {

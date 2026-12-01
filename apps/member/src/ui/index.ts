@@ -23,7 +23,16 @@ export {
   type StickerSource,
 } from './illustration.ts';
 export { Keypad, useMoneyEntry, type KeypadKey } from './Keypad.tsx';
+export {
+  LANDMARK_ICON_OPACITY,
+  LANDMARK_PATHS,
+  landmarkLayout,
+  scaleMetrics,
+  type LandmarkLayout,
+  type LandmarkMetrics,
+} from './landmark.ts';
 export { ListRow } from './ListRow.tsx';
+export { LandmarkGlyph, SvgLandmark } from './MapLandmark.tsx';
 export { MasonryList } from './MasonryList.tsx';
 export { moneyEntryCents, nextMoneyEntry } from './money-entry.ts';
 export { Badge, OrderStatusPill, PaymentPill, Pill, Tag, type PillTone, type TagInk } from './Pill.tsx';

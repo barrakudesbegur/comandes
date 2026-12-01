@@ -469,6 +469,8 @@ export const m = {
     icons: { bar: 'Barra', stage: 'Escenari', prizes: 'Premis', entrance: 'Entrada', wc: 'Lavabos', pin: 'Punt' },
     iconAria: (name: string) => `Icona: ${name}`,
     landmarkLead: "Ajuda la gent a orientar-se. Aquí no s'hi porten comandes.",
+    landmarkShapes: { label: 'Etiqueta', band: 'Franja' },
+    landmarkLabelNote: "Una franja ocupa tot un costat, com l'escenari o la barra.",
     areaInside: (n: number) => `${plural(n, 'taula', 'taules')} a dins`,
     areaNote: "Si l'esborres, les taules de dins es queden sense zona.",
     duplicate: 'Duplicar',
