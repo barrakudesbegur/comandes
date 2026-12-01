@@ -323,13 +323,27 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
     };
   });
 
+  /**
+   * Whether the SDK itself says a reader is connected. Our `connectedRef` can be stale: the SDK has dropped the reader
+   * without a disconnect callback (1 Dec, an iPhone on iOS 18.6.2), and a charge then spent 7.5 s reconnecting before
+   * Apple's screen.
+   */
+  const sdkConnected = async (): Promise<boolean> => {
+    try {
+      return (await sdk.getConnectionStatus()) === 'connected';
+    } catch {
+      return connectedRef.current;
+    }
+  };
+
   const shown: TapStatus = gate ?? (info === undefined ? { kind: 'idle' } : status);
   const value: TapToPay = {
     // Whether this member may accept Apple's terms is who they are now, not who they were when it last connected.
     status: shown.kind === 'needsTerms' ? { ...shown, canAccept: admin } : shown,
     prepare: async () => {
       if (gate !== undefined) throw new TapError('UNSUPPORTED_OPERATION', describeTapError('UNSUPPORTED_OPERATION'));
-      if (connectedRef.current) return false;
+      if (connectedRef.current && (await sdkConnected())) return false;
+      connectedRef.current = false;
       return connect(admin);
     },
     collect: async (clientSecret, hooks) => {
@@ -351,7 +365,10 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
           collectingRef.current = undefined;
         }
       };
-      if (!connectedRef.current) await connect(admin);
+      if (!connectedRef.current || !(await sdkConnected())) {
+        connectedRef.current = false;
+        await connect(admin);
+      }
       try {
         return await once();
       } catch (error) {
@@ -368,6 +385,16 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
     },
     acceptTerms: () => connect(true),
     showEducation: showAppleEducation,
+    warm: async () => {
+      if (gate !== undefined || inFlightRef.current !== undefined) return;
+      if (await sdkConnected()) {
+        connectedRef.current = true;
+        return;
+      }
+      connectedRef.current = false;
+      // Never Apple's terms from here: a warm-up isn't the member asking (Apple 3.8).
+      await connect(false).catch(() => undefined);
+    },
   };
 
   return <TapToPayContext value={value}>{children}</TapToPayContext>;

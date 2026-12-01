@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRandomBytes } from 'expo-crypto';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -159,6 +159,14 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
   const pricing = usePricing(eventId);
   const cashBox = useDeviceCashBox(eventId);
   const tap = useTapToPay();
+  // Apple 5.6 (its screen within 1 s of the press): a reader the SDK dropped reconnects while the member looks at the
+  // amount, not after the press (1 Dec: a stale «ready» cost 7.5 s before Apple's screen).
+  const warmTap = useEffectEvent(() => {
+    void tap.warm();
+  });
+  useEffect(() => {
+    if (open) warmTap();
+  }, [open]);
   const me = useQuery(meQuery()).data;
   const collaborators = useQuery(sellingCollaboratorsQuery(eventId)).data ?? [];
   const roster = useQuery(sellingRosterQuery(eventId)).data ?? [];

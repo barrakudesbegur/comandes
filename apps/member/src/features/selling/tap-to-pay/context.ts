@@ -76,6 +76,12 @@ export interface TapToPay {
   readonly acceptTerms: () => Promise<boolean>;
   /** Apple's «How to Tap» screens (iOS 18+). False when they can't show here: show our own steps instead. */
   readonly showEducation: () => Promise<boolean>;
+  /**
+   * Makes sure the reader is really connected, asking the SDK rather than trusting the last status, and reconnects in
+   * the background if it isn't. The charge sheet calls it when it opens, so a reader the SDK dropped (a phone call,
+   * the app in the background) is back before the member presses Tap to Pay (Apple 5.6: its screen within 1 s).
+   */
+  readonly warm: () => Promise<void>;
 }
 
 function unavailable(): Promise<never> {
@@ -91,6 +97,7 @@ export const TAP_TO_PAY_OFF: TapToPay = {
   cancel: () => Promise.resolve(),
   acceptTerms: unavailable,
   showEducation: () => Promise.resolve(false),
+  warm: () => Promise.resolve(),
 };
 
 export const TapToPayContext = createContext<TapToPay>(TAP_TO_PAY_OFF);
