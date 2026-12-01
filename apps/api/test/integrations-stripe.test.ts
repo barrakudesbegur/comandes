@@ -589,15 +589,13 @@ describe('Stripe Terminal', () => {
     const info = await callApp(`/events/${event.id}/terminal?platform=android`, { headers: owner.auth });
     expectStatus(info, 200);
     expect(info.body).toEqual({ locationId: 'tml_FDOt2wlRZEdpd7', tapToPay: { kind: 'enabled' } });
-    // Before Apple or Stripe approve a platform, TAP_TO_PAY_PLATFORMS leaves it out: staging and production are
-    // `android` only until Apple grants the Tap to Pay entitlement.
+    // Before Apple or Stripe approve a platform, TAP_TO_PAY_PLATFORMS leaves it out (staging and production were
+    // `android` only until 1 Dec). wrangler.jsonc now says "android,ios" everywhere, so the generated `Env` knows only
+    // that value; env.ts parses any comma-separated list, and `Object.assign` lets the test pass an older one.
     const notApproved = await callApp(
       `/events/${event.id}/terminal?platform=ios`,
       { headers: owner.auth },
-      {
-        ...stripeEnv,
-        TAP_TO_PAY_PLATFORMS: 'android',
-      },
+      Object.assign({}, stripeEnv, { TAP_TO_PAY_PLATFORMS: 'android' }),
     );
     expect(notApproved.body).toEqual({
       locationId: 'tml_FDOt2wlRZEdpd7',
