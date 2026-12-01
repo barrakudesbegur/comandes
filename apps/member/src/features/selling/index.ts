@@ -34,3 +34,4 @@ export { initialPick, quickLine, type ProductPick } from './menu/product-pick.ts
 export { placeOrder, type PlaceOrderInput } from './mutations.ts';
 export { TapToPayProvider } from './tap-to-pay/TapToPayProvider';
 export { useTapToPay } from './tap-to-pay/context.ts';
+export { TAP_TO_PAY_NAME } from './tap-to-pay/tap-name.ts';

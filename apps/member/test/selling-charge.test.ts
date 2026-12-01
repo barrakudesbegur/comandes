@@ -277,9 +277,11 @@ describe('which methods can be used', () => {
     expect(offline.find((state) => state.method === 'cash')?.enabled).toBe(true);
     expect(offline.find((state) => state.method === 'externalTerminal')?.enabled).toBe(true);
     expect(offline.find((state) => state.method === 'payLink')).toMatchObject({ enabled: false, hint: 'Cal connexió' });
+    // Apple's review guide 5.3: the Tap to Pay button is never greyed out; pressing it says why it can't charge.
     expect(offline.find((state) => state.method === 'tapToPay')).toMatchObject({
-      enabled: false,
+      enabled: true,
       hint: 'Cal connexió',
+      blocked: 'Cal connexió',
     });
   });
 
@@ -355,7 +357,14 @@ describe('Stripe’s own Terminal app', () => {
       [{ kind: 'idle' }, false],
       [{ kind: 'connecting' }, false],
       [{ kind: 'ready' }, false],
-      [{ kind: 'needsTerms', canAccept: false, info: describeTapError('X', 'tapToPayReaderTOSNotYetAccepted') }, false],
+      [
+        {
+          kind: 'needsTerms',
+          canAccept: false,
+          info: describeTapError('X', { readerErrorName: 'tapToPayReaderTOSNotYetAccepted' }),
+        },
+        false,
+      ],
     ];
     expect(statuses.map(([status]) => stripeAppFallback(status))).toStrictEqual(statuses.map(([, offered]) => offered));
     // Only ever where Tap to Pay itself isn't shown.

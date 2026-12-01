@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRandomBytes } from 'expo-crypto';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -48,7 +48,26 @@ import {
   type ChargeTarget,
 } from '../mutations.ts';
 import { s } from '../strings.ts';
-import { stripeAppFallback, tapAvailability, TapError, useTapToPay } from '../tap-to-pay/context.ts';
+import {
+  progressPercent,
+  stripeAppFallback,
+  tapAvailability,
+  TapError,
+  useTapToPay,
+  type TapCard,
+} from '../tap-to-pay/context.ts';
+import { appInForeground, notifyNotCharged } from '../tap-to-pay/notify.ts';
+import {
+  RECEIPT_MERCHANT,
+  receiptLinesFromOrder,
+  receiptLinesFromSale,
+  receiptText,
+  type Receipt,
+  type ReceiptResult,
+} from '../tap-to-pay/receipt.ts';
+import { ReceiptPanel } from '../tap-to-pay/ReceiptPanel.tsx';
+import { tapFailure } from '../tap-to-pay/tap-errors.ts';
+import { TAP_TO_PAY_NAME } from '../tap-to-pay/tap-name.ts';
 import {
   cashSummary,
   chargeAmount,
@@ -146,6 +165,11 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
   const [sent, setSent] = useState(false);
   const [localPaid, setLocalPaid] = useState<Cents>(ZERO_CENTS);
   const [card, setCard] = useState<{ orderId: OrderId; paymentId: PaymentId } | undefined>(undefined);
+  /** How the last Tap to Pay payment ended, for its receipt (Apple 5.10), and whether the receipt is on screen. */
+  const [tapOutcome, setTapOutcome] = useState<TapOutcome | undefined>(undefined);
+  const [showReceipt, setShowReceipt] = useState(false);
+  /** Each Tap to Pay attempt's number: going back (or closing) while it gets ready drops the attempt. */
+  const tapRunRef = useRef(0);
   const [state, setState] = useState<ChargeState>(() =>
     props.amountCents === undefined
       ? { screen: { view: 'methods' } }
@@ -329,11 +353,57 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     }
   };
 
+  /**
+   * What the customer's receipt says (receipt.ts), worked out when it's shown: the order as it is by then (with its
+   * number, once a sale's order is back), or else the sale's cart.
+   */
+  const receiptFor = (outcome: TapOutcome): Receipt => {
+    const source =
+      live?.id === outcome.orderId
+        ? live
+        : outcome.orderId === undefined
+          ? undefined
+          : queryClient.getQueryData<Order>(sellingOrderQuery(eventId, outcome.orderId).queryKey);
+    return {
+      merchant: RECEIPT_MERCHANT,
+      at: outcome.at,
+      orderNumber: source?.number,
+      lines:
+        source !== undefined
+          ? receiptLinesFromOrder(source)
+          : sale === undefined
+            ? []
+            : receiptLinesFromSale(sale.lines),
+      amountCents: outcome.amountCents,
+      card: outcome.card,
+      result: outcome.result,
+    };
+  };
+
+  /**
+   * Tap to Pay (Apple's review guide, 5.x): get ready (Apple's terms first for an admin, then its education), create
+   * the PaymentIntent, Apple's screen, then the bank, saying when the card was read (5.8), and how it ended (5.9),
+   * with a receipt either way (5.10). A payment that didn't go through while the member was away from the app is
+   * also a local notification (5.12).
+   */
   const runTap = async (amountCents: Cents): Promise<void> => {
     if (target === undefined) return;
+    tapRunRef.current += 1;
+    const run = tapRunRef.current;
+    const progress = { read: false };
     let started: { orderId: OrderId; paymentId: PaymentId } | undefined;
+    setTapOutcome(undefined);
+    setShowReceipt(false);
     try {
-      await tap.prepare();
+      // Ready already (the usual case: it warmed up): straight on, no «not ready yet» flash.
+      if (tap.status.kind === 'ready') dispatch({ type: 'tap', phase: 'creating' });
+      const accepted = await tap.prepare();
+      if (accepted) {
+        // Apple 4.2: its «How to Tap» right after the terms (iOS 18+; elsewhere it's in the settings). Then it charges.
+        haptics.success();
+        await tap.showEducation();
+      }
+      if (tapRunRef.current !== run) return;
       dispatch({ type: 'tap', phase: 'creating' });
       const result = await startCard.mutateAsync({ target, amountCents, ...actingInput });
       started = { orderId: result.orderId, paymentId: result.payment.id };
@@ -341,25 +411,49 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       markSent();
       setCard(started);
       dispatch({ type: 'tap', phase: 'waiting', paymentId: result.payment.id });
-      await tap.collect(result.clientSecret);
+      const tapped = await tap.collect(result.clientSecret, {
+        onRead: () => {
+          progress.read = true;
+          dispatch({ type: 'tap', phase: 'processing' });
+        },
+      });
       noteCardPaid(queryClient, eventId, result.orderId, result.payment.id);
       setCard(undefined);
+      setTapOutcome({ result: 'approved', amountCents, card: tapped, at: new Date(), orderId: result.orderId });
       dispatch({ type: 'paid', method: 'tapToPay', amountCents });
       charged('tapToPay', amountCents);
     } catch (error) {
       if (started !== undefined) cancelCard.mutate({ eventId, ...started, ...actingInput });
       setCard(undefined);
-      if (error instanceof TapError && error.info.kind === 'cancelled') {
+      if (tapRunRef.current !== run) return;
+      const away = !appInForeground();
+      const described = error instanceof TapError ? error.info : undefined;
+      // The member or the customer cancelled on screen: back to the methods. Cancelled by the app going away isn't.
+      if (described?.kind === 'cancelled' && !away) {
         dispatch({ type: 'back' });
         return;
       }
+      const failure = described === undefined ? 'failed' : tapFailure(described);
       const message =
-        error instanceof TapError
-          ? error.info.message
+        described !== undefined
+          ? described.message
           : isApiError(error)
             ? (saleProblemMessage(error, pricing.menu) ?? errorMessage(error))
             : t.errors.generic;
-      dispatch({ type: 'tap', phase: 'failed', message });
+      const id = started?.orderId;
+      if (progress.read || failure === 'declined') {
+        const tapped = error instanceof TapError ? error.card : undefined;
+        setTapOutcome({ result: failure, amountCents, card: tapped, at: new Date(), orderId: id });
+      }
+      if (away) {
+        const number =
+          id === undefined
+            ? undefined
+            : queryClient.getQueryData<Order>(sellingOrderQuery(eventId, id).queryKey)?.number;
+        void notifyNotCharged(s.tap.notifyTitle, s.tap.notifyBody(formatEur(amountCents), number));
+      }
+      haptics.error();
+      dispatch({ type: 'tap', phase: 'failed', message, failure });
     }
   };
 
@@ -399,13 +493,26 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     if (method === 'stripeApp') void runStripeApp();
   };
 
+  /** The Tap to Pay button when it can't charge now: it says why, in the sheet (Apple 5.3). */
+  const tapBlocked = (message: string): void => {
+    haptics.warning();
+    dispatch({ type: 'tapBlocked', message });
+  };
+
+  /** Leaves Tap to Pay for the methods, dropping an attempt still getting ready. */
+  const leaveTap = (): void => {
+    tapRunRef.current += 1;
+    setShowReceipt(false);
+    dispatch({ type: 'back' });
+  };
+
   const methods = methodStates({
     amountCents: amount,
     balanceCents: balance,
     paidCents: paid,
     online,
     cards: pricing.cards,
-    tapToPay: tapAvailability(tap.status),
+    tapToPay: tapAvailability(tap.status, TAP_TO_PAY_NAME),
     orderPending,
     stripeApp:
       STRIPE_APP_PLATFORM === undefined || !stripeAppFallback(tap.status)
@@ -418,9 +525,21 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
 
   const screen = state.screen;
   const busy = isBusy(screen);
+  // The receipt shows over a Tap to Pay result: approved («Fet!») or not (failed).
+  const shownReceipt =
+    showReceipt &&
+    tapOutcome !== undefined &&
+    ((screen.view === 'success' && screen.method === 'tapToPay') ||
+      (screen.view === 'tapToPay' && screen.phase === 'failed'))
+      ? receiptFor(tapOutcome)
+      : undefined;
+  const openReceipt = (): void => {
+    setShowReceipt(true);
+  };
 
   const requestClose = async (): Promise<void> => {
     if (screen.view === 'tapToPay' && screen.phase === 'processing') return;
+    if (screen.view === 'tapToPay' && screen.phase === 'preparing') tapRunRef.current += 1;
     if (screen.view === 'tapToPay' && card !== undefined) {
       await tap.cancel();
       return;
@@ -448,23 +567,30 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       dismissible={!busy}
       footer={footer()}
     >
-      {screen.view !== 'methods' &&
-      screen.view !== 'success' &&
-      !(screen.view === 'tapToPay' && screen.phase !== 'failed') ? (
+      {shownReceipt !== undefined ? (
         <BackChip
-          label={s.charge.methods}
+          label={t.common.back}
           onPress={() => {
-            dispatch({ type: 'back' });
+            setShowReceipt(false);
           }}
         />
+      ) : screen.view !== 'methods' &&
+        screen.view !== 'success' &&
+        !(screen.view === 'tapToPay' && screen.phase !== 'failed' && screen.phase !== 'blocked') ? (
+        <BackChip label={s.charge.methods} onPress={leaveTap} />
       ) : null}
-      <Animated.View key={screen.view} entering={fade.entering} style={{ gap: 12 }}>
+      <Animated.View
+        key={shownReceipt === undefined ? screen.view : 'receipt'}
+        entering={fade.entering}
+        style={{ gap: 12 }}
+      >
         {screen.view === 'methods' ? (
           <>
             <AmountCard amountCents={amount} balanceCents={balance} paidCents={paid} />
             <MethodsPanel
               methods={methods}
               onChoose={choose}
+              onBlocked={tapBlocked}
               partLabel={state.partCents === undefined ? s.charge.part : s.charge.whole}
               onPart={() => {
                 dispatch(state.partCents === undefined ? { type: 'editPart' } : { type: 'wholeBalance' });
@@ -497,8 +623,13 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
           />
         ) : screen.view === 'terminal' ? (
           <TerminalPanel amountCents={screen.amountCents} />
+        ) : shownReceipt !== undefined ? (
+          <ReceiptPanel text={receiptText(shownReceipt)} />
         ) : screen.view === 'tapToPay' ? (
-          <TapPanel screen={screen} />
+          <>
+            <TapPanel screen={screen} progress={progressPercent(tap.status)} />
+            {screen.phase === 'failed' && tapOutcome !== undefined ? <ReceiptButton onPress={openReceipt} /> : null}
+          </>
         ) : screen.view === 'stripeApp' ? (
           <StripeAppPanel
             screen={screen}
@@ -516,11 +647,14 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
             dispatch={dispatch}
           />
         ) : (
-          <SuccessPanel
-            screen={screen}
-            cashBox={cashBox.name}
-            preparing={live?.handover.kind === 'onTheSpot' && (live.status === 'placed' || live.status === 'ready')}
-          />
+          <>
+            <SuccessPanel
+              screen={screen}
+              cashBox={cashBox.name}
+              preparing={live?.handover.kind === 'onTheSpot' && (live.status === 'placed' || live.status === 'ready')}
+            />
+            {screen.method === 'tapToPay' && tapOutcome !== undefined ? <ReceiptButton onPress={openReceipt} /> : null}
+          </>
         )}
       </Animated.View>
     </Sheet>
@@ -583,25 +717,24 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         if (screen.phase === 'failed') {
           return (
             <Row>
-              <Button
-                label={s.tap.useOther}
-                variant="soft"
-                onPress={() => {
-                  dispatch({ type: 'back' });
-                }}
-                style={{ flex: 1 }}
-              />
+              <Button label={s.tap.useOther} variant="soft" onPress={leaveTap} style={{ flex: 1 }} />
               <Button
                 label={s.tap.retry}
                 variant="primary"
                 onPress={() => {
-                  dispatch({ type: 'back' });
-                  choose('tapToPay');
+                  leaveTap();
+                  const again = methods.find((method) => method.method === 'tapToPay');
+                  if (again?.blocked === undefined) choose('tapToPay');
+                  else tapBlocked(again.blocked);
                 }}
                 style={{ flex: 1 }}
               />
             </Row>
           );
+        }
+        // Blocked, or still getting ready: another method at once (the attempt is dropped).
+        if (screen.phase === 'blocked' || screen.phase === 'preparing') {
+          return <Button label={s.tap.useOther} variant="soft" onPress={leaveTap} />;
         }
         return screen.phase === 'processing' ? undefined : (
           <Button
@@ -684,6 +817,29 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         );
     }
   }
+}
+
+/** «Rebut»: the customer's receipt for a Tap to Pay payment, approved or not (Apple 5.10). */
+function ReceiptButton({ onPress }: { readonly onPress: () => void }): ReactNode {
+  return (
+    <Button
+      label={s.receipt.open}
+      icon="orders"
+      variant="tint"
+      accessibilityHint={s.receipt.openHint}
+      onPress={onPress}
+      style={{ alignSelf: 'center' }}
+    />
+  );
+}
+
+/** How a Tap to Pay payment ended, kept for its receipt. */
+interface TapOutcome {
+  readonly result: ReceiptResult;
+  readonly amountCents: Cents;
+  readonly card: TapCard | undefined;
+  readonly at: Date;
+  readonly orderId: OrderId | undefined;
 }
 
 function Row({ children }: { readonly children: ReactNode }): ReactNode {

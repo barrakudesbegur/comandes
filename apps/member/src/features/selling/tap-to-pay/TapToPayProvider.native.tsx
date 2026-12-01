@@ -2,11 +2,13 @@ import {
   requestNeededAndroidPermissions,
   StripeTerminalProvider,
   useStripeTerminal,
+  type PaymentIntent,
   type StripeError,
 } from '@stripe/stripe-terminal-react-native';
 import { useQuery } from '@tanstack/react-query';
 import Constants from 'expo-constants';
-import { useEffect, useState, type ReactNode } from 'react';
+import * as Device from 'expo-device';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { z } from 'zod';
 
@@ -15,21 +17,37 @@ import { meQuery, toApiError } from '@/api';
 import { terminalQuery } from '../data/queries.ts';
 import { sellingApi } from '../data/source.ts';
 import { s } from '../strings.ts';
-import { TapError, TapToPayContext, type TapStatus, type TapToPay } from './context.ts';
+import {
+  TapError,
+  TapToPayContext,
+  type TapCard,
+  type TapCollectHooks,
+  type TapStatus,
+  type TapToPay,
+} from './context.ts';
 import { showAppleEducation } from './education.ts';
+import { iphoneCanTapToPay } from './naming.ts';
 import { describeTapError } from './tap-errors.ts';
+import { TAP_TO_PAY_NAME } from './tap-name.ts';
 import type { TapToPayProviderProps } from './TapToPayProvider.tsx';
 
 /**
- * Tap to Pay on iPhone and Android, with Stripe Terminal (docs/ops/infra.md › Tap to Pay requirements):
- * - only in builds with the switch (`TAP_TO_PAY_IOS` / `TAP_TO_PAY_ANDROID`, app.config.ts › extra.tapToPay), and only
- *   where `GET /events/{id}/terminal` says it's enabled for this platform and app version;
+ * Tap to Pay on iPhone and Android, with Stripe Terminal (docs/ops/infra.md › Tap to Pay requirements; Apple's review
+ * guide in docs/ops/tap-to-pay-iphone-review.md):
+ * - only in builds with the switch (`TAP_TO_PAY_IOS` / `TAP_TO_PAY_ANDROID`, app.config.ts › extra.tapToPay), only
+ *   where `GET /events/{id}/terminal` says it's enabled for this platform and app version, and on iOS only on an
+ *   iPhone XS or later (Apple 1.1);
  * - connection tokens from the API (`POST /terminal/connection-token`, scoped to the event's Location);
- * - it warms up at launch: initialize, check the phone supports it, then connect the local reader at the event's
- *   Location in the background, and again when the app comes back to the foreground;
- * - Apple's terms: only an admin may accept them (`tosAcceptancePermitted`), the first time;
- * - Apple's «How to Tap» screens from the settings (education.ts);
- * - the charge sheet collects and processes the `card_present` PaymentIntent the API created.
+ * - it warms up when the event opens (the app reopens the last event at launch) and again whenever the app comes
+ *   back to the foreground without a reader (Apple 1.5, 5.6): initialize, check the phone supports it, then connect
+ *   the local reader at the event's Location in the background. One connection at a time: a tap on the checkout
+ *   button during the warm-up waits for it (5.7);
+ * - Apple's configuration progress (reader-update progress) shows as `connecting` with `progress` (3.9.1);
+ * - Apple's terms: whether they're accepted comes from Apple every time it connects (1.6). Warm-ups never show them;
+ *   only an admin's explicit action does (`tosAcceptancePermitted`, 3.5, 3.8);
+ * - Apple's «How to Tap» screens (education.ts);
+ * - the charge sheet processes the `card_present` PaymentIntent the API created (Apple's screen, then the bank), and
+ *   hears when the card was read, from the SDK's payment status going from waiting for input to processing (5.8).
  *
  * Every Stripe error becomes a few Catalan words (tap-errors.ts), with Datàfon or QR suggested when it can't work.
  */
@@ -45,12 +63,35 @@ const BUILD_HAS_TAP_TO_PAY = enabledInBuild();
 const SIMULATED = __DEV__ && process.env.EXPO_PUBLIC_TAP_TO_PAY_SIMULATED === '1';
 /** What the customer's card statement and Apple's sheet call us. */
 const MERCHANT_NAME = 'Barrakudes';
+/** Apple 1.1: an iPhone older than the XS (or an iPad) never offers it. Unknown models are left to Stripe's check. */
+const DEVICE_TOO_OLD = Platform.OS === 'ios' && iphoneCanTapToPay(Device.modelId) === false;
+const IOS_VERSION = Platform.OS === 'ios' ? Platform.Version : undefined;
+
+/** What the SDK's error metadata may carry (a boundary: read through Zod). */
+const ErrorMetadata = z.object({ tapToPayReaderErrorName: z.string().optional() }).catch({});
+const CardDetails = z.object({ brand: z.string().optional(), last4: z.string().optional() });
+
+/** The card a PaymentIntent was paid (or tried) with, as far as the SDK says. */
+function cardOf(intent: PaymentIntent.Type | undefined): TapCard | undefined {
+  const parsed = CardDetails.safeParse(
+    intent?.latestCharge?.paymentMethodDetails?.cardPresentDetails ?? intent?.paymentMethod?.cardPresentDetails,
+  );
+  if (!parsed.success) return undefined;
+  const { brand, last4 } = parsed.data;
+  if (brand === undefined && last4 === undefined) return undefined;
+  return { ...(brand === undefined ? {} : { brand }), ...(last4 === undefined ? {} : { last4 }) };
+}
 
 function tapError(error: StripeError): TapError {
-  const readerName = error.metadata['tapToPayReaderErrorName'];
+  const metadata = ErrorMetadata.parse(error.metadata);
   return new TapError(
     error.code,
-    describeTapError(error.code, typeof readerName === 'string' ? readerName : undefined),
+    describeTapError(error.code, {
+      nativeCode: error.nativeErrorCode,
+      readerErrorName: metadata.tapToPayReaderErrorName,
+      iosVersion: IOS_VERSION,
+    }),
+    cardOf(error.paymentIntent),
   );
 }
 
@@ -79,20 +120,60 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
   const terminal = useQuery(terminalQuery(eventId, platform, Constants.expoConfig?.version));
   const admin = useQuery(meQuery()).data?.member.admin === true;
   const [status, setStatus] = useState<TapStatus>({ kind: 'idle' });
-  const [initialized, setInitialized] = useState(false);
+  // Read by callbacks and by a payment already under way, so they're refs rather than state.
+  const initializedRef = useRef(false);
+  const connectedRef = useRef(false);
+  const inFlightRef = useRef<Promise<boolean> | undefined>(undefined);
+  const acceptedNowRef = useRef(false);
+  /** The payment being collected: who to tell when the card is read. */
+  const collectingRef = useRef<{ hooks: TapCollectHooks | undefined; sawInput: boolean; read: boolean } | undefined>(
+    undefined,
+  );
 
   const sdk = useStripeTerminal({
     onDidStartReaderReconnect: () => {
+      connectedRef.current = false;
       setStatus({ kind: 'connecting' });
     },
     onDidSucceedReaderReconnect: () => {
+      connectedRef.current = true;
       setStatus({ kind: 'ready' });
     },
     onDidFailReaderReconnect: () => {
+      connectedRef.current = false;
       setStatus({ kind: 'idle' });
     },
     onDidDisconnect: () => {
+      connectedRef.current = false;
       setStatus((current) => (current.kind === 'ready' ? { kind: 'idle' } : current));
+    },
+    // Apple configuring the phone for Tap to Pay (Apple 3.9.1): the first time, and again whenever Apple asks.
+    onDidStartInstallingUpdate: () => {
+      setStatus({ kind: 'connecting', progress: 0 });
+    },
+    onDidReportReaderSoftwareUpdateProgress: (progress) => {
+      setStatus({ kind: 'connecting', progress });
+    },
+    onDidFinishInstallingUpdate: (_update, error) => {
+      if (inFlightRef.current !== undefined) {
+        setStatus({ kind: 'connecting', progress: 1 });
+        return;
+      }
+      // Configured outside a connection (the SDK preparing it again in the foreground).
+      setStatus(connectedRef.current && error === undefined ? { kind: 'ready' } : { kind: 'idle' });
+    },
+    onDidAcceptTermsOfService: () => {
+      acceptedNowRef.current = true;
+    },
+    // Apple's screen waits for the card, then the card is read and the payment goes to the bank (Apple 5.8).
+    onDidChangePaymentStatus: (paymentStatus) => {
+      const payment = collectingRef.current;
+      if (payment === undefined) return;
+      if (paymentStatus === 'waitingForInput') payment.sawInput = true;
+      if (paymentStatus === 'processing' && payment.sawInput && !payment.read) {
+        payment.read = true;
+        payment.hooks?.onRead?.();
+      }
     },
   });
 
@@ -105,27 +186,36 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
         ? { kind: 'disabled', reason: info.tapToPay.reason }
         : locationId === undefined
           ? { kind: 'disabled', reason: 'noLocation' }
-          : undefined;
+          : DEVICE_TOO_OLD
+            ? { kind: 'unsupported', info: describeTapError('TAP_TO_PAY_UNSUPPORTED_DEVICE') }
+            : undefined;
 
-  const connect = async (allowTerms: boolean): Promise<void> => {
+  // A function, so the check reads what the SDK's callback set meanwhile.
+  const termsAcceptedNow = (): boolean => acceptedNowRef.current;
+
+  /** One attempt to connect. Resolves to whether Apple's terms were accepted during it. */
+  const connectOnce = async (allowTerms: boolean): Promise<boolean> => {
     if (locationId === undefined) {
       throw new TapError('NOT_CONNECTED_TO_READER', describeTapError('NOT_CONNECTED_TO_READER'));
     }
+    const termsBefore = status.kind === 'needsTerms';
+    acceptedNowRef.current = false;
     setStatus({ kind: 'connecting' });
     try {
-      if (!initialized) {
+      if (!initializedRef.current) {
         const init = await sdk.initialize();
         if (init.error !== undefined) throw tapError(init.error);
-        setInitialized(true);
+        initializedRef.current = true;
         if (init.reader !== undefined) {
+          connectedRef.current = true;
           setStatus({ kind: 'ready' });
-          return;
+          return false;
         }
       }
       if (Platform.OS === 'android') {
         const permissions = await requestNeededAndroidPermissions({
           accessFineLocation: {
-            title: s.tap.title,
+            title: TAP_TO_PAY_NAME,
             message: s.tap.locationNeeded,
             buttonPositive: s.tapSettings.understood,
           },
@@ -140,7 +230,7 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
         simulated: SIMULATED,
       });
       if (support.error !== undefined) throw tapError(support.error);
-      const connected = await sdk.easyConnect({
+      const result = await sdk.easyConnect({
         discoveryMethod: 'tapToPay',
         locationId,
         simulated: SIMULATED,
@@ -148,8 +238,10 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
         tosAcceptancePermitted: allowTerms,
         autoReconnectOnUnexpectedDisconnect: true,
       });
-      if (connected.error !== undefined) throw tapError(connected.error);
+      if (result.error !== undefined) throw tapError(result.error);
+      connectedRef.current = true;
       setStatus({ kind: 'ready' });
+      return termsAcceptedNow() || (allowTerms && termsBefore);
     } catch (error) {
       const failure =
         error instanceof TapError
@@ -167,21 +259,39 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
     }
   };
 
-  const ready = gate === undefined && info !== undefined;
+  /**
+   * Connects, or waits for the connection already under way (a warm-up, a reconnect after the foreground). When that
+   * one stopped at Apple's terms and this call may show them, it tries again showing them.
+   */
+  const connect = async (allowTerms: boolean): Promise<boolean> => {
+    const running = inFlightRef.current;
+    if (running !== undefined) {
+      try {
+        return await running;
+      } catch (error) {
+        if (!(allowTerms && error instanceof TapError && error.info.kind === 'terms')) throw error;
+      }
+    }
+    const attempt = connectOnce(allowTerms);
+    inFlightRef.current = attempt;
+    try {
+      return await attempt;
+    } finally {
+      if (inFlightRef.current === attempt) inFlightRef.current = undefined;
+    }
+  };
 
-  // Warm up at launch, and when the app comes back without a reader.
+  const usable = gate === undefined && info !== undefined;
+
+  // Warm up when the event opens, and again when the app comes back to the foreground without a reader (Apple 1.5).
+  // Warm-ups never show Apple's terms: those wait for an admin's tap.
   useEffect(() => {
-    if (!ready) return undefined;
+    if (!usable) return undefined;
     // Off the effect's own tick: connecting updates the status.
-    const warmUp = status.kind === 'idle' ? setTimeout(() => void connect(admin).catch(() => undefined), 0) : undefined;
+    const warmUp = status.kind === 'idle' ? setTimeout(() => void connect(false).catch(() => undefined), 0) : undefined;
     const subscription = AppState.addEventListener('change', (state) => {
-      if (
-        state === 'active' &&
-        status.kind !== 'ready' &&
-        status.kind !== 'connecting' &&
-        status.kind !== 'unsupported'
-      ) {
-        void connect(admin).catch(() => undefined);
+      if (state === 'active' && !connectedRef.current && status.kind !== 'unsupported') {
+        void connect(false).catch(() => undefined);
       }
     });
     return () => {
@@ -190,21 +300,32 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
     };
   });
 
+  const shown: TapStatus = gate ?? (info === undefined ? { kind: 'idle' } : status);
   const value: TapToPay = {
-    status: gate ?? (info === undefined ? { kind: 'idle' } : status),
+    // Whether this member may accept Apple's terms is who they are now, not who they were when it last connected.
+    status: shown.kind === 'needsTerms' ? { ...shown, canAccept: admin } : shown,
     prepare: async () => {
       if (gate !== undefined) throw new TapError('UNSUPPORTED_OPERATION', describeTapError('UNSUPPORTED_OPERATION'));
-      if (status.kind !== 'ready') await connect(admin);
+      if (connectedRef.current) return false;
+      return connect(admin);
     },
-    collect: async (clientSecret) => {
-      if (status.kind !== 'ready') await connect(admin);
+    collect: async (clientSecret, hooks) => {
+      if (!connectedRef.current) await connect(admin);
       const retrieved = await sdk.retrievePaymentIntent(clientSecret);
       if (retrieved.error !== undefined) throw tapError(retrieved.error);
-      const processed = await sdk.processPaymentIntent({ paymentIntent: retrieved.paymentIntent });
-      if (processed.error !== undefined) throw tapError(processed.error);
-      const state = processed.paymentIntent.status;
-      if (state !== 'succeeded' && state !== 'requiresCapture' && state !== 'processing') {
-        throw new TapError('DECLINED_BY_READER', describeTapError('DECLINED_BY_READER'));
+      collectingRef.current = { hooks, sawInput: false, read: false };
+      try {
+        // Apple's screen (the card or the phone, and the PIN when the bank asks for it), then the bank.
+        const processed = await sdk.processPaymentIntent({ paymentIntent: retrieved.paymentIntent });
+        if (processed.error !== undefined) throw tapError(processed.error);
+        const card = cardOf(processed.paymentIntent) ?? {};
+        const state = processed.paymentIntent.status;
+        if (state !== 'succeeded' && state !== 'requiresCapture' && state !== 'processing') {
+          throw new TapError('DECLINED_BY_READER', describeTapError('DECLINED_BY_READER'), card);
+        }
+        return card;
+      } finally {
+        collectingRef.current = undefined;
       }
     },
     cancel: async () => {

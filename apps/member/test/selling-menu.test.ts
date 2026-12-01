@@ -194,7 +194,9 @@ describe('Tap to Pay errors', () => {
   });
 
   it('tells the Apple cases apart by the reader’s error name', () => {
-    expect(describeTapError('READER_SOFTWARE_UPDATE_FAILED', 'tapToPayReaderTOSNotYetAccepted').kind).toBe('terms');
+    expect(
+      describeTapError('READER_SOFTWARE_UPDATE_FAILED', { readerErrorName: 'tapToPayReaderTOSNotYetAccepted' }).kind,
+    ).toBe('terms');
     expect(describeTapError('READER_SOFTWARE_UPDATE_FAILED').kind).toBe('transient');
     expect(describeTapError('CANCELED')).toMatchObject({ kind: 'cancelled', fallback: false });
     expect(describeTapError('SOMETHING_NEW').kind).toBe('transient');

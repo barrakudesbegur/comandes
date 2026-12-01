@@ -397,8 +397,7 @@ export const s = {
     notificationsDenied: 'Activa els avisos de comandes a la configuració del mòbil.',
     notificationsOn: 'Avisos activats',
     notificationsOff: 'Avisos desactivats',
-    tapToPay: 'Tap to Pay',
-    tapToPayDetail: 'Com es cobra amb el mòbil',
+    tapToPayDetail: 'Estat i com es cobra amb el mòbil',
   },
 } as const;
 

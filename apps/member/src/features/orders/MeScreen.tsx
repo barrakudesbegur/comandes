@@ -7,6 +7,7 @@ import { formatEur, ZERO_CENTS } from '@comandes/domain';
 
 import type { Me } from '@/api';
 import { signOut, useMe } from '@/auth/session';
+import { TAP_TO_PAY_NAME } from '@/features/selling/tap-to-pay/tap-name';
 import { useSetPin } from '@/features/session/mutations';
 import { haptics } from '@/platform/haptics';
 import { pushAvailable, pushEnabled, setPushEnabled } from '@/platform/push';
@@ -278,13 +279,16 @@ function NotificationsRow(): ReactNode {
   );
 }
 
-/** Tap to Pay's settings (selling, W6): Apple wants its education screens reachable from the app's settings. */
+/**
+ * Tap to Pay's settings (selling, W6): Apple wants it enabled outside the checkout and its education reachable from
+ * the app's settings (review guide 3.6, 4.3). On iPhone it's called «Tap to Pay a l’iPhone».
+ */
 function TapToPayRow(): ReactNode {
   const eventId = useEventId();
   const { colors } = useTheme();
   return (
     <ListRow
-      title={s.me.tapToPay}
+      title={TAP_TO_PAY_NAME}
       subtitle={s.me.tapToPayDetail}
       leading={<Glyph name="tapToPay" color={colors.text2} />}
       onPress={() => {

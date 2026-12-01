@@ -1,4 +1,6 @@
+import { SymbolView } from 'expo-symbols';
 import type { ReactNode } from 'react';
+import { Platform } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 /**
@@ -65,6 +67,11 @@ const glyphs = {
   /** A box: stock («Estoc»). */
   stock: { strokeWidth: 2.2, shapes: [path('M4 7.5L12 3.5l8 4v9l-8 4-8-4z'), path('M4 7.5l8 4 8-4M12 11.5v9')] },
   take: { strokeWidth: 2.4, shapes: [path('M4 10h16l-1.6 9.5H5.6L4 10z'), path('M8.5 10L12 4.5l3.5 5.5')] },
+  /**
+   * Contactless waves, for card payments on the phone. On iPhone it's Apple's SF Symbol `wave.3.right.circle` instead
+   * (see `Glyph`): Apple's review guide (5.5) allows only that symbol on a Tap to Pay on iPhone button, and no custom
+   * icon may depict Tap to Pay on iPhone anywhere in the app.
+   */
   tapToPay: {
     strokeWidth: 2.2,
     shapes: [path('M8.5 7.5a6 6 0 0 1 0 9M12 5a9.5 9.5 0 0 1 0 14M15.5 2.5a13 13 0 0 1 0 19'), circle(4.5, 12, 1.6)],
@@ -219,8 +226,14 @@ export interface GlyphProps {
   readonly strokeWidth?: number;
 }
 
+/** Apple's symbol for Tap to Pay on iPhone, the only icon its buttons may carry (expo-symbols, iOS only). */
+const TAP_TO_PAY_SYMBOL = 'wave.3.right.circle';
+
 /** A decorative symbol: it's hidden from screen readers, so the control it sits in carries the label. */
 export function Glyph({ name, color, size = 24, strokeWidth }: GlyphProps): ReactNode {
+  if (name === 'tapToPay' && Platform.OS === 'ios') {
+    return <SymbolView name={TAP_TO_PAY_SYMBOL} tintColor={color} size={size} weight="semibold" aria-hidden />;
+  }
   const definition: GlyphDefinition = glyphs[name];
   return (
     <Svg

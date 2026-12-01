@@ -55,4 +55,12 @@ export const storageKeys = {
   barStruck: (eventId: string, stationId: string) => `bar.struck.${eventId}.${stationId}`,
   /** «Ara no» on the offer to make this wide screen a station's tablet: it doesn't show again on this device. */
   tabletModeDismissed: 'bar.tabletMode.dismissed',
+  /**
+   * Tap to Pay on iPhone's announcement on this device (Apple's review guide, 3.3): `terms` once it was shown while
+   * Apple's terms waited for an admin, `ready` once shown when it could be used. Not Apple's terms themselves: whether
+   * they're accepted always comes from Apple (1.6).
+   */
+  tapToPayIntro: 'tapToPay.intro',
+  /** Tap to Pay on iPhone's one-time launch notification (3.3, 6.3) was scheduled on this device. */
+  tapToPayNotice: 'tapToPay.notice',
 } as const;

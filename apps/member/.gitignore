@@ -40,3 +40,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Apple's Tap to Pay on iPhone Marketing Toolkit assets: gated by Apple, kept out of the public repo (docs/ops/mobile.md › 5d)
+/assets/apple-tap-to-pay/*.jpg

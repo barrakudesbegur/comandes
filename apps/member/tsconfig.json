@@ -12,5 +12,5 @@
       "@/assets/*": ["./assets/*"]
     }
   },
-  "include": ["src", "test", "*.config.ts", ".expo/types/**/*.ts", "expo-env.d.ts"]
+  "include": ["src", "test", "plugins", "*.config.ts", ".expo/types/**/*.ts", "expo-env.d.ts"]
 }

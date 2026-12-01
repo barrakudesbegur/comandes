@@ -5,6 +5,7 @@ import { EventId } from '@comandes/contract';
 import type { EventId as EventIdValue } from '@comandes/domain';
 
 import { useLiveConnection } from '@/api';
+import { TapToPayIntro } from '@/features/selling/tap-to-pay/TapToPayIntro';
 // W6: Stripe Terminal for the whole event (warm-up at launch; the charge sheet is on several screens).
 import { TapToPayProvider } from '@/features/selling/tap-to-pay/TapToPayProvider';
 import { useReducedMotion } from '@/motion';
@@ -32,6 +33,8 @@ export default function EventLayout(): ReactNode {
           <Stack.Screen name="manage" />
           <Stack.Screen name="metrics" />
         </Stack>
+        {/* Tap to Pay on iPhone's announcement, once per device (Apple's review guide, 3.3). */}
+        <TapToPayIntro />
       </TapToPayProvider>
     </EventProvider>
   );

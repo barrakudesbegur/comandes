@@ -1,16 +1,19 @@
-import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
-import { meQuery } from '@/api';
-import { useEventEyebrow } from '@/shell/event-context';
+import { arrival } from '@/motion';
+import { haptics } from '@/platform/haptics';
+import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
-import { useTheme } from '@/theme';
-import { BackChip, Button, Card, Glyph, Pill, Screen, Sheet, Text, type PillTone } from '@/ui';
+import { BackChip, Banner, Button, Card, Pill, Screen, Sheet, Text, type PillTone } from '@/ui';
 
 import { s } from '../strings.ts';
-import { TapError, useTapToPay, type TapStatus } from './context.ts';
+import { progressPercent, TapError, tapOffered, useTapToPay, type TapStatus } from './context.ts';
+import { EducationSteps } from './EducationSteps.tsx';
+import { askNotificationPermission } from './notify.ts';
+import { SetupProgress } from './SetupProgress.tsx';
+import { TAP_TO_PAY_NAME } from './tap-name.ts';
 
 function statusLine(status: TapStatus): { readonly label: string; readonly tone: PillTone; readonly detail?: string } {
   switch (status.kind) {
@@ -34,7 +37,7 @@ function statusLine(status: TapStatus): { readonly label: string; readonly tone:
       return {
         label: s.tapSettings.status.needsTerms,
         tone: 'warn',
-        detail: status.canAccept ? s.tapSettings.termsDetail : s.tapSettings.termsAdminOnly,
+        ...(status.canAccept ? { detail: s.tapSettings.termsDetail } : {}),
       };
     case 'failed':
       return { label: s.tapSettings.status.failed, tone: 'bad', detail: status.info.message };
@@ -42,31 +45,55 @@ function statusLine(status: TapStatus): { readonly label: string; readonly tone:
 }
 
 /**
- * Tap to Pay's settings (screens.md › Tap to Pay setup): how it's doing, Apple's «How to Tap» education (or our steps
- * where Apple's can't show), accepting Apple's terms (admins, the first time), and connecting again. Apple requires the
- * education to be reachable from the settings: «Jo» and «Més» link here.
+ * Tap to Pay's settings (screens.md › Tap to Pay setup; Apple's review guide): how it's doing, with Apple's setup
+ * progress while it configures the phone (3.9.1); turning it on outside the checkout (3.6) by accepting Apple's
+ * terms, admins only (3.5, 3.8), anyone else told to ask an admin (3.8.1); Apple's «How to Tap» education (or our
+ * steps where Apple's can't show), right after the terms (4.2) and here for later (4.3); then «Tot a punt» with a way
+ * to try it (3.9). «Jo» links here.
  */
 export function TapToPaySettingsScreen(): ReactNode {
   const tap = useTapToPay();
-  const { colors } = useTheme();
-  const admin = useQuery(meQuery()).data?.member.admin === true;
+  const eventId = useEventId();
   const eyebrow = useEventEyebrow();
   const [steps, setSteps] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [justEnabled, setJustEnabled] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
-  const line = statusLine(tap.status);
-  const usable = tap.status.kind !== 'off' && tap.status.kind !== 'disabled' && tap.status.kind !== 'unsupported';
+  const status = tap.status;
+  const line = statusLine(status);
+  const offered = tapOffered(status);
+  const percent = progressPercent(status);
+
+  const educate = async (): Promise<void> => {
+    if (!(await tap.showEducation())) setSteps(true);
+  };
 
   const run = async (action: () => Promise<unknown>): Promise<void> => {
     setError(undefined);
+    setBusy(true);
     try {
       await action();
     } catch (failure) {
+      if (failure instanceof TapError && failure.info.kind === 'cancelled') return;
+      haptics.error();
       setError(failure instanceof TapError ? failure.info.message : t.errors.generic);
+    } finally {
+      setBusy(false);
     }
   };
 
+  const enable = (): Promise<void> =>
+    run(async () => {
+      await askNotificationPermission();
+      await tap.acceptTerms();
+      haptics.success();
+      setJustEnabled(true);
+      // Apple 4.2: the education right after the terms.
+      await educate();
+    });
+
   return (
-    <Screen title={s.tapSettings.title} {...(eyebrow === undefined ? {} : { eyebrow })}>
+    <Screen title={TAP_TO_PAY_NAME} {...(eyebrow === undefined ? {} : { eyebrow })}>
       {router.canGoBack() ? (
         <BackChip
           label={t.common.back}
@@ -79,35 +106,66 @@ export function TapToPaySettingsScreen(): ReactNode {
         <Text variant="label">{s.tapSettings.statusTitle}</Text>
         <Pill label={line.label} tone={line.tone} size="md" />
         {line.detail === undefined ? null : <Text variant="body">{line.detail}</Text>}
+        {status.kind === 'connecting' ? <SetupProgress percent={percent} align="left" /> : null}
         {error === undefined ? null : (
           <Text variant="bodyStrong" tone="bad" accessibilityLiveRegion="polite">
             {error}
           </Text>
         )}
       </Card>
+      {status.kind === 'needsTerms' ? (
+        status.canAccept ? (
+          <Button
+            label={s.tapSettings.terms(TAP_TO_PAY_NAME)}
+            icon="tapToPay"
+            variant="primary"
+            size="lg"
+            loading={busy}
+            accessibilityHint={s.tapSettings.termsDetail}
+            onPress={() => void enable()}
+          />
+        ) : (
+          <Banner tone="warn" glyph="lock" title={s.tap.askAdmin(TAP_TO_PAY_NAME)} />
+        )
+      ) : null}
+      {justEnabled && status.kind === 'ready' ? (
+        <Animated.View entering={arrival.entering}>
+          <Card padding={18} style={{ gap: 10 }}>
+            <Text variant="section">{s.tapSettings.readyTitle}</Text>
+            <Text variant="body">{s.tapSettings.readyDetail}</Text>
+            <Button
+              label={s.tapSettings.tryIt}
+              variant="ok"
+              onPress={() => {
+                router.navigate({ pathname: '/[eventId]/nova', params: { eventId } });
+              }}
+            />
+          </Card>
+        </Animated.View>
+      ) : null}
       <Button
         label={s.tapSettings.howTo}
-        icon="tapToPay"
-        variant="primary"
+        icon="info"
+        variant={status.kind === 'needsTerms' && status.canAccept ? 'plain' : 'primary'}
         accessibilityHint={s.tapSettings.howToDetail}
-        onPress={() => {
-          void tap.showEducation().then((shown) => {
-            if (!shown) setSteps(true);
-          });
-        }}
+        onPress={() => void educate()}
       />
-      {tap.status.kind === 'needsTerms' && admin ? (
-        <Button label={s.tapSettings.terms} icon="shield" onPress={() => void run(tap.acceptTerms)} />
-      ) : null}
-      {usable && tap.status.kind !== 'ready' && tap.status.kind !== 'connecting' ? (
-        <Button label={s.tapSettings.reconnect} icon="undo" variant="soft" onPress={() => void run(tap.prepare)} />
+      {offered &&
+      (status.kind === 'idle' || status.kind === 'failed' || (status.kind === 'needsTerms' && !status.canAccept)) ? (
+        <Button
+          label={s.tapSettings.reconnect}
+          icon="undo"
+          variant="soft"
+          loading={busy}
+          onPress={() => void run(tap.prepare)}
+        />
       ) : null}
       <Sheet
         open={steps}
         onClose={() => {
           setSteps(false);
         }}
-        title={s.tapSettings.stepsTitle}
+        title={s.tapSettings.stepsTitle(TAP_TO_PAY_NAME)}
         footer={
           <Button
             label={s.tapSettings.understood}
@@ -118,50 +176,8 @@ export function TapToPaySettingsScreen(): ReactNode {
           />
         }
       >
-        <EducationSteps colors={colors} />
+        <EducationSteps />
       </Sheet>
     </Screen>
-  );
-}
-
-/** Our own «How to Tap», for Android and iOS before 18 (Apple's screens need iOS 18). */
-function EducationSteps({ colors }: { readonly colors: ReturnType<typeof useTheme>['colors'] }): ReactNode {
-  return (
-    <View style={{ gap: 14 }}>
-      <View
-        style={{
-          alignSelf: 'center',
-          width: 140,
-          height: 140,
-          borderRadius: 70,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: colors.primarySoft,
-        }}
-      >
-        <Glyph name="tapToPay" size={84} color={colors.primary} />
-      </View>
-      {s.tapSettings.steps.map((step, index) => (
-        <View key={step} style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-          <View
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 16,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: colors.primary,
-            }}
-          >
-            <Text variant="bodyStrong" color={colors.onPrimary}>
-              {String(index + 1)}
-            </Text>
-          </View>
-          <Text variant="lead" style={{ flex: 1 }}>
-            {step}
-          </Text>
-        </View>
-      ))}
-    </View>
   );
 }

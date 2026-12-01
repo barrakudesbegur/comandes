@@ -24,7 +24,9 @@ import { EMPTY_GIVE_AWAY, giveAwayReducer, type GiveAwayDraft, type GiveAwayEven
  * - `methods`: the amount and the methods, in the spec's order. «Cobrar una part» picks a smaller amount (split).
  * - `cash`: what the customer hands over (quick notes add up, or the keypad), the change shown big.
  * - `terminal`: Datàfon, a confirm.
- * - `tapToPay`: honest phases, from preparing the reader to the card being processed.
+ * - `tapToPay`: honest phases, from preparing the reader to the card being processed, then how it ended (Apple's
+ *   review guide, 5.7–5.9). When it can't charge now (offline, under the minimum, Apple's terms an admin must accept,
+ *   an iOS to update), the button still works and this view says why (5.3): `blocked`.
  * - `stripeApp`: where Tap to Pay can't be used, Stripe's own Terminal app (stripe-app.ts): a sale's order is sent
  *   first («Cobrar després»), then the amount and the order number for its note, until the order's balance drops.
  * - `qr`: the pay QR until the order's balance drops.
@@ -43,7 +45,10 @@ export const CHARGE_METHODS: readonly ChargeMethod[] = [
   'giveAway',
 ];
 
-export type TapPhase = 'preparing' | 'creating' | 'waiting' | 'processing' | 'failed';
+export type TapPhase = 'blocked' | 'preparing' | 'creating' | 'waiting' | 'processing' | 'failed';
+
+/** How a Tap to Pay payment that didn't go through ended (Apple 5.9: declined or timed out, or another failure). */
+export type TapFailure = 'declined' | 'timedOut' | 'failed';
 
 export type ChargeView =
   | { readonly view: 'methods' }
@@ -56,6 +61,9 @@ export type ChargeView =
       readonly phase: TapPhase;
       readonly message?: string;
       readonly paymentId?: PaymentId;
+      /** A card was read (the phase reached `processing`): a failure then has a receipt to give (Apple 5.10). */
+      readonly read?: boolean;
+      readonly failure?: TapFailure;
     }
   | {
       readonly view: 'stripeApp';
@@ -115,7 +123,10 @@ export type ChargeEvent =
       readonly phase: TapPhase;
       readonly message?: string;
       readonly paymentId?: PaymentId;
+      readonly failure?: TapFailure;
     }
+  /** The Tap to Pay button, pressed when it can't charge now: the view says why (Apple 5.3). */
+  | { readonly type: 'tapBlocked'; readonly message: string }
   | { readonly type: 'qrIssued'; readonly url: string; readonly expiresAt: string }
   | { readonly type: 'qrFailed' }
   /** The order is there (a sale's was sent): its number can go in the note. */
@@ -232,7 +243,7 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent, context: C
       return { ...state, screen: { ...screen, tenderedCents: ZERO_CENTS, entry: '' } };
     case 'tap': {
       if (screen.view !== 'tapToPay') return state;
-      const { message: _message, ...kept } = screen;
+      const { message: _message, failure: _failure, ...kept } = screen;
       return {
         ...state,
         screen: {
@@ -240,9 +251,14 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent, context: C
           phase: event.phase,
           ...(event.message === undefined ? {} : { message: event.message }),
           ...(event.paymentId === undefined ? {} : { paymentId: event.paymentId }),
+          ...(event.phase === 'processing' ? { read: true } : {}),
+          ...(event.phase === 'failed' ? { failure: event.failure ?? 'failed' } : {}),
         },
       };
     }
+    case 'tapBlocked':
+      if (screen.view !== 'methods') return state;
+      return { ...state, screen: { view: 'tapToPay', amountCents: amount, phase: 'blocked', message: event.message } };
     case 'qrIssued':
       if (screen.view !== 'qr') return state;
       return { ...state, screen: { ...screen, phase: 'showing', url: event.url, expiresAt: event.expiresAt } };
@@ -346,11 +362,11 @@ export function pieceLabel(piece: ChangePiece): string {
 export type TapToPayAvailability =
   /** This build, platform, event or device can't: the method isn't shown at all. */
   | { readonly kind: 'hidden' }
-  /** It can, but not right now (no connection, terms to accept, the reader failing). */
+  /** It can, but not this member right now (Apple's terms for an admin to accept, an iOS to update): pressing says so. */
   | { readonly kind: 'blocked'; readonly hint: string }
   | { readonly kind: 'ready' }
-  /** Still connecting: picking it waits for the reader. */
-  | { readonly kind: 'warming' };
+  /** Still connecting (or an admin's terms to accept, or a failure to retry): picking it waits for the reader. */
+  | { readonly kind: 'warming'; readonly hint?: string };
 
 export interface MethodContext {
   readonly amountCents: Cents;
@@ -376,9 +392,17 @@ export interface MethodState {
   readonly shown: boolean;
   readonly enabled: boolean;
   readonly hint?: string;
+  /**
+   * Tap to Pay only: it looks and works as always (Apple's review guide, 5.3: never greyed out), but pressing it
+   * shows this instead of charging.
+   */
+  readonly blocked?: string;
 }
 
-/** Each method in the spec's order, whether it's shown, whether it can be picked now, and why not. */
+/**
+ * Each method in the spec's order, whether it's shown, whether it can be picked now, and why not. Tap to Pay is never
+ * disabled once shown (Apple 5.3): a reason it can't charge now goes in `blocked`, which pressing shows.
+ */
 export function methodStates(context: MethodContext): readonly MethodState[] {
   const nothing = context.amountCents <= 0;
   const belowCardMinimum = context.amountCents < STRIPE_MINIMUM_CENTS;
@@ -393,23 +417,27 @@ export function methodStates(context: MethodContext): readonly MethodState[] {
   return CHARGE_METHODS.map((method): MethodState => {
     const allowed = context.allowed === undefined || context.allowed.includes(method);
     if (!allowed) return { method, shown: false, enabled: false };
+    if (method === 'tapToPay') {
+      const tap = context.tapToPay;
+      if (tap.kind === 'hidden' || !context.cards) return { method, shown: false, enabled: false };
+      const why = nothing ? s.charge.nothingDue : (cardHint ?? (tap.kind === 'blocked' ? tap.hint : undefined));
+      if (why !== undefined) return { method, shown: true, enabled: true, hint: why, blocked: why };
+      return {
+        method,
+        shown: true,
+        enabled: true,
+        ...(tap.kind === 'warming' ? { hint: tap.hint ?? s.tap.connecting } : {}),
+      };
+    }
     if (nothing) {
       return {
         method,
-        shown:
-          method === 'tapToPay' ? context.tapToPay.kind !== 'hidden' : method === 'stripeApp' ? stripeAppShown : true,
+        shown: method === 'stripeApp' ? stripeAppShown : true,
         enabled: false,
         hint: s.charge.nothingDue,
       };
     }
     switch (method) {
-      case 'tapToPay': {
-        const tap = context.tapToPay;
-        if (tap.kind === 'hidden' || !context.cards) return { method, shown: false, enabled: false };
-        if (cardHint !== undefined) return { method, shown: true, enabled: false, hint: cardHint };
-        if (tap.kind === 'blocked') return { method, shown: true, enabled: false, hint: tap.hint };
-        return { method, shown: true, enabled: true, ...(tap.kind === 'warming' ? { hint: s.tap.connecting } : {}) };
-      }
       case 'stripeApp':
         if (!stripeAppShown) return { method, shown: false, enabled: false };
         if (cardHint !== undefined) return { method, shown: true, enabled: false, hint: cardHint };

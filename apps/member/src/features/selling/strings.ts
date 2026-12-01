@@ -158,7 +158,6 @@ export const s = {
     left: 'Falta',
     paid: 'Pagat',
     methods: 'Mètodes',
-    tapToPay: 'Tap to Pay',
     stripeApp: "Cobrar amb l'app de Stripe",
     cash: 'Efectiu',
     terminal: 'Datàfon',
@@ -295,24 +294,100 @@ export const s = {
     picked: (what: string) => `Triat: ${what}`,
   },
 
+  /**
+   * Tap to Pay in the charge sheet. `name` is what the platform calls it (tap-to-pay/naming.ts): «Tap to Pay a
+   * l'iPhone» on iPhone, never shortened there (Apple's marketing rules), «Tap to Pay» on Android.
+   */
   tap: {
-    title: 'Tap to Pay',
     present: 'Apropa la targeta o el mòbil',
     presentHint: 'A la part de dalt del mòbil, fins que vibri',
-    preparing: 'Preparant el lector…',
+    /** Apple 3.9.1 and 5.7: pressed while the phone is still being set up. */
+    notReady: (name: string) => `${name} encara no està a punt`,
+    notReadyHint: 'Un moment: es cobrarà tan bon punt estigui a punt.',
+    configuring: (percent: number) => `Configurant el mòbil… ${String(percent)}\u00a0%`,
     creating: 'Preparant el cobrament…',
-    processing: 'Cobrant…',
-    processingHint: 'No el treguis encara',
+    /** Apple 5.8: after Apple's screen read the card. */
+    processing: 'Processant el pagament…',
+    processingHint: 'Esperant la resposta del banc',
+    /** Apple 5.9: how it ended. */
+    failure: {
+      declined: 'Pagament rebutjat',
+      timedOut: 'Temps esgotat',
+      failed: "No s'ha cobrat",
+    },
+    blocked: 'Ara no es pot cobrar així',
     cancel: 'Cancel·lar el cobrament',
     retry: 'Tornar-ho a provar',
     useOther: "Cobrar d'una altra manera",
     fallback: 'Fes servir Datàfon o QR per pagar.',
-    unavailable: 'Tap to Pay no està disponible',
-    notConnected: 'El lector no està a punt',
-    declined: 'Targeta rebutjada',
+    unavailable: 'Ara no es pot cobrar amb targeta al mòbil',
     connecting: 'Connectant…',
-    ready: 'A punt',
+    /** Apple 3.8.1: anyone but an admin. */
+    askAdmin: (name: string) => `Demana a un administrador que activi ${name}.`,
     locationNeeded: 'Cal la ubicació per cobrar amb targeta.',
+    /** Apple 5.12: the member left the app before a payment that didn't go through. */
+    notifyTitle: "No s'ha cobrat",
+    notifyBody: (amount: string, number: number | undefined) =>
+      number === undefined
+        ? `El pagament de ${amount} no s'ha completat. Obre l'app per tornar-ho a provar.`
+        : `El pagament de ${amount} de la comanda ${String(number)} no s'ha completat.`,
+  },
+
+  /** The customer's receipt after a Tap to Pay payment, approved or not (Apple 5.10). */
+  receipt: {
+    open: 'Rebut',
+    openHint: 'Envia el rebut al client',
+    title: 'Rebut per al client',
+    share: 'Compartir el rebut',
+    shareHint: 'Per Missatges, WhatsApp, AirDrop o correu',
+    qr: 'O que escanegi aquest codi amb la càmera',
+    qrA11y: 'Codi QR amb el rebut',
+    heading: 'Rebut',
+    order: (n: number) => `Comanda ${String(n)}`,
+    total: 'Total',
+    card: (brand: string | undefined, last4: string | undefined) =>
+      [brand, last4 === undefined ? undefined : `···· ${last4}`].filter((part) => part !== undefined).join(' '),
+    contactless: 'Targeta sense contacte',
+    result: {
+      approved: 'Aprovat',
+      declined: 'Rebutjat',
+      timedOut: 'Temps esgotat',
+      failed: 'No cobrat',
+    },
+    shareFailed: "No s'ha pogut compartir",
+  },
+
+  /**
+   * The announcement (Apple 3.1–3.3, 3.9, 4.2, 6.2, 6.3), with Apple's approved Catalan copy from the Tap to Pay on
+   * iPhone Marketing Toolkit, verbatim (its typographic apostrophe too). «Ara» may only be used for six months after
+   * launch (Apple's legal note): docs/ops/tap-to-pay-iphone-review.md › 6.2.
+   */
+  intro: {
+    /** The «Hero» tile's own text: what the image says, and the text-only fallback. */
+    headline: 'Tap to Pay a l’iPhone',
+    body: 'Ara pots acceptar pagaments amb targetes de dèbit i crèdit físiques, Apple Pay i altres carteres digitals. Directament amb el teu iPhone.',
+    legal: 'Subjecte a les condicions vigents.',
+    /** Apple's calls to action: for whoever can turn it on, for anyone else, and once it's on. */
+    cta: {
+      enable: 'Activa-ho ara',
+      learnMore: 'Més informació',
+      start: 'Primers passos',
+    },
+    ctaHint: {
+      enable: "Acceptaràs les condicions d'Apple per a l'entitat. Un cop i prou.",
+      learnMore: 'Qui el pot activar',
+      start: 'Com es cobra',
+    },
+    later: 'Ara no',
+    understood: 'Entesos',
+    readyTitle: 'Tot a punt',
+    readyLead: 'Ja pots cobrar targetes i mòbils amb aquest iPhone.',
+    tryIt: 'Anar a cobrar',
+    close: 'Tancar',
+    /** Apple's push copy («Proposta de valor»), as a one-time local notification (6.3). */
+    noticeTitle: 'Accepta pagaments en persona amb Tap to Pay a l’iPhone.',
+    noticeBody:
+      'Accepta pagaments sense contacte en persona a l’iPhone amb targetes de dèbit i crèdit físiques, Apple Pay i altres carteres digitals. Subjecte a les condicions vigents.',
   },
 
   done2: {
@@ -332,7 +407,6 @@ export const s = {
   },
 
   tapSettings: {
-    title: 'Tap to Pay',
     statusTitle: 'Estat',
     status: {
       off: 'Desactivat en aquesta versió',
@@ -346,17 +420,34 @@ export const s = {
     },
     howTo: 'Com es cobra',
     howToDetail: "Mira com s'ha d'apropar la targeta o el mòbil.",
-    terms: "Acceptar les condicions d'Apple",
-    termsDetail: 'Només un administrador, la primera vegada.',
-    termsAdminOnly: "Un administrador ha d'acceptar les condicions d'Apple abans de cobrar amb Tap to Pay.",
+    terms: (name: string) => `Activar ${name}`,
+    termsDetail: "Acceptaràs les condicions d'Apple per a l'entitat. Només un administrador, un cop.",
     reconnect: 'Tornar-ho a provar',
-    stepsTitle: 'Cobrar amb Tap to Pay',
-    steps: [
-      'Tria «Tap to Pay» en cobrar.',
+    stepsTitle: (name: string) => `Cobrar amb ${name}`,
+    /** Android: our own steps. */
+    steps: (name: string) => [
+      `Tria «${name}» en cobrar.`,
       'El client apropa la targeta o el mòbil a la part de dalt del teu mòbil.',
-      "Espera la vibració i el senyal verd. Si cal PIN, que l'escrigui el client.",
+      "Espera la vibració i el senyal verd. Si cal PIN, que l'escrigui el client: la pantalla del PIN té opcions d'accessibilitat.",
+      "Si una targeta no va, demana'n una altra o cobra d'una altra manera.",
+    ],
+    /**
+     * iPhone before iOS 18, where Apple's own screens can't show: Apple's approved copy from the Marketing Toolkit
+     * («Com funciona (tot tipus de pagaments)», «Introducció del PIN», «Accessibilitat durant la introducció del
+     * PIN»), with our app's name and next step filled in.
+     */
+    stepsIphone: [
+      'Obre l’app Comandes a l’iPhone i, en cobrar, tria «Tap to Pay a l’iPhone».',
+      'Apropa l’iPhone al client.',
+      'El client col·loca el seu dispositiu o targeta en posició horitzontal a la part de dalt de l’iPhone, sobre el símbol de pagament contactless, durant uns segons.',
+      'Quan apareix la marca de verificació, s’ha acabat de llegir la targeta i la transacció s’està processant.',
+      'Tap to Pay a l’iPhone mostrarà automàticament una pantalla per introduir el PIN si la transacció ho requereix.',
+      'Si els clients necessiten una ajuda visual o d’algun altre tipus, Tap to Pay a l’iPhone inclou opcions d’accessibilitat per introduir el PIN de manera segura.',
     ],
     understood: 'Entesos',
+    readyTitle: 'Tot a punt',
+    readyDetail: 'Ja pots cobrar targetes i mòbils amb aquest mòbil.',
+    tryIt: 'Anar a cobrar',
   },
 } as const;
 
