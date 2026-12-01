@@ -318,7 +318,8 @@ export const s = {
     useOther: "Cobrar d'una altra manera",
     fallback: 'Fes servir Datàfon o QR per pagar.',
     unavailable: 'Ara no es pot cobrar amb targeta al mòbil',
-    connecting: 'Connectant…',
+    /** Apple 3.9.1: under the button while it isn't ready yet, as at first setup. */
+    warming: 'Encara no està a punt',
     /** Apple 3.8.1: anyone but an admin. */
     askAdmin: (name: string) => `Demana a un administrador que activi ${name}.`,
     locationNeeded: 'Cal la ubicació per cobrar amb targeta.',

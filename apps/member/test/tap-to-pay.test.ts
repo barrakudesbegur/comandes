@@ -177,7 +177,8 @@ describe('the checkout button (5.1–5.3)', () => {
       enabled: true,
       hint: 'Cal acceptar',
     });
-    expect(tapButton({ ...base, tapToPay: { kind: 'warming' } })?.hint).toBe('Connectant…');
+    // Apple 3.9.1: "isn't ready yet" in typical use too, not only at first setup.
+    expect(tapButton({ ...base, tapToPay: { kind: 'warming' } })?.hint).toBe('Encara no està a punt');
   });
 });
 

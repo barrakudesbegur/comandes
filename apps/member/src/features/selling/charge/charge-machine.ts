@@ -499,7 +499,7 @@ export function methodStates(context: MethodContext): readonly MethodState[] {
         method,
         shown: true,
         enabled: true,
-        ...(tap.kind === 'warming' ? { hint: tap.hint ?? s.tap.connecting } : {}),
+        ...(tap.kind === 'warming' ? { hint: tap.hint ?? s.tap.warming } : {}),
       };
     }
     if (nothing) {

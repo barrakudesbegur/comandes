@@ -5,10 +5,11 @@ What Apple's **"Tap to Pay on iPhone App & Marketing Requirements and Review Gui
 Context:
 
 - **Distribution: Unlisted.** Comandes is an internal app for the association's members. An admin invites them, and they sign in with their association (Google) account through Cloudflare Access. There is no public sign-up. It ships through TestFlight now and may become an Unlisted App Store app.
-- What that changes, per Apple's guide: the onboarding requirements (2.x) apply to public apps only. The enabling requirements (3.x) apply because admins accept Apple's terms with an Apple Account on the iPhone (in the app). Education (4.x) is "strongly recommended". Checkout (5.x) applies to all apps.
+- What that changes, per Apple's guide: the onboarding requirements (2.x) apply to public apps only. The enabling requirements (3.x) apply because admins accept Apple's terms with an Apple Account on the iPhone (in the app). Education (4.x) is "strongly recommended". Checkout (5.x) applies to all apps (Stripe's own guide calls it recommended for Unlisted; we meet it anyway).
+- **Members are the merchant's staff, not merchants.** The guide (Onboarding merchants › Important): "Merchant onboarding applies only to the owner of the business that is accepting payments and not to the employees using devices to accept payments. If a business owner onboarded and activated Tap to Pay on iPhone, the onboarding requirements … do not apply to any of the merchant's employees." That's Comandes: one business owner (the association), whose members charge for it. Quote it in the checklist's comments for 2.x and 3.4.
 - **Apple's terms** were accepted for the association's Stripe account on 1 Dec, on the web through Apple Business, from a Stripe onboarding link (`link_type=apple_terms_and_conditions`; docs/ops/runbook.md › Stripe Terminal app on iPhones). Admins can also accept them in the app.
 - **Merchant:** one, the association (Barrakudes de Begur), on Stripe Terminal (PSP Stripe, `@stripe/stripe-terminal-react-native` 6.0.0). Region: Spain. App language: Catalan.
-- IDs below are the guide's. Where this doc says "our reading", the item's exact title wasn't in the brief: check it against the guide before submitting.
+- IDs and wording below are the guide's, checked on 1 Dec against its full text, Apple's checklist (`App Review Requirements Checklist 1_8.numbers`) and Stripe's «Tap to Pay on iPhone Implementation» guide (all three in the gitignored `temp/apple/`; R = required, C = conditional, Rec = recommended).
 
 ## Where things are in the app
 
@@ -16,7 +17,7 @@ Context:
 |---|---|
 | The Tap to Pay button (checkout) | Nova › add items › «Cobrar ara» (or an order › «Cobrar») › the charge sheet. First method, full width: «Tap to Pay a l’iPhone» with the SF Symbol `wave.3.right.circle` |
 | Settings | «Jo» › «Tap to Pay a l’iPhone» («Estat i com es cobra amb el mòbil»): `/[eventId]/tap-to-pay` |
-| The announcement | A full-screen modal when an event opens, once per device (apps/member/src/features/selling/tap-to-pay/TapToPayIntro.tsx) |
+| The announcement | A full-screen layer when an event opens, once per device (apps/member/src/features/selling/tap-to-pay/TapToPayIntro.tsx) |
 | The code | `apps/member/src/features/selling/tap-to-pay/` (provider, errors, receipt, announcement, settings) and `charge/` (the charge sheet) |
 
 ## The checklist
@@ -26,18 +27,19 @@ Context:
 | ID | Status | How it's met | How to show it |
 |---|---|---|---|
 | 1.1 R: only iPhone XS or later | **Met** | On iOS the app reads the model id (`expo-device`) and never offers Tap to Pay below `iPhone11,x` (the XS, XS Max and XR) or on an iPad; Stripe's `supportsReadersOfType` then checks the phone. An unknown model (a simulator) is left to Stripe's check. Unit tested (`iphoneCanTapToPay`) | Checklist answer only |
-| 1.2–1.3 (our reading: limits when Tap to Pay is the app's only or main feature: deployment target, `UIRequiredDeviceCapabilities`) | **N/A** | Tap to Pay is one of six ways to charge (cash, the bank's card terminal, the pay QR, give-aways); the app's main job is taking and delivering orders. Deployment target is iOS 16.4 (PIN entry) | — |
+| 1.2 C: deployment target at the minimum iOS of the PSP's Tap to Pay setup; 1.3 C: require A12 iPhones and iPads with `UIRequiredDeviceCapabilities` (both only when Tap to Pay on iPhone is the app's primary payment method) | **N/A** | Tap to Pay is one of six ways to charge (cash, the bank's card terminal, the pay QR, give-aways); the app's main job is taking and delivering orders. Deployment target is iOS 16.4 (PIN entry) | — |
 | 1.4 R: before iOS 17.6, handle "OS version not supported" with a message to update | **Met** | The SDK reports it as `UNSUPPORTED_OPERATION` with the iOS error `2910` (`SCPErrorUnsupportedMobileDeviceConfiguration`) or the reader's error name `osVersionNotSupported`. On an iOS older than 17.6 that reads «Actualitza l'iOS per cobrar amb Tap to Pay a l’iPhone.»; the button stays, and pressing it shows that message. Unit tested | Hard to film (needs an old iOS). Checklist answer; can be shown on an iPhone XS kept on iOS 17.5 if one exists |
 | 1.5 R: warm up at launch and when the app returns to the foreground | **Met** | Stripe needs the event's Terminal Location to connect, so the warm-up starts when an event opens: at launch the app opens the only open event straight away (or the one the member picks). It initializes the SDK, checks the device and `easyConnect`s in the background, with `autoReconnectOnUnexpectedDisconnect`. On every return to the foreground without a reader, it connects again (`AppState`). Apple's terms are never shown by a warm-up | New User video: the settings status going «Connectant…» → «A punt per cobrar» right after opening |
 | 1.6 R: "terms accepted" comes from Apple, not a local flag | **Met** | Status `needsTerms` comes only from the SDK's connect errors (`3930` / `accountNotLinked`), on every connect. Nothing about the terms is stored. (The app stores only whether this device showed the announcement.) | Checklist answer |
-| 1.7 (our reading: Face ID / Touch ID sign-in, recommended) | **Not done** | Sign-in is the association's Google account through Cloudflare Access, plus a 4-digit app PIN on shared devices | — |
-| 1.8 (our reading: HIG and marketing guidelines for public App Store apps) | **N/A, followed anyway** | Unlisted. The HIG's labels, symbol and flow are followed; the announcement uses Apple's toolkit | — |
+| 1.7 Rec: Face ID or Touch ID sign-in (apps on the public App Store) | **Not done** | Unlisted. Sign-in is the association's Google account through Cloudflare Access, plus a 4-digit app PIN on shared devices | — |
+| 1.8 C: follow the Human Interface Guidelines (apps on the public App Store) | **N/A, followed anyway** | Unlisted. The HIG's label, symbol and flow are followed (Checked against Apple's HIG, below) | — |
+| 1.9 C: follow the Tap to Pay on iPhone Developer Marketing Guidelines and the Marketing Toolkit (apps on the public App Store) | **N/A, followed anyway** | Unlisted. The announcement is the toolkit's «Hero» tile, the copy is the toolkit's, the name is never shortened on iPhone, and no artwork of ours depicts an iPhone or Tap to Pay on iPhone | — |
 
 ### 2. Onboarding merchants
 
 | ID | Status | Why |
 |---|---|---|
-| 2.1 R: account creation easy to find | **N/A** | Public apps only. Comandes has one merchant (the association); members are invited by an admin and sign in with their association account. The first screen says to sign in with that account |
+| 2.1 R: account creation easy to find | **N/A** | Public apps only, and only for business owners, not their employees (Context). Comandes has one merchant (the association); members are invited by an admin and sign in with their association account. The first screen says to sign in with that account |
 | 2.2 R: digital onboarding started in the app, done on an iPhone | **N/A** | Same. The association's Stripe account was set up on the web, once |
 | 2.3 R: onboarding under 15 minutes | **N/A** | Same. An invited member can charge as soon as they sign in and open the event |
 
@@ -48,7 +50,7 @@ Context:
 | 3.1 R: highly visible, discoverable communication | **Met** | The full-screen announcement when an event opens (below), the «Jo» row, and the button itself in every checkout | New User and Existing User videos |
 | 3.2 Rec: full-screen modal (splash) | **Met** | Apple's «Hero» in-app tile from the Marketing Toolkit, in Catalan, unaltered, full screen, with our call to action over its «[Your CTA]» pill and a close button («Ara no») above the image. See 6.2 for how the image reaches the build | Both enabling videos, first shot after opening the event |
 | 3.3 R: shown to every eligible user at least once | **Met** | The modal shows once per device on an iPhone that can take Tap to Pay: while Apple's terms wait for an admin, and once more the first time it's ready. Plus one local notification with Apple's push copy (6.3) | Delete and reinstall the app to see it again |
-| 3.4 R (our reading: a way to enable it at the end of new-merchant onboarding) | **N/A** | No in-app merchant onboarding (2.x). The announcement greets every member when the event first opens, which is the end of their sign-in | — |
+| 3.4 R: clearly shows how to enable it at the end of every new-merchant onboarding | **N/A** | No in-app merchant onboarding (2.x; members are staff). The announcement greets every member when the event first opens, which is the end of their sign-in | — |
 | 3.5 R: a clear action to accept Apple's terms | **Met** | Admins: «Activa-ho ara» on the announcement, «Activar Tap to Pay a l’iPhone» in settings, and the checkout button itself. Each connects with `tosAcceptancePermitted`, which opens Apple's terms sheet | New User video (announcement), Existing User video (checkout button) |
 | 3.6 R: enable it outside the checkout (settings) | **Met** | «Jo» › «Tap to Pay a l’iPhone» › «Activar Tap to Pay a l’iPhone» (admins), with the status and «Tornar-ho a provar» | New User video |
 | 3.7 R: a trigger in the checkout | **Met** | The checkout button works whatever the state: an admin's press opens Apple's terms, then Apple's education, then charges (HIG: "present the terms and conditions if necessary and automatically display the Tap to Pay on iPhone screen when configuration completes") | Existing User video |
@@ -56,17 +58,20 @@ Context:
 | 3.8.1 R: non-admins told to ask an admin | **Met** | Announcement: «Més informació» → «Demana a un administrador que activi Tap to Pay a l’iPhone.»; checkout button: the same message right under the button, the other methods still there; settings: the same banner | Existing User video, second phone signed in as a non-admin |
 | 3.8.2 C: enterprise/unlisted: accept the terms outside the app | **Met** | Accepted on 1 Dec in Apple Business, from Stripe's onboarding link (`POST /v1/terminal/onboarding_links`, `link_type=apple_terms_and_conditions`) with the association's Apple Account | Explained in the New User video's notes |
 | 3.9 Rec: after terms and education, a screen inviting to try it | **Met** | «Tot a punt» · «Ja pots cobrar targetes i mòbils amb aquest iPhone.» · «Anar a cobrar» (opens Nova), after the education in the announcement and in settings | New User video |
-| 3.9.1 R: configuration progress from the SDK, and "not ready yet" | **Met** | The SDK's reader-update events (`onDidStartInstallingUpdate`, `onDidReportReaderSoftwareUpdateProgress`, `onDidFinishInstallingUpdate`, Apple's `PaymentCardReader.Event.updateProgress`) show as «Tap to Pay a l’iPhone encara no està a punt» with a bar and «Configurant el mòbil… 45 %», in settings, in the announcement, and under the checkout button when it's pressed during setup | New User video (first setup), Checkout video (pressing right after opening the app) |
+| 3.9.1 R: configuration progress with `PaymentCardReader.Event.updateProgress(_:)` or the PSP's equivalent, and "not ready yet" at first setup and in typical use | **Met** | Apple's event carries the configuration's completion, 1 to 100, while `prepare` runs (iOS SDK). Stripe's equivalent (its guide, 5.3.12) is the Tap to Pay reader's update callbacks, which the React Native SDK forwards as `onDidStartInstallingUpdate`, `onDidReportReaderSoftwareUpdateProgress` (0 to 1) and `onDidFinishInstallingUpdate`. They show as «Tap to Pay a l’iPhone encara no està a punt» with a bar and «Configurant el mòbil… 45 %»: in settings, in the announcement, and under the checkout button when it's pressed during setup. In typical use, while it isn't connected yet, «Encara no està a punt» shows under the checkout button | New User video (first setup), Checkout video (pressing right after opening the app) |
 
 ### 4. Educating merchants (strongly recommended for Unlisted)
 
 | ID | Status | How it's met | How to show it |
 |---|---|---|---|
-| 4.1 R: ProximityReaderDiscovery on iOS 18+ | **Met** | Local Expo module `apps/member/modules/tap-to-pay-education` (`content(for: .payment(.howToTap))`, `presentContent` from the topmost view controller). Before iOS 18: Apple's own copy from the toolkit («Com funciona», «Introducció del PIN», «Accessibilitat durant la introducció del PIN»), as text, no artwork | New User video |
+| 4.1 R: ProximityReaderDiscovery on iOS 18+ (Apple: this fulfils 4.4, 4.6, 4.7 and 4.8) | **Met** | Local Expo module `apps/member/modules/tap-to-pay-education` (`content(for: .payment(.howToTap))`, the API's only topic, `presentContent` from the topmost view controller). Before iOS 18: Apple's own copy from the toolkit («Com funciona», «Introducció del PIN», «Accessibilitat durant la introducció del PIN»), as text, no artwork | New User video |
 | 4.2 R: education after the terms | **Met** | In the app: right after Apple's terms sheet, from the announcement, settings or checkout. Terms accepted on the web (our case): the announcement shows the first time the phone is ready, with «Primers passos» opening the education, then «Tot a punt» | New User video (re-accepted in the app); the notes explain the web case |
 | 4.3 R: education reachable later | **Met** | «Jo» › «Tap to Pay a l’iPhone» › «Com es cobra» | Both enabling videos |
-| 4.4–4.7 (cards, Apple Pay and wallets, PIN entry, PIN accessibility) | **Met** | Apple's «How to Tap» content covers them, localised by Apple. Our pre-iOS-18 text uses Apple's approved copy for the same | — |
-| 4.8 C (fallback method where the region requires one) | **N/A** | Spain isn't one of the offline-PIN regions. The app offers other methods anyway (Datàfon, «QR per pagar», cash) | — |
+| 4.4 C: education outside the app uses the Marketing Toolkit | **Met** | The only one is the launch email (6.1), from the toolkit's «Launch» email | — |
+| 4.5 R: shows how to accept contactless cards | **Met** | Apple's «How to Tap», localised by Apple. Before iOS 18, the toolkit's «Com funciona» copy | New User video |
+| 4.6 R: shows how to accept Apple Pay and other digital wallets | **Met** | The same | New User video |
+| 4.7 C (region): mentions PIN entry and the PIN screen's accessibility options | **Met** | Spain needs it (every region but JP and TW). Apple's «How to Tap» covers it; before iOS 18, the toolkit's «Introducció del PIN» and «Accessibilitat durant la introducció del PIN» | New User video |
+| 4.8 C (region): mentions the fallback method where the region requires one | **N/A** | Only CA, GL, IE, IM, JE, UK and MX need one. The app offers other methods anyway (Datàfon, «QR per pagar», cash) | — |
 
 ### 5. Checking out
 
@@ -76,30 +81,31 @@ Context:
 | 5.2 R: no scrolling, at the top | **Met** | First item of the charge sheet, above the 2 × 2 grid of other methods | Checkout video |
 | 5.3 C: never altered, greyed out or obscured | **Met** | Never disabled once shown (also on Android). When it can't charge now (no connection, under Stripe's €0.50, nothing due, an iOS to update, Apple's terms pending for a non-admin), pressing it says why right under the button (an alert, read out), with the other methods still below it. An admin's press with terms pending opens Apple's terms. It's hidden only where Tap to Pay can never work: not this build, the API off for this platform, the event without a Terminal Location, a device that can't (1.1) | Existing User video |
 | 5.4 C: button copy | **Met** | «Tap to Pay a l’iPhone», Apple's Catalan long form: the HIG gives buttons the long form unless space is constrained, and ours is full width. Android says «Tap to Pay» | Checkout video |
-| 5.5 C: icon is `wave.3.right.circle(.fill)` | **Met** | `wave.3.right.circle` via expo-symbols. On iOS the app's own contactless glyph is replaced by this symbol everywhere, and no custom artwork depicts Tap to Pay on iPhone or an iPhone | Checkout video |
+| 5.5 C: icon is `wave.3.right.circle(.fill)` | **Met** | `wave.3.right.circle` via expo-symbols. On iOS the app's own contactless glyph is replaced by this symbol everywhere, and no custom artwork depicts Tap to Pay on iPhone or an iPhone. «Cobrar amb l'app de Stripe», which shows only where our Tap to Pay can't and opens another app, has the "leaves the app" icon on iPhone instead | Checkout video |
 | 5.6 R: Apple's UI within 1 s, 90 % of the time | **Partly: to measure** | No screen of ours in between: the press keeps the charge sheet's methods on screen, the button spinning with «Preparant…», and Apple's screen opens over them. The reader is warm before the press (1.5). After the press come two network calls before Apple's screen: our API creates the PaymentIntent, then the SDK retrieves it. Measure on a real iPhone on the venue's network; if it misses 1 s, the API would have to create PaymentIntents ahead (an API change) | Checkout video (filmed timing) |
 | 5.7 R: an "initializing" screen when pressed while configuring | **Met** | The press waits for the same connection already under way: the button spins (keeping Apple's label, 5.3) with «Preparant…» under it, and «Tap to Pay a l’iPhone encara no està a punt» shows right under it, with the progress bar when the SDK reports it; then Apple's screen opens by itself | Checkout video: press right after opening the app |
 | 5.8 R: "processing" after a successful read | **Met** | When the SDK's payment status goes from waiting for input to processing (Apple's sheet closed with a checkmark): «Processant el pagament…» · «Esperant la resposta del banc» | Checkout video |
 | 5.9 R: clear outcome: approved, declined, timed out | **Met** | «Cobrat» (with the check and «7,50 € amb Tap to Pay a l’iPhone»), «Pagament rebutjat», «Temps esgotat» (no card read in time, or the bank didn't answer), «No s'ha cobrat» (anything else after a card was read), each on its own screen with the reason and «Tornar-ho a provar» / «Cobrar d'una altra manera». A failure before Apple's screen read a card (the connection, the SDK, our API, the system cancelling it) is no payment outcome: «No s'ha cobrat» and the reason show under the button, as an alert, with the methods still there; pressing it again retries | Checkout video: one approved, one declined (Stripe test card), one left to time out |
 | 5.10 R: confidential digital receipt, approved or declined | **Met** | «Rebut» under the result: «Compartir el rebut» opens the iOS share sheet (Messages, WhatsApp, AirDrop, Mail) to send it to the customer's own phone, and a QR holds the same text for the customer's camera. Content: «Barrakudes de Begur», date and time, «Comanda 12», the lines, the total, «Visa ···· 4242» when the SDK gives it, and «Aprovat» / «Rebutjat» / «Temps esgotat». No service of ours sends it | Checkout video |
-| 5.11 (our reading: regional requirements) | **Met** | Spain: PIN entry supported (iOS 16.4+), no fallback required (4.8) | Checkout video: a PIN transaction |
+| 5.11 C (region): regional requirements | **Met** | Spain, from the guide's table: PIN entry in the education (4.7), and PIN entry works (iOS 16.4+). The rest isn't Spain's: a fallback method (4.8), surcharges (we add none), IFR card brand choice (BE, DE, DK, FR, NO) and debit or credit choice (BR) | Checkout video: a PIN transaction |
 | 5.12 R: a local notification if it wasn't approved after the member left the app | **Met** | If a Tap to Pay payment fails, is declined or is cancelled by the system while the app isn't in the foreground: «No s'ha cobrat» · «El pagament de 7,50 € de la comanda 12 no s'ha completat.» Notification permission is asked when Tap to Pay is set up (the announcement, settings), never during a sale | Checkout video: start a payment, swipe home, the notification arrives |
 
 ### 6. Marketing
 
 | ID | Status | How it's met |
 |---|---|---|
-| 6.1 R: a launch email to every eligible user | **To send** | Not in the app. The association emails the members with Apple's «Llançament» copy before the event (draft below) |
-| 6.2 R: an in-app splash with the toolkit's «Hero» | **Met once the build has the images** | The announcement shows Apple's «Hero» tile (Catalan, 9:16, or 1:1 on wide screens), unaltered, with our pill exactly over «[Your CTA]» (white, thin dark outline, dark text, at least 44 pt to tap): «Activa-ho ara» (an admin, terms pending), «Més informació» (anyone else then), «Primers passos» (once it can be used). Its text is read to VoiceOver from the image's label. Without the images the same modal shows Apple's copy as text. **Open:** `app.config.ts` still has to add the assets plugin (below) |
+| 6.1 R: a launch email to every eligible user, from the toolkit's «Launch» email | **To send, after the publishing entitlement** | Not in the app. The association emails the members (below). The guide: marketing and communications wait until the app is generally available, "except for in-app merchant education and awareness". So send it once members can install a build with the publishing entitlement, not before |
+| 6.2 R: an in-app splash with the toolkit's «Hero» | **Met** | The announcement shows Apple's «Hero» tile (Catalan, 9:16, or 1:1 on wide screens), unaltered, with our pill exactly over «[Your CTA]» (white, thin dark outline, dark text, at least 44 pt to tap): «Activa-ho ara» (an admin, terms pending), «Més informació» (anyone else then), «Primers passos» (once it can be used). Its text is read to VoiceOver from the image's label. Without the images the same layer shows Apple's copy as text. iPhone Tap to Pay builds bundle the images (`app.config.ts` wraps the config with the assets plugin, below) |
 | 6.3 R: a push notification to every eligible user | **Met** | One local notification per device, 15 minutes after the iPhone first can take Tap to Pay, with Apple's push copy («Proposta de valor»): «Accepta pagaments en persona amb Tap to Pay a l’iPhone.» · «Accepta pagaments sense contacte en persona a l’iPhone amb targetes de dèbit i crèdit físiques, Apple Pay i altres carteres digitals. Subjecte a les condicions vigents.» Only if notifications are allowed |
 
 **Apple's six-month rule:** the words «ara» and «ja» may be used only in the six months after launch (Apple's legal note in the copy document). The «Hero» image says «Ara pots acceptar…», and the text fallback repeats it (`strings.ts › intro.body`). Fine for the Quina Musical; if Tap to Pay on iPhone is still in use after **June 2027**, ask Apple for a toolkit tile without «Ara», or drop the modal.
 
-**Launch email draft (6.1)**, Apple's «Llançament» copy:
+**Launch email (6.1).** Build it from the toolkit's «Launch» (Llançament) email template, not only its copy. The guide allows "light customization" only: our logo, colours, fonts and the call to action. No text of our own beyond the call to action. Apple's Catalan copy:
 
 > **Tap to Pay a l’iPhone amb Comandes.**
 > Ara pots acceptar pagaments sense contacte directament a l’iPhone. No et fa falta cap altre dispositiu. Subjecte a les condicions vigents.
-> Primers passos: obre Comandes, entra a l'esdeveniment i, en cobrar, tria «Tap to Pay a l’iPhone».
+
+Call to action: «Primers passos». The steps («obre Comandes, entra a l'esdeveniment i, en cobrar, tria «Tap to Pay a l’iPhone»») go in a separate message of ours, not in Apple's email.
 
 ### How Apple's toolkit stays out of git
 
@@ -107,12 +113,7 @@ The toolkit is gated by Apple, and this repo is public.
 
 - The two JPGs live in `apps/member/assets/apple-tap-to-pay/` (`hero-9x16.jpg`, `hero-1x1.jpg`), gitignored by `apps/member/.gitignore`. On a new Mac, copy them there again from the toolkit (`In_App_Tiles` › the Catalan `…_Hero.zip`).
 - JavaScript never `require`s them, so Metro and CI work without them. `apps/member/plugins/with-apple-tap-to-pay-assets.ts` copies them into the generated Xcode project as bundle resources at prebuild, when they exist. The app loads them by file name (`Image source={{ uri: 'hero-9x16.jpg' }}`, which React Native resolves against the app bundle); if loading fails, the modal falls back to text.
-- **Still to do (not in this change):** add the plugin to `apps/member/app.config.ts`, only for iPhone Tap to Pay builds, like Stripe's:
-  ```ts
-  import { withAppleTapToPayAssets } from './plugins/with-apple-tap-to-pay-assets.ts';
-  // in plugins, after Stripe's entry:
-  ...(tapToPayIos ? [withAppleTapToPayAssets] : []),
-  ```
+- `apps/member/app.config.ts` applies the plugin only to iPhone Tap to Pay builds (`return tapToPayIos ? withAppleTapToPayAssets(expo) : expo`).
 - **Local builds** (the development-entitlement build made on the Mac with `expo prebuild` + `xcodebuild`, docs/ops/mobile.md › 5d) pick the images up from the folder directly.
 - **EAS builds** upload what git doesn't ignore, so they'd leave the images out. `apps/member/.easignore` repeats every ignore rule of the repo except the images. But eas-cli currently reads `.easignore` **only at the repo root** (docs.expo.dev/build-reference/easignore; eas-cli PR #4387, which would read it next to `eas.json`, isn't merged). So for an EAS iPhone build that needs the images, either `cp apps/member/.easignore .easignore` before `eas build` (and delete it after; when it exists, it replaces every `.gitignore`), or set `EAS_NO_VCS=1` with `EAS_PROJECT_ROOT` set to the repo root's absolute path. Check with `eas build:inspect --stage archive` that the two JPGs are in the archive and that `.secrets/` isn't.
 - The Marketing Toolkit link and the uploader link stay in Apple's emails.
@@ -125,9 +126,20 @@ Apple's "Details for user flow recordings": film with **a second device** (Tap t
 
 1. The recording iPhone: an iPhone XS or later on the latest iOS, the build with the publishing or development entitlement, notifications allowed for Comandes, signed in as an **admin**.
 2. A second iPhone (or the same, signed out and in again) signed in as a **non-admin** member, for 3.8.1.
-3. To film acceptance in the app, Apple's terms must be pending: unlink the association's Apple Account from the Tap to Pay on iPhone terms first, as Apple's guide explains ("If needed, unlink your Apple account… in order to re-accept"), then re-accept on camera. Say in the notes that in normal use the terms were accepted on the web (3.8.2).
+3. To film acceptance in the app, Apple's terms must be pending. They belong to the **merchant** (the association's Stripe account, Apple's "Merchant ID"), not to an Apple Account or a phone: once accepted, every phone can charge without accepting again. To show the terms sheet again, remove the merchant from Tap to Pay on iPhone in Apple Business Connect (Apple's page, linked from the checklist's recording notes: support.apple.com › Apple Business Connect guide › `abcb71e19fc3`), then **wait up to 15 minutes** before filming. Or film on prova (Stripe test mode), whose merchant may still have them pending: check first. Say in the notes that in normal use the terms were accepted on the web (3.8.2).
 4. Delete and reinstall Comandes before each enabling video: the announcement shows once per device.
-5. Cards: a contactless card or phone wallet, and a card above Spain's contactless limit (€50) or, in test mode, a Stripe physical test card with an amount ending in **.03**, for the PIN. A test card that declines, for 5.9.
+5. For the configuration progress (3.9.1) to show, the iPhone must be configured from scratch. Apple: "uninstall all Tap to Pay applications from your iPhone. This will remove all payment acceptance configurations". That includes **Stripe's Terminal app**, if it's on the recording iPhone.
+6. Cards: a contactless card or phone wallet, and a card above Spain's contactless limit (€50) or, in test mode, a Stripe physical test card with an amount ending in **.03**, for the PIN. A test card that declines, for 5.9.
+
+### 0. Onboarding (a short clip of its own)
+
+Guide v1.8: when merchant onboarding happens outside the app, "you must still provide a video recording of that onboarding process … — a written explanation alone is not sufficient". Strictly that's for public App Store apps, but a clip is cheap and saves a round of questions. Video 1 was filmed on 1 Dec without it, so film this apart and upload it with the others.
+
+| # | Shot | What's on screen |
+|---|---|---|
+| 1 | Notes card | "The merchant is the association; its Stripe account and Apple's terms were set up once, on the web. Members are its staff: an admin adds them, and they sign in with the association's Google account. There's no public sign-up." |
+| 2 | Admin phone | «Més» › «Administració» › «Membres» › «Afegir un membre»: the new member's @barrakudesbegur.org email, «Sí, afegir». (Someone from outside: «Invitacions» › «Convidar algú».) |
+| 3 | The new member's iPhone | Install Comandes, sign in with that Google account, the event opens, and the announcement shows (3.1). Video 1 goes on from there |
 
 ### 1. New User Flow
 
@@ -174,7 +186,24 @@ Fallback payment method: not required in Spain (4.8). If asked, show «Cobrar d'
 | 10 | Left the app | Press the button, swipe home before tapping: the notification «No s'ha cobrat» arrives; open it: under the button, «No s'ha cobrat» and the reason (5.12) |
 | 11 | Not ready yet | Force-quit Comandes, open it and press the button at once: it spins, «Tap to Pay a l’iPhone encara no està a punt» and the bar show under it, then Apple's screen opens by itself (5.7) |
 
-## Other information (the checklist's last section)
+## Filling Apple's checklist
+
+Apple's `.numbers` file has two tabs to fill, then goes to the uploader with the videos (mobile.md › 5d). It opens in Numbers (free on the Mac App Store, or at icloud.com). Each requirement row has a **Status** and optional **Comments**: use the status above, and for every N/A row put the reason in the comments.
+
+The first tab:
+
+| Field | Answer |
+|---|---|
+| Team ID | The personal team's (mobile.md › 5d) |
+| App Name | Comandes Barrakudes |
+| PSP Name | Stripe |
+| Date | The day it's sent |
+| Version | The app version of the build in the videos (`0.1.0`) |
+| Existing or New app | New |
+| Distribution type | Unlisted |
+| Number of Devices | 0-99 |
+
+The «Other Information» rows:
 
 | Question | Answer |
 |---|---|
@@ -182,10 +211,10 @@ Fallback payment method: not required in Spain (4.8). If asked, show «Cobrar d'
 | PSP | Stripe (Stripe Terminal React Native SDK 6.0.0, Tap to Pay on iPhone) |
 | Country | Spain |
 | Supported schemes | Visa, Mastercard, American Express and Discover contactless cards, and NFC wallets (Apple Pay, Google Pay, Samsung Pay), as Stripe lists for Tap to Pay on iPhone (docs.stripe.com/terminal/payments/setup-reader/tap-to-pay?platform=ios) |
-| Refunds | Referenced refunds, in the app: a member opens the order › «Retornar» (or «Retornar diners de la comanda 12»), and the API refunds the original PaymentIntent through Stripe to the same card («Es retornen 7,50 € a la targeta del client»). No card tap needed |
-| Receipts | Digital, for approved and declined payments: the iOS share sheet (Activity view: Messages, WhatsApp, AirDrop, Mail) and a QR code with the same text. No SMS or email service of our own |
+| Refunds | Referenced refunds (the checklist's «requires a purchase transaction first»), in the app: a member opens the order › «Retornar» (or «Retornar diners de la comanda 12»), and the API refunds the original PaymentIntent through Stripe to the same card («Es retornen 7,50 € a la targeta del client»). No card tap needed |
+| Receipts | The checklist's «scanning a QR code» and «using iOS Share»: digital, for approved and declined payments, through the iOS share sheet (Activity view: Messages, WhatsApp, AirDrop, Mail) and a QR code with the same text. No SMS or email service of our own |
 | PIN | Supported (iOS 16.4+), with Apple's accessibility options on the PIN screen |
-| PIN fallback | None: Spain isn't in the list of regions that need one. Other methods remain (the bank's card terminal, the pay QR, cash) |
+| PIN fallback | Not applicable: Spain isn't in the list of regions that need one. If asked anyway: «Card Reader» (the bank's own card terminal, recorded as «Datàfon») and «Other» (the pay QR: the customer pays on their own phone with Apple Pay, Google Pay or a card; cash) |
 | Terms acceptance | By an admin only, in the app (announcement, settings, checkout) or on the web through Apple Business (done 1 Dec) |
 
 ## Checked against Apple's HIG (1 Dec)
@@ -208,3 +237,4 @@ The Human Interface Guidelines' «Tap to Pay on iPhone» page, read on 1 Dec, ag
 - The time from press to Apple's screen (5.6).
 - That the «Hero» images load from the bundle by file name, and that our pill covers «[Your CTA]» exactly on the phones used for filming.
 - The local notifications (5.12, 6.3) with notification permission granted.
+- The location prompt. Stripe's SDK asks for location itself (its iOS library calls `requestWhenInUseAuthorization`) when it first connects, which is the warm-up as an event opens, with our text «La ubicació cal per cobrar amb targeta a l'esdeveniment.». The guide's onboarding section (public App Store apps) wants a screen explaining such permissions before they're asked, well before checkout. Not done, since it doesn't bind Unlisted apps; add one if Apple asks. Check on a fresh install that the prompt does appear: without it the connection fails with «Activa la ubicació per cobrar targetes.».

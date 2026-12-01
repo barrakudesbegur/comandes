@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import Animated from 'react-native-reanimated';
 
@@ -59,7 +59,9 @@ export function AmountCard({
 
 const METHOD_GLYPH: Readonly<Record<ChargeMethod, GlyphName>> = {
   tapToPay: 'tapToPay',
-  stripeApp: 'tapToPay',
+  // On iPhone the `tapToPay` glyph is Apple's `wave.3.right.circle`, which only Tap to Pay on iPhone may use (Apple's
+  // review guide 5.5). This button opens Stripe's app, so there it shows that it leaves the app.
+  stripeApp: Platform.OS === 'ios' ? 'external' : 'tapToPay',
   cash: 'cash',
   externalTerminal: 'terminal',
   payLink: 'qr',
