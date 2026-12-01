@@ -33,6 +33,13 @@ export const managerParams = z.object({ eventId: EventId, memberId: MemberId });
 export const customerParams = z.object({ eventId: EventId, customerId: CustomerId });
 export const cashBoxParams = z.object({ eventId: EventId, boxId: CashBoxId });
 export const unmatchedParams = z.object({ eventId: EventId, paymentId: PaymentId });
+export const cardIntentParams = z.object({
+  eventId: EventId,
+  paymentIntentId: z
+    .string()
+    .max(255)
+    .regex(/^pi_[A-Za-z0-9_]+$/u),
+});
 export const deviceParams = z.object({ deviceId: DeviceId });
 export const memberParams = z.object({ memberId: MemberId });
 export const invitationParams = z.object({ invitationId: InvitationId });

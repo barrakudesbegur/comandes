@@ -141,6 +141,8 @@ export const contract = {
     getTerminal: features.getTerminal,
     listUnmatched: features.listUnmatchedPayments,
     attachUnmatched: features.attachUnmatchedPayment,
+    prepareCardIntent: features.prepareCardIntent,
+    cancelCardIntent: features.cancelCardIntent,
   },
   cash: {
     listBoxes: features.listCashBoxes,

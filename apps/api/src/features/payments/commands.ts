@@ -30,6 +30,7 @@ import {
   refundView,
 } from '../orders/store.ts';
 import { opt } from '../orders/util.ts';
+import { attachCardIntent } from './card-intents.ts';
 import { paymentsGateway } from './gateway.ts';
 import { addRefunds, movesCash } from './refunds.ts';
 import { commitSucceededPayment } from './settle.ts';
@@ -40,8 +41,8 @@ import { commitSucceededPayment } from './settle.ts';
  * refused (`amountTooHigh`), except cash tendered above the amount, which comes back as change.
  * - `cash`: succeeds at once, into this device's box, with the change and which notes and coins make it up;
  * - `externalTerminal` (the bank's Smart POS): recorded by hand, succeeds at once;
- * - `tapToPay`: a `card_present` PaymentIntent (created in `prepare`), pending until Stripe's webhook says it
- *   succeeded (`payments.stripeIntentUpdated`).
+ * - `tapToPay`: a `card_present` PaymentIntent (created in `prepare`, or prepared ahead and attached here:
+ *   card-intents.ts), pending until Stripe's webhook says it succeeded (`payments.stripeIntentUpdated`).
  * Refunds (a manager's) go back by the original methods, newest payment first.
  *
  * Rows written: the order, the log row and the Idempotency-Key; a member's first cash adds their box.
@@ -79,6 +80,8 @@ export const create = defineCommand({
     if (!checked.ok) throw fromDomainProblem(checked.error);
     const gateway = paymentsGateway(ctx.env, ctx.config);
     if (gateway === undefined) throw new ApiProblem('featureDisabled', { feature: 'tapToPay' });
+    // Prepared ahead (Apple 5.6): nothing to make at Stripe, `run` attaches it.
+    if (input.payment.paymentIntentId !== undefined) return { paymentId };
     const intent = await gateway.createTerminalIntent({
       eventId: ctx.room.eventId,
       orderId: doc.id,
@@ -125,6 +128,30 @@ export const create = defineCommand({
         payment = { ...base, method: 'externalTerminal', status: 'succeeded', succeededAt: ctx.now };
         break;
       case 'tapToPay': {
+        const preparedId = input.payment.paymentIntentId;
+        if (preparedId !== undefined) {
+          const card = attachCardIntent(ctx, {
+            paymentIntentId: preparedId,
+            amountCents: base.amountCents,
+            orderId: doc.id,
+            paymentId,
+          });
+          // The customer may have paid before the attach landed: the webhook's word, kept on the card intent.
+          const early = card.early;
+          payment = {
+            ...base,
+            method: 'tapToPay',
+            source: 'memberApp',
+            stripePaymentIntentId: card.id,
+            clientSecret: card.clientSecret,
+            ...(early?.status === 'succeeded' && early.amountCents === base.amountCents
+              ? { status: 'succeeded' as const, succeededAt: ctx.now }
+              : early?.status === 'failed'
+                ? { status: 'failed' as const, ...opt('failureReason', early.failureReason) }
+                : { status: 'pending' as const }),
+          };
+          break;
+        }
         const { intent } = ctx.prepared;
         if (intent === undefined) throw new Error('A Tap to Pay payment without its PaymentIntent');
         payment = {

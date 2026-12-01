@@ -305,6 +305,9 @@ export const s = {
     configuring: (percent: number) => `Configurant el mòbil… ${String(percent)}\u00a0%`,
     /** On the button while it gets ready, makes the payment and opens Apple's screen (5.6). */
     preparing: 'Preparant…',
+    /** The card was charged on Apple's screen, but the API couldn't record it (the API keeps it for a manager). */
+    notRecordedTitle: 'Cobrat, però sense anotar',
+    notRecorded: "La targeta s'ha cobrat, però no s'ha pogut anotar a la comanda. Avisa un responsable.",
     /** Apple 5.8: after Apple's screen read the card. */
     processing: 'Processant el pagament…',
     processingHint: 'Esperant la resposta del banc',

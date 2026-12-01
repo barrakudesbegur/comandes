@@ -162,12 +162,28 @@ export const CashPaymentInput = z.object({
   }),
 });
 
+/** A Stripe PaymentIntent's id (`pi_…`). */
+export const StripePaymentIntentId = z
+  .string()
+  .max(255)
+  .regex(/^pi_[A-Za-z0-9_]+$/u)
+  .meta({ description: 'A Stripe PaymentIntent id.', examples: ['pi_3Q0abcDEF123'] });
+
 export const PaymentInput = component(
   'PaymentInput',
   z.discriminatedUnion('method', [
     CashPaymentInput,
     z.object({ method: z.literal('externalTerminal'), amountCents: PositiveCents }),
-    z.object({ method: z.literal('tapToPay'), amountCents: PositiveCents }),
+    z.object({
+      method: z.literal('tapToPay'),
+      amountCents: PositiveCents,
+      paymentIntentId: StripePaymentIntentId.exactOptional().meta({
+        description:
+          'A card intent this member prepared (`POST /events/{eventId}/card-intents`) for exactly this amount: the ' +
+          'payment uses it instead of a new one, so the device can show Tap to Pay’s screen before this call answers. ' +
+          'Another amount, another member’s or a cancelled one is refused (`conflict`, `notFound`).',
+      }),
+    }),
   ]),
   {
     strategy: 'input',
@@ -175,6 +191,29 @@ export const PaymentInput = component(
       'A payment a member takes. `cash` and `externalTerminal` succeed at once. `tapToPay` creates a `card_present` ' +
       'PaymentIntent whose client secret the Stripe Terminal SDK confirms on the device. The customer’s own phone ' +
       'pays through `POST …/online-payment` instead.',
+  },
+);
+
+export const CardIntentInput = component(
+  'CardIntentInput',
+  z.object({ amountCents: PositiveCents.meta({ description: 'What the press will charge. At least 0,50 €.' }) }),
+  { strategy: 'input' },
+);
+
+export const CardIntent = component(
+  'CardIntent',
+  z.object({
+    paymentIntentId: StripePaymentIntentId,
+    clientSecret: z.string().meta({ description: 'For the Stripe Terminal SDK to retrieve the intent ahead.' }),
+    amountCents: PositiveCents,
+    expiresAt: Timestamp.meta({
+      description: 'Not attached by then, it’s cancelled: prepare another before. About 15 minutes.',
+    }),
+  }),
+  {
+    description:
+      'A `card_present` PaymentIntent made before Tap to Pay is pressed, for no order yet. The press attaches it ' +
+      '(`createPayment` with `paymentIntentId`) while the device already shows Tap to Pay’s screen.',
   },
 );
 

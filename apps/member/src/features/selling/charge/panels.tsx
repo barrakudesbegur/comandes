@@ -210,15 +210,24 @@ function TapLine({ tap, progress }: { readonly tap: TapInline; readonly progress
           key={`${tap.phase}:${tap.message}`}
           tone={tap.phase === 'failed' ? 'bad' : 'warn'}
           message={tap.message}
+          {...(tap.title === undefined ? {} : { title: tap.title })}
         />
       );
   }
 }
 
 /** A reason under the Tap to Pay button, read out at once: «No s'ha cobrat» and why, or why it can't charge now. */
-function TapNotice({ tone, message }: { readonly tone: 'bad' | 'warn'; readonly message: string }): ReactNode {
+function TapNotice({
+  tone,
+  message,
+  title: ownTitle,
+}: {
+  readonly tone: 'bad' | 'warn';
+  readonly message: string;
+  readonly title?: string;
+}): ReactNode {
   const { colors } = useTheme();
-  const title = tone === 'bad' ? s.tap.failure.failed : undefined;
+  const title = ownTitle ?? (tone === 'bad' ? s.tap.failure.failed : undefined);
   const spoken = title === undefined ? message : `${title}. ${message}`;
   useEffect(() => {
     // Android and the web read the live region; VoiceOver is told.
@@ -629,8 +638,13 @@ export function QrPanel({
 export function TapPanel({ screen }: { readonly screen: Extract<ChargeView, { view: 'tapToPay' }> }): ReactNode {
   const { colors } = useTheme();
   const failed = screen.phase === 'failed';
-  const title = failed ? s.tap.failure[screen.failure ?? 'failed'] : s.tap.processing;
-  const hint = failed ? `${screen.message ?? s.tap.unavailable} ${s.tap.fallback}` : s.tap.processingHint;
+  const title = failed ? (screen.title ?? s.tap.failure[screen.failure ?? 'failed']) : s.tap.processing;
+  // Another method only when it wasn't charged: a title of its own says it was.
+  const hint = failed
+    ? screen.title === undefined
+      ? `${screen.message ?? s.tap.unavailable} ${s.tap.fallback}`
+      : (screen.message ?? '')
+    : s.tap.processingHint;
   return (
     <View
       accessible

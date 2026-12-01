@@ -1,4 +1,5 @@
 import type { AnyCommand, AnyQuery } from '../../room/framework.ts';
+import * as cardIntents from './card-intents.ts';
 import * as commands from './commands.ts';
 import * as online from './online.ts';
 import { outboxResult } from './outbox.ts';
@@ -20,6 +21,9 @@ export const PAYMENT_COMMANDS = {
   'payments.terminalAppPayment': stripe.terminalAppPayment,
   'payments.attachUnmatched': stripe.attachUnmatched,
   'payments.outboxResult': outboxResult,
+  'payments.prepareCardIntent': cardIntents.prepareCardIntent,
+  'payments.cancelCardIntent': cardIntents.cancelCardIntent,
+  'payments.cardIntentOutbox': cardIntents.cardIntentOutbox,
 } satisfies Record<string, AnyCommand>;
 
 export const PAYMENT_QUERIES = {

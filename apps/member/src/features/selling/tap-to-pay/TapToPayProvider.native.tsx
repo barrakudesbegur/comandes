@@ -132,6 +132,8 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
   /** The SDK reconnecting by itself (autoReconnectOnUnexpectedDisconnect, e.g. after a phone call): wait for it. */
   const reconnectRef = useRef<{ promise: Promise<boolean>; settle: (ok: boolean) => void } | undefined>(undefined);
   const acceptedNowRef = useRef(false);
+  /** Card intents prepared ahead and retrieved already, by client secret (`hold`), for the press (Apple 5.6). */
+  const heldRef = useRef(new Map<string, PaymentIntent.Type>());
   /** The payment being collected: who to tell when the card is read. */
   const collectingRef = useRef<{ hooks: TapCollectHooks | undefined; sawInput: boolean; read: boolean } | undefined>(
     undefined,
@@ -336,6 +338,50 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
     }
   };
 
+  /** The SDK's own copy of an intent the API made, which `processPaymentIntent` needs. */
+  const retrieve = async (clientSecret: string): Promise<PaymentIntent.Type> => {
+    const retrieved = await sdk.retrievePaymentIntent(clientSecret);
+    if (retrieved.error !== undefined) throw tapError(retrieved.error);
+    return retrieved.paymentIntent;
+  };
+
+  /** Apple's screen for this intent (the card or the phone, and the PIN when the bank asks for it), then the bank. */
+  const processIntent = async (intent: PaymentIntent.Type, hooks: TapCollectHooks | undefined): Promise<TapCard> => {
+    collectingRef.current = { hooks, sawInput: false, read: false };
+    try {
+      const processed = await sdk.processPaymentIntent({ paymentIntent: intent });
+      if (processed.error !== undefined) throw tapError(processed.error);
+      const card = cardOf(processed.paymentIntent) ?? {};
+      const state = processed.paymentIntent.status;
+      if (state !== 'succeeded' && state !== 'requiresCapture' && state !== 'processing') {
+        throw new TapError('DECLINED_BY_READER', describeTapError('DECLINED_BY_READER'), card);
+      }
+      return card;
+    } finally {
+      collectingRef.current = undefined;
+    }
+  };
+
+  /**
+   * Runs `attempt` with the reader connected, as the SDK itself says. The SDK can lose the reader with no disconnect
+   * callback while the app still shows it ready (an iPhone on iOS 18.6.2, 1 Dec): then it connects again and tries
+   * once more, before the member sees an error.
+   */
+  const withReader = async <T,>(attempt: () => Promise<T>): Promise<T> => {
+    if (!connectedRef.current || !(await sdkConnected())) {
+      connectedRef.current = false;
+      await connect(admin);
+    }
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof TapError && error.code === 'NOT_CONNECTED_TO_READER')) throw error;
+      connectedRef.current = false;
+      await connect(admin);
+      return attempt();
+    }
+  };
+
   const shown: TapStatus = gate ?? (info === undefined ? { kind: 'idle' } : status);
   const value: TapToPay = {
     // Whether this member may accept Apple's terms is who they are now, not who they were when it last connected.
@@ -346,39 +392,20 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
       connectedRef.current = false;
       return connect(admin);
     },
-    collect: async (clientSecret, hooks) => {
-      const once = async (): Promise<TapCard> => {
-        const retrieved = await sdk.retrievePaymentIntent(clientSecret);
-        if (retrieved.error !== undefined) throw tapError(retrieved.error);
-        collectingRef.current = { hooks, sawInput: false, read: false };
-        try {
-          // Apple's screen (the card or the phone, and the PIN when the bank asks for it), then the bank.
-          const processed = await sdk.processPaymentIntent({ paymentIntent: retrieved.paymentIntent });
-          if (processed.error !== undefined) throw tapError(processed.error);
-          const card = cardOf(processed.paymentIntent) ?? {};
-          const state = processed.paymentIntent.status;
-          if (state !== 'succeeded' && state !== 'requiresCapture' && state !== 'processing') {
-            throw new TapError('DECLINED_BY_READER', describeTapError('DECLINED_BY_READER'), card);
-          }
-          return card;
-        } finally {
-          collectingRef.current = undefined;
-        }
-      };
-      if (!connectedRef.current || !(await sdkConnected())) {
-        connectedRef.current = false;
-        await connect(admin);
-      }
-      try {
-        return await once();
-      } catch (error) {
-        // The SDK can lose the reader with no disconnect callback while the app still shows it ready (an iPhone on
-        // iOS 18.6.2, 1 Dec): connect again and try once more, before the member sees an error.
-        if (!(error instanceof TapError && error.code === 'NOT_CONNECTED_TO_READER')) throw error;
-        connectedRef.current = false;
-        await connect(admin);
-        return once();
-      }
+    collect: (clientSecret, hooks) => withReader(async () => processIntent(await retrieve(clientSecret), hooks)),
+    hold: async (clientSecret) => {
+      if (gate !== undefined) throw new TapError('UNSUPPORTED_OPERATION', describeTapError('UNSUPPORTED_OPERATION'));
+      if (heldRef.current.has(clientSecret)) return;
+      heldRef.current.set(clientSecret, await retrieve(clientSecret));
+    },
+    collectHeld: (clientSecret, hooks) => {
+      const held = heldRef.current.get(clientSecret);
+      heldRef.current.delete(clientSecret);
+      // Not held any more (the provider started over): fetched first, as `collect` does.
+      return withReader(async () => processIntent(held ?? (await retrieve(clientSecret)), hooks));
+    },
+    release: (clientSecret) => {
+      heldRef.current.delete(clientSecret);
     },
     cancel: async () => {
       await sdk.cancelProcessPaymentIntent().catch(() => undefined);

@@ -14,6 +14,7 @@ import type { RoomState } from './state.ts';
  * - `idempotency`: clears expired Idempotency-Key records, at most hourly (here);
  * - `orderExpiry`: expires orders paid now that weren't paid within 15 min (W2 sets `nextAt`/`run`);
  * - `payments`: W2's Stripe outbox (refunds and PaymentIntent cancels carried out after their command commits);
+ * - `cardIntents`: Tap to Pay intents prepared ahead: expiring them, and their cancels and metadata at Stripe;
  * - `webhooks`: delivers the log to webhook endpoints, and retries with backoff (W3);
  * - `sheetRefresh`: rewrites the Google Sheet every 5 min while the event is open (W3);
  * - `closeTasks`: what closing the event leaves to do in the background (W2).
@@ -61,12 +62,13 @@ const idle = (name: string): AlarmTask => ({ name, nextAt: () => undefined, run:
  * the order here is the order tasks run in when several are due.
  */
 export const alarmTasks: Record<
-  'idempotency' | 'orderExpiry' | 'payments' | 'webhooks' | 'sheetRefresh' | 'closeTasks',
+  'idempotency' | 'orderExpiry' | 'payments' | 'cardIntents' | 'webhooks' | 'sheetRefresh' | 'closeTasks',
   AlarmTask
 > = {
   idempotency: idempotencyTask,
   orderExpiry: idle('orderExpiry'),
   payments: idle('payments'),
+  cardIntents: idle('cardIntents'),
   webhooks: idle('webhooks'),
   sheetRefresh: idle('sheetRefresh'),
   closeTasks: idle('closeTasks'),

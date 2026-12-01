@@ -1021,6 +1021,41 @@
         "required": ["type", "title", "status", "code"],
         "description": "Part of it was paid at the bar: ask there to cancel it. `type` is https://comandes.barrakudesbegur.org/problems/cancel-needs-bar."
       },
+      "CardIntent": {
+        "type": "object",
+        "properties": {
+          "paymentIntentId": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^pi_[A-Za-z0-9_]+$",
+            "description": "A Stripe PaymentIntent id.",
+            "examples": ["pi_3Q0abcDEF123"]
+          },
+          "clientSecret": {
+            "type": "string",
+            "description": "For the Stripe Terminal SDK to retrieve the intent ahead."
+          },
+          "amountCents": {
+            "$ref": "#/components/schemas/PositiveCents"
+          },
+          "expiresAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "Not attached by then, it’s cancelled: prepare another before. About 15 minutes."
+          }
+        },
+        "required": ["paymentIntentId", "clientSecret", "amountCents", "expiresAt"],
+        "description": "A `card_present` PaymentIntent made before Tap to Pay is pressed, for no order yet. The press attaches it (`createPayment` with `paymentIntentId`) while the device already shows Tap to Pay’s screen."
+      },
+      "CardIntentInput": {
+        "type": "object",
+        "properties": {
+          "amountCents": {
+            "$ref": "#/components/schemas/PositiveCents",
+            "description": "What the press will charge. At least 0,50 €."
+          }
+        },
+        "required": ["amountCents"]
+      },
       "CashBox": {
         "type": "object",
         "properties": {
@@ -5591,6 +5626,12 @@
               },
               "amountCents": {
                 "$ref": "#/components/schemas/PositiveCents"
+              },
+              "paymentIntentId": {
+                "type": "string",
+                "maxLength": 255,
+                "pattern": "^pi_[A-Za-z0-9_]+$",
+                "description": "A card intent this member prepared (`POST /events/{eventId}/card-intents`) for exactly this amount: the payment uses it instead of a new one, so the device can show Tap to Pay’s screen before this call answers. Another amount, another member’s or a cancelled one is refused (`conflict`, `notFound`)."
               }
             },
             "required": ["method", "amountCents"]
@@ -21121,7 +21162,7 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21131,6 +21172,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
@@ -22334,6 +22378,404 @@
           }
         ],
         "x-comandes-access": "manager"
+      }
+    },
+    "/events/{eventId}/card-intents": {
+      "post": {
+        "operationId": "prepareCardIntent",
+        "summary": "Prepare a Tap to Pay card intent",
+        "description": "A `card_present` PaymentIntent for this amount, for no order yet, made while the charge sheet shows the methods: the device retrieves it ahead, and the press only attaches it (`createPayment` with `paymentIntentId`) while Tap to Pay’s screen is already up. Cancel it when the amount changes or the sheet closes; one not attached within about 15 minutes is cancelled by itself.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "tags": ["Payments"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          },
+          {
+            "name": "Comandes-Csrf",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Required when the session comes from the web cookie, against cross-site requests."
+          },
+          {
+            "name": "Comandes-Acting-Member",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MemberId"
+            },
+            "description": "Shared devices only: the member chosen on the device’s name picker. Actions are done in their name, marked as not verified (`selected`) in the audit log."
+          },
+          {
+            "name": "Comandes-Approval",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ApprovalToken"
+            },
+            "description": "A one-use approval from `POST /approvals`, for an action that needs a manager."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardIntentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardIntent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EventNotOpenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request. `amountTooLow`: Below the minimum for card payments",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AmountTooLowProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now. `featureDisabled`: That feature is switched off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/FeatureDisabledProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PaymentProviderUnavailableProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          }
+        ],
+        "x-comandes-access": "everyday"
+      }
+    },
+    "/events/{eventId}/card-intents/{paymentIntentId}/cancel": {
+      "post": {
+        "operationId": "cancelCardIntent",
+        "summary": "Cancel a prepared card intent",
+        "description": "This member’s prepared intent, not attached to a payment: cancelled here, and at Stripe right after. `cancelled: false` when it was attached meanwhile (cancel the payment instead). Cancelling again is harmless.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "tags": ["Payments"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "paymentIntentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "pattern": "^pi_[A-Za-z0-9_]+$"
+            }
+          },
+          {
+            "name": "Comandes-Csrf",
+            "in": "header",
+            "schema": {
+              "const": "1"
+            },
+            "description": "Required when the session comes from the web cookie, against cross-site requests."
+          },
+          {
+            "name": "Comandes-Acting-Member",
+            "in": "header",
+            "schema": {
+              "$ref": "#/components/schemas/MemberId"
+            },
+            "description": "Shared devices only: the member chosen on the device’s name picker. Actions are done in their name, marked as not verified (`selected`) in the audit log."
+          },
+          {
+            "name": "Comandes-Approval",
+            "in": "header",
+            "schema": {
+              "$ref": "#/components/schemas/ApprovalToken"
+            },
+            "description": "A one-use approval from `POST /approvals`, for an action that needs a manager."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional here. Accepted on every POST, PUT, PATCH and DELETE: a retry with the same key gets the stored response replayed instead of doing it twice.",
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cancelled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["cancelled"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          }
+        ],
+        "x-comandes-access": "everyday"
       }
     },
     "/events/{eventId}/cash-boxes": {

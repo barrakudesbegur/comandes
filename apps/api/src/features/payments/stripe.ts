@@ -5,14 +5,13 @@ import {
   PaymentId as PaymentIdSchema,
   RefundId as RefundIdSchema,
   Timestamp,
-  UnmatchedPayment,
+  type UnmatchedPayment,
 } from '@comandes/contract';
 import { checkNewPayment, cents } from '@comandes/domain';
 
 import { newId } from '../../auth/crypto.ts';
 import { ApiProblem, fromDomainProblem } from '../../http/problem.ts';
 import { type CommandContext, defineCommand, defineQuery } from '../../room/framework.ts';
-import { docColumn } from '../../room/sql.ts';
 import type { RoomState } from '../../room/state.ts';
 import { targetOrder } from '../orders/commands.ts';
 import { commitOrder } from '../orders/emit.ts';
@@ -29,8 +28,17 @@ import {
   type RefundDoc,
 } from '../orders/store.ts';
 import { opt } from '../orders/util.ts';
+import { cardIntentUpdated } from './card-intents.ts';
 import { payableOrder } from './commands.ts';
 import { commitSucceededPayment } from './settle.ts';
+import {
+  putUnmatched,
+  recordUnmatched,
+  unmatched,
+  unmatchedByIntent,
+  unmatchedChanged,
+  type UnmatchedDoc,
+} from './unmatched.ts';
 
 /**
  * What Stripe tells us, through W3's webhook route (`integrations/stripe`), which calls these room commands as the
@@ -84,7 +92,12 @@ export const stripeIntentUpdated = defineCommand({
     const doc =
       orderByIntent(ctx.room, input.paymentIntentId) ??
       (input.orderId === undefined ? undefined : findOrder(ctx.room, input.orderId));
-    if (doc === undefined) throw new ApiProblem('notFound');
+    if (doc === undefined) {
+      // A Tap to Pay intent prepared ahead that isn't attached yet: the customer can pay before the attach lands.
+      const prepared = cardIntentUpdated(ctx, input);
+      if (prepared !== undefined) return prepared;
+      throw new ApiProblem('notFound');
+    }
     const payment = paymentOf(doc, input.paymentId, input.paymentIntentId);
     if (payment === undefined) throw new ApiProblem('notFound');
     const action = `payment.stripe.${input.status}`;
@@ -241,31 +254,6 @@ export const stripeRefundUpdated = defineCommand({
 
 // Stripe's own Terminal app -----------------------------------------------------------------------------------------
 
-export const UnmatchedDoc = UnmatchedPayment.extend({
-  status: z.enum(['unmatched', 'attached']),
-  orderId: OrderIdSchema.exactOptional(),
-  attachedAt: Timestamp.exactOptional(),
-});
-export type UnmatchedDoc = z.output<typeof UnmatchedDoc>;
-
-const UnmatchedRow = z.object({ doc: docColumn(UnmatchedDoc) });
-
-function unmatched(room: RoomState): Map<string, UnmatchedDoc> {
-  return room.memo('unmatchedPayments', () => {
-    const rows = room.sql.all(UnmatchedRow, 'SELECT doc FROM unmatched_payments');
-    return new Map(rows.map((row) => [row.doc.id, row.doc]));
-  });
-}
-
-function putUnmatched(room: RoomState, doc: UnmatchedDoc): void {
-  room.sql.exec(
-    'INSERT INTO unmatched_payments (id, doc) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET doc = excluded.doc',
-    doc.id,
-    JSON.stringify(doc),
-  );
-  unmatched(room).set(doc.id, doc);
-}
-
 /** The order number typed in the Terminal app's note («12», «comanda 12», «#12»): the first whole number in it. */
 export function noteOrderNumber(note: string | undefined): number | undefined {
   const match = /\d{1,4}/u.exec(note ?? '');
@@ -284,21 +272,6 @@ function matchByNumber(room: RoomState, number: number, amountCents: number): Or
   );
 }
 
-function unmatchedChanged(
-  ctx: CommandContext<unknown>,
-  type: 'unmatched_payment.created' | 'unmatched_payment.attached',
-  id: string,
-): void {
-  ctx.emit({
-    type,
-    members: { type: 'changed', resource: 'unmatchedPayments', change: ctx.change(type) },
-    audit: {
-      action: type === 'unmatched_payment.created' ? 'payment.unmatched' : 'unmatchedPayment.attach',
-      target: { kind: 'payment', id },
-    },
-  });
-}
-
 export const terminalAppPayment = defineCommand({
   input: z.object({
     paymentIntentId: z.string().min(1),
@@ -315,9 +288,7 @@ export const terminalAppPayment = defineCommand({
   access: { callers: [] },
   run(ctx, input) {
     if (orderByIntent(ctx.room, input.paymentIntentId) !== undefined) return { matched: true, changed: false };
-    for (const doc of unmatched(ctx.room).values()) {
-      if (doc.stripePaymentIntentId === input.paymentIntentId) return { matched: false, changed: false };
-    }
+    if (unmatchedByIntent(ctx.room, input.paymentIntentId) !== undefined) return { matched: false, changed: false };
     const number = input.orderNumber ?? noteOrderNumber(input.note);
     const order = number === undefined ? undefined : matchByNumber(ctx.room, number, input.amountCents);
     if (order !== undefined) {
@@ -344,19 +315,14 @@ export const terminalAppPayment = defineCommand({
       );
       return { matched: true, changed: true };
     }
-    const doc: UnmatchedDoc = {
-      id: newId('payment'),
-      eventId: ctx.room.eventId,
+    recordUnmatched(ctx, {
+      paymentIntentId: input.paymentIntentId,
       amountCents: cents(input.amountCents),
-      stripePaymentIntentId: input.paymentIntentId,
+      takenAt: input.takenAt,
       ...opt('note', input.note),
       ...opt('cardBrand', input.cardBrand),
       ...opt('last4', input.last4),
-      takenAt: input.takenAt,
-      status: 'unmatched',
-    };
-    putUnmatched(ctx.room, doc);
-    unmatchedChanged(ctx, 'unmatched_payment.created', doc.id);
+    });
     return { matched: false, changed: true };
   },
 });

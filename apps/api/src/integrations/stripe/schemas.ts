@@ -14,6 +14,8 @@ export const METADATA_KEYS = {
   orderNumber: 'comandes_order_number',
   reason: 'comandes_reason',
   terminalNote: 'x_terminal_standalone_note',
+  /** `true` on a Tap to Pay intent prepared before the press, for no order yet (until it's attached). */
+  prepared: 'comandes_prepared',
 } as const;
 
 const Metadata = z.record(z.string(), z.string()).default({});

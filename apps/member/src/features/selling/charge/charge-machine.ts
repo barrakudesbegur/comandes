@@ -59,7 +59,12 @@ export const CHARGE_METHODS: readonly ChargeMethod[] = [
 export type TapInline =
   | { readonly phase: 'preparing' | 'creating'; readonly amountCents: Cents }
   | { readonly phase: 'waiting'; readonly amountCents: Cents; readonly paymentId?: PaymentId }
-  | { readonly phase: 'blocked' | 'failed'; readonly message: string };
+  | {
+      readonly phase: 'blocked' | 'failed';
+      readonly message: string;
+      /** Instead of «No s'ha cobrat»: the card was charged but the payment couldn't be recorded. */
+      readonly title?: string;
+    };
 
 /** Where a Tap to Pay attempt is: on the methods view (`TapInline`), or past Apple's screen (`processing`). */
 export type TapPhase = TapInline['phase'] | 'processing';
@@ -89,6 +94,8 @@ export type ChargeView =
       /** A card was read (the phase reached `processing`): a failure then has a receipt to give (Apple 5.10). */
       readonly read?: boolean;
       readonly failure?: TapFailure;
+      /** Instead of the failure's own title: the card was charged but the payment couldn't be recorded. */
+      readonly title?: string;
     }
   | {
       readonly view: 'stripeApp';
@@ -147,6 +154,8 @@ export type ChargeEvent =
       readonly type: 'tap';
       readonly phase: Exclude<TapPhase, 'blocked'>;
       readonly message?: string;
+      /** A failure's own title under the button, when «No s'ha cobrat» isn't true. */
+      readonly title?: string;
       readonly paymentId?: PaymentId;
       readonly failure?: TapFailure;
     }
@@ -254,11 +263,12 @@ function tapStep(screen: ChargeView, event: Extract<ChargeEvent, { readonly type
     case 'failed': {
       const failure = event.failure ?? 'failed';
       const message = event.message ?? s.tap.unavailable;
+      const title = event.title === undefined ? {} : { title: event.title };
       if (screen.view === 'tapToPay' && screen.phase === 'processing') {
-        return { ...screen, phase: 'failed', failure, message };
+        return { ...screen, phase: 'failed', failure, message, ...title };
       }
       if (inline === undefined) return screen;
-      if (failure === 'failed') return { view: 'methods', tap: { phase: 'failed', message } };
+      if (failure === 'failed') return { view: 'methods', tap: { phase: 'failed', message, ...title } };
       const paymentId = event.paymentId ?? (inline.phase === 'waiting' ? inline.paymentId : undefined);
       return {
         view: 'tapToPay',

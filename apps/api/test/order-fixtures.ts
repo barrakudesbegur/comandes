@@ -219,9 +219,18 @@ export async function getOrder(member: { readonly auth: Record<string, string> }
 // A fake Stripe --------------------------------------------------------------------------------------------------
 
 export interface FakeStripe extends StripePayments {
-  readonly intents: { id: string; amountCents: number; kind: 'online' | 'terminal'; paymentId: string }[];
+  readonly intents: {
+    id: string;
+    amountCents: number;
+    kind: 'online' | 'terminal' | 'prepared';
+    paymentId: string | undefined;
+  }[];
   readonly refunds: { id: string; paymentIntentId: string; amountCents: number; idempotencyKey: string }[];
   readonly cancels: string[];
+  /** Prepared intents attached to their payment (their metadata set). */
+  readonly attaches: { paymentIntentId: string; orderId: string; paymentId: string; orderNumber?: number }[];
+  /** What `cancelIntent` answers (a customer who paid before the cancel: `alreadySucceeded`). */
+  cancelOutcome: 'canceled' | 'alreadySucceeded' | 'gone';
   /** Makes the next refunds fail with this problem until reset. */
   failRefunds: boolean;
 }
@@ -232,6 +241,8 @@ export function fakeStripe(): FakeStripe {
     intents: [],
     refunds: [],
     cancels: [],
+    attaches: [],
+    cancelOutcome: 'canceled',
     failRefunds: false,
     createOnlineIntent(input) {
       n += 1;
@@ -245,6 +256,21 @@ export function fakeStripe(): FakeStripe {
       fake.intents.push({ id, amountCents: input.amountCents, kind: 'terminal', paymentId: input.paymentId });
       return Promise.resolve({ id, clientSecret: `${id}_secret_test`, status: 'requires_payment_method' });
     },
+    createPreparedIntent(input) {
+      n += 1;
+      const id = `pi_test_${String(n)}`;
+      fake.intents.push({ id, amountCents: input.amountCents, kind: 'prepared', paymentId: undefined });
+      return Promise.resolve({ id, clientSecret: `${id}_secret_test`, status: 'requires_payment_method' });
+    },
+    attachIntent(input) {
+      fake.attaches.push({
+        paymentIntentId: input.paymentIntentId,
+        orderId: input.orderId,
+        paymentId: input.paymentId,
+        ...(input.orderNumber === undefined ? {} : { orderNumber: input.orderNumber }),
+      });
+      return Promise.resolve();
+    },
     retrieveIntent(id) {
       const intent = fake.intents.find((candidate) => candidate.id === id);
       return Promise.resolve({
@@ -256,7 +282,7 @@ export function fakeStripe(): FakeStripe {
     },
     cancelIntent(id) {
       fake.cancels.push(id);
-      return Promise.resolve('canceled');
+      return Promise.resolve(fake.cancelOutcome);
     },
     captureIntent(id) {
       return Promise.resolve({ id, clientSecret: `${id}_secret_test`, status: 'succeeded' });

@@ -10,6 +10,7 @@ import type { RoomState } from '../../room/state.ts';
 import { commitOrder } from '../orders/emit.ts';
 import { findOrder, type OrderDoc, orders, type PaymentDoc, putOrder, type RefundDoc } from '../orders/store.ts';
 import { paymentsGateway } from './gateway.ts';
+import { OUTBOX_RETRY_DELAYS_MS } from './outbox-delays.ts';
 import { applyStripeRefund } from './stripe.ts';
 
 /**
@@ -22,18 +23,6 @@ import { applyStripeRefund } from './stripe.ts';
  * still owed back, and shows as such) and the cancel is dropped (a payment that still succeeds is refunded as
  * `overpaid`). Nothing about the outbox has a row of its own: what's due comes from the orders.
  */
-
-/** Delays after each failed attempt; after the last one it gives up. */
-export const OUTBOX_RETRY_DELAYS_MS: readonly number[] = [
-  5_000,
-  30_000,
-  2 * 60_000,
-  10 * 60_000,
-  30 * 60_000,
-  60 * 60_000,
-  2 * 60 * 60_000,
-  4 * 60 * 60_000,
-];
 
 interface RefundJob {
   readonly kind: 'refund';

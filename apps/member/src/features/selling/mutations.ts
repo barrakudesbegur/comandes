@@ -31,6 +31,7 @@ import {
 import {
   defineMutation,
   keys,
+  newIdempotencyKey,
   queryClient,
   takeSnapshot,
   toApiError,
@@ -428,6 +429,8 @@ export const giveAwayOrder = defineMutation({
 export interface StartCardPaymentInput extends Acting {
   readonly target: ChargeTarget;
   readonly amountCents: Cents;
+  /** A card intent prepared ahead for this amount (prepared-card.ts): attached instead of a new one (Apple 5.6). */
+  readonly paymentIntentId?: string;
 }
 
 export interface StartCardPaymentResult {
@@ -443,7 +446,14 @@ export const startCardPayment = defineMutation({
     const { orderId, created } = await ensureOrder(input.target, input);
     const eventId = targetEventId(input.target);
     const result = await sellingApi().payments.create(
-      { params: { eventId, orderId }, body: { method: 'tapToPay', amountCents: input.amountCents } },
+      {
+        params: { eventId, orderId },
+        body: {
+          method: 'tapToPay',
+          amountCents: input.amountCents,
+          ...(input.paymentIntentId === undefined ? {} : { paymentIntentId: input.paymentIntentId }),
+        },
+      },
       callOptions(idempotencyKey, input),
     );
     const clientSecret = result.terminal?.clientSecret;
@@ -464,6 +474,30 @@ export const startCardPayment = defineMutation({
   errorMessage: () => null,
   retries: 1,
 });
+
+/**
+ * A card intent for the amount, made while the charge sheet shows the methods, so the press goes straight to Apple's
+ * screen (Apple 5.6; prepared-card.ts). A plain call, not a mutation: it's background work, useless once the sheet
+ * moves on, and never persisted.
+ */
+export async function prepareCardIntent(
+  input: Acting & { readonly eventId: EventId; readonly amountCents: Cents },
+): Promise<{ readonly paymentIntentId: string; readonly clientSecret: string; readonly expiresAt: string }> {
+  return sellingApi().payments.prepareCardIntent(
+    { params: { eventId: input.eventId }, body: { amountCents: input.amountCents } },
+    callOptions(newIdempotencyKey(), input),
+  );
+}
+
+/** Drops a prepared card intent nobody will press (best effort: the API cancels it by itself after 15 minutes). */
+export async function cancelCardIntent(
+  input: Acting & { readonly eventId: EventId; readonly paymentIntentId: string },
+): Promise<void> {
+  await sellingApi().payments.cancelCardIntent(
+    { params: { eventId: input.eventId, paymentIntentId: input.paymentIntentId } },
+    input.actingMember === undefined ? {} : { actingMember: input.actingMember },
+  );
+}
 
 export interface CancelCardPaymentInput extends Acting {
   readonly eventId: EventId;

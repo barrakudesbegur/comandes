@@ -61,6 +61,11 @@ export const MIGRATIONS: readonly (readonly string[])[] = [
     // were given is counted from the orders, so a give-away writes no row here.
     `CREATE TABLE IF NOT EXISTS collaborators (id TEXT PRIMARY KEY, doc TEXT NOT NULL) WITHOUT ROWID`,
   ],
+  [
+    // Tap to Pay card intents prepared before the press (Apple's review guide, 5.6), by their Stripe PaymentIntent id:
+    // one row written when prepared, and once more when attached, cancelled or expired.
+    `CREATE TABLE IF NOT EXISTS card_intents (id TEXT PRIMARY KEY, doc TEXT NOT NULL) WITHOUT ROWID`,
+  ],
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

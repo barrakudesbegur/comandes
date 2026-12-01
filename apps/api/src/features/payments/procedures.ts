@@ -99,6 +99,20 @@ const attachUnmatched = os.payments.attachUnmatched.handler(async ({ context: ct
   return value;
 });
 
+/** Tap to Pay ahead of the press (Apple 5.6): a card intent for the amount, for no order yet. */
+const prepareCardIntent = os.payments.prepareCardIntent.handler(async ({ context: ctx, input }) => {
+  const { value } = await runInRoom(ctx, input.params.eventId, 'payments.prepareCardIntent', {
+    amountCents: input.body.amountCents,
+  });
+  return value;
+});
+
+const cancelCardIntent = os.payments.cancelCardIntent.handler(async ({ context: ctx, input }) => {
+  const { eventId, paymentIntentId } = input.params;
+  const { value } = await runInRoom(ctx, eventId, 'payments.cancelCardIntent', { paymentIntentId });
+  return value;
+});
+
 export const PAYMENT_PROCEDURES = {
   createOnline,
   getPayLink,
@@ -108,4 +122,6 @@ export const PAYMENT_PROCEDURES = {
   refund,
   listUnmatched,
   attachUnmatched,
+  prepareCardIntent,
+  cancelCardIntent,
 };

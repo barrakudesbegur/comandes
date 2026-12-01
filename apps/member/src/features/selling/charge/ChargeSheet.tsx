@@ -20,6 +20,7 @@ import {
   errorMessage,
   getActingMember,
   isApiError,
+  logApiError,
   meQuery,
   newIdempotencyKey,
   queryClient,
@@ -37,6 +38,7 @@ import { toast } from '@/ui/toast-store';
 import { usePricing } from '../data/hooks.ts';
 import { sellingCollaboratorsQuery, sellingOrderQuery, sellingRosterQuery } from '../data/queries.ts';
 import {
+  cancelCardIntent,
   cancelCardPayment,
   giveAwayOrder,
   issuePayLink,
@@ -46,6 +48,7 @@ import {
   startCardPayment,
   takePayment,
   type ChargeTarget,
+  type StartCardPaymentResult,
 } from '../mutations.ts';
 import { s } from '../strings.ts';
 import {
@@ -95,8 +98,10 @@ import {
   TapPanel,
   TerminalPanel,
 } from './panels.tsx';
+import { ChargedNotRecorded, wantsPreparedCard } from './prepared-card.ts';
 import { giveAwaySaleOrder, saleOrder, type Sale } from './sale.ts';
 import { stripeAppNote } from './stripe-app.ts';
+import { usePreparedCard } from './use-prepared-card.ts';
 
 export interface ChargeResult {
   /** Unknown while a sale's first payment waits offline. */
@@ -419,24 +424,76 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         await tap.showEducation();
       }
       if (tapRunRef.current !== run) return;
-      dispatch({ type: 'tap', phase: 'creating' });
-      const result = await startCard.mutateAsync({ target, amountCents, ...actingInput });
-      started = { orderId: result.orderId, paymentId: result.payment.id };
-      setOrderId(result.orderId);
-      markSent();
-      if (tapRunRef.current !== run) {
-        // Dropped while the payment was being made (the sheet closed, «Cancel·lar»): it goes at once.
-        cancelCard.mutate({ eventId, ...started, ...actingInput });
-        return;
-      }
-      setCard(started);
-      dispatch({ type: 'tap', phase: 'waiting', paymentId: result.payment.id });
-      const tapped = await tap.collect(result.clientSecret, {
+      const hooks = {
         onRead: () => {
           progress.read = true;
           dispatch({ type: 'tap', phase: 'processing' });
         },
-      });
+      };
+      let result: StartCardPaymentResult;
+      let tapped: TapCard;
+      // Apple 5.6: a card intent held already (prepared-card.ts) shows Apple's screen at once, while the API attaches
+      // it. Without one (still preparing, offline a moment ago), the API makes the intent first, as before.
+      const held = preparedCards.take({ amountCents, actingMember: acting });
+      if (held === undefined) {
+        dispatch({ type: 'tap', phase: 'creating' });
+        result = await startCard.mutateAsync({ target, amountCents, ...actingInput });
+        started = { orderId: result.orderId, paymentId: result.payment.id };
+        setOrderId(result.orderId);
+        markSent();
+        if (tapRunRef.current !== run) {
+          // Dropped while the payment was being made (the sheet closed, «Cancel·lar»): it goes at once.
+          cancelCard.mutate({ eventId, ...started, ...actingInput });
+          return;
+        }
+        setCard(started);
+        dispatch({ type: 'tap', phase: 'waiting', paymentId: result.payment.id });
+        tapped = await tap.collect(result.clientSecret, hooks);
+      } else {
+        dispatch({ type: 'tap', phase: 'waiting' });
+        /** Whether the card failed first (its payment then goes), and what the attach failed with. */
+        const flow: { cardFailed: boolean; attachError?: unknown } = { cardFailed: false };
+        const attached = startCard
+          .mutateAsync({ target, amountCents, paymentIntentId: held.paymentIntentId, ...actingInput })
+          .then(
+            (value) => {
+              started = { orderId: value.orderId, paymentId: value.payment.id };
+              setOrderId(value.orderId);
+              markSent();
+              // Dropped meanwhile, or the card failed before this landed: the payment goes too.
+              if (tapRunRef.current !== run || flow.cardFailed) {
+                cancelCard.mutate({ eventId, ...started, ...actingInput });
+              } else {
+                setCard(started);
+              }
+              return value;
+            },
+            (error: unknown) => {
+              flow.attachError = error;
+              // Not recorded: Apple's screen stops, and the intent goes. A customer who paid already is kept by the
+              // API as an unmatched card payment, for a manager.
+              if (tapRunRef.current === run && !flow.cardFailed) void tap.cancel();
+              void cancelCardIntent({ eventId, paymentIntentId: held.paymentIntentId, ...actingInput }).catch(
+                () => undefined,
+              );
+              throw error;
+            },
+          );
+        // Settled below; never an unhandled rejection meanwhile.
+        attached.catch(() => undefined);
+        try {
+          tapped = await tap.collectHeld(held.clientSecret, hooks);
+        } catch (error) {
+          flow.cardFailed = true;
+          // The attach failing is what stopped Apple's screen: that's the reason to give.
+          throw flow.attachError ?? error;
+        }
+        try {
+          result = await attached;
+        } catch (error) {
+          throw new ChargedNotRecorded(error);
+        }
+      }
       noteCardPaid(queryClient, eventId, result.orderId, result.payment.id);
       // Charged although it was dropped meanwhile: the order counts it (just above), and the sheet has moved on.
       if (tapRunRef.current !== run) return;
@@ -459,8 +516,12 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         return;
       }
       const failure = described === undefined ? 'failed' : tapFailure(described);
-      const message =
-        described !== undefined
+      const notRecorded = error instanceof ChargedNotRecorded;
+      const cause: unknown = notRecorded ? error.cause : error;
+      if (isApiError(cause)) logApiError('Tap to Pay', cause);
+      const message = notRecorded
+        ? s.tap.notRecorded
+        : described !== undefined
           ? described.message
           : isApiError(error)
             ? (saleProblemMessage(error, pricing.menu) ?? errorMessage(error, 'payment'))
@@ -479,7 +540,13 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       }
       haptics.error();
       // Declined or timed out, or anything after a card was read: the outcome view (5.9). Else under the button.
-      dispatch({ type: 'tap', phase: 'failed', message, failure });
+      dispatch({
+        type: 'tap',
+        phase: 'failed',
+        message,
+        failure,
+        ...(notRecorded ? { title: s.tap.notRecordedTitle } : {}),
+      });
     }
   };
 
@@ -561,6 +628,23 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
           ? 'available'
           : 'noNumber',
     ...(props.methods === undefined ? {} : { allowed: props.methods }),
+  });
+
+  // Apple 5.6: a card intent held while the methods show, so pressing Tap to Pay goes straight to Apple's screen.
+  const preparedCards = usePreparedCard({
+    eventId,
+    amountCents: amount,
+    actingMember: acting,
+    tap,
+    wanted: wantsPreparedCard({
+      open,
+      screen: state.screen,
+      tapToPay: methods.find((method) => method.method === 'tapToPay'),
+      ready: tap.status.kind === 'ready',
+      online,
+      amountCents: amount,
+      target: target !== undefined,
+    }),
   });
 
   const screen = state.screen;

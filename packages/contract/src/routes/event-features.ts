@@ -21,10 +21,11 @@ import {
   UnmatchedPayment,
 } from '../resources/operations.ts';
 import { Order, RejectInput, RemoveLineInput, TakeInput, GiveAwayInput } from '../resources/order.ts';
-import { PaymentInput, PaymentResult, Refund, RefundInput } from '../resources/payment.ts';
+import { CardIntent, CardIntentInput, PaymentInput, PaymentResult, Refund, RefundInput } from '../resources/payment.ts';
 import { StockAdjustInput, StockItem, StockItemInput, StockItemPatch } from '../resources/stock.ts';
 import { AssignmentInput, Assignments, VenueMap, VenueMapInput } from '../resources/venue.ts';
 import {
+  cardIntentParams,
   cashBoxParams,
   collaboratorParams,
   entryParams,
@@ -528,11 +529,47 @@ export const createPayment = operation({
     'featureDisabled',
     'paymentFailed',
     'paymentProviderUnavailable',
+    'conflict',
     ...IDEMPOTENCY,
   ],
 })
   .input(z.object({ params: orderParams, headers: creating, body: PaymentInput }))
   .output(PaymentResult);
+
+export const prepareCardIntent = operation({
+  method: 'POST',
+  path: '/events/{eventId}/card-intents',
+  operationId: 'prepareCardIntent',
+  summary: 'Prepare a Tap to Pay card intent',
+  description:
+    'A `card_present` PaymentIntent for this amount, for no order yet, made while the charge sheet shows the ' +
+    'methods: the device retrieves it ahead, and the press only attaches it (`createPayment` with ' +
+    '`paymentIntentId`) while Tap to Pay’s screen is already up. Cancel it when the amount changes or the sheet ' +
+    'closes; one not attached within about 15 minutes is cancelled by itself.',
+  tag: 'Payments',
+  auth: ['member'],
+  access: 'everyday',
+  successStatus: 201,
+  problems: ['amountTooLow', 'eventNotOpen', 'featureDisabled', 'paymentProviderUnavailable', ...IDEMPOTENCY],
+})
+  .input(z.object({ params: eventParams, headers: creating, body: CardIntentInput }))
+  .output(CardIntent);
+
+export const cancelCardIntent = operation({
+  method: 'POST',
+  path: '/events/{eventId}/card-intents/{paymentIntentId}/cancel',
+  operationId: 'cancelCardIntent',
+  summary: 'Cancel a prepared card intent',
+  description:
+    'This member’s prepared intent, not attached to a payment: cancelled here, and at Stripe right after. ' +
+    '`cancelled: false` when it was attached meanwhile (cancel the payment instead). Cancelling again is harmless.',
+  tag: 'Payments',
+  auth: ['member'],
+  access: 'everyday',
+  problems: [],
+})
+  .input(z.object({ params: cardIntentParams, headers }))
+  .output(z.object({ cancelled: z.boolean() }));
 
 export const cancelPayment = operation({
   method: 'POST',

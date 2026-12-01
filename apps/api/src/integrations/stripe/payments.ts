@@ -33,6 +33,25 @@ export interface IntentInput {
   readonly idempotencyKey: string;
 }
 
+/** A Tap to Pay intent prepared before the press, for no order yet (Apple's review guide, 5.6). */
+export interface PreparedIntentInput {
+  readonly eventId: EventId;
+  readonly amountCents: Cents;
+  readonly description: string;
+  readonly idempotencyKey: string;
+}
+
+/** What a prepared intent gets once it's attached to its payment: the order's metadata, as any other intent has. */
+export interface IntentAttachInput {
+  readonly paymentIntentId: string;
+  readonly eventId: EventId;
+  readonly orderId: OrderId;
+  readonly paymentId: PaymentId;
+  readonly orderNumber?: number;
+  readonly description: string;
+  readonly idempotencyKey: string;
+}
+
 export interface IntentResult {
   readonly id: string;
   readonly clientSecret: string;
@@ -65,6 +84,13 @@ export interface StripePayments {
   createOnlineIntent: (input: IntentInput) => Promise<IntentResult>;
   /** Tap to Pay: a `card_present` intent the Stripe Terminal SDK confirms on the member's phone, captured at once. */
   createTerminalIntent: (input: IntentInput) => Promise<IntentResult>;
+  /**
+   * Tap to Pay ahead of the press: a `card_present` intent like `createTerminalIntent`'s, carrying only the event
+   * (and `comandes_prepared`), so the webhook still routes it to the event's room.
+   */
+  createPreparedIntent: (input: PreparedIntentInput) => Promise<IntentResult>;
+  /** A prepared intent attached to its payment: its metadata and description, as if it had been made for it. */
+  attachIntent: (input: IntentAttachInput) => Promise<void>;
   retrieveIntent: (paymentIntentId: string) => Promise<IntentResult & { readonly amountReceivedCents: number }>;
   /** Cancels an intent nobody paid. One that already succeeded must be refunded instead. */
   cancelIntent: (paymentIntentId: string, idempotencyKey: string) => Promise<'canceled' | 'alreadySucceeded' | 'gone'>;
@@ -205,6 +231,54 @@ export function paymentsWith(client: StripeClient, options: PaymentsOptions = {}
     // Pay on 1 Dec). The PaymentIntent still reports `payment_method_types`, which the webhook reads.
     createTerminalIntent: (input) =>
       createIntent(input, { allowed_payment_method_types: ['card_present'], capture_method: 'automatic' }),
+
+    async createPreparedIntent(input) {
+      checkAmount(input.amountCents);
+      checkKey(input.idempotencyKey);
+      return call(async () => {
+        const intent = await client.request(
+          StripePaymentIntent,
+          'POST',
+          '/v1/payment_intents',
+          {
+            amount: input.amountCents,
+            currency: 'eur',
+            description: input.description.slice(0, MAX_DESCRIPTION),
+            metadata: { [METADATA_KEYS.eventId]: input.eventId, [METADATA_KEYS.prepared]: 'true' },
+            allowed_payment_method_types: ['card_present'],
+            capture_method: 'automatic',
+          },
+          { idempotencyKey: input.idempotencyKey },
+        );
+        if (intent.amount !== input.amountCents || intent.currency !== 'eur') {
+          throw new Error(`PaymentIntent ${intent.id} doesn't match what was asked for`);
+        }
+        return intentResult(intent);
+      });
+    },
+
+    async attachIntent(input) {
+      checkKey(input.idempotencyKey);
+      await call(() =>
+        client.request(
+          StripePaymentIntent,
+          'POST',
+          `/v1/payment_intents/${encodeURIComponent(input.paymentIntentId)}`,
+          {
+            description: input.description.slice(0, MAX_DESCRIPTION),
+            // An empty value removes a key: the intent isn't a prepared one any more.
+            metadata: {
+              [METADATA_KEYS.eventId]: input.eventId,
+              [METADATA_KEYS.orderId]: input.orderId,
+              [METADATA_KEYS.paymentId]: input.paymentId,
+              ...(input.orderNumber === undefined ? {} : { [METADATA_KEYS.orderNumber]: input.orderNumber }),
+              [METADATA_KEYS.prepared]: '',
+            },
+          },
+          { idempotencyKey: input.idempotencyKey },
+        ),
+      );
+    },
 
     async retrieveIntent(paymentIntentId) {
       const intent = await call(() =>

@@ -70,6 +70,15 @@ export interface TapToPay {
    * charged. A decline rejects with a `TapError` carrying the card.
    */
   readonly collect: (clientSecret: string, hooks?: TapCollectHooks) => Promise<TapCard>;
+  /**
+   * Retrieves a card intent prepared ahead (the API's `prepareCardIntent`) and keeps it, so the press only has to
+   * process it: Apple's screen at once (5.6). Resolves once it's held. Needs a ready reader.
+   */
+  readonly hold: (clientSecret: string) => Promise<void>;
+  /** As `collect`, for an intent `hold` keeps: no fetch before Apple's screen. Rejects if it isn't held. */
+  readonly collectHeld: (clientSecret: string, hooks?: TapCollectHooks) => Promise<TapCard>;
+  /** Forgets a held intent (cancelled, or for another amount). */
+  readonly release: (clientSecret: string) => void;
   /** Stops collecting, when the customer walks away. */
   readonly cancel: () => Promise<void>;
   /** Admins: connect allowing Apple's terms sheet, so they can accept it. Resolves to whether they were accepted now. */
@@ -94,6 +103,9 @@ export const TAP_TO_PAY_OFF: TapToPay = {
   status: { kind: 'off' },
   prepare: unavailable,
   collect: unavailable,
+  hold: unavailable,
+  collectHeld: unavailable,
+  release: () => undefined,
   cancel: () => Promise.resolve(),
   acceptTerms: unavailable,
   showEducation: () => Promise.resolve(false),
