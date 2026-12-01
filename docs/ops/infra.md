@@ -115,6 +115,7 @@ Checked with the Stripe CLI (logged in to "Barrakudes de Begur"), in test mode a
 | | Test mode | Live mode |
 |---|---|---|
 | Country, currency | ES, EUR | ES, EUR |
+| Card statements | | Descriptor `BARRAKUDES DE BEGUR` (prefix `BARRAKUDES`). MCC **5734** (computer software), which banking apps show as "Shopping"; changing it is the user's call, in Settings › Business details › Industry |
 | Account type | Standard, non-profit | the same |
 | Charges, payouts | enabled, enabled | enabled, enabled |
 | `card_payments` capability | active | active |
@@ -122,6 +123,7 @@ Checked with the Stripe CLI (logged in to "Barrakudes de Begur"), in test mode a
 | Terminal | a connection token was created fine; one default Terminal configuration exists | the same |
 | Terminal Locations, readers | none yet (Comandes creates one Location per event) | **1 Dec:** one Location per production event («Assaig», «Quina Musical»), made the way the API makes them (plan.md › 2026-12-01 · Terminal); ids in D1 `events.stripe_location_id`. No readers yet |
 | Team, for the Terminal app | | **1 Dec:** one member invited as Terminal Operator, for an iPhone (runbook.md › Stripe Terminal app on iPhones) |
+| Payout schedule | | **1 Dec:** automatic daily payouts, already the fastest schedule. `delay_days` 7: Stripe's first-payout timing in Spain (7 calendar days, then 3 business days). **First live charge: 1 Dec**, €53 by Tap to Pay on «Assaig» (fee €0.84, i.e. 1.4% + €0.10), available on 8 Dec, so the first payout is then. No Instant Payouts: the account isn't eligible yet (new, no live history; the balance has no `instant_available`, and the bank account lists only `standard`). Sabadell itself supports them, to its debit cards or by SEPA Instant |
 | Apple's Tap to Pay terms | | **accepted 1 Dec** by the user in Apple Business, with the association's own Apple Account. An admin accepts them once, on the web, from a Terminal onboarding link (`POST /v1/terminal/onboarding_links`, `link_type=apple_terms_and_conditions`) with an Apple ID tied to the association |
 | Webhook endpoints | none | none |
 
