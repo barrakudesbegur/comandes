@@ -44,7 +44,7 @@ With 1–3 done, rerun the rows marked *blocked*.
 | 8a | Customer cancels an unpaid order | **Pass** | «Segur que la vols cancel·lar?» → «Cancel·lada · L'has cancel·lada tu». The ready board drops it at once. |
 | 8b | Customer cancels a paid order (automatic refund) | **Blocked** | Stripe off. |
 | 9 | Ready board | **Pass** | Staging `/assaig/llestes`: «En preparació» follows live. Locally: «Llest» shows the number big («Acaba de sortir»). «En preparació» lists pickup numbers, not deliveries (as designed). |
-| 10a | Sold out, from quina's key | **Pass** | «Cartró normal» set unavailable or sold out: the customer menu greys it live, the open cart marks it «S'ha esgotat» and disables ordering, and the API refuses it (`409 soldOut`). Restored to «Disponible», 12,00 €. |
+| 10a | Sold out, from quina's key | **Pass** | «Cartró normal» set unavailable or sold out: the customer menu greys it live, the open cart marks it «S'ha esgotat» and disables ordering, and the API refuses it (`409 soldOut`). Restored to «Disponible», 15,00 €. |
 | 10b | Sold out, from the manager tools | **Local pass** | After fix 4 (the entry screen crashed). «Esgotat» shows on the customer menu at once; back to «Disponible». |
 | 11 | quina's `csk_` PATCHes the card entries | **Pass** | Price 13,00 € with «Durant la quina», then back. Scopes hold: another entry gives 403 «scopes don't cover that», `customerVisible` gives 403. |
 | 12 | Stripe CLI: PaymentIntents, refunds, webhooks | **Blocked** | Nothing of Comandes' in the sandbox (Stripe off). The webhook endpoint is registered; deliveries fail with 503 until step 1. |
