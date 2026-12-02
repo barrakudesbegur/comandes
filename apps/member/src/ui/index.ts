@@ -40,6 +40,16 @@ export { PinPad } from './PinPad.tsx';
 export { PressableScale } from './PressableScale.tsx';
 export { BackChip, BottomClearance, Bubbles, Screen, ScreenHeader, useBottomClearance } from './Screen.tsx';
 export { SegmentedControl, type Segment } from './SegmentedControl.tsx';
+export {
+  footButton,
+  SetupWizard,
+  useWizardStage,
+  WIZARD_BUTTON,
+  WIZARD_TOP_ROW,
+  type WizardAction,
+  type WizardFrame,
+  type WizardStep,
+} from './SetupWizard.tsx';
 export { Sheet } from './Sheet.tsx';
 export { Skeleton, SkeletonCard } from './Skeleton.tsx';
 export { Stepper } from './Stepper.tsx';

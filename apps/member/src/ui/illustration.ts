@@ -11,7 +11,10 @@ import { illustrations, type IllustrationKey } from '@/art/illustrations';
  * expo-image keeps it in its disk cache.
  */
 export type StickerSource =
-  { readonly kind: 'bundled'; readonly key: IllustrationKey } | { readonly kind: 'remote'; readonly uri: string };
+  | { readonly kind: 'bundled'; readonly key: IllustrationKey }
+  | { readonly kind: 'remote'; readonly uri: string }
+  /** A drawing the app imports itself (an `import … from '….svg'`), such as the Tap to Pay setup's. */
+  | { readonly kind: 'asset'; readonly asset: number };
 
 export const PLACEHOLDER: StickerSource = { kind: 'bundled', key: 'placeholder' };
 
@@ -34,7 +37,14 @@ export function stickerSource(illustration: { readonly url: string } | undefined
 
 /** The source expo-image takes. */
 export function imageSource(source: StickerSource): number | { readonly uri: string } {
-  return source.kind === 'bundled' ? illustrations[source.key] : { uri: source.uri };
+  switch (source.kind) {
+    case 'bundled':
+      return illustrations[source.key];
+    case 'asset':
+      return source.asset;
+    case 'remote':
+      return { uri: source.uri };
+  }
 }
 
 type Illustrated = Parameters<typeof resolveIllustration<{ readonly url: string }>>[0];

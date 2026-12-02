@@ -1,69 +1,83 @@
 import { router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { Image, Platform, StyleSheet } from 'react-native';
 import Animated, { SlideInDown } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { light } from '@comandes/theme';
-
-import { fade, listItem, useReducedMotion } from '@/motion';
+import { fade, useReducedMotion } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { readString, storage, storageKeys } from '@/platform/storage';
 import { useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
-import { useTheme } from '@/theme';
-import { Banner, Button, IconButton, PressableScale, Text, ToastHost } from '@/ui';
+import { SetupWizard, Text, ToastHost, useWizardStage, WIZARD_BUTTON, type WizardStep } from '@/ui';
 import { toast } from '@/ui/toast-store';
 
+import locationArt from '../../../../assets/setup/location.svg';
+import notificationsArt from '../../../../assets/setup/notifications.svg';
+import readyArt from '../../../../assets/setup/ready.svg';
+import setupArt from '../../../../assets/setup/setup.svg';
+import termsArt from '../../../../assets/setup/terms.svg';
 import { s } from '../strings.ts';
-import { TapError, tapOffered, useTapToPay } from './context.ts';
+import { progressPercent, TapError, tapOffered, useTapToPay } from './context.ts';
 import { canShowAppleEducation } from './education.ts';
 import { EducationSteps } from './EducationSteps.tsx';
-import { heroLayout, type HeroLayout } from './hero.ts';
-import { introMode, IntroSeen, type IntroMode, type PermissionAsk } from './intro.ts';
+import { heroButton, heroLayout, type HeroLayout } from './hero.ts';
+import {
+  introMode,
+  IntroSeen,
+  nextStep,
+  setupPlan,
+  type IntroMode,
+  type PermissionAsk,
+  type SetupStep,
+} from './intro.ts';
 import { askLocationPermission } from './location.ts';
 import { askNotificationPermission, scheduleLaunchNotice } from './notify.ts';
-import { pendingPermissions, PermissionsNote } from './PermissionsNote.tsx';
+import { pendingPermissions } from './permissions.ts';
+import { useTapSetupRequests } from './setup-request.ts';
 import { SetupProgress } from './SetupProgress.tsx';
 import { TAP_TO_PAY_NAME } from './tap-name.ts';
 
 const IS_IPHONE = Platform.OS === 'ios' && !Platform.isPad;
 
-type Step = 'intro' | 'permissions' | 'askAdmin' | 'steps' | 'done';
-type Cta = keyof typeof s.intro.cta;
-
-/** The close row above the Hero tile: the button and its gap. */
-const TOP_ROW = 52;
+interface Flow {
+  readonly mode: IntroMode;
+  readonly plan: readonly SetupStep[];
+  readonly at: SetupStep;
+}
 
 /**
- * Tap to Pay on iPhone's announcement (Apple's review guide, 3.1–3.3, 3.5, 3.8.1, 3.9, 4.2, 6.2): a full-screen
- * modal, once per device for members on an iPhone that can take it (intro.ts says when), plus a one-time
- * notification with Apple's push copy (3.3, 6.3).
+ * Tap to Pay on iPhone's setup, as one full-screen wizard (ui/SetupWizard.tsx; Apple's review guide, 3.1–3.3, 3.5,
+ * 3.8, 3.9, 4.2, 6.2): every step alike, one full-width button with the step's own label, always in the same place.
+ * It opens by itself once per device on Apple's «Hero» tile (intro.ts says when), and from «Jo › Tap to Pay a
+ * l’iPhone › Activar» without it (setup-request.ts). Plus a one-time notification with Apple's push copy (3.3, 6.3).
  *
- * It opens on Apple's «Hero» tile from the Marketing Toolkit (hero.ts), unaltered, with our call to action over its
- * placeholder pill: «Activa-ho ara» for an admin while Apple's terms wait (Apple's own sheet, then the education, then
- * «Tot a punt»), «Més informació» for anyone else then (an admin must turn it on, 3.8.1), «Primers passos» once it can
- * be used (the education, then «Tot a punt» with «Anar a cobrar», 3.9, or the setup progress, 3.9.1). Before iOS asks
- * for location (Stripe's SDK needs it) and notifications (5.12), «Abans de començar» says why: Apple's guide wants a
- * pre-alert, and the questions asked well before any payment (left to Stripe, location came after the PIN). Where the
- * toolkit's images aren't in the build, the same with Apple's copy as text and no artwork: no custom illustration may
- * depict Tap to Pay on iPhone or an iPhone.
+ * 1. `hero`: the toolkit's «Hero» tile, unaltered, with the button over its «[Your CTA]» pill (hero.ts) and Apple's
+ *    call to action on it. ✕ is «Ara no».
+ * 2. `location`, `notifications`, whichever iOS would still ask: a pre-alert each, then iOS's own question. Apple's
+ *    guide wants permissions explained first and asked "well in advance of the checkout flow" (left to Stripe's SDK,
+ *    location came after the PIN); Apple's HIG wants a pre-alert to have one button, «Continuar», and no way out.
+ * 3. `terms`, for an admin while they wait: what they are, then Apple's own sheet (3.5, 3.8).
+ * 4. Apple's «How to Tap» opens over the wizard on its way to the last step (4.2), or our steps (`education`) where it
+ *    can't.
+ * 5. `done`: «Tot a punt» · «Anar a cobrar» (3.9), or Apple's setup progress until then (3.9.1).
+ *
+ * Its pictures are ours (assets/setup) except Apple's tile: no illustration of ours may depict Tap to Pay on iPhone
+ * or an iPhone. Where the tile's images aren't in the build, its step is Apple's copy as text, with no picture.
  */
 export function TapToPayIntro(): ReactNode {
   const tap = useTapToPay();
   const eventId = useEventId();
   const reduced = useReducedMotion();
-  const insets = useSafeAreaInsets();
-  const window = useWindowDimensions();
-  const { colors } = useTheme();
+  const stage = useWizardStage();
   const [seen, setSeen] = useState(() => readString(storageKeys.tapToPayIntro, IntroSeen));
-  /** Set once the member acts: the mode it opened in stays while it's open. */
-  const [flow, setFlow] = useState<{ readonly mode: IntroMode; readonly step: Step } | undefined>(undefined);
-  /** The permissions «Abans de començar» explains. */
+  /** Set once the member acts, or when «Jo» opens it: the mode it started in stays while it's open. */
+  const [flow, setFlow] = useState<Flow | undefined>(undefined);
+  /** What iOS would still ask, read when the Hero shows: the dots count those steps. */
   const [asks, setAsks] = useState<readonly PermissionAsk[]>([]);
   const [busy, setBusy] = useState(false);
   const [heroMissing, setHeroMissing] = useState(false);
+  const requests = useTapSetupRequests();
+  const handledRef = useRef(requests);
 
   const eligible = IS_IPHONE && tapOffered(tap.status) && tap.status.kind !== 'idle';
   // Apple 3.3, 6.3: the one-time notification, once this iPhone can take it.
@@ -72,15 +86,65 @@ export function TapToPayIntro(): ReactNode {
   }, [eligible]);
 
   const shownMode = introMode(tap.status, seen, IS_IPHONE);
-  const mode = flow?.mode ?? shownMode;
-  const step = flow?.step ?? 'intro';
-  if (mode === undefined) return null;
+  useEffect(() => {
+    if (shownMode === undefined) return;
+    let live = true;
+    void pendingPermissions().then((pending) => {
+      if (live) setAsks(pending);
+    });
+    return () => {
+      live = false;
+    };
+  }, [shownMode]);
 
   const canAccept = tap.status.kind === 'needsTerms' && tap.status.canAccept;
   const ready = tap.status.kind === 'ready';
-  const progress = tap.status.kind === 'connecting' ? tap.status.progress : undefined;
-  const percent = progress === undefined ? undefined : Math.round(progress * 100);
-  const cta: Cta = mode === 'terms' && canAccept ? 'enable' : mode === 'terms' && !ready ? 'learnMore' : 'start';
+  const at = flow?.at ?? 'hero';
+
+  // «Tot a punt» arriving while it's on screen: the success it is.
+  useEffect(() => {
+    if (ready && at === 'done') haptics.success();
+  }, [ready, at]);
+
+  const planFor = (mode: IntroMode, hero: boolean, pending: readonly PermissionAsk[]): readonly SetupStep[] =>
+    setupPlan({ hero, asks: pending, terms: mode === 'terms' && canAccept, ourEducation: !canShowAppleEducation() });
+
+  /**
+   * To a step. On the way to the last one, Apple's «How to Tap» opens over it (4.2). Not awaited: on iOS 18.6.2
+   * Apple's sheet never reported its dismissal (1 Dec, filming for the review), so the next step is already there
+   * underneath. If it can't show after all, our steps instead.
+   */
+  const go = (next: Flow): void => {
+    setFlow(next);
+    if (next.at === 'done' && !next.plan.includes('education')) {
+      void tap.showEducation().then((shown) => {
+        if (!shown) setFlow({ ...next, at: 'education' });
+      });
+    }
+  };
+
+  const advance = (from: Flow): void => {
+    go({ ...from, at: nextStep(from.plan, from.at) });
+  };
+
+  // «Jo › Activar»: the same wizard, past the Hero, as things stand when it's asked for.
+  const openFromSettings = useEffectEvent((): void => {
+    const mode: IntroMode = canAccept ? 'terms' : 'ready';
+    void pendingPermissions().then((pending) => {
+      const plan = planFor(mode, false, pending);
+      go({ mode, plan, at: plan[0] ?? 'done' });
+    });
+  });
+  useEffect(() => {
+    if (requests === handledRef.current) return;
+    handledRef.current = requests;
+    if (IS_IPHONE) openFromSettings();
+  }, [requests]);
+
+  const mode = flow?.mode ?? shownMode;
+  if (mode === undefined) return null;
+  const plan = flow?.plan ?? planFor(mode, true, asks);
+  const cta = mode === 'terms' ? 'enable' : 'start';
 
   const finish = (mark: IntroSeen, thenSell = false): void => {
     storage.set(storageKeys.tapToPayIntro, mark);
@@ -89,70 +153,193 @@ export function TapToPayIntro(): ReactNode {
     if (thenSell) router.navigate({ pathname: '/[eventId]/nova', params: { eventId } });
   };
 
-  /** «Ara no»: seen in the mode it opened in (an admin who waits sees it once more when it's ready). */
+  /** ✕ before it's done: seen in the mode it started in (an admin who waits sees it once more when it's ready). */
   const later = (): void => {
-    finish(step === 'intro' || step === 'permissions' ? mode : 'ready');
+    finish(mode);
   };
 
-  /**
-   * Apple 4.2: the education, Apple's own where it can show, ours otherwise, over «Tot a punt» (3.9) or the setup
-   * progress (3.9.1). Not awaited: on iOS 18.6.2 Apple's sheet never reported its dismissal (1 Dec, filming for the
-   * review), which left the announcement waiting on the Hero tile. So the next step is already there underneath.
-   */
-  const educate = (): void => {
-    setFlow({ mode, step: canShowAppleEducation() ? 'done' : 'steps' });
-    void tap.showEducation().then((shown) => {
-      if (!shown) setFlow({ mode, step: 'steps' });
-    });
+  const fail = (failure: unknown): void => {
+    // Closing Apple's sheet isn't an error worth a message.
+    if (failure instanceof TapError && failure.info.kind === 'cancelled') return;
+    haptics.error();
+    toast.error(failure instanceof TapError ? failure.info.message : t.errors.generic);
   };
 
-  const act = async (): Promise<void> => {
-    if (cta === 'learnMore') {
-      setFlow({ mode, step: 'askAdmin' });
-      return;
-    }
+  const begin = async (): Promise<void> => {
     setBusy(true);
     const pending = await pendingPermissions();
     setBusy(false);
-    if (pending.length > 0) {
-      setAsks(pending);
-      setFlow({ mode, step: 'permissions' });
-      return;
-    }
-    await run();
+    const started = planFor(mode, true, pending);
+    go({ mode, plan: started, at: nextStep(started, 'hero') });
   };
 
-  /** The system's questions (explained first, when any is left), then Apple's terms for an admin, then the education. */
-  const run = async (): Promise<void> => {
+  const ask = async (which: PermissionAsk, current: Flow): Promise<void> => {
     setBusy(true);
-    setFlow({ mode, step: step === 'permissions' ? 'permissions' : 'intro' });
     try {
-      await askLocationPermission();
-      await askNotificationPermission();
-      void scheduleLaunchNotice(s.intro.noticeTitle, s.intro.noticeBody);
-      if (cta === 'enable') {
-        await tap.acceptTerms();
-        haptics.success();
+      if (which === 'location') {
+        await askLocationPermission();
+      } else {
+        await askNotificationPermission();
+        void scheduleLaunchNotice(s.intro.noticeTitle, s.intro.noticeBody);
       }
-      educate();
+    } finally {
+      setBusy(false);
+    }
+    advance(current);
+  };
+
+  const accept = async (current: Flow): Promise<void> => {
+    setBusy(true);
+    try {
+      await tap.acceptTerms();
+      haptics.success();
+      advance(current);
     } catch (failure) {
-      setFlow({ mode, step: 'intro' });
-      // Closing Apple's sheet isn't an error worth a message.
-      if (!(failure instanceof TapError && failure.info.kind === 'cancelled')) {
-        haptics.error();
-        toast.error(failure instanceof TapError ? failure.info.message : t.errors.generic);
-      }
+      fail(failure);
     } finally {
       setBusy(false);
     }
   };
 
-  const hero = step === 'intro' && !heroMissing;
-  const box = {
-    width: window.width - insets.left - insets.right,
-    height: window.height - insets.top - insets.bottom - TOP_ROW,
+  const retry = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await tap.prepare();
+    } catch (failure) {
+      fail(failure);
+    } finally {
+      setBusy(false);
+    }
   };
 
+  const hero = heroLayout(stage.width, stage.height);
+  const button = heroButton(hero, stage.width, WIZARD_BUTTON);
+  const current: Flow = flow ?? { mode, plan, at: 'hero' };
+  // Apple's terms not accepted after all (the sheet closed): back to them.
+  const shown: SetupStep = at === 'done' && canAccept ? 'terms' : at;
+  const step = describe(shown);
+
+  function describe(which: SetupStep): WizardStep {
+    switch (which) {
+      case 'hero':
+        return {
+          key: 'hero',
+          ...(heroMissing
+            ? {
+                title: s.intro.headline,
+                body: s.intro.body,
+                extra: <Text variant="sub">{s.intro.legal}</Text>,
+              }
+            : {
+                white: true,
+                backdrop: (
+                  <HeroImage
+                    layout={hero}
+                    left={(stage.width - hero.width) / 2}
+                    onMissing={() => {
+                      setHeroMissing(true);
+                    }}
+                  />
+                ),
+              }),
+          action: {
+            label: s.intro.cta[cta],
+            hint: s.intro.ctaHint[cta],
+            loading: busy,
+            onPress: () => void begin(),
+          },
+          close: { label: s.intro.later, onPress: later },
+        };
+      case 'location':
+      case 'notifications':
+        return {
+          key: which,
+          art: which === 'location' ? locationArt : notificationsArt,
+          title: s.setup[which].title,
+          body: s.setup[which].body,
+          action: { label: s.setup.continue, loading: busy, onPress: () => void ask(which, current) },
+        };
+      case 'terms':
+        return {
+          key: 'terms',
+          art: termsArt,
+          title: s.setup.terms.title,
+          body: s.setup.terms.body,
+          action: {
+            label: s.setup.terms.action,
+            hint: s.intro.ctaHint.enable,
+            loading: busy,
+            onPress: () => void accept({ ...current, at: 'terms' }),
+          },
+          close: { label: s.intro.later, onPress: later },
+        };
+      case 'education':
+        return {
+          key: 'education',
+          title: s.tapSettings.stepsTitle(TAP_TO_PAY_NAME),
+          extra: <EducationSteps />,
+          action: {
+            label: s.intro.understood,
+            onPress: () => {
+              setFlow({ ...current, at: 'done' });
+            },
+          },
+        };
+      case 'done':
+        return done();
+    }
+  }
+
+  function done(): WizardStep {
+    const close = {
+      label: s.intro.close,
+      onPress: () => {
+        finish('ready');
+      },
+    };
+    if (ready) {
+      return {
+        key: 'ready',
+        art: readyArt,
+        title: s.intro.readyTitle,
+        body: s.intro.readyLead,
+        action: {
+          label: s.intro.tryIt,
+          onPress: () => {
+            finish('ready', true);
+          },
+        },
+        close,
+      };
+    }
+    if (tap.status.kind === 'failed') {
+      return {
+        key: 'failed',
+        art: setupArt,
+        title: s.setup.failed,
+        body: tap.status.info.message,
+        action: { label: s.tapSettings.reconnect, loading: busy, onPress: () => void retry() },
+        close,
+      };
+    }
+    const percent = progressPercent(tap.status);
+    return {
+      key: 'setup',
+      art: setupArt,
+      title: s.setup.setup.title,
+      body: s.setup.setup.body,
+      extra: <SetupProgress percent={percent} align="left" label={false} />,
+      action: {
+        label: percent === undefined ? s.setup.setup.waiting : s.tap.configuring(percent),
+        loading: true,
+        disabled: true,
+        onPress: () => undefined,
+      },
+      close,
+    };
+  }
+
+  const index = Math.max(0, plan.indexOf(shown === 'education' && !plan.includes('education') ? 'done' : shown));
   return (
     // A full-screen layer in the app's own view, not a native <Modal>: Apple's «How to Tap» sheet, presented over a
     // native modal, took that modal down with it when swiped away while React still showed it, which flashed «Tot a
@@ -163,226 +350,42 @@ export function TapToPayIntro(): ReactNode {
       accessibilityViewIsModal
       style={[StyleSheet.absoluteFill, { zIndex: 1000 }]}
     >
-      {/* The Hero tile is white in either theme, so its screen is too. */}
-      {hero ? <StatusBar style="dark" /> : null}
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: hero ? light.colors.surface : colors.bg,
-          paddingTop: insets.top,
-          paddingBottom: insets.bottom,
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-        }}
-      >
-        {hero ? (
-          <>
-            <View style={{ height: TOP_ROW, flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 12 }}>
-              <IconButton glyph="close" accessibilityLabel={s.intro.later} onPress={later} disabled={busy} />
-            </View>
-            <View style={{ flex: 1, alignItems: 'center' }}>
-              <HeroTile
-                layout={heroLayout(box.width, box.height)}
-                label={s.intro.cta[cta]}
-                hint={s.intro.ctaHint[cta]}
-                busy={busy}
-                onPress={() => void act()}
-                onMissing={() => {
-                  setHeroMissing(true);
-                }}
-              />
-            </View>
-          </>
-        ) : (
-          <View style={{ flex: 1, paddingHorizontal: 20, paddingVertical: 12 }}>
-            <ScrollView contentContainerStyle={{ gap: 18, paddingVertical: 12, maxWidth: 560, alignSelf: 'center' }}>
-              <Animated.View key={step} entering={listItem.entering} style={{ gap: 18 }}>
-                {step === 'intro' ? (
-                  <>
-                    <Text variant="title" accessibilityRole="header">
-                      {s.intro.headline}
-                    </Text>
-                    <Text variant="lead">{s.intro.body}</Text>
-                    <Text variant="sub">{s.intro.legal}</Text>
-                    {mode === 'ready' && !ready ? <SetupProgress percent={percent} /> : null}
-                  </>
-                ) : step === 'permissions' ? (
-                  <>
-                    <Text variant="title" accessibilityRole="header">
-                      {s.permissions.title}
-                    </Text>
-                    <PermissionsNote asks={asks} />
-                  </>
-                ) : step === 'askAdmin' ? (
-                  <>
-                    <Text variant="title" accessibilityRole="header">
-                      {TAP_TO_PAY_NAME}
-                    </Text>
-                    <Banner tone="warn" glyph="lock" title={s.tap.askAdmin(TAP_TO_PAY_NAME)} announce />
-                  </>
-                ) : step === 'steps' ? (
-                  <>
-                    <Text variant="title" accessibilityRole="header">
-                      {s.tapSettings.stepsTitle(TAP_TO_PAY_NAME)}
-                    </Text>
-                    <EducationSteps />
-                  </>
-                ) : (
-                  <>
-                    <Text variant="title" accessibilityRole="header">
-                      {ready ? s.intro.readyTitle : TAP_TO_PAY_NAME}
-                    </Text>
-                    {ready ? (
-                      <Text variant="lead" tone="secondary">
-                        {s.intro.readyLead}
-                      </Text>
-                    ) : (
-                      <SetupProgress percent={percent} />
-                    )}
-                  </>
-                )}
-              </Animated.View>
-            </ScrollView>
-            <View style={{ gap: 10, maxWidth: 560, width: '100%', alignSelf: 'center' }}>
-              {step === 'intro' ? (
-                <>
-                  <Button
-                    label={s.intro.cta[cta]}
-                    variant="primary"
-                    size="lg"
-                    loading={busy}
-                    accessibilityHint={s.intro.ctaHint[cta]}
-                    onPress={() => void act()}
-                  />
-                  <Button label={s.intro.later} variant="soft" disabled={busy} onPress={later} />
-                </>
-              ) : step === 'permissions' ? (
-                <>
-                  <Button
-                    label={s.permissions.continue}
-                    variant="primary"
-                    size="lg"
-                    loading={busy}
-                    onPress={() => void run()}
-                  />
-                  <Button label={s.intro.later} variant="soft" disabled={busy} onPress={later} />
-                </>
-              ) : step === 'askAdmin' ? (
-                <Button
-                  label={s.intro.understood}
-                  variant="primary"
-                  size="lg"
-                  onPress={() => {
-                    finish('terms');
-                  }}
-                />
-              ) : step === 'steps' ? (
-                <Button
-                  label={s.intro.understood}
-                  variant="primary"
-                  size="lg"
-                  onPress={() => {
-                    setFlow({ mode, step: 'done' });
-                  }}
-                />
-              ) : (
-                <>
-                  <Button
-                    label={s.intro.tryIt}
-                    variant="primary"
-                    size="lg"
-                    disabled={!ready}
-                    onPress={() => {
-                      finish('ready', true);
-                    }}
-                  />
-                  <Button
-                    label={s.intro.close}
-                    variant="soft"
-                    onPress={() => {
-                      finish('ready');
-                    }}
-                  />
-                </>
-              )}
-            </View>
-          </View>
-        )}
-      </View>
-      <ToastHost layered />
+      <SetupWizard
+        step={step}
+        index={index}
+        count={plan.length}
+        progressLabel={s.setup.progress(index + 1, plan.length)}
+        button={button}
+        footer={<ToastHost layered />}
+      />
     </Animated.View>
   );
 }
 
 /**
- * Apple's «Hero» tile (hero.ts), as Apple made it, with our call to action exactly over its «[Your CTA]» pill: white,
- * a thin dark outline, dark text, the same pill, and at least 44 pt to tap. The image is a bundle resource the build
- * adds when it has it (plugins/with-apple-tap-to-pay-assets.ts); without it, `onMissing` and the text version shows.
+ * Apple's «Hero» tile (hero.ts), as Apple made it, from the stage's top: the wizard's button lies over its «[Your
+ * CTA]» pill. The image is a bundle resource the build adds when it has it (plugins/with-apple-tap-to-pay-assets.ts);
+ * without it, `onMissing` and the text version shows.
  */
-function HeroTile({
+function HeroImage({
   layout,
-  label,
-  hint,
-  busy,
-  onPress,
+  left,
   onMissing,
 }: {
   readonly layout: HeroLayout;
-  readonly label: string;
-  readonly hint: string;
-  readonly busy: boolean;
-  readonly onPress: () => void;
+  readonly left: number;
   readonly onMissing: () => void;
 }): ReactNode {
-  const { cta } = layout;
   return (
-    <View style={{ width: layout.width, height: layout.height }}>
-      <Image
-        // A file in the app bundle: React Native resolves a bare name against the bundle's resources.
-        source={{ uri: layout.file }}
-        style={{ width: layout.width, height: layout.height }}
-        resizeMode="contain"
-        onError={onMissing}
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={`${s.intro.headline}. ${s.intro.body} ${s.intro.legal}`}
-      />
-      <PressableScale
-        onPress={onPress}
-        disabled={busy}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint={hint}
-        accessibilityState={{ busy }}
-        hitSlop={{ top: layout.slop, bottom: layout.slop, left: 8, right: 8 }}
-        containerStyle={{ position: 'absolute', left: cta.left, top: cta.top, width: cta.width, height: cta.height }}
-        style={{
-          width: cta.width,
-          height: cta.height,
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderRadius: cta.height / 2,
-          borderWidth: layout.outline,
-          borderColor: light.colors.text,
-          backgroundColor: light.colors.surface,
-          paddingHorizontal: 6,
-        }}
-      >
-        {busy ? (
-          <ActivityIndicator color={light.colors.text} size="small" />
-        ) : (
-          <Text
-            variant="body"
-            size={layout.fontSize}
-            color={light.colors.text}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            align="center"
-          >
-            {label}
-          </Text>
-        )}
-      </PressableScale>
-    </View>
+    <Image
+      // A file in the app bundle: React Native resolves a bare name against the bundle's resources.
+      source={{ uri: layout.file }}
+      style={{ position: 'absolute', left, top: 0, width: layout.width, height: layout.height }}
+      resizeMode="contain"
+      onError={onMissing}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${s.intro.headline}. ${s.intro.body} ${s.intro.legal}`}
+    />
   );
 }

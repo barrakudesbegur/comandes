@@ -359,8 +359,8 @@ export const s = {
   },
 
   /**
-   * The announcement (Apple 3.1–3.3, 3.9, 4.2, 6.2, 6.3), with Apple's approved Catalan copy from the Tap to Pay on
-   * iPhone Marketing Toolkit, verbatim (its typographic apostrophe too). «Ara» may only be used for six months after
+   * The announcement, the setup wizard's first step (Apple 3.1–3.3, 3.9, 4.2, 6.2, 6.3), with Apple's approved Catalan
+   * copy from the Tap to Pay on iPhone Marketing Toolkit, verbatim (its typographic apostrophe too). «Ara» may only be used for six months after
    * launch (Apple's legal note): docs/ops/tap-to-pay-iphone-review.md › 6.2.
    */
   intro: {
@@ -368,16 +368,17 @@ export const s = {
     headline: 'Tap to Pay a l’iPhone',
     body: 'Ara pots acceptar pagaments amb targetes de dèbit i crèdit físiques, Apple Pay i altres carteres digitals. Directament amb el teu iPhone.',
     legal: 'Subjecte a les condicions vigents.',
-    /** Apple's calls to action: for whoever can turn it on, for anyone else, and once it's on. */
+    /**
+     * Apple's call to action, from the toolkit's list («Més informació», «Activa-ho ara», «Prova-ho avui mateix»):
+     * an admin while the terms wait, and anyone once it can be used (this phone still has its own setup to do).
+     */
     cta: {
       enable: 'Activa-ho ara',
-      learnMore: 'Més informació',
-      start: 'Primers passos',
+      start: 'Activa-ho ara',
     },
     ctaHint: {
       enable: "Acceptaràs les condicions d'Apple per a l'entitat. Un cop i prou.",
-      learnMore: 'Qui el pot activar',
-      start: 'Com es cobra',
+      start: 'Permisos i com es cobra',
     },
     later: 'Ara no',
     understood: 'Entesos',
@@ -407,13 +408,33 @@ export const s = {
     queued: "S'enviarà quan torni la connexió",
   },
 
-  /** Before the Tap to Pay setup asks for system permissions (PermissionsNote; Apple's guide wants a pre-alert). */
-  permissions: {
-    title: 'Abans de començar',
-    lead: 'El mòbil et demanarà permís per a:',
-    location: 'La ubicació, que Stripe necessita per cobrar amb targeta.',
-    notifications: "Les notificacions, per avisar-te si un cobrament no s'acaba.",
+  /**
+   * The Tap to Pay setup wizard's steps after Apple's Hero (TapToPayIntro.tsx). The permission ones are pre-alerts
+   * (Apple's HIG › Privacy): one button, «Continuar», never «Permetre», since iOS asks right after.
+   */
+  setup: {
     continue: 'Continuar',
+    location: {
+      title: 'La ubicació',
+      body: "Stripe la necessita per cobrar amb targeta. Ara l'iPhone et demanarà permís.",
+    },
+    notifications: {
+      title: 'Els avisos',
+      body: "Et direm si un cobrament no s'acaba mentre ets fora de l'app.",
+    },
+    terms: {
+      title: "Les condicions d'Apple",
+      body: "Les acceptes un cop per a tota l'entitat, amb el compte d'Apple de Barrakudes.",
+      action: 'Veure les condicions',
+    },
+    setup: {
+      title: 'Configurant el mòbil',
+      body: 'Apple prepara aquest iPhone per cobrar. Pot trigar uns minuts.',
+      waiting: 'Preparant…',
+    },
+    failed: 'No ha anat bé',
+    /** For screen readers, on the dots. */
+    progress: (step: number, of: number) => `Pas ${String(step)} de ${String(of)}`,
   },
 
   tapSettings: {

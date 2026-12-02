@@ -39,6 +39,8 @@ import {
   Sheet,
   Skeleton,
   SkeletonCard,
+  footButton,
+  SetupWizard,
   Stepper,
   Sticker,
   SuccessCheck,
@@ -55,6 +57,8 @@ import {
   type PillTone,
   type TextVariant,
 } from '@/ui';
+
+import locationArt from '../../../assets/setup/location.svg';
 
 /**
  * Every component, in light and dark side by side (stacked on a phone): the reference W6–W9 build screens from, and
@@ -401,6 +405,24 @@ function Column(): ReactNode {
           ]}
         />
         <Stepper value={quantity} onChange={setQuantity} accessibilityLabel="Quantitat" />
+      </Section>
+
+      <Section title="SetupWizard (Tap to Pay setup)">
+        <View style={{ width: 300, height: 560, borderRadius: 24, overflow: 'hidden' }}>
+          <SetupWizard
+            step={{
+              key: 'location',
+              art: locationArt,
+              title: 'La ubicació',
+              body: "Stripe la necessita per cobrar amb targeta. Ara l'iPhone et demanarà permís.",
+              action: { label: 'Continuar', onPress: () => undefined },
+            }}
+            index={1}
+            count={4}
+            progressLabel="Pas 2 de 4"
+            button={footButton({ width: 300, height: 560 - 52 })}
+          />
+        </View>
       </Section>
 
       <Section title="SwitchRow (W9)">

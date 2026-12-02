@@ -17,10 +17,13 @@ import { TAP_TO_PAY_NAME } from './tap-name.ts';
 export function SetupProgress({
   percent,
   align = 'center',
+  label: showLabel = true,
 }: {
   /** 0–100, or undefined while the SDK hasn't said. */
   readonly percent: number | undefined;
   readonly align?: 'center' | 'left';
+  /** The «Configurant el mòbil… 45 %» line under the bar. Off where a button already says it (the setup wizard). */
+  readonly label?: boolean;
 }): ReactNode {
   const { colors } = useTheme();
   const fill = useSharedValue(percent ?? 0);
@@ -47,9 +50,11 @@ export function SetupProgress({
           <Animated.View style={[{ height: 10, borderRadius: 999, backgroundColor: colors.primary }, fillStyle]} />
         </View>
       )}
-      <Text variant="sub" align={align} accessibilityLiveRegion="polite">
-        {label}
-      </Text>
+      {showLabel ? (
+        <Text variant="sub" align={align} accessibilityLiveRegion="polite">
+          {label}
+        </Text>
+      ) : null}
     </View>
   );
 }

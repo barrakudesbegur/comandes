@@ -7,8 +7,8 @@ import { LocationStatus } from './intro.ts';
  * The location permission Stripe's SDK needs for every card payment on iPhone, through the app's local Expo module
  * (apps/member/modules/tap-to-pay-education). Left to the SDK, iOS asked for it after the PIN of the first payment
  * (1 Dec, filming for Apple's review); Apple's guide wants system permissions explained first and asked "well in
- * advance of the checkout flow". So the Tap to Pay setup asks for it (TapToPayIntro, the settings), after saying why
- * (PermissionsNote).
+ * advance of the checkout flow". So the Tap to Pay setup wizard asks for it (TapToPayIntro, also from the settings), after
+ * a step saying why.
  *
  * Android asks through Stripe's own helper when it connects (TapToPayProvider.native.tsx), with its rationale.
  * Builds whose module predates these functions answer `undefined` and never ask.

@@ -10,8 +10,8 @@ import { opaque, useTheme } from '@/theme';
 import { imageSource, stickerSource, type StickerSource } from './illustration.ts';
 
 export interface StickerProps {
-  /** A bundled key, a resolved source (`entrySticker(…)`), or a catalog illustration (`{ url }`). */
-  readonly source: IllustrationKey | StickerSource | { readonly url: string } | undefined;
+  /** A bundled key, a resolved source (`entrySticker(…)`), a catalog illustration (`{ url }`), or an imported asset. */
+  readonly source: IllustrationKey | StickerSource | { readonly url: string } | number | undefined;
   readonly size: number;
   /** The soft drop shadow under the die-cut rim. On by default; tiny list thumbnails can turn it off. */
   readonly shadow?: boolean;
@@ -27,6 +27,7 @@ export interface StickerProps {
 function toSource(source: StickerProps['source']): StickerSource {
   if (source === undefined) return stickerSource(undefined);
   if (typeof source === 'string') return { kind: 'bundled', key: source };
+  if (typeof source === 'number') return { kind: 'asset', asset: source };
   if ('kind' in source) return source;
   return stickerSource(source);
 }

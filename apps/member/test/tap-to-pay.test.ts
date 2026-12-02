@@ -20,8 +20,14 @@ import {
   tapOffered,
   type TapStatus,
 } from '../src/features/selling/tap-to-pay/context.ts';
-import { HERO_ASSETS, heroLayout } from '../src/features/selling/tap-to-pay/hero.ts';
-import { introMode, LocationStatus, permissionsToAsk } from '../src/features/selling/tap-to-pay/intro.ts';
+import { HERO_ASSETS, heroButton, heroLayout } from '../src/features/selling/tap-to-pay/hero.ts';
+import {
+  introMode,
+  LocationStatus,
+  nextStep,
+  permissionsToAsk,
+  setupPlan,
+} from '../src/features/selling/tap-to-pay/intro.ts';
 import {
   iosOlderThan,
   iphoneCanTapToPay,
@@ -227,17 +233,22 @@ describe('the Tap to Pay view', () => {
 describe('the announcement (3.3, 4.2)', () => {
   const terms: TapStatus = {
     kind: 'needsTerms',
-    canAccept: false,
+    canAccept: true,
     info: describeTapError('X', { nativeCode: '3930' }),
   };
 
-  it('shows once while the terms wait, and once more when it can be used', () => {
+  it('shows an admin once while the terms wait, and once more when it can be used', () => {
     expect(introMode(terms, undefined, true)).toBe('terms');
     expect(introMode(terms, 'terms', true)).toBeUndefined();
     expect(introMode({ kind: 'ready' }, 'terms', true)).toBe('ready');
     expect(introMode({ kind: 'ready' }, undefined, true)).toBe('ready');
     expect(introMode({ kind: 'connecting', progress: 0.2 }, undefined, true)).toBe('ready');
     expect(introMode({ kind: 'ready' }, 'ready', true)).toBeUndefined();
+  });
+
+  it('isn’t shown to anyone else while the terms wait, only once it can be used', () => {
+    expect(introMode({ ...terms, canAccept: false }, undefined, true)).toBeUndefined();
+    expect(introMode({ kind: 'ready' }, undefined, true)).toBe('ready');
   });
 
   it('waits while it only connects, and never shows off an iPhone or where it can’t work', () => {
@@ -265,6 +276,32 @@ describe('the system permissions the setup asks for (Apple: explained first, wel
     expect(LocationStatus.catch('denied').parse('undetermined')).toBe('undetermined');
     expect(LocationStatus.catch('denied').parse('authorizedWhenInUse')).toBe('denied');
     expect(permissionsToAsk(LocationStatus.catch('denied').parse(3), false)).toStrictEqual([]);
+  });
+});
+
+describe('the setup wizard’s steps', () => {
+  it('goes Hero, the questions iOS would still ask, Apple’s terms for an admin, then done', () => {
+    expect(
+      setupPlan({ hero: true, asks: ['location', 'notifications'], terms: true, ourEducation: false }),
+    ).toStrictEqual(['hero', 'location', 'notifications', 'terms', 'done']);
+    expect(setupPlan({ hero: true, asks: [], terms: false, ourEducation: false })).toStrictEqual(['hero', 'done']);
+  });
+
+  it('starts past the Hero from «Jo», and has our steps where Apple’s education can’t show', () => {
+    expect(setupPlan({ hero: false, asks: ['notifications'], terms: true, ourEducation: true })).toStrictEqual([
+      'notifications',
+      'terms',
+      'education',
+      'done',
+    ]);
+  });
+
+  it('always ends on done', () => {
+    const plan = setupPlan({ hero: true, asks: ['location'], terms: false, ourEducation: false });
+    expect(nextStep(plan, 'hero')).toBe('location');
+    expect(nextStep(plan, 'location')).toBe('done');
+    expect(nextStep(plan, 'done')).toBe('done');
+    expect(nextStep(plan, 'terms')).toBe('done');
   });
 });
 
@@ -296,6 +333,40 @@ describe('Apple’s Hero tile (3.2, 6.2)', () => {
     const layout = heroLayout(900, 700);
     expect(layout).toMatchObject({ asset: 'square', file: 'hero-1x1.jpg', width: 700, height: 700 });
     expect(layout.cta.top).toBeCloseTo(0.769 * 700);
+  });
+
+  const button = { height: 64, margin: 20, maxWidth: 520 };
+
+  it('puts the wizard’s full-width button over the pill, clear of Apple’s copy and legal line', () => {
+    // From an iPhone SE (375 × 595 under the top row) to a Pro Max (430 × 787).
+    for (const [width, height] of [
+      [375, 595],
+      [390, 717],
+      [430, 787],
+    ] as const) {
+      const layout = heroLayout(width, height);
+      const frame = heroButton(layout, width, button);
+      const x = (width - layout.width) / 2;
+      expect(frame.left).toBeCloseTo(20);
+      expect(frame.width).toBeCloseTo(width - 40);
+      expect(frame.height).toBe(64);
+      // The whole pill under it.
+      expect(frame.left).toBeLessThanOrEqual(x + layout.cta.left);
+      expect(frame.left + frame.width).toBeGreaterThanOrEqual(x + layout.cta.left + layout.cta.width);
+      expect(frame.top).toBeLessThanOrEqual(layout.cta.top);
+      expect(frame.top + frame.height).toBeGreaterThanOrEqual(layout.cta.top + layout.cta.height);
+      // Nothing of Apple's: under its copy and above its legal line.
+      expect(frame.top).toBeGreaterThanOrEqual(layout.band.top);
+      expect(frame.top + frame.height).toBeLessThanOrEqual(layout.band.bottom);
+    }
+  });
+
+  it('keeps it to the text column on the square crop, where Apple’s photo reaches the pill', () => {
+    const layout = heroLayout(900, 700);
+    const frame = heroButton(layout, 900, button);
+    const x = (900 - layout.width) / 2;
+    expect(frame.left).toBeCloseTo(x + layout.cta.left - layout.outline);
+    expect(frame.left + frame.width).toBeCloseTo(x + 0.555 * 700);
   });
 });
 
