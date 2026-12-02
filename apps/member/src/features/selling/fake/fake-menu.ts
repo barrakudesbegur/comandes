@@ -298,7 +298,7 @@ const ENTRIES: readonly EntrySpec[] = [
   { name: 'Xocolatina', category: 'menjar', price: 150 },
   { name: 'Gominoles', category: 'menjar', price: 100, availability: { kind: 'limited', remaining: 30 } },
   { name: 'Coca de recapte', category: 'menjar', price: 250, availability: { kind: 'soldOut', cause: 'manual' } },
-  { name: 'Cartró normal', category: 'cartrons', price: 1200, art: 'product-cartro-normal', description: 'Quina 3' },
+  { name: 'Cartró normal', category: 'cartrons', price: 1500, art: 'product-cartro-normal', description: 'Quina 1' },
   { name: 'Cartró especial', category: 'cartrons', price: 500, art: 'product-cartro-especial' },
   { name: 'Cartró infantil', category: 'cartrons', price: 300, art: 'product-cartro-normal' },
   { name: 'Pack 3 cartrons', category: 'cartrons', price: 3000, art: 'product-cartro-normal' },

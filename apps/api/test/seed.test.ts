@@ -93,7 +93,7 @@ describe('the seed', () => {
     expect(first.body).not.toHaveProperty('webhook');
     const quina = field(first.body, 'events', 0);
     expect(quina).toMatchObject({ slug: 'quina-prova', name: 'Quina Musical (prova)', status: 'open' });
-    expect(field(quina, 'cards', 'normal')).toMatchObject({ priceCents: 1200 });
+    expect(field(quina, 'cards', 'normal')).toMatchObject({ priceCents: 1500 });
     expect(field(quina, 'tables')).toHaveLength(13);
     expect(field(first.body, 'events', 1)).toMatchObject({ slug: 'assaig', name: 'Assaig', status: 'open' });
 
@@ -239,7 +239,7 @@ describe('the seed', () => {
           {
             ...card,
             stationId: barra.id,
-            variants: card.variants.map((variant) => ({ ...variant, priceCents: 1500 })),
+            variants: card.variants.map((variant) => ({ ...variant, priceCents: 1350 })),
           },
           entryFromProduct(pizza, { id: newId('menuEntry'), stationId: barra.id, sortOrder: 20, now }),
         ],
@@ -289,7 +289,7 @@ describe('the seed', () => {
     expect(after.entry(card.productId)).toMatchObject({
       id: card.id,
       stationId: cartrons?.id,
-      variants: [{ priceCents: 1500 }],
+      variants: [{ priceCents: 1350 }],
     });
     expect(after.entries.some((entry) => entry.productId === pizzaId)).toBe(false);
 

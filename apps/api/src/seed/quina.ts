@@ -274,12 +274,13 @@ export const PRODUCTS: readonly SeedProduct[] = [
     ],
   },
   // quina's card entries: one variant each, customer-visible; quina's cloud sets their price and availability, so a
-  // rerun leaves their entries as they are (it only moves them to «Cartrons»).
+  // rerun leaves their entries as they are (it only moves them to «Cartrons»). The normal card starts at 15 €: quina's
+  // 1,50 € for each regular Quina left, ten before Quina 1, so 1,50 € less after each one. The special one is 5 €.
   {
     key: 'cartro-normal',
     name: 'Cartró normal',
     category: 'cartrons',
-    priceCents: 1200,
+    priceCents: 1500,
     illustration: 'product-cartro-normal.svg',
   },
   {

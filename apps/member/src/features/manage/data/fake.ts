@@ -249,7 +249,7 @@ const CATALOG: readonly SeedProduct[] = [
       ['Formatges', 'variant-pizza-formatges'],
     ],
   },
-  { key: 'cartro-normal', name: 'Cartró normal', category: 'cartrons', price: 1200, menu: true },
+  { key: 'cartro-normal', name: 'Cartró normal', category: 'cartrons', price: 1500, menu: true },
   { key: 'cartro-especial', name: 'Cartró especial', category: 'cartrons', price: 500, menu: true },
   { key: 'cafe', name: 'Cafè', category: 'refrescs', price: 120, menu: false },
   { key: 'aigua-amb-gas', name: 'Aigua amb gas', category: 'refrescs', price: 180, menu: false },
@@ -542,7 +542,7 @@ function seedAudit(data: FakeState, eventId: EventId): AuditEntry[] {
     ['refund.create', 'pau', 'member', 'pin', 'Error al cobrar'],
     ['session.signedIn', 'ona', 'member', 'session', undefined],
     ['pin.failed', 'pau', 'member', 'selected', undefined],
-    ['menu.edit', 'quina', 'apiClient', 'session', 'Cartró normal: 10,00 € → 12,00 €'],
+    ['menu.edit', 'quina', 'apiClient', 'session', 'Cartró normal: 15,00 € → 13,50 €'],
     ['customer.block', 'arnau', 'member', 'session', 'Comandes de broma'],
     ['event.open', 'julia', 'member', 'session', undefined],
   ];
@@ -617,7 +617,7 @@ function seedRoom(event: Event): Room {
   if (cartro !== undefined) {
     const variant = cartro.variants[0];
     if (variant !== undefined) {
-      entries[entries.indexOf(cartro)] = { ...cartro, variants: [{ ...variant, priceCents: cents(1200) }] };
+      entries[entries.indexOf(cartro)] = { ...cartro, variants: [{ ...variant, priceCents: cents(1350) }] };
     }
   }
   const stockItems = draft ? [] : seedStockItems(entries);
@@ -630,7 +630,7 @@ function seedRoom(event: Event): Room {
       menuEntryId: entry.id,
       target: { kind: 'variant', variantId: variant.id },
       beforeCents: cents(0),
-      afterCents: cents(entry.name === 'Cervesa' ? 200 : entry.name === 'Cartró normal' ? 1000 : variant.priceCents),
+      afterCents: cents(entry.name === 'Cervesa' ? 200 : entry.name === 'Cartró normal' ? 1500 : variant.priceCents),
       by: { kind: 'member', memberId: memberId('arnau') },
       at: ago(60 * 24 * 3),
     };
@@ -652,8 +652,8 @@ function seedRoom(event: Event): Room {
         {
           ...first,
           id: newId('priceChange'),
-          beforeCents: cents(1000),
-          afterCents: cents(1200),
+          beforeCents: cents(1500),
+          afterCents: cents(1350),
           by: { kind: 'apiClient', apiClientId: data.quinaClientId },
           at: ago(20),
         },

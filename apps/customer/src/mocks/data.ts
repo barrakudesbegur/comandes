@@ -294,7 +294,7 @@ const SPECS: readonly EntrySpec[] = [
   {
     name: 'Cartró normal',
     category: 3,
-    price: 1200,
+    price: 1500,
     art: 'product-cartro-normal',
     description: 'Per a la propera ronda',
   },

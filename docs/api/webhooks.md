@@ -402,7 +402,7 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
       "customerVisible": true,
       "sortOrder": 1,
       "availability": { "kind": "unavailable", "reason": "Durant la quina" },
-      "variants": [{ "id": "var_01mawhdag40w00000000000004", "name": "Cartró normal", "priceCents": 1200 }],
+      "variants": [{ "id": "var_01mawhdag40w00000000000004", "name": "Cartró normal", "priceCents": 1500 }],
       "optionGroups": [],
       "combinations": [],
       "illustration": {
