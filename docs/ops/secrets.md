@@ -36,6 +36,7 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 | `GOOGLE_SHEETS_TEMPLATE_ID` | the report template: `1_EkaJD9___wSo-ZU3NaaKzSZdeK_CGiiG4TTmCVg9eg` | **lead** | set |
 | `EXPO_ACCESS_TOKEN` | Expo Push with enhanced security | **user** | `disabled` |
 | `SEED_TOKEN` | lets `npm run seed:staging` load the test data | **lead** (generated). **Staging only, never production** | set |
+| `REVIEW_SIGN_IN_PASSWORD` | the review account's password, for Apple's and Google's reviewers (ADR 0009) | **user** (generated, then typed into App Store Connect). Production only | not set |
 
 The main Worker doesn't read any `ZERO_TRUST_*`: those belong to `comandes-access-sync`.
 
@@ -229,6 +230,15 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
   ! pbpaste | tr -d '\n' | npx wrangler secret put EXPO_ACCESS_TOKEN --env staging --cwd apps/api
   ! pbpaste | tr -d '\n' | npx wrangler secret put EXPO_ACCESS_TOKEN --env production --cwd apps/api && pbcopy < /dev/null
   ```
+
+### `REVIEW_SIGN_IN_PASSWORD`
+- **What:** the password of the review account `revisio@comandes.invalid`, which app store reviewers sign in with through «Accés de revisió» (ADR 0009, app-review.md). Missing or `disabled`: `POST /v1/auth/review-session` answers 404 and the app hides the link. At least 24 characters.
+- **Production only.** Staging has no review account.
+- **User sets it**, from the repo root. It's generated into the gitignored `.secrets/review-sign-in-production` and copied to the clipboard, to paste into App Store Connect › TestFlight › Test Information › Beta App Review Information › Password (and Play Console's sign-in details, if Google asks):
+  ```sh
+  ! mkdir -p .secrets && openssl rand -base64 30 | tr -d '\n/+=' > .secrets/review-sign-in-production && chmod 600 .secrets/review-sign-in-production && npx wrangler secret put REVIEW_SIGN_IN_PASSWORD --env production --cwd apps/api < .secrets/review-sign-in-production && pbcopy < .secrets/review-sign-in-production
+  ```
+- **Turn it off** (`! printf disabled | npx wrangler secret put REVIEW_SIGN_IN_PASSWORD --env production --cwd apps/api`) if the password leaks. Generating a new one means typing it into App Store Connect again.
 
 ## The Zero Trust list Worker (`comandes-access-sync`)
 

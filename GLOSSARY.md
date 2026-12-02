@@ -18,6 +18,14 @@ _Avoid_: Volunteer, staff, waiter, bartender, organizer, user, employee
 A member without an @barrakudesbegur.org account, invited by a member allowed to invite people, for the events named in the invitation.
 _Avoid_: Guest, outsider, external user
 
+**Review account**:
+The one external member that app store reviewers sign in as, with a username and a password, invited only to the demo event.
+_Avoid_: Demo user, test account, Apple account
+
+**Demo event**:
+An event kept open for app store reviewers, with a sample menu and nobody working at it. No customer can order there.
+_Avoid_: Test event, sandbox
+
 **Collaborator**:
 Someone who helps make one event happen without being a member, such as the DJ, a band, the stage crew or the town hall. Managers keep the event's list, each with a kind and an optional allowance. A collaborator can't log in: a give-away can only name one. Unlike an external member, a collaborator never uses comandes.
 _Avoid_: Guest, artist, supplier, partner, volunteer, staff, external member

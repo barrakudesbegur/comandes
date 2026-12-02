@@ -1,0 +1,25 @@
+# App review: the review account and the demo event
+
+Apple's and Google's reviewers need a username and a password, and can't sign in through Cloudflare Access. comandes gives them one account (ADR 0009). Set up on 2 Dec 2026, after Apple rejected TestFlight build `0.1.0 (2)` under Guideline 2.1(a).
+
+## What exists
+
+| What | Where |
+|---|---|
+| The review account | `revisio@comandes.invalid`, an external member named «Revisió». The address can't receive mail. Fixed in `apps/api/src/auth/review.ts` |
+| Its password | the production Worker's `REVIEW_SIGN_IN_PASSWORD` (secrets.md), and `.secrets/review-sign-in-production` (gitignored). Never in git |
+| How a reviewer signs in | the member app's sign-in screen › «Accés de revisió» › «Usuari», «Contrasenya» › «Entra» (`POST /v1/auth/review-session`). The link shows only while the API has the password (`GET /v1/auth/config` › `reviewSignIn`) |
+| The demo event | production «Demostració», slug `demostracio`, id `evt_01m8w5sd8nna5a5apnk7g9tygr`. Menu, stations and venue map copied from «Assaig» (no collaborators). Open, with customer ordering paused. The account is invited to it as a member, not a manager |
+| App Store Connect | TestFlight › Test Information › Beta App Review Information: «Sign-in required» on, User Name `revisio@comandes.invalid`, the password, and notes in English that walk through the demo event (set through the API on 2 Dec; the user types the password) |
+
+## Rules
+
+- **Keep «Demostració» open.** Closing it ends the account's invitation, and the review sign-in then answers 403. To reopen: an admin reopens the event and invites `revisio@comandes.invalid` again (Persones › Convidar algú).
+- **The guards don't count it.** `scripts/deploy.ts` and `GET /v1/health` › `openEvents` (which production.yml reads) leave out the slug `demostracio`, so a deploy only reconnects a reviewer.
+- **It's not real.** Its sales go to its own Google Sheet (like any open event), not to a real event's. Reviewers are asked to pay in cash, since card payments go to the live Stripe account.
+- **Never make the account a manager or an admin.** A manager's member picker lists everyone comandes knows, with their photos; the sign-in refuses an admin outright.
+- **Off:** set `REVIEW_SIGN_IN_PASSWORD` to `disabled` (secrets.md). The link disappears from the app the next time it loads the sign-in config.
+
+## For Google Play
+
+Play Console › App content › Sign in details can use the same account: the username `revisio@comandes.invalid`, the password from `.secrets/review-sign-in-production`, and the same instructions as Apple's notes. Fill it in if Google's review of «Comandes Barrakudes» asks for access (mobile.md › 6).
