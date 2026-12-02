@@ -6,6 +6,7 @@ import { type EventId, isToken, type MemberId } from '@comandes/domain';
 import { exchangeAccessCode } from '../../auth/access.ts';
 import { type SessionLookup, sessionByHash, sessionUsable } from '../../auth/caller.ts';
 import { hashToken, token } from '../../auth/crypto.ts';
+import { REVIEW_ACCOUNT_EMAIL, REVIEW_ACCOUNT_NAME, reviewCredentialsMatch } from '../../auth/review.ts';
 import {
   clearedCookies,
   CSRF_HEADER,
@@ -120,7 +121,11 @@ export async function signIn(
   ctx: ApiContext,
   identity: { readonly email: string; readonly name?: string; readonly avatarUrl?: string },
   deviceInput: z.output<typeof DeviceInput>,
-  options: { readonly trustAnyEmail?: boolean; readonly admin?: boolean; readonly method: 'access' | 'devLogin' },
+  options: {
+    readonly trustAnyEmail?: boolean;
+    readonly admin?: boolean;
+    readonly method: 'access' | 'devLogin' | 'reviewLogin';
+  },
 ) {
   const db = ctx.env.DB;
   const now = nowIso(ctx);
@@ -185,7 +190,11 @@ export async function disconnectEverywhere(
 export const getConfig = os.auth.getConfig.handler(({ context: ctx }) => {
   const access = ctx.config.access;
   if (access === undefined) throw new ApiProblem('featureDisabled', { feature: 'accessSignIn' });
-  return { issuer: access.issuer, clientId: access.clientId };
+  return {
+    issuer: access.issuer,
+    clientId: access.clientId,
+    reviewSignIn: ctx.config.reviewSignInPassword !== undefined,
+  };
 });
 
 export const createSession = os.auth.createSession.handler(async ({ context: ctx, input }) => {
@@ -199,6 +208,37 @@ export const createSession = os.auth.createSession.handler(async ({ context: ctx
     ...(body.nonce === undefined ? {} : { nonce: body.nonce }),
   });
   return signIn(ctx, identity, body.device, { method: 'access' });
+});
+
+/**
+ * `POST /auth/review-session`: the app stores' reviewer (ADR 0009, src/auth/review.ts). Off without a review
+ * password. Past the password, it's an ordinary sign-in: the account must be invited to an event, as any external
+ * member, and the sign-in is audited as `reviewLogin`.
+ */
+export const createReviewSession = os.auth.createReviewSession.handler(async ({ context: ctx, input }) => {
+  const expected = ctx.config.reviewSignInPassword;
+  if (expected === undefined) throw new ApiProblem('notFound');
+  const db = ctx.env.DB;
+  const { body } = input;
+  if (!(await reviewCredentialsMatch(ctx.config.sessionPepper, expected, body))) {
+    await audit(
+      db,
+      {
+        action: 'session.signedIn',
+        outcome: 'denied',
+        actor: { kind: 'system' },
+        requestId: ctx.requestId,
+        reason: 'reviewLoginWrongPassword',
+      },
+      nowIso(ctx),
+    );
+    throw new ApiProblem('unauthorized', {}, 'Wrong username or password.');
+  }
+  const existing = await getMemberByEmail(db, REVIEW_ACCOUNT_EMAIL);
+  if (existing?.admin === true) throw new ApiProblem('forbidden', {}, 'The review account can’t be an admin.');
+  return signIn(ctx, { email: REVIEW_ACCOUNT_EMAIL, name: REVIEW_ACCOUNT_NAME }, body.device, {
+    method: 'reviewLogin',
+  });
 });
 
 /** How long a refresh retried with the same `Idempotency-Key` still counts as that same refresh, past the grace. */

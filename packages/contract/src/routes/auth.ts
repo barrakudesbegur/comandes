@@ -14,6 +14,7 @@ import {
   PinInput,
   PushTokenInput,
   RefreshInput,
+  ReviewSessionInput,
   Session,
   SessionCreateInput,
   SharedDeviceEnrolled,
@@ -62,6 +63,23 @@ export const createSession = operation({
   problems: [],
 })
   .input(z.object({ body: SessionCreateInput }))
+  .output(Session);
+
+export const createReviewSession = operation({
+  method: 'POST',
+  path: '/auth/review-session',
+  operationId: 'createReviewSession',
+  summary: 'Sign in as the app stores’ reviewer',
+  description:
+    'The one review account, with a password, for Apple’s and Google’s app reviewers, who can’t use Cloudflare ' +
+    'Access (ADR 0009). It works only while the Worker has a review password (`GET /auth/config` › `reviewSignIn`), ' +
+    `and only at the events the account is invited to. A wrong username or password is \`unauthorized\`. ${COOKIE_TRANSPORT}`,
+  tag: 'Auth',
+  auth: ['public'],
+  successStatus: 201,
+  problems: [],
+})
+  .input(z.object({ body: ReviewSessionInput }))
   .output(Session);
 
 export const refreshSession = operation({

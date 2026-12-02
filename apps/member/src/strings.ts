@@ -119,6 +119,12 @@ export const t = {
     logoutConfirm: 'Vols sortir?',
     logoutDetail: 'Els canvis pendents es perdran si no hi ha connexió.',
     completing: "Acabant d'entrar…",
+    review: 'Accés de revisió',
+    reviewHint: "Per a la revisió de l'app a les botigues",
+    reviewUser: 'Usuari',
+    reviewPassword: 'Contrasenya',
+    reviewEnter: 'Entra',
+    reviewWrong: 'Usuari o contrasenya incorrectes.',
   },
 
   events: {

@@ -48,6 +48,12 @@ const ORIGINS: Readonly<Record<Environment, { readonly api: string; readonly mem
   },
 };
 
+/**
+ * The app stores' demo event (ADR 0009; `DEMO_EVENT_SLUG` in apps/api/src/auth/review.ts): open while a review may
+ * come, with nobody working at it, so the guard doesn't count it. `GET /v1/health` › `openEvents` leaves it out too.
+ */
+const DEMO_EVENT_SLUG = 'demostracio';
+
 /** Set to the open events' slugs (comma-separated) to deploy production anyway. Emergencies only (deploy.md). */
 const OVERRIDE_VARIABLE = 'COMANDES_DEPLOY_DURING_EVENT';
 
@@ -158,7 +164,9 @@ function toOpenEvent(row: unknown): OpenEvent {
 function openEvents(environment: Environment): readonly OpenEvent[] {
   const tables = d1Rows(environment, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'events'");
   if (tables.length === 0) return [];
-  return d1Rows(environment, "SELECT slug, name FROM events WHERE status = 'open' ORDER BY slug").map(toOpenEvent);
+  return d1Rows(environment, "SELECT slug, name FROM events WHERE status = 'open' ORDER BY slug")
+    .map(toOpenEvent)
+    .filter((event) => event.slug !== DEMO_EVENT_SLUG);
 }
 
 /** "No deploys while an event is open": a deploy restarts the EventRoom and mixes code versions for a few minutes. */

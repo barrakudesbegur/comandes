@@ -35,3 +35,7 @@ EXPO_ACCESS_TOKEN=disabled
 # The seed's token (`npm run seed:local`): POST /v1/internal/seed answers only with it, and never in production.
 SEED_TOKEN=dev-only-seed-token-0123456789abcdef
 STRIPE_PAYMENT_METHOD_CONFIGURATION=disabled
+
+# The app stores' reviewer sign-in (ADR 0009): the review account's password, at least 24 characters. Off when
+# missing or `disabled`. Live: only while Apple or Google is reviewing (docs/ops/secrets.md › REVIEW_SIGN_IN_PASSWORD).
+REVIEW_SIGN_IN_PASSWORD=disabled

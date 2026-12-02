@@ -581,7 +581,7 @@ async function route(request: Request): Promise<Response> {
   if (method === 'POST' && path === '/auth/refresh') return json(session('bearer'));
   if (method === 'POST' && path === '/auth/logout') return json(undefined, 204);
   if (method === 'GET' && path === '/auth/config') {
-    return json({ issuer: 'https://example.cloudflareaccess.com', clientId: 'fake' });
+    return json({ issuer: 'https://example.cloudflareaccess.com', clientId: 'fake', reviewSignIn: false });
   }
   if (method === 'GET' && path === '/me') return json(me());
   if (method === 'PUT' && path === '/me/pin') {

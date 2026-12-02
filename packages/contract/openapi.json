@@ -826,9 +826,13 @@
           },
           "clientId": {
             "type": "string"
+          },
+          "reviewSignIn": {
+            "type": "boolean",
+            "description": "Whether `POST /auth/review-session` is on: the app stores’ reviewer sign-in (ADR 0009). Offer it only then."
           }
         },
-        "required": ["issuer", "clientId"],
+        "required": ["issuer", "clientId", "reviewSignIn"],
         "description": "What the member app needs to sign in through Cloudflare Access (OIDC with PKCE)."
       },
       "Availability": {
@@ -7312,6 +7316,26 @@
         "description": "A request, for support and the audit log: a prefixed ULID (`req_…`). Treat it as opaque.",
         "examples": ["req_01mawhdag13m00000000000001"]
       },
+      "ReviewSessionInput": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254,
+            "description": "The review account’s email address."
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceInput"
+          }
+        },
+        "required": ["username", "password", "device"]
+      },
       "RosterMember": {
         "type": "object",
         "properties": {
@@ -8765,7 +8789,7 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "How many events are open."
+                      "description": "How many events are open, not counting the app stores’ demo event (ADR 0009)."
                     }
                   },
                   "required": ["status", "version", "openEvents"]
@@ -8948,6 +8972,117 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SessionCreateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [{}],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional here. Accepted on every POST, PUT, PATCH and DELETE: a retry with the same key gets the stored response replayed instead of doing it twice.",
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/review-session": {
+      "post": {
+        "operationId": "createReviewSession",
+        "summary": "Sign in as the app stores’ reviewer",
+        "description": "The one review account, with a password, for Apple’s and Google’s app reviewers, who can’t use Cloudflare Access (ADR 0009). It works only while the Worker has a review password (`GET /auth/config` › `reviewSignIn`), and only at the events the account is invited to. A wrong username or password is `unauthorized`. The web build gets the `cookie` transport: the session is set as httpOnly, Secure cookies (`__Secure-comandes-session`, and the refresh cookie scoped to `/v1/auth`), the body carries no tokens, and every cookie-authenticated request must send `Comandes-CSRF: 1`. Native apps and shared devices get `bearer`.\n\n**Auth:** no credentials.",
+        "tags": ["Auth"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewSessionInput"
               }
             }
           }

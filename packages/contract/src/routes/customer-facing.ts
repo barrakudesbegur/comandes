@@ -370,7 +370,10 @@ export const health = operation({
     z.object({
       status: z.literal('ok'),
       version: z.string(),
-      openEvents: z.int().nonnegative().meta({ description: 'How many events are open.' }),
+      openEvents: z
+        .int()
+        .nonnegative()
+        .meta({ description: 'How many events are open, not counting the app stores’ demo event (ADR 0009).' }),
     }),
   );
 

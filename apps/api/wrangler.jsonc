@@ -53,6 +53,7 @@
       "GOOGLE_SHEETS_TEMPLATE_ID",
       "EXPO_ACCESS_TOKEN",
       "SEED_TOKEN",
+      "REVIEW_SIGN_IN_PASSWORD",
     ],
   },
 

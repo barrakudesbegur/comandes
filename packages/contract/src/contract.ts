@@ -1,6 +1,7 @@
 import * as admin from './routes/admin.ts';
 import {
   createApproval,
+  createReviewSession,
   createSession,
   createStreamTicket,
   enrollSharedDevice,
@@ -49,6 +50,7 @@ export const contract = {
   auth: {
     getConfig: getAuthConfig,
     createSession,
+    createReviewSession,
     refresh: refreshSession,
     logout,
     createStreamTicket,

@@ -28,6 +28,9 @@ import {
  * (docs/ops/infra.md › Cloudflare Access). Native builds keep the bearer tokens; the web gets a cookie.
  *
  * The redirect is `comandes://auth` on native, `<origin>/auth` on the web (both registered in the Access app).
+ *
+ * The app stores' reviewers can't use Access, so while the API has a review password (`reviewSignIn` in its config,
+ * ADR 0009) the screen also offers a username and password for the one review account.
  */
 
 // The web's redirect page closes the popup and hands the result back to the opener.
@@ -57,7 +60,7 @@ function deviceName(): string | undefined {
 export type SignInState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'working' }
-  | { readonly kind: 'failed'; readonly error: ApiError | 'cancelled' };
+  | { readonly kind: 'failed'; readonly error: ApiError | 'cancelled'; readonly review?: true };
 
 async function finishSignIn(run: () => Promise<Parameters<typeof adoptSession>[0]>): Promise<void> {
   const session = await run();
@@ -70,6 +73,9 @@ export function useSignIn(): {
   readonly ready: boolean;
   readonly signIn: () => void;
   readonly devSignIn: (email: string) => void;
+  /** Whether the API offers the app stores' reviewer sign-in (ADR 0009). */
+  readonly reviewAvailable: boolean;
+  readonly reviewSignIn: (username: string, password: string) => void;
 } {
   const config = useQuery(authConfigQuery());
   const issuer = config.data?.issuer ?? FALLBACK.issuer;
@@ -128,5 +134,32 @@ export function useSignIn(): {
     })();
   };
 
-  return { state, ready: request !== null, signIn, devSignIn: signInForDev };
+  const reviewSignIn = (username: string, password: string): void => {
+    setState({ kind: 'working' });
+    void (async () => {
+      try {
+        await finishSignIn(() =>
+          api.auth.createReviewSession({
+            body: {
+              username,
+              password,
+              device: { ...deviceInput(deviceName()), appVersion: Constants.expoConfig?.version ?? '0' },
+            },
+          }),
+        );
+        setState({ kind: 'idle' });
+      } catch (error) {
+        setState({ kind: 'failed', error: toApiError(error), review: true });
+      }
+    })();
+  };
+
+  return {
+    state,
+    ready: request !== null,
+    signIn,
+    devSignIn: signInForDev,
+    reviewAvailable: config.data?.reviewSignIn === true,
+    reviewSignIn,
+  };
 }

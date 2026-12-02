@@ -37,6 +37,7 @@ export default defineProject(async () => {
             GOOGLE_SHEETS_TEMPLATE_ID: 'disabled',
             EXPO_ACCESS_TOKEN: 'disabled',
             SEED_TOKEN: 'test-seed-token-0123456789abcdef0123',
+            REVIEW_SIGN_IN_PASSWORD: 'test-review-password-0123456789abcdef',
           },
         },
       }),

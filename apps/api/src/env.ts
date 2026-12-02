@@ -72,6 +72,9 @@ const EnvSchema = z.object({
   GOOGLE_SHEETS_TEMPLATE_ID: optionalSecret,
   EXPO_ACCESS_TOKEN: optionalSecret,
   SEED_TOKEN: optionalSecret.pipe(z.string().min(32).optional()),
+  REVIEW_SIGN_IN_PASSWORD: optionalSecret.pipe(
+    z.string().min(24, 'REVIEW_SIGN_IN_PASSWORD must be at least 24 characters').optional(),
+  ),
 });
 
 export interface AccessConfig {
@@ -123,6 +126,11 @@ export interface Config {
   readonly devLogin: boolean;
   /** `POST /internal/seed` answers only with this token, and never in production. */
   readonly seedToken?: string;
+  /**
+   * The app stores' reviewer sign-in (ADR 0009): the password of the one review account. Absent: `POST
+   * /auth/review-session` answers `notFound` and the app hides it.
+   */
+  readonly reviewSignInPassword?: string;
 }
 
 export class ConfigError extends Error {
@@ -227,6 +235,7 @@ export function config(env: Env): Config {
       : {}),
     ...(value.EXPO_ACCESS_TOKEN === undefined ? {} : { expoAccessToken: value.EXPO_ACCESS_TOKEN }),
     ...(value.SEED_TOKEN === undefined || value.ENVIRONMENT === 'production' ? {} : { seedToken: value.SEED_TOKEN }),
+    ...(value.REVIEW_SIGN_IN_PASSWORD === undefined ? {} : { reviewSignInPassword: value.REVIEW_SIGN_IN_PASSWORD }),
   };
   cache.set(env, result);
   return result;

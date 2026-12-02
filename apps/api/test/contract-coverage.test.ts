@@ -10,7 +10,9 @@ import { router } from '../src/api/router.ts';
  */
 const PLATFORM: readonly string[] = [
   'system.health',
-  ...['getConfig', 'createSession', 'refresh', 'logout', 'createStreamTicket'].map((name) => `auth.${name}`),
+  ...['getConfig', 'createSession', 'createReviewSession', 'refresh', 'logout', 'createStreamTicket'].map(
+    (name) => `auth.${name}`,
+  ),
   'approvals.create',
   ...['list', 'revoke', 'enrollShared'].map((name) => `devices.${name}`),
   ...['get', 'update'].map((name) => `organization.${name}`),

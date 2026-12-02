@@ -26,6 +26,7 @@ export const PLATFORM_PROCEDURES = {
   auth: {
     getConfig: auth.getConfig,
     createSession: auth.createSession,
+    createReviewSession: auth.createReviewSession,
     refresh: auth.refresh,
     logout: auth.logout,
     createStreamTicket: auth.createStreamTicket,

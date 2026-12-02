@@ -20,6 +20,7 @@ import {
   type MemberId,
 } from '@comandes/domain';
 
+import { DEMO_EVENT_SLUG } from '../auth/review.ts';
 import { all, first, json, nullableText, orNull, run } from './sql.ts';
 
 /** The event registry (D1). An event's contents live in its EventRoom; status here mirrors the room's. */
@@ -106,11 +107,13 @@ export function getEventBySlug(db: D1Database, slug: string): Promise<EventRecor
 }
 
 /** How many events are open: the public `GET /v1/health` shows it, and the release tooling refuses above 0. */
+/** The open events, for the release guards: not the app stores' demo event (src/auth/review.ts). */
 export async function countOpenEvents(db: D1Database): Promise<number> {
   const row = await first(
     db,
     z.object({ n: z.number().int().nonnegative() }),
-    `SELECT count(*) AS n FROM events WHERE status = 'open'`,
+    `SELECT count(*) AS n FROM events WHERE status = 'open' AND slug <> ?`,
+    [DEMO_EVENT_SLUG],
   );
   return row?.n ?? 0;
 }

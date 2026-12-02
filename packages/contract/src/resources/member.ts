@@ -57,6 +57,10 @@ export const AuthConfig = component(
       description: 'The Cloudflare Access OIDC issuer: discovery is at `/.well-known/openid-configuration`.',
     }),
     clientId: z.string(),
+    reviewSignIn: z.boolean().meta({
+      description:
+        'Whether `POST /auth/review-session` is on: the app stores’ reviewer sign-in (ADR 0009). Offer it only then.',
+    }),
   }),
   { description: 'What the member app needs to sign in through Cloudflare Access (OIDC with PKCE).' },
 );
@@ -81,6 +85,16 @@ export const SessionCreateInput = component(
         'The redirect URI the authorization request used: `comandes://auth` in the native app, `<origin>/auth` on the web.',
     }),
     nonce: z.string().min(1).max(256).exactOptional().meta({ description: 'The OIDC nonce, if the request sent one.' }),
+    device: DeviceInput,
+  }),
+  { strategy: 'input' },
+);
+
+export const ReviewSessionInput = component(
+  'ReviewSessionInput',
+  z.object({
+    username: z.string().trim().min(1).max(254).meta({ description: 'The review account’s email address.' }),
+    password: z.string().min(1).max(256),
     device: DeviceInput,
   }),
   { strategy: 'input' },

@@ -72,16 +72,23 @@ export function openApiHandler<T extends Context_>(procedures: AnyRouter): OpenA
 const handler = openApiHandler<ApiContext>(router);
 
 /**
- * Sign-in and refresh, limited per IP by RL_AUTH. Not the dev login: it exists only with ENVIRONMENT=local (dev and
- * the tests, where every request comes from one IP and every test signs in).
+ * Sign-in (the review sign-in too: its password is long and random, and this keeps guessing at 30 a minute per IP)
+ * and refresh, limited per IP by RL_AUTH. Not the dev login: it exists only with ENVIRONMENT=local (dev and the tests,
+ * where every request comes from one IP and every test signs in).
  */
-const AUTH_PATHS = new Set(['/v1/auth/session', '/v1/auth/refresh']);
+const AUTH_PATHS = new Set(['/v1/auth/session', '/v1/auth/review-session', '/v1/auth/refresh']);
 
 /**
  * The routes that never read the member's session, so an expired or ended access token the app still sends (the
  * refresh always carries one) doesn't refuse them: the refresh, signing in, the dev login and the sign-in settings.
  */
-const SESSIONLESS_PATHS = new Set(['/v1/auth/config', '/v1/auth/session', '/v1/auth/refresh', '/v1/auth/dev-session']);
+const SESSIONLESS_PATHS = new Set([
+  '/v1/auth/config',
+  '/v1/auth/session',
+  '/v1/auth/review-session',
+  '/v1/auth/refresh',
+  '/v1/auth/dev-session',
+]);
 
 export const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
