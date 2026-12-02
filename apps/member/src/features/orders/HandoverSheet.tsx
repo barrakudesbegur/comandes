@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { formatEur, type OrderId } from '@comandes/domain';
 
 import { useOptimisticMutation, type Order } from '@/api';
+import { TAP_TO_PAY_NAME } from '@/features/selling';
 import { haptics } from '@/platform/haptics';
 import { useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
@@ -43,11 +44,11 @@ function lineText(line: OrderLine): string {
   return line.quantity > 1 ? `${String(line.quantity)} × ${lineName(line)}` : lineName(line);
 }
 
-/** «Pagada amb Tap to Pay · 7,50 €», from the latest payment. */
+/** «Pagada amb Tap to Pay a l’iPhone · 7,50 €», from the latest payment. */
 function paidInfo(order: Order): string {
   const latest = order.payments.filter((payment) => payment.status === 'succeeded').at(-1);
   if (order.money.balanceCents > 0 || latest === undefined) return s.handover.chargeOnHandover;
-  return s.handover.paidInfo(s.paidWith[latest.method], order.money.paidCents);
+  return s.handover.paidInfo(s.paidWith(TAP_TO_PAY_NAME)[latest.method], order.money.paidCents);
 }
 
 function refundCopy(route: RefundRouteTotal, ownBox: boolean): { title: string; detail: string; glyph: GlyphName } {

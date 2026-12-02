@@ -126,20 +126,24 @@ export const s = {
     approvedBy: (name: string) => `aprovat per ${name}`,
   },
 
-  methods: {
+  /**
+   * `tapName` is what the platform calls Tap to Pay (selling's TAP_TO_PAY_NAME): «Tap to Pay a l’iPhone» on iPhone,
+   * never shortened there (Apple's review guide, Marketing › editorial rules), «Tap to Pay» on Android.
+   */
+  methods: (tapName: string): Record<PaymentMethod, string> => ({
     customerPhone: 'Al mòbil del client',
-    tapToPay: 'Tap to Pay',
+    tapToPay: tapName,
     externalTerminal: 'Datàfon',
     cash: 'Efectiu',
-  } satisfies Record<PaymentMethod, string>,
+  }),
 
-  /** «Pagada amb Tap to Pay». */
-  paidWith: {
+  /** «Pagada amb Tap to Pay a l’iPhone». `tapName` as for `methods`. */
+  paidWith: (tapName: string): Record<PaymentMethod, string> => ({
     customerPhone: 'amb el mòbil del client',
-    tapToPay: 'amb Tap to Pay',
+    tapToPay: `amb ${tapName}`,
     externalTerminal: 'amb el datàfon',
     cash: 'en efectiu',
-  } satisfies Record<PaymentMethod, string>,
+  }),
 
   refundVia: {
     stripe: 'a la targeta del client',

@@ -305,6 +305,9 @@ export const s = {
     configuring: (percent: number) => `Configurant el mòbil… ${String(percent)}\u00a0%`,
     /** On the button while it gets ready, makes the payment and opens Apple's screen (5.6). */
     preparing: 'Preparant…',
+    /** Apple 5.7: the initializing screen, pressed while it still connects or Apple configures the phone. */
+    preparingTitle: (name: string) => `${name} s'està preparant`,
+    preparingBody: 'Estarà a punt de seguida.',
     /** The card was charged on Apple's screen, but the API couldn't record it (the API keeps it for a manager). */
     notRecordedTitle: 'Cobrat, però sense anotar',
     notRecorded: "La targeta s'ha cobrat, però no s'ha pogut anotar a la comanda. Avisa un responsable.",
@@ -452,6 +455,9 @@ export const s = {
     howTo: 'Com es cobra',
     howToDetail: "Mira com s'ha d'apropar la targeta o el mòbil.",
     terms: (name: string) => `Activar ${name}`,
+    /** iPhone, while iOS hasn't been asked for a permission it needs: the setup wizard's pre-alerts again. */
+    setup: (name: string) => `Configurar ${name}`,
+    setupDetail: 'Et demanarem els permisos que falten.',
     termsDetail: "Acceptaràs les condicions d'Apple per a l'entitat. Només un administrador, un cop.",
     reconnect: 'Tornar-ho a provar',
     stepsTitle: (name: string) => `Cobrar amb ${name}`,
@@ -474,6 +480,14 @@ export const s = {
       'Quan apareix la marca de verificació, s’ha acabat de llegir la targeta i la transacció s’està processant.',
       'Tap to Pay a l’iPhone mostrarà automàticament una pantalla per introduir el PIN si la transacció ho requereix.',
       'Si els clients necessiten una ajuda visual o d’algun altre tipus, Tap to Pay a l’iPhone inclou opcions d’accessibilitat per introduir el PIN de manera segura.',
+    ],
+    /**
+     * Under those steps, the toolkit's legal notes («Notes legals»): its short note, and the one it asks for whenever
+     * the contactless payment symbol is mentioned (EMVCo's trademark).
+     */
+    legalIphone: [
+      'Subjecte a les condicions vigents.',
+      'El símbol de pagament sense contacte és una marca registrada propietat d’EMVCo, LLC, que s’utilitza amb la seva autorització.',
     ],
     understood: 'Entesos',
     readyTitle: 'Tot a punt',

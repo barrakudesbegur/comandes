@@ -170,34 +170,7 @@ export function SetupWizard({
                 alignSelf: 'center',
               }}
             >
-              {step.art === undefined ? null : (
-                <View style={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', minHeight: artSize + 16 }}>
-                  <View
-                    style={{
-                      position: 'absolute',
-                      width: artSize * 1.2,
-                      height: artSize * 1.2,
-                      borderTopLeftRadius: artSize * 0.58,
-                      borderTopRightRadius: artSize * 0.64,
-                      borderBottomRightRadius: artSize * 0.6,
-                      borderBottomLeftRadius: artSize * 0.55,
-                      backgroundColor: colors.primarySoft,
-                    }}
-                  />
-                  <Sticker source={step.art} size={artSize} />
-                </View>
-              )}
-              {step.title === undefined ? null : (
-                <Text variant="title" accessibilityRole="header">
-                  {step.title}
-                </Text>
-              )}
-              {step.body === undefined ? null : (
-                <Text variant="lead" tone="secondary">
-                  {step.body}
-                </Text>
-              )}
-              {step.extra}
+              <WizardStepContent step={step} artSize={artSize} />
             </ScrollView>
           )}
         </Animated.View>
@@ -219,5 +192,52 @@ export function SetupWizard({
       </View>
       {footer}
     </View>
+  );
+}
+
+/**
+ * A step's sticker on its soft blob, its title, its text and what goes under them, laid out as the wizard does. Also
+ * for one of its steps shown somewhere else: the Tap to Pay location pre-alert in the charge sheet, when the setup
+ * that asks for it was skipped.
+ */
+export function WizardStepContent({
+  step,
+  artSize,
+}: {
+  readonly step: Pick<WizardStep, 'art' | 'title' | 'body' | 'extra'>;
+  readonly artSize: number;
+}): ReactNode {
+  const { colors } = useTheme();
+  return (
+    <>
+      {step.art === undefined ? null : (
+        <View style={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', minHeight: artSize + 16 }}>
+          <View
+            style={{
+              position: 'absolute',
+              width: artSize * 1.2,
+              height: artSize * 1.2,
+              borderTopLeftRadius: artSize * 0.58,
+              borderTopRightRadius: artSize * 0.64,
+              borderBottomRightRadius: artSize * 0.6,
+              borderBottomLeftRadius: artSize * 0.55,
+              backgroundColor: colors.primarySoft,
+            }}
+          />
+          <Sticker source={step.art} size={artSize} />
+        </View>
+      )}
+      {step.title === undefined ? null : (
+        <Text variant="title" accessibilityRole="header">
+          {step.title}
+        </Text>
+      )}
+      {step.body === undefined ? null : (
+        <Text variant="lead" tone="secondary">
+          {step.body}
+        </Text>
+      )}
+      {step.extra}
+    </>
   );
 }

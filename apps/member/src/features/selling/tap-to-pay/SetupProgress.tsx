@@ -18,12 +18,15 @@ export function SetupProgress({
   percent,
   align = 'center',
   label: showLabel = true,
+  heading = true,
 }: {
   /** 0–100, or undefined while the SDK hasn't said. */
   readonly percent: number | undefined;
   readonly align?: 'center' | 'left';
   /** The «Configurant el mòbil… 45 %» line under the bar. Off where a button already says it (the setup wizard). */
   readonly label?: boolean;
+  /** The «… encara no està a punt» line over the bar. Off where a title already says it (the charge sheet's 5.7). */
+  readonly heading?: boolean;
 }): ReactNode {
   const { colors } = useTheme();
   const fill = useSharedValue(percent ?? 0);
@@ -34,9 +37,11 @@ export function SetupProgress({
   const label = percent === undefined ? s.tap.notReadyHint : s.tap.configuring(percent);
   return (
     <View style={{ gap: 8, alignSelf: 'stretch', alignItems: align === 'center' ? 'center' : 'flex-start' }}>
-      <Text variant="bodyStrong" align={align}>
-        {s.tap.notReady(TAP_TO_PAY_NAME)}
-      </Text>
+      {heading ? (
+        <Text variant="bodyStrong" align={align}>
+          {s.tap.notReady(TAP_TO_PAY_NAME)}
+        </Text>
+      ) : null}
       {percent === undefined ? (
         <ActivityIndicator color={colors.primary} />
       ) : (

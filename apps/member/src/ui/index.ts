@@ -46,6 +46,7 @@ export {
   useWizardStage,
   WIZARD_BUTTON,
   WIZARD_TOP_ROW,
+  WizardStepContent,
   type WizardAction,
   type WizardFrame,
   type WizardStep,

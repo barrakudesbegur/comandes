@@ -10,11 +10,15 @@ import {
   type MethodState,
 } from '../src/features/selling/charge/charge-machine.ts';
 import {
+  claimPreparation,
+  INITIALIZING_AFTER_MS,
+  keepPreparation,
   PREPARED_MARGIN_MS,
   preparedFits,
   wantsPreparedCard,
   type PrepareWhen,
   type PreparedCard,
+  type Preparation,
 } from '../src/features/selling/charge/prepared-card.ts';
 import { fakeId } from '../src/features/selling/fake/fake-menu.ts';
 
@@ -54,7 +58,7 @@ describe('a card intent held before the press (Apple 5.6)', () => {
     expect(wantsPreparedCard({ ...WHEN, tapToPay: { ...TAP, blocked: 'Cal connexió' } })).toBe(false);
     expect(wantsPreparedCard({ ...WHEN, tapToPay: { ...TAP, shown: false } })).toBe(false);
     expect(wantsPreparedCard({ ...WHEN, tapToPay: undefined })).toBe(false);
-    // Another view, or Tap to Pay already running from its button.
+    // Another view, or Tap to Pay already running from its button (whose press took the held one first).
     expect(
       wantsPreparedCard({
         ...WHEN,
@@ -77,6 +81,40 @@ describe('a card intent held before the press (Apple 5.6)', () => {
     expect(preparedFits(CARD, { ...press, actingMember: fakeId('member', 2) })).toBe(false);
     expect(preparedFits(CARD, { ...press, nowMs: CARD.expiresAtMs - PREPARED_MARGIN_MS })).toBe(false);
     expect(preparedFits(CARD, { ...press, nowMs: CARD.expiresAtMs - PREPARED_MARGIN_MS - 1 })).toBe(true);
+  });
+});
+
+describe('a press while the card intent is still on its way (Apple 5.6, take 2 of the review videos)', () => {
+  const onItsWay = (): Preparation => ({
+    amountCents: cents(750),
+    actingMember: undefined,
+    claimed: false,
+    card: Promise.resolve(CARD),
+  });
+  const press = { amountCents: cents(750), actingMember: undefined };
+
+  it('claims the one on its way for the same amount and member, and the press gets that card', async () => {
+    const preparation = onItsWay();
+    const claimed = claimPreparation(preparation, press);
+    expect(claimed).toBe(preparation);
+    expect(preparation.claimed).toBe(true);
+    await expect(claimed?.card).resolves.toBe(CARD);
+  });
+
+  it('doesn’t claim one for another amount or member, one already claimed, or none', () => {
+    expect(claimPreparation(onItsWay(), { ...press, amountCents: cents(800) })).toBeUndefined();
+    expect(claimPreparation(onItsWay(), { ...press, actingMember: fakeId('member', 2) })).toBeUndefined();
+    const taken = onItsWay();
+    claimPreparation(taken, press);
+    expect(claimPreparation(taken, press)).toBeUndefined();
+    expect(claimPreparation(undefined, press)).toBeUndefined();
+  });
+
+  it('keeps a claimed one when it lands although the press stopped the sheet wanting one', () => {
+    // The press's first state change stops wanting one (`live` false): before, that dropped and cancelled it.
+    expect(keepPreparation(false, { claimed: true })).toBe(true);
+    expect(keepPreparation(true, { claimed: false })).toBe(true);
+    expect(keepPreparation(false, { claimed: false })).toBe(false);
   });
 });
 
@@ -119,5 +157,9 @@ describe('charged on Apple’s screen, but not recorded', () => {
       view: 'methods',
       tap: { phase: 'failed', message: 'No s’ha pogut anotar.', title: 'Cobrat, però sense anotar' },
     });
+  });
+
+  it('shows its initializing screen only once a press takes longer than Apple’s 300 ms (5.7)', () => {
+    expect(INITIALIZING_AFTER_MS).toBe(300);
   });
 });

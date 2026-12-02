@@ -24,6 +24,12 @@ export const PREPARED_MARGIN_MS = 2 * 60_000;
 /** After a failed preparation (offline, Stripe slow), how long before trying again. The press works meanwhile. */
 export const PREPARE_RETRY_MS = 30_000;
 
+/**
+ * Apple 5.7: "An intermediate initializing screen (if Tap to Pay on iPhone takes more than 300ms to open)". A press
+ * still on its way to Apple's screen after this long shows the charge sheet's initializing panel.
+ */
+export const INITIALIZING_AFTER_MS = 300;
+
 export interface PrepareWhen {
   readonly open: boolean;
   readonly screen: ChargeView;
@@ -65,6 +71,46 @@ export function preparedFits(
     card.actingMember === press.actingMember &&
     card.expiresAtMs - press.nowMs > PREPARED_MARGIN_MS
   );
+}
+
+/**
+ * A card intent still on its way (the API making it, the SDK retrieving it) when the button is pressed. Take 2 of the
+ * review videos (2 Dec): the press came a second after the sheet opened, found nothing held, and the attempt's first
+ * state change dropped and cancelled the one on its way; the press then made its own, about 7 s before Apple's
+ * screen. Now the press claims it and waits for it instead.
+ */
+export interface Preparation {
+  readonly amountCents: Cents;
+  readonly actingMember: MemberId | undefined;
+  /** Set by the press that claimed it: from then on it's that attempt's, never dropped by the sheet. */
+  claimed: boolean;
+  /** The card once held, or undefined if it failed or was dropped first. */
+  readonly card: Promise<PreparedCard | undefined>;
+}
+
+/**
+ * Claims the preparation on its way for this press (same amount, same member, not claimed yet), so it's kept for the
+ * attempt; undefined when it doesn't fit, and the press takes the usual path.
+ */
+export function claimPreparation(
+  preparation: Preparation | undefined,
+  press: { readonly amountCents: Cents; readonly actingMember: MemberId | undefined },
+): Preparation | undefined {
+  if (
+    preparation === undefined ||
+    preparation.claimed ||
+    preparation.amountCents !== press.amountCents ||
+    preparation.actingMember !== press.actingMember
+  ) {
+    return undefined;
+  }
+  preparation.claimed = true;
+  return preparation;
+}
+
+/** Whether a preparation that just landed is still kept: still wanted by the sheet, or claimed by a press. */
+export function keepPreparation(live: boolean, preparation: Pick<Preparation, 'claimed'>): boolean {
+  return live || preparation.claimed;
 }
 
 /** The card was charged on Apple's screen, but the API couldn't attach the intent: the API keeps it as unmatched. */

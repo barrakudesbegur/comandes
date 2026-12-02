@@ -59,7 +59,10 @@ import {
   useTapToPay,
   type TapCard,
 } from '../tap-to-pay/context.ts';
-import { askLocationPermission } from '../tap-to-pay/location.ts';
+import { EducationSteps } from '../tap-to-pay/EducationSteps.tsx';
+import { permissionsToAsk } from '../tap-to-pay/intro.ts';
+import { askLocationPermission, locationStatus } from '../tap-to-pay/location.ts';
+import { LocationPreAlert } from '../tap-to-pay/LocationPreAlert.tsx';
 import { appInForeground, notifyNotCharged } from '../tap-to-pay/notify.ts';
 import {
   RECEIPT_MERCHANT,
@@ -77,6 +80,7 @@ import {
   chargeAmount,
   chargeReducer,
   isBusy,
+  tapInFlight,
   tapTeardown,
   methodStates,
   type ChargeEvent,
@@ -96,9 +100,10 @@ import {
   StripeAppPanel,
   SuccessPanel,
   TapPanel,
+  TapPreparingPanel,
   TerminalPanel,
 } from './panels.tsx';
-import { ChargedNotRecorded, wantsPreparedCard } from './prepared-card.ts';
+import { ChargedNotRecorded, INITIALIZING_AFTER_MS, wantsPreparedCard, type PreparedCard } from './prepared-card.ts';
 import { giveAwaySaleOrder, saleOrder, type Sale } from './sale.ts';
 import { stripeAppNote } from './stripe-app.ts';
 import { usePreparedCard } from './use-prepared-card.ts';
@@ -185,6 +190,21 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
   const [showReceipt, setShowReceipt] = useState(false);
   /** Each Tap to Pay attempt's number: going back (or closing) while it gets ready drops the attempt. */
   const tapRunRef = useRef(0);
+  /**
+   * A step of the Tap to Pay attempt on screen, whose one button lets it go on:
+   * - `location`: the location pre-alert, at a press when the setup that asks for it was skipped («Continuar», then
+   *   iOS's question);
+   * - `education`: our «How to Tap» steps right after Apple's terms were accepted at checkout, where Apple's screens
+   *   can't show (before iOS 18; Apple 4.2), then the payment («Entesos»).
+   */
+  const [tapAsk, setTapAsk] = useState<
+    { readonly kind: 'location' | 'education'; readonly carryOn: () => void } | undefined
+  >(undefined);
+  /**
+   * Apple 5.7: the attempt's wait after the press passed INITIALIZING_AFTER_MS, so its "initializing" screen shows. A
+   * quick press (the reader ready, a card intent held) goes to Apple's screen with nothing of ours in between (5.6).
+   */
+  const [tapSlow, setTapSlow] = useState(false);
   const [state, setState] = useState<ChargeState>(() =>
     props.amountCents === undefined
       ? { screen: { view: 'methods' } }
@@ -402,26 +422,65 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
    * with a receipt either way (5.10). A failure before a card was read shows under the button instead. A payment that
    * didn't go through while the member was away from the app is also a local notification (5.12).
    */
-  const runTap = async (amountCents: Cents): Promise<void> => {
-    if (target === undefined) return;
+  const runTap = async (
+    amountCents: Cents,
+    heldAtPress: PreparedCard | undefined,
+    claimedAtPress: Promise<PreparedCard | undefined> | undefined,
+  ): Promise<void> => {
+    /** The held intent: taken at the press, or the one on its way then, once it lands (prepared-card.ts). */
+    let held = heldAtPress;
+    /** The one on its way at the press, until it's awaited: if the attempt stops first, it's discarded when it lands. */
+    let onItsWay = claimedAtPress;
+    if (target === undefined) {
+      if (held !== undefined) preparedCards.discard(held);
+      if (onItsWay !== undefined) {
+        void onItsWay.then((card) => {
+          if (card !== undefined) preparedCards.discard(card);
+        });
+      }
+      return;
+    }
     tapRunRef.current += 1;
     const run = tapRunRef.current;
     const progress = { read: false };
     let started: { orderId: OrderId; paymentId: PaymentId } | undefined;
+    /** The held intent went to Apple's screen: from then on its payment is what's cancelled, not the intent alone. */
+    let heldUsed = false;
     setTapOutcome(undefined);
     setShowReceipt(false);
+    setTapSlow(false);
+    const slow = setTimeout(() => {
+      if (tapRunRef.current === run) setTapSlow(true);
+    }, INITIALIZING_AFTER_MS);
     try {
       // Ready already (the usual case: it warmed up): straight on, no «not ready yet» flash.
       if (tap.status.kind === 'ready') dispatch({ type: 'tap', phase: 'creating' });
-      // iPhone, when the member skipped the setup that asks for it: iOS's location question now, before Apple's
-      // screen, rather than from Stripe's SDK after the PIN. Nothing once it's been answered (location.ts).
-      await askLocationPermission();
+      // iPhone, when the member skipped the setup that asks for it: our pre-alert says why, then iOS asks, before
+      // Apple's screen rather than from Stripe's SDK after the PIN (Apple's guide: a pre-alert screen first). Nothing
+      // once it's been answered (location.ts).
+      if (permissionsToAsk(await locationStatus(), false).includes('location')) {
+        if (tapRunRef.current !== run) return;
+        await new Promise<void>((carryOn) => {
+          setTapAsk({ kind: 'location', carryOn });
+        });
+        setTapAsk(undefined);
+        if (tapRunRef.current !== run) return;
+        await askLocationPermission();
+      }
       if (tapRunRef.current !== run) return;
       const accepted = await tap.prepare();
       if (accepted) {
-        // Apple 4.2: its «How to Tap» right after the terms (iOS 18+; elsewhere it's in the settings). Then it charges.
+        // Apple 4.2: the education right after the terms, then it charges. Apple's «How to Tap» (iOS 18+; the module
+        // hosts it in a layer of its own over the sheet, so swiping it away can't take the sheet down, and reports
+        // when it's gone). Where it can't show, our steps in the sheet.
         haptics.success();
-        await tap.showEducation();
+        if (!(await tap.showEducation())) {
+          if (tapRunRef.current !== run) return;
+          await new Promise<void>((carryOn) => {
+            setTapAsk({ kind: 'education', carryOn });
+          });
+          setTapAsk(undefined);
+        }
       }
       if (tapRunRef.current !== run) return;
       const hooks = {
@@ -430,11 +489,21 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
           dispatch({ type: 'tap', phase: 'processing' });
         },
       };
+      // Apple 5.6: pressed while the sheet's card intent was still on its way (the API making it, the SDK fetching it):
+      // that one, not a new one from scratch (take 2 of the review videos, 2 Dec: about 7 s). The initializing panel
+      // shows meanwhile past INITIALIZING_AFTER_MS.
+      if (held === undefined && onItsWay !== undefined) {
+        dispatch({ type: 'tap', phase: 'creating' });
+        const landed = onItsWay;
+        onItsWay = undefined;
+        held = await landed;
+        if (tapRunRef.current !== run) return;
+      }
       let result: StartCardPaymentResult;
       let tapped: TapCard;
-      // Apple 5.6: a card intent held already (prepared-card.ts) shows Apple's screen at once, while the API attaches
-      // it. Without one (still preparing, offline a moment ago), the API makes the intent first, as before.
-      const held = preparedCards.take({ amountCents, actingMember: acting });
+      // Apple 5.6: a card intent held already (prepared-card.ts, taken at the press) shows Apple's screen at once,
+      // while the API attaches it. Without one (still preparing, offline a moment ago), the API makes the intent
+      // first, as before.
       if (held === undefined) {
         dispatch({ type: 'tap', phase: 'creating' });
         result = await startCard.mutateAsync({ target, amountCents, ...actingInput });
@@ -450,11 +519,14 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         dispatch({ type: 'tap', phase: 'waiting', paymentId: result.payment.id });
         tapped = await tap.collect(result.clientSecret, hooks);
       } else {
+        // A const for the callbacks below (`held` is reassigned above, so they wouldn't see it narrowed).
+        const prepared = held;
+        heldUsed = true;
         dispatch({ type: 'tap', phase: 'waiting' });
         /** Whether the card failed first (its payment then goes), and what the attach failed with. */
         const flow: { cardFailed: boolean; attachError?: unknown } = { cardFailed: false };
         const attached = startCard
-          .mutateAsync({ target, amountCents, paymentIntentId: held.paymentIntentId, ...actingInput })
+          .mutateAsync({ target, amountCents, paymentIntentId: prepared.paymentIntentId, ...actingInput })
           .then(
             (value) => {
               started = { orderId: value.orderId, paymentId: value.payment.id };
@@ -473,7 +545,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
               // Not recorded: Apple's screen stops, and the intent goes. A customer who paid already is kept by the
               // API as an unmatched card payment, for a manager.
               if (tapRunRef.current === run && !flow.cardFailed) void tap.cancel();
-              void cancelCardIntent({ eventId, paymentIntentId: held.paymentIntentId, ...actingInput }).catch(
+              void cancelCardIntent({ eventId, paymentIntentId: prepared.paymentIntentId, ...actingInput }).catch(
                 () => undefined,
               );
               throw error;
@@ -482,7 +554,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         // Settled below; never an unhandled rejection meanwhile.
         attached.catch(() => undefined);
         try {
-          tapped = await tap.collectHeld(held.clientSecret, hooks);
+          tapped = await tap.collectHeld(prepared.clientSecret, hooks);
         } catch (error) {
           flow.cardFailed = true;
           // The attach failing is what stopped Apple's screen: that's the reason to give.
@@ -547,6 +619,16 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         failure,
         ...(notRecorded ? { title: s.tap.notRecordedTitle } : {}),
       });
+    } finally {
+      clearTimeout(slow);
+      // Taken at the press but dropped before Apple's screen (going back, the sheet closing, a failure on the way).
+      if (held !== undefined && !heldUsed) preparedCards.discard(held);
+      // Claimed at the press but never awaited: it goes when it lands.
+      if (onItsWay !== undefined) {
+        void onItsWay.then((card) => {
+          if (card !== undefined) preparedCards.discard(card);
+        });
+      }
     }
   };
 
@@ -607,9 +689,15 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
   const choose = (method: ChargeMethod): void => {
     // Another method while Tap to Pay gets ready (the methods stay usable): that attempt is dropped.
     if (method !== 'tapToPay' && tapTeardown(state.screen) === 'abandon') abandonTap();
+    // Apple 5.6: the held card intent, taken now, before the attempt's first state change stops wanting one (which
+    // would release it): the press then goes straight to Apple's screen on it.
+    // Nothing held yet but one on its way: claimed now too, for the same reason, and the attempt waits for it.
+    const press = { amountCents: amount, actingMember: acting };
+    const held = method === 'tapToPay' ? preparedCards.take(press) : undefined;
+    const onItsWay = method === 'tapToPay' && held === undefined ? preparedCards.claim(press) : undefined;
     dispatch({ type: 'choose', method });
     if (method === 'payLink') void runQr();
-    if (method === 'tapToPay') void runTap(amount);
+    if (method === 'tapToPay') void runTap(amount, held, onItsWay);
     if (method === 'stripeApp') void runStripeApp();
   };
 
@@ -649,6 +737,11 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
 
   const screen = state.screen;
   const busy = isBusy(screen);
+  // Apple 5.7: the attempt still on its way to Apple's screen past INITIALIZING_AFTER_MS (the reader connecting,
+  // Apple configuring the phone, our API making the intent, a stale reader reconnecting): its "initializing" screen.
+  const tapPreparing = tapSlow && screen.view === 'methods' && tapInFlight(screen.tap);
+  // Our location pre-alert or education steps, over everything else of the attempt: its one button goes on.
+  const asking = tapAsk !== undefined;
   // The receipt shows over a Tap to Pay result: approved («Fet!») or not (failed).
   const shownReceipt =
     showReceipt &&
@@ -686,33 +779,55 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       onClose={() => void requestClose()}
       title={title}
       snapPoints={[0.94]}
-      dismissible={!busy}
+      dismissible={!busy && !asking}
       footer={footer()}
     >
-      {shownReceipt !== undefined ? (
+      {asking ? null : shownReceipt !== undefined ? (
         <BackChip
           label={t.common.back}
           onPress={() => {
             setShowReceipt(false);
           }}
         />
-      ) : screen.view !== 'methods' &&
-        screen.view !== 'success' &&
-        !(screen.view === 'tapToPay' && screen.phase === 'processing') ? (
+      ) : tapPreparing ||
+        (screen.view !== 'methods' &&
+          screen.view !== 'success' &&
+          !(screen.view === 'tapToPay' && screen.phase === 'processing')) ? (
         <BackChip label={s.charge.methods} onPress={leaveTap} />
       ) : null}
       <Animated.View
-        key={shownReceipt === undefined ? screen.view : 'receipt'}
+        key={
+          tapAsk !== undefined
+            ? tapAsk.kind
+            : shownReceipt !== undefined
+              ? 'receipt'
+              : tapPreparing
+                ? 'tapPreparing'
+                : screen.view
+        }
         entering={fade.entering}
         style={{ gap: 12 }}
       >
-        {screen.view === 'methods' ? (
+        {tapAsk?.kind === 'location' ? (
+          <LocationPreAlert />
+        ) : tapAsk?.kind === 'education' ? (
+          <View style={{ gap: 16, paddingTop: 8 }}>
+            <Text variant="title" accessibilityRole="header">
+              {s.tapSettings.stepsTitle(TAP_TO_PAY_NAME)}
+            </Text>
+            <EducationSteps />
+          </View>
+        ) : tapPreparing ? (
+          <>
+            <AmountCard amountCents={amount} balanceCents={balance} paidCents={paid} />
+            <TapPreparingPanel progress={progressPercent(tap.status)} />
+          </>
+        ) : screen.view === 'methods' ? (
           <>
             <AmountCard amountCents={amount} balanceCents={balance} paidCents={paid} />
             <MethodsPanel
               methods={methods}
               tap={screen.tap}
-              progress={progressPercent(tap.status)}
               onChoose={choose}
               onBlocked={tapBlocked}
               partLabel={state.partCents === undefined ? s.charge.part : s.charge.whole}
@@ -791,6 +906,18 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
   );
 
   function footer(): ReactNode {
+    if (tapAsk !== undefined) {
+      return (
+        <Button
+          label={tapAsk.kind === 'location' ? s.setup.continue : s.tapSettings.understood}
+          variant="primary"
+          size="lg"
+          onPress={() => {
+            tapAsk.carryOn();
+          }}
+        />
+      );
+    }
     switch (screen.view) {
       case 'methods':
         return undefined;

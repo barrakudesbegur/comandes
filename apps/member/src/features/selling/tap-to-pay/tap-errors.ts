@@ -78,8 +78,9 @@ const BANK_TIMED_OUT = info('timedOut', 'El banc no ha respost a temps. Mira la 
  * Apple's `PaymentCardReaderError` cases (ProximityReader) and Stripe's Tap to Pay reader cases, lower-cased: the
  * reader's error name is matched without its type prefix or payload, whichever form the SDK sends.
  */
-const READER_ERRORS: Readonly<Record<string, TapErrorInfo | 'osVersion'>> = {
-  osversionnotsupported: 'osVersion',
+const READER_ERRORS: Readonly<Record<string, TapErrorInfo>> = {
+  // Apple 1.4: Apple's own name for an iOS too old says so, whatever the version (Apple keeps raising the minimum).
+  osversionnotsupported: UPDATE_IOS,
   modelnotsupported: PHONE_CANT,
   passcodedisabled: PASSCODE,
   notallowed: NO_ENTITLEMENT,
@@ -129,7 +130,8 @@ const IOS_CODES: Readonly<Record<string, TapErrorInfo | 'osVersion'>> = {
 const CODES: Readonly<Record<string, TapErrorInfo>> = {
   TAP_TO_PAY_UNSUPPORTED_DEVICE: PHONE_CANT,
   TAP_TO_PAY_UNSUPPORTED_PROCESSOR: PHONE_CANT,
-  TAP_TO_PAY_LIBRARY_NOT_INCLUDED: info('unsupported', "Aquesta versió de l'app no porta Tap to Pay."),
+  // Android's only (a build without Stripe's Tap to Pay library); in words that don't shorten Apple's name either.
+  TAP_TO_PAY_LIBRARY_NOT_INCLUDED: info('unsupported', "Aquesta versió de l'app no pot cobrar targetes amb el mòbil."),
   TAP_TO_PAY_UNSUPPORTED_ANDROID_VERSION: info('unsupported', 'Cal Android 13 o més nou.'),
   TAP_TO_PAY_DEVICE_TAMPERED: info('unsupported', 'Aquest mòbil està modificat (root) i no pot cobrar.'),
   TAP_TO_PAY_DEBUG_NOT_SUPPORTED: info('setup', 'Desactiva les opcions per a desenvolupadors i torna-ho a provar.'),
@@ -177,8 +179,8 @@ function readerKey(name: string): string {
 }
 
 /**
- * Apple 1.4: an iOS too old for Tap to Pay says to update iOS. The same iOS error also covers a phone that can't at
- * all, so on an iOS that should work it says that instead.
+ * Apple 1.4: an iOS too old for Tap to Pay says to update iOS. The bare iOS error number (2910) also covers a phone
+ * that can't at all, so without Apple's error name, on an iOS that should work, it says that instead.
  */
 function osVersion(iosVersion: string | undefined): TapErrorInfo {
   return iosVersion !== undefined && !iosOlderThan(iosVersion, TAP_TO_PAY_IOS_FOR_SURE) ? PHONE_CANT : UPDATE_IOS;

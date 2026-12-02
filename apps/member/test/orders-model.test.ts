@@ -174,6 +174,15 @@ describe('Per portar: the board', () => {
   });
 });
 
+describe('how a payment method is named', () => {
+  it('names Tap to Pay as the platform does, never shortened on iPhone', () => {
+    expect(s.methods('Tap to Pay a l’iPhone').tapToPay).toBe('Tap to Pay a l’iPhone');
+    expect(s.paidWith('Tap to Pay a l’iPhone').tapToPay).toBe('amb Tap to Pay a l’iPhone');
+    expect(s.methods('Tap to Pay').tapToPay).toBe('Tap to Pay');
+    expect(s.paidWith('Tap to Pay').cash).toBe('en efectiu');
+  });
+});
+
 describe('the handover and the age check', () => {
   it('asks for ID when there is alcohol to hand over', () => {
     expect(handoverPlan(byNumber(12)).askId).toBe(true);

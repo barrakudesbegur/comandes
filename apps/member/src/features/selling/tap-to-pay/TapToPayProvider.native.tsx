@@ -1,9 +1,12 @@
 import {
   requestNeededAndroidPermissions,
   StripeTerminalProvider,
+  UpdateComponent,
   useStripeTerminal,
+  type EasyConnectTapToPayParams,
   type PaymentIntent,
   type StripeError,
+  type TestReaderUpdate,
 } from '@stripe/stripe-terminal-react-native';
 import { useQuery } from '@tanstack/react-query';
 import Constants from 'expo-constants';
@@ -38,8 +41,9 @@ import type { TapToPayProviderProps } from './TapToPayProvider.tsx';
  *   where `GET /events/{id}/terminal` says it's enabled for this platform and app version, and on iOS only on an
  *   iPhone XS or later (Apple 1.1);
  * - connection tokens from the API (`POST /terminal/connection-token`, scoped to the event's Location);
- * - it warms up when the event opens (the app reopens the last event at launch) and again whenever the app comes
- *   back to the foreground without a reader (Apple 1.5, 5.6): initialize, check the phone supports it, then connect
+ * - it warms up when the event opens (at launch the app opens it straight away when it's the only open one) and again
+ *   whenever the app comes back to the foreground without a reader (Apple 1.5, 5.6): initialize, check the phone
+ *   supports it, then connect
  *   the local reader at the event's Location in the background. One connection at a time: a tap on the checkout
  *   button during the warm-up waits for it (5.7);
  * - Apple's configuration progress (reader-update progress) shows as `connecting` with `progress` (3.9.1);
@@ -66,6 +70,18 @@ const MERCHANT_NAME = 'Barrakudes';
 /** Apple 1.1: an iPhone older than the XS (or an iPad) never offers it. Unknown models are left to Stripe's check. */
 const DEVICE_TOO_OLD = Platform.OS === 'ios' && iphoneCanTapToPay(Device.modelId) === false;
 const IOS_VERSION = Platform.OS === 'ios' ? Platform.Version : undefined;
+
+/**
+ * Staging filming builds only (`EXPO_PUBLIC_TAP_TO_PAY_TEST_UPDATE=1`, never set for production): Stripe's sandbox tool
+ * that runs a simulated required reader update during every connection (docs.stripe.com/terminal/references/testing
+ * › Test reader update; iOS and test mode only, and it mustn't reach a live-mode connection). It drives the same
+ * update callbacks as Apple's real configuration, so the configuration progress (Apple 3.9.1) can be filmed for the
+ * review: on the filming iPhone the real configuration took two seconds during sign-in, before any screen showed it.
+ */
+const TEST_READER_UPDATE: TestReaderUpdate | undefined =
+  Platform.OS === 'ios' && process.env.EXPO_PUBLIC_TAP_TO_PAY_TEST_UPDATE === '1'
+    ? { type: 'required', components: [UpdateComponent.FIRMWARE, UpdateComponent.CONFIG] }
+    : undefined;
 
 /** What the SDK's error metadata may carry (a boundary: read through Zod). */
 const ErrorMetadata = z.object({ tapToPayReaderErrorName: z.string().optional() }).catch({});
@@ -250,14 +266,17 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
         simulated: SIMULATED,
       });
       if (support.error !== undefined) throw tapError(support.error);
-      const result = await sdk.easyConnect({
+      // The SDK's iOS easyConnect reads `testReaderUpdate` like connectReader does, though its TypeScript type omits it.
+      const params: EasyConnectTapToPayParams & { readonly testReaderUpdate?: TestReaderUpdate } = {
         discoveryMethod: 'tapToPay',
         locationId,
         simulated: SIMULATED,
         merchantDisplayName: MERCHANT_NAME,
         tosAcceptancePermitted: allowTerms,
         autoReconnectOnUnexpectedDisconnect: true,
-      });
+        ...(TEST_READER_UPDATE === undefined ? {} : { testReaderUpdate: TEST_READER_UPDATE }),
+      };
+      const result = await sdk.easyConnect(params);
       // The SDK reconnected by itself meanwhile (1 Dec, a phone call during a sale): that's connected, not a failure.
       if (result.error !== undefined && result.error.code !== 'ALREADY_CONNECTED_TO_READER') {
         throw tapError(result.error);
@@ -382,6 +401,17 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
     }
   };
 
+  /** Connected as the SDK itself says, or connecting now without Apple's terms (a warm-up isn't the member asking, 3.8). */
+  const warm = async (): Promise<void> => {
+    if (gate !== undefined || inFlightRef.current !== undefined) return;
+    if (await sdkConnected()) {
+      connectedRef.current = true;
+      return;
+    }
+    connectedRef.current = false;
+    await connect(false).catch(() => undefined);
+  };
+
   const shown: TapStatus = gate ?? (info === undefined ? { kind: 'idle' } : status);
   const value: TapToPay = {
     // Whether this member may accept Apple's terms is who they are now, not who they were when it last connected.
@@ -411,17 +441,17 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
       await sdk.cancelProcessPaymentIntent().catch(() => undefined);
     },
     acceptTerms: () => connect(true),
-    showEducation: showAppleEducation,
-    warm: async () => {
-      if (gate !== undefined || inFlightRef.current !== undefined) return;
-      if (await sdkConnected()) {
-        connectedRef.current = true;
-        return;
+    showEducation: async () => {
+      try {
+        return await showAppleEducation();
+      } finally {
+        // Apple's «How to Tap» can leave the SDK without its reader and no disconnect callback (2 Dec: the next press
+        // spent ~5 s reconnecting before Apple's screen, 5.6). Check and reconnect now, while the member is still on
+        // the way to a sale.
+        void warm();
       }
-      connectedRef.current = false;
-      // Never Apple's terms from here: a warm-up isn't the member asking (Apple 3.8).
-      await connect(false).catch(() => undefined);
     },
+    warm,
   };
 
   return <TapToPayContext value={value}>{children}</TapToPayContext>;

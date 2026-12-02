@@ -45,6 +45,7 @@ import {
   type Receipt,
 } from '../src/features/selling/tap-to-pay/receipt.ts';
 import { describeTapError, tapFailure } from '../src/features/selling/tap-to-pay/tap-errors.ts';
+import { asksForPushAtSignIn } from '../src/platform/push-ask.ts';
 
 /** Apple's "Tap to Pay on iPhone App Requirements and Review" guide (v1.8): docs/ops/tap-to-pay-iphone-review.md. */
 
@@ -88,10 +89,20 @@ describe('what an error means', () => {
         iosVersion: '16.7',
       }).kind,
     ).toBe('update');
-    // The same error on an iOS that should work means the phone can't.
+    // The bare error number on an iOS that should work means the phone can't.
     expect(describeTapError('UNSUPPORTED_OPERATION', { nativeCode: '2910', iosVersion: '26.1' }).kind).toBe(
       'unsupported',
     );
+  });
+
+  it('trusts Apple’s own «iOS too old» error on any iOS version, as Apple raises the minimum (1.4)', () => {
+    expect(
+      describeTapError('UNSUPPORTED_OPERATION', {
+        nativeCode: '2910',
+        readerErrorName: 'PaymentCardReaderError.osVersionNotSupported',
+        iosVersion: '18.6.2',
+      }),
+    ).toMatchObject({ kind: 'update', message: "Actualitza l'iOS per cobrar amb Tap to Pay a l’iPhone." });
   });
 
   it('tells Apple’s terms from a reader that failed to prepare, though the SDK gives both one code', () => {
@@ -118,7 +129,13 @@ describe('what an error means', () => {
   });
 
   it('never shortens the name in what it tells the member', () => {
-    const codes = ['UNSUPPORTED_OPERATION', 'LOCATION_SERVICES_DISABLED', 'FEATURE_NOT_ENABLED_ON_ACCOUNT', 'X'];
+    const codes = [
+      'UNSUPPORTED_OPERATION',
+      'LOCATION_SERVICES_DISABLED',
+      'FEATURE_NOT_ENABLED_ON_ACCOUNT',
+      'TAP_TO_PAY_LIBRARY_NOT_INCLUDED',
+      'X',
+    ];
     for (const code of codes) expect(describeTapError(code, { nativeCode: '0' }).message).not.toMatch(/Tap to Pay\.$/u);
   });
 });
@@ -264,6 +281,13 @@ describe('the system permissions the setup asks for (Apple: explained first, wel
     expect(permissionsToAsk('undetermined', true)).toStrictEqual(['location', 'notifications']);
     expect(permissionsToAsk('undetermined', false)).toStrictEqual(['location']);
     expect(permissionsToAsk('granted', true)).toStrictEqual(['notifications']);
+  });
+
+  it('shows the location pre-alert at a payment only while iOS would still ask (the setup was skipped)', () => {
+    expect(permissionsToAsk('undetermined', false).includes('location')).toBe(true);
+    expect(permissionsToAsk('granted', false).includes('location')).toBe(false);
+    expect(permissionsToAsk('denied', false).includes('location')).toBe(false);
+    expect(permissionsToAsk(undefined, false).includes('location')).toBe(false);
   });
 
   it('asks nothing once answered, either way, or where the app doesn’t ask for location', () => {
@@ -482,5 +506,16 @@ describe('the receipt (5.10)', () => {
       { name: 'Cervesa', quantity: 2, totalCents: 900 },
       { name: 'Rifa', quantity: 1, totalCents: 200 },
     ]);
+  });
+});
+
+describe('asksForPushAtSignIn', () => {
+  it('leaves the question to the Tap to Pay setup on an iPhone that offers it', () => {
+    expect(asksForPushAtSignIn('ios', true)).toBe(false);
+  });
+  it('asks at sign-in elsewhere', () => {
+    expect(asksForPushAtSignIn('ios', false)).toBe(true);
+    expect(asksForPushAtSignIn('android', true)).toBe(true);
+    expect(asksForPushAtSignIn('android', false)).toBe(true);
   });
 });

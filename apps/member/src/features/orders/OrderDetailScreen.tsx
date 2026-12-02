@@ -6,7 +6,7 @@ import Animated from 'react-native-reanimated';
 import { cents, formatEur, refundedLineIds, type MemberId, type OrderId } from '@comandes/domain';
 
 import { useOptimisticMutation, useUnreadableOrders, type Order } from '@/api';
-import { ChargeSheet } from '@/features/selling';
+import { ChargeSheet, TAP_TO_PAY_NAME } from '@/features/selling';
 import { fade } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
@@ -344,7 +344,7 @@ function Payments({ order }: { readonly order: Order }): ReactNode {
         kind: payment.status === 'pending' ? s.detail.pendingKind : s.detail.paidKind,
         tone: payment.status === 'pending' ? ('warn' as const) : ('ok' as const),
         text: [
-          `${s.methods[payment.method]} ${formatEur(payment.amountCents)}`,
+          `${s.methods(TAP_TO_PAY_NAME)[payment.method]} ${formatEur(payment.amountCents)}`,
           clockTime(payment.succeededAt ?? payment.createdAt),
           ...(who === undefined ? [] : [who]),
         ].join(' · '),

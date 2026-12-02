@@ -46,6 +46,7 @@ export const storageKeys = {
   queryCache: 'query.cache',
   liveSeq: (eventId: string) => `live.seq.${eventId}`,
   pinSkipped: (memberId: string) => `pin.skipped.${memberId}`,
+  /** The event last picked in the list. Written, not read yet: at launch only the only open event opens by itself. */
   lastEvent: 'events.last',
   /** Jo › Avisos: whether this device wants member pushes (on unless turned off). */
   pushEnabled: 'push.enabled',

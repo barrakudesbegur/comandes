@@ -12,6 +12,11 @@ declare namespace NodeJS {
     readonly EXPO_PUBLIC_SELLING_FAKE?: string;
     /** Dev builds only: `1` connects Tap to Pay to Stripe's simulated reader (test mode). */
     readonly EXPO_PUBLIC_TAP_TO_PAY_SIMULATED?: string;
+    /**
+     * Staging filming builds only: `1` asks Stripe for a simulated required reader update on every Tap to Pay on
+     * iPhone connection (sandbox only), so Apple's configuration progress (3.9.1) shows on film. Never in production.
+     */
+    readonly EXPO_PUBLIC_TAP_TO_PAY_TEST_UPDATE?: string;
     /** app.config.ts only (build time): the EAS project, once it exists. */
     readonly EAS_PROJECT_ID?: string;
     /** app.config.ts only (build time): `1` adds Stripe Terminal's plugin and the Tap to Pay entitlement. */

@@ -49,8 +49,11 @@ export function configureNotifications(): void {
   });
 }
 
-/** Asks for permission and registers the token. Resolves to whether pushes will arrive. */
-export async function registerForPush(): Promise<boolean> {
+/**
+ * Registers this device's token, asking for permission first unless `ask` is false (then it registers only when
+ * permission is already granted). Resolves to whether pushes will arrive.
+ */
+export async function registerForPush(ask = true): Promise<boolean> {
   const id = projectId();
   if (Platform.OS === 'web' || !Device.isDevice || id === undefined) return false;
   if (Platform.OS === 'android') {
@@ -63,7 +66,7 @@ export async function registerForPush(): Promise<boolean> {
     });
   }
   const current = await Notifications.getPermissionsAsync();
-  const granted = current.granted || (await Notifications.requestPermissionsAsync()).granted;
+  const granted = current.granted || (ask && (await Notifications.requestPermissionsAsync()).granted);
   if (!granted) return false;
   const token = await Notifications.getExpoPushTokenAsync({ projectId: id });
   await api.me.setPushToken({
@@ -118,13 +121,13 @@ function route(response: Notifications.NotificationResponse | null | undefined):
 
 /**
  * Registers once signed in, and routes notification taps, including the one that launched the app. Mount it in the
- * signed-in layout.
+ * signed-in layout. `ask` is `asksForPushAtSignIn`: false leaves the question to the Tap to Pay setup.
  */
-export function usePushNotifications(enabled: boolean): void {
+export function usePushNotifications(enabled: boolean, ask: boolean): void {
   useEffect(() => {
     if (!enabled || !pushAvailable()) return undefined;
     if (pushEnabled()) {
-      void registerForPush().catch(() => {
+      void registerForPush(ask).catch(() => {
         // No permission or no network: pushes are a bonus; the live socket still updates the app while it's open.
       });
     }
@@ -133,5 +136,5 @@ export function usePushNotifications(enabled: boolean): void {
     return () => {
       subscription.remove();
     };
-  }, [enabled]);
+  }, [enabled, ask]);
 }

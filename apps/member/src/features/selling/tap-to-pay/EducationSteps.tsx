@@ -12,7 +12,8 @@ const IPHONE = Platform.OS === 'ios';
 /**
  * Our own «How to Tap», where Apple's screens can't show (Android, and iOS before 18): choosing it at checkout, the
  * card or the phone at the top of the member's phone, the PIN and its accessibility options. On iPhone it's Apple's
- * approved copy from the Marketing Toolkit and no artwork: no custom illustration may depict Tap to Pay on iPhone.
+ * approved copy from the Marketing Toolkit, with its legal notes, and no artwork: no custom illustration may depict Tap
+ * to Pay on iPhone.
  */
 export function EducationSteps(): ReactNode {
   const { colors } = useTheme();
@@ -55,6 +56,13 @@ export function EducationSteps(): ReactNode {
           </Text>
         </View>
       ))}
+      {IPHONE
+        ? s.tapSettings.legalIphone.map((note) => (
+            <Text key={note} variant="sub">
+              {note}
+            </Text>
+          ))
+        : null}
     </View>
   );
 }

@@ -87,15 +87,15 @@ export function methodLabel(method: ChargeMethod): string {
  * place), then a 2 × 2 grid, each with why it can't be used now. The Tap to Pay button is never greyed out (Apple's
  * review guide, 5.1–5.3): when it can't charge now, pressing it says why, under it (`onBlocked`).
  *
- * A Tap to Pay attempt stays on this view until a card is read (`tap`): the button spins, keeping Apple's label (5.3),
- * with «Preparant…» under it, or Apple's «not ready yet» and its progress while Apple configures the phone (5.7). Apple's screen opens over
- * the sheet (5.6). A failure before a card was read shows under the button; pressing it again retries. The other
- * methods stay usable meanwhile: picking one drops the attempt.
+ * A Tap to Pay attempt stays on this view until a card is read (`tap`): the button stays exactly as it is, Apple's
+ * label and symbol (5.3), with «Preparant…» under it while the payment is made, and Apple's screen opens over the sheet
+ * (5.6). Pressed while it still connects or Apple configures the phone, the sheet shows `TapPreparingPanel` instead
+ * (5.7). A failure before a card was read shows under the button; pressing it again retries. The other methods stay
+ * usable meanwhile: picking one drops the attempt.
  */
 export function MethodsPanel({
   methods,
   tap,
-  progress,
   onChoose,
   onBlocked,
   onPart,
@@ -104,8 +104,6 @@ export function MethodsPanel({
   readonly methods: readonly MethodState[];
   /** Tap to Pay on this view, before a card is read. */
   readonly tap: TapInline | undefined;
-  /** The phone's setup progress (0–100) while Apple configures it, when known. */
-  readonly progress: number | undefined;
   readonly onChoose: (method: ChargeMethod) => void;
   readonly onBlocked: (message: string) => void;
   readonly onPart: () => void;
@@ -115,7 +113,6 @@ export function MethodsPanel({
   const card = shown.find((method) => method.method === 'tapToPay' || method.method === 'stripeApp');
   const rest = shown.filter((method) => method.method !== 'tapToPay' && method.method !== 'stripeApp');
   const busy = card?.method === 'tapToPay' && tapInFlight(tap);
-  const { colors } = useTheme();
   return (
     <View style={{ gap: 10 }}>
       {card === undefined ? null : (
@@ -126,9 +123,8 @@ export function MethodsPanel({
             icon={METHOD_GLYPH[card.method]}
             variant="primary"
             size="lg"
-            // Apple 5.3, 5.5: the label and SF Symbol never change; the spinner is added after them, and a press
-            // while it works is ignored (not `loading`, which would swap the symbol for the spinner).
-            trailing={busy ? <ActivityIndicator color={colors.onPrimary} size="small" /> : undefined}
+            // Apple 5.3, 5.5: never altered, so no spinner on it (not `loading` either, which swaps the symbol for
+            // one); a press while it works is ignored.
             disabled={!card.enabled}
             accessibilityLabel={busy ? `${METHOD_LABEL[card.method]}: ${s.tap.preparing}` : METHOD_LABEL[card.method]}
             {...(card.hint === undefined ? {} : { accessibilityHint: card.hint })}
@@ -139,7 +135,7 @@ export function MethodsPanel({
             }}
           />
           {card.method === 'tapToPay' && tap !== undefined ? (
-            <TapLine tap={tap} progress={progress} />
+            <TapLine tap={tap} />
           ) : card.hint === undefined ? null : (
             <Text variant="sub" align="center">
               {card.hint}
@@ -176,24 +172,13 @@ export function MethodsPanel({
 }
 
 /**
- * What's under the Tap to Pay button during an attempt: Apple's «not ready yet» with the progress while it configures
- * the phone (5.7), «Preparant…» while it creates the payment (the button keeps Apple's label, 5.3), or why it can't
- * charge or failed before a card was read, as an alert.
+ * What's under the Tap to Pay button during an attempt: «Preparant…» while it gets ready and creates the payment (the
+ * button keeps Apple's label, 5.3), or why it can't charge or failed before a card was read, as an alert. While it
+ * still connects or Apple configures the phone, the sheet shows `TapPreparingPanel` instead of the methods.
  */
-function TapLine({ tap, progress }: { readonly tap: TapInline; readonly progress: number | undefined }): ReactNode {
+function TapLine({ tap }: { readonly tap: TapInline }): ReactNode {
   switch (tap.phase) {
     case 'preparing':
-      return (
-        <Animated.View entering={listItem.entering} exiting={listItem.exiting}>
-          {progress === undefined ? (
-            <Text variant="sub" align="center" accessibilityLiveRegion="polite">
-              {s.tap.notReady(TAP_TO_PAY_NAME)}
-            </Text>
-          ) : (
-            <SetupProgress percent={progress} />
-          )}
-        </Animated.View>
-      );
     case 'creating':
     case 'waiting':
       return (
@@ -263,6 +248,44 @@ function TapNotice({
         </Text>
       </View>
     </Animated.View>
+  );
+}
+
+/**
+ * Apple's review guide, 5.7: Tap to Pay pressed while it still connects, or while Apple configures the phone, shows an
+ * "initializing" screen that says it will be ready soon: Apple's symbol, «Tap to Pay a l’iPhone s'està preparant»,
+ * and the configuration's progress when the SDK reports it (3.9.1). Apple's screen then opens by itself; the sheet's
+ * back chip returns to the methods, dropping the attempt.
+ */
+export function TapPreparingPanel({ progress }: { readonly progress: number | undefined }): ReactNode {
+  const { colors } = useTheme();
+  const title = s.tap.preparingTitle(TAP_TO_PAY_NAME);
+  useEffect(() => {
+    // Android and the web read the live region; VoiceOver is told.
+    announce(`${title}. ${s.tap.preparingBody}`, { liveRegion: true });
+  }, [title]);
+  return (
+    <Card padding={24} style={{ alignItems: 'center', gap: 12 }}>
+      <View
+        style={{
+          width: 88,
+          height: 88,
+          borderRadius: 44,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: colors.primarySoft,
+        }}
+      >
+        <Glyph name="tapToPay" size={52} color={colors.primary} />
+      </View>
+      <Text variant="heading" align="center" accessibilityRole="header">
+        {title}
+      </Text>
+      <Text variant="lead" tone="secondary" align="center" accessibilityLiveRegion="polite">
+        {s.tap.preparingBody}
+      </Text>
+      <SetupProgress percent={progress} heading={false} label={progress !== undefined} />
+    </Card>
   );
 }
 

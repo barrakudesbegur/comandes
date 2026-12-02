@@ -5,6 +5,7 @@ import Animated, { SlideInDown } from 'react-native-reanimated';
 
 import { fade, useReducedMotion } from '@/motion';
 import { haptics } from '@/platform/haptics';
+import { pushEnabled, registerForPush } from '@/platform/push';
 import { readString, storage, storageKeys } from '@/platform/storage';
 import { useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
@@ -49,7 +50,7 @@ interface Flow {
  * Tap to Pay on iPhone's setup, as one full-screen wizard (ui/SetupWizard.tsx; Apple's review guide, 3.1–3.3, 3.5,
  * 3.8, 3.9, 4.2, 6.2): every step alike, one full-width button with the step's own label, always in the same place.
  * It opens by itself once per device on Apple's «Hero» tile (intro.ts says when), and from «Jo › Tap to Pay a
- * l’iPhone › Activar» without it (setup-request.ts). Plus a one-time notification with Apple's push copy (3.3, 6.3).
+ * l’iPhone › Activar» or «Configurar» without it (setup-request.ts). Plus a one-time notification with Apple's push copy (3.3, 6.3).
  *
  * 1. `hero`: the toolkit's «Hero» tile, unaltered, with the button over its «[Your CTA]» pill (hero.ts) and Apple's
  *    call to action on it. ✕ is «Ara no».
@@ -110,24 +111,33 @@ export function TapToPayIntro(): ReactNode {
     setupPlan({ hero, asks: pending, terms: mode === 'terms' && canAccept, ourEducation: !canShowAppleEducation() });
 
   /**
-   * To a step. On the way to the last one, Apple's «How to Tap» opens over it (4.2). Not awaited: on iOS 18.6.2
-   * Apple's sheet never reported its dismissal (1 Dec, filming for the review), so the next step is already there
-   * underneath. If it can't show after all, our steps instead.
+   * To a step. On the way to the last one, Apple's «How to Tap» opens first (4.2), and «Tot a punt» only once it's
+   * closed (3.9: the screen inviting to try it comes after the tutorial). Awaited now that the education module hosts
+   * Apple's sheet in its own layer and always reports its dismissal (the 1 Dec freeze on iOS 18.6.2 came from a native
+   * modal under it). If it can't show after all, our steps instead.
    */
   const go = (next: Flow): void => {
-    setFlow(next);
-    if (next.at === 'done' && !next.plan.includes('education')) {
-      void tap.showEducation().then((shown) => {
-        if (!shown) setFlow({ ...next, at: 'education' });
-      });
+    // Not before Apple's terms (4.2: the education follows them): «Configurar» by someone who can't accept them.
+    const termsPending = next.mode === 'ready' && tap.status.kind === 'needsTerms';
+    if (next.at !== 'done' || next.plan.includes('education') || termsPending) {
+      setFlow(next);
+      return;
     }
+    setBusy(true);
+    void tap
+      .showEducation()
+      .catch(() => false)
+      .then((shown) => {
+        setBusy(false);
+        setFlow(shown ? next : { ...next, at: 'education' });
+      });
   };
 
   const advance = (from: Flow): void => {
     go({ ...from, at: nextStep(from.plan, from.at) });
   };
 
-  // «Jo › Activar»: the same wizard, past the Hero, as things stand when it's asked for.
+  // «Jo › Activar» or «Configurar»: the same wizard, past the Hero, as things stand when it's asked for.
   const openFromSettings = useEffectEvent((): void => {
     const mode: IntroMode = canAccept ? 'terms' : 'ready';
     void pendingPermissions().then((pending) => {
@@ -181,6 +191,8 @@ export function TapToPayIntro(): ReactNode {
       } else {
         await askNotificationPermission();
         void scheduleLaunchNotice(s.intro.noticeTitle, s.intro.noticeBody);
+        // Sign-in left the question to this step on a Tap to Pay iPhone (platform/push.ts): register the token now.
+        if (pushEnabled()) void registerForPush(false).catch(() => undefined);
       }
     } finally {
       setBusy(false);
@@ -257,6 +269,7 @@ export function TapToPayIntro(): ReactNode {
           art: which === 'location' ? locationArt : notificationsArt,
           title: s.setup[which].title,
           body: s.setup[which].body,
+          ...configuring(),
           action: { label: s.setup.continue, loading: busy, onPress: () => void ask(which, current) },
         };
       case 'terms':
@@ -265,6 +278,7 @@ export function TapToPayIntro(): ReactNode {
           art: termsArt,
           title: s.setup.terms.title,
           body: s.setup.terms.body,
+          ...configuring(),
           action: {
             label: s.setup.terms.action,
             hint: s.intro.ctaHint.enable,
@@ -290,6 +304,16 @@ export function TapToPayIntro(): ReactNode {
     }
   }
 
+  /**
+   * 3.9.1: while Apple sets the phone up, every setup step shows how far it is, so the first setup's progress is seen
+   * even when it's over before the last step.
+   */
+  function configuring(): Pick<WizardStep, 'extra'> {
+    const percent = progressPercent(tap.status);
+    if (tap.status.kind !== 'connecting' || percent === undefined) return {};
+    return { extra: <SetupProgress percent={percent} align="left" /> };
+  }
+
   function done(): WizardStep {
     const close = {
       label: s.intro.close,
@@ -297,6 +321,22 @@ export function TapToPayIntro(): ReactNode {
         finish('ready');
       },
     };
+    if (tap.status.kind === 'needsTerms') {
+      // «Configurar» by someone who can't accept Apple's terms: the permissions are asked, the rest waits for an admin
+      // (3.8.1). Closed without counting as seen, so the announcement still shows once it can be used.
+      return {
+        key: 'askAdmin',
+        art: termsArt,
+        title: s.setup.terms.title,
+        body: s.tap.askAdmin(TAP_TO_PAY_NAME),
+        action: {
+          label: s.intro.close,
+          onPress: () => {
+            setFlow(undefined);
+          },
+        },
+      };
+    }
     if (ready) {
       return {
         key: 'ready',
