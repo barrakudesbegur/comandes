@@ -19,6 +19,21 @@ Written on 30 Nov 2026, at the end of the second session (the first one built ev
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
+## Done on 3 Dec, evening (6aebd48)
+
+Asked by the user through quina's session (`quina-musical-3d`), and quina's three suggestions, each checked online first (plan.md › Decisions log, 3 Dec, tags `names`, `handover`, `webhooks`, `menu`, `customer`, `member`):
+- **Line names** (ADR 0011): every pick reads in one line with its plural («2 Estrelles», «Bikini de pernil», «Combinat de rom» + «Fanta Taronja»). Set in the catalog editor («Dibuixos i noms»), seeded for the real menu, snapshotted on lines.
+- **Members take lines** (ADR 0012): a per-line `taken` mark; only what a member carries reads «De camí».
+- **Webhooks say what changed:** `data.change = { type, lineIds }`; receivers fetch the order (docs/api/webhooks.md rewritten).
+- **Price labels** (ADR 0013): the card stays one entry, repriced, with a label («Des de la Quina 3») set in the same PATCH; carts follow in place.
+- **Catalog edits reach open events:** saving a product updates its entries at every event that isn't closed, ids kept (`menu.followCatalog`).
+- **No DNI wording for customers:** the +18 mark only; members read «+18 · Si dubtes, demana el DNI».
+
+Released: staging API + customer (`f516a636`, migration 0007 applied, seed rerun: line names live), staging member web (`a398b078`), the `preview` EAS Update. quina's session has the openapi diff. **Production is waiting on the user**; the auto-mode classifier refuses Claude's production deploys:
+1. `npm run deploy:production -- --allow-dirty && npm run deploy:member-web:production -- --allow-dirty` (it applies migration 0007 before the Worker).
+2. `node apps/api/scripts/production-data.ts` (Access sign-in in the browser): writes the line names into production's catalog, and through it into the open events' menus, card entry ids kept.
+3. Once Apple passes `0.1.0 (5)` (still `WAITING_FOR_BETA_REVIEW` on 3 Dec evening): `npm run update:production -- --message "…"`.
+
 ## Done on 3 Dec
 
 The user tried the app and sent five issues; five agents fixed them in 67a3378 (plan.md › Decisions log, tags `handover`, `multidevice`, `sheets`, `nav`, `nova-grid`):
