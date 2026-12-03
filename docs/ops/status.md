@@ -19,6 +19,15 @@ Written on 30 Nov 2026, at the end of the second session (the first one built ev
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
+## Done on 4 Dec (18b3e12)
+
+Three more asks from the user through quina's session, decided by comandes (plan.md › Decisions log, 4 Dec):
+- **Begudes, Menjar, Cartrons:** the menu's three categories, cards last; a product may carry its own colour (`tone`), so drinks keep theirs; category edits reach events that aren't closed.
+- **Cards off sale to customers only:** `availability.audience: 'customers'`; members keep selling at the current price and label («Clients: Durant la quina»); managers have «Aturar la venda».
+- **A pickup carries where the customer is, and members can bring it** (ADR 0014): «Portar-la» turns it into a delivery with `fromPickup` (`order.handover_changed`); pickups waiting 5 minutes are listed for members; customers read «Te la portem» or «No t'hem vist».
+
+Released at 18b3e12, with migration 0008: staging API (`a5829adb`, seed rerun), member web and the `preview` EAS Update; production API (`b2f43d55`) and member web (`30f04034`); `production-data.ts` run with the user's sign-in («Quina Musical»: 3 categories, card ids kept; the closed «Assaig» untouched). quina has the openapi diff. The `production` EAS Update still waits for Beta App Review.
+
 ## Done on 3 Dec, evening (6aebd48)
 
 Asked by the user through quina's session (`quina-musical-3d`), and quina's three suggestions, each checked online first (plan.md › Decisions log, 3 Dec, tags `names`, `handover`, `webhooks`, `menu`, `customer`, `member`):
