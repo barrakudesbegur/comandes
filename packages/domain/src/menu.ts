@@ -1,4 +1,4 @@
-import type { IllustrationMediaType, SoldOutCause } from './enums.ts';
+import type { AvailabilityAudience, CategoryTone, IllustrationMediaType, OrderChannel, SoldOutCause } from './enums.ts';
 import type {
   CategoryId,
   CombinationId,
@@ -25,13 +25,15 @@ export interface Illustration {
  * Whether a menu entry can be ordered now.
  * - `soldOut` is shown as «Esgotat». Its `cause` says whether cancelled units can bring it back.
  * - `limited` counts down as orders are created; at 0 it becomes `soldOut` with cause `stock`.
- * - `unavailable` means "not on sale right now" (e.g. «Durant la quina») and is never shown as «Esgotat».
+ * - `unavailable` means "not on sale right now" (e.g. «Durant la quina») and is never shown as «Esgotat». With
+ *   `audience: 'customers'` it's off sale to customers only: members still sell it as if it were available, and
+ *   nothing about its stock changes (`availabilityFor`).
  */
 export type Availability =
   | { readonly kind: 'available' }
   | { readonly kind: 'soldOut'; readonly cause: SoldOutCause }
   | { readonly kind: 'limited'; readonly remaining: number }
-  | { readonly kind: 'unavailable'; readonly reason?: string };
+  | { readonly kind: 'unavailable'; readonly reason?: string; readonly audience?: AvailabilityAudience };
 
 export interface MenuVariant {
   readonly id: VariantId;
@@ -109,6 +111,8 @@ export interface MenuEntry {
   readonly illustration?: Illustration;
   /** Copied from the catalog: what one of it is called when nothing more specific names the pick (line-name.ts). */
   readonly lineName?: LineName;
+  /** Copied from the catalog: its card's colour family, when not its category's. Apps use `tone ?? category.tone`. */
+  readonly tone?: CategoryTone;
   /**
    * Why it costs this now, set together with the price (ADR 0013): «Des de la Quina 3». Plain text, shown as is next to
    * the price, and kept on each line sold at it. Event-owned, like the prices: a catalog change never touches it.
@@ -122,9 +126,27 @@ export const MAX_PRICE_LABEL_LENGTH = 40;
 /** How many entries left triggers the "last ones" push to managers. */
 export const LOW_STOCK_THRESHOLD = 5;
 
-/** Whether the entry can be added to an order at all (stock is checked per order, see `reserveStock`). */
+/**
+ * Whether the entry can be added to an order at all (stock is checked per order, see `reserveStock`). Give it what one
+ * channel sees (`availabilityFor`): as stored, an entry off sale to customers only isn't on sale.
+ */
 export function isOnSale(availability: Availability): boolean {
   return availability.kind === 'available' || (availability.kind === 'limited' && availability.remaining > 0);
+}
+
+/** Whether it's off sale to customers only (`audience: 'customers'`): members still sell it. */
+export function isOffSaleToCustomersOnly(
+  availability: Availability,
+): availability is Extract<Availability, { readonly kind: 'unavailable' }> {
+  return availability.kind === 'unavailable' && availability.audience === 'customers';
+}
+
+/**
+ * The availability as one channel sees it: to members, an entry off sale to customers only is `available` (it has no
+ * count of its own, so there's nothing else it could be). Everything else, and everything customers see, as stored.
+ */
+export function availabilityFor(availability: Availability, channel: OrderChannel): Availability {
+  return channel === 'member' && isOffSaleToCustomersOnly(availability) ? { kind: 'available' } : availability;
 }
 
 /** A product with a single variant doesn't show it. */
@@ -132,8 +154,19 @@ export function showsVariants(entry: Pick<MenuEntry, 'variants'>): boolean {
   return entry.variants.length > 1;
 }
 
-/** `limited` with nothing left is `soldOut` (cause `stock`); negative or fractional counts are rejected. */
+/**
+ * `limited` with nothing left is `soldOut` (cause `stock`); negative or fractional counts are rejected. An
+ * `unavailable` keeps only what it has: no `reason` or `audience` key left undefined.
+ */
 export function normalizeAvailability(availability: Availability): Availability {
+  if (availability.kind === 'unavailable') {
+    const { reason, audience } = availability;
+    return {
+      kind: 'unavailable',
+      ...(reason === undefined ? {} : { reason }),
+      ...(audience === undefined ? {} : { audience }),
+    };
+  }
   if (availability.kind !== 'limited') return availability;
   if (!Number.isSafeInteger(availability.remaining) || availability.remaining < 0) {
     throw new RangeError(`remaining must be a whole number of 0 or more, got ${String(availability.remaining)}`);

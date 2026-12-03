@@ -12,6 +12,7 @@ import {
   StationId,
 } from '@comandes/contract';
 import {
+  broughtAfterWaiting,
   CANCELLATION_KINDS,
   countedLineName,
   type CustomerId as CustomerIdType,
@@ -39,9 +40,13 @@ import { customerTexts, type Destination, memberTexts, type PushText } from './t
  * - `order.ticket_ready` that leaves a delivery still placed (a part ready while the rest is prepared, ADR 0010) → the
  *   same members as `order.ready`, with the delivery to bring, named by its lines' line names (ADR 0011);
  * - `order.taken` → the same members, but the one who took it, as a silent push so the app clears its notice;
+ * - `order.handover_changed`, a pickup a member brings instead (ADR 0014) → the same members, but the one who
+ *   switched it, while something of it is ready and nobody carries it: «La 23 va a la taula B3». With nothing ready,
+ *   the usual ready pushes follow, now for a delivery;
  * - stock down to 5, or sold out → the event's managers.
  * Customers (Web Push, the customer app's service worker): ready (the whole order, or a part while the rest is
- * prepared), on its way («De camí»), cancelled or rejected.
+ * prepared), brought to them instead of collected («Te la portem a la taula B3»), on its way («De camí»), cancelled
+ * or rejected.
  * Once one of a customer's orders closes, their subscriptions go if no order of theirs is still open.
  */
 
@@ -79,7 +84,7 @@ const PushOrder = z.object({
   handover: Handover,
   tickets: z.array(z.object({ stationId: StationId, status: z.enum(['preparing', 'ready']).optional() })).default([]),
   placedBy: z.object({ memberId: MemberId, deviceId: DeviceId }).optional(),
-  taken: z.object({ memberId: MemberId }).optional(),
+  taken: z.object({ memberId: MemberId, at: z.string().optional() }).optional(),
   cancellation: z.object({ kind: z.enum(CANCELLATION_KINDS), reason: z.string().optional() }).optional(),
   /** Only what a part-ready push names (ADR 0011): custom amounts have no line name, and are never prepared. */
   lines: z
@@ -88,6 +93,8 @@ const PushOrder = z.object({
         quantity: z.int().min(1),
         lineName: z.object({ one: z.string(), other: z.string() }).optional(),
         readyAt: z.string().optional(),
+        handedOver: z.object({ at: z.string() }).optional(),
+        taken: z.unknown().optional(),
         removed: z.unknown().optional(),
       }),
     )
@@ -124,6 +131,24 @@ function destinationOf(order: PushOrder): Destination {
   return destination.kind === 'table'
     ? { kind: 'table', label: destination.tableLabel }
     : { kind: 'place', place: destination.place };
+}
+
+/** A brought pickup's destination, for its texts (ADR 0014). Undefined for any other order. */
+function broughtTo(order: PushOrder): Extract<Destination, { kind: 'table' | 'place' }> | undefined {
+  if (order.handover.kind !== 'delivery' || order.handover.fromPickup === undefined) return undefined;
+  const destination = destinationOf(order);
+  return destination.kind === 'table' || destination.kind === 'place' ? destination : undefined;
+}
+
+/** Whether something of the order is ready, not handed over, and carried by nobody: to bring. */
+function somethingToTake(order: PushOrder): boolean {
+  return order.lines.some(
+    (line) =>
+      line.removed === undefined &&
+      line.readyAt !== undefined &&
+      line.handedOver === undefined &&
+      line.taken === undefined,
+  );
 }
 
 function deliveryTarget(order: PushOrder, context: PlanContext, exceptMemberId?: MemberIdType): MemberTarget {
@@ -187,6 +212,18 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
           text: memberTexts.partReady(order.number, destinationOf(order), readyPart(order, entry.at)),
         },
       ];
+    case 'order.handover_changed': {
+      const destination = broughtTo(order);
+      if (destination === undefined || order.handover.kind !== 'delivery' || !somethingToTake(order)) return [];
+      return [
+        {
+          kind: 'member',
+          target: deliveryTarget(order, context, order.handover.fromPickup?.memberId),
+          data: { kind: 'order.ready', ...base },
+          text: memberTexts.pickupBrought(order.number, destination, broughtAfterWaiting(order)),
+        },
+      ];
+    }
     case 'order.taken':
       if (order.handover.kind !== 'delivery') return [];
       return [
@@ -227,7 +264,20 @@ function customerJobs(entry: LogEntry, order: PushOrder, customerId: CustomerIdT
         });
       }
       break;
+    case 'order.handover_changed': {
+      const destination = broughtTo(order);
+      if (destination !== undefined) {
+        jobs.push({
+          kind: 'customer',
+          customerId,
+          payload: payload(customerTexts.brought(order.number, destination, broughtAfterWaiting(order))),
+        });
+      }
+      break;
+    }
     case 'order.taken':
+      // Taken as it was switched to a delivery (ADR 0014): «Te la portem» said it already, and would be replaced.
+      if (order.handover.kind === 'delivery' && order.handover.fromPickup?.at === order.taken?.at) break;
       jobs.push({ kind: 'customer', customerId, payload: payload(customerTexts.taken(order.number)) });
       break;
     case 'order.cancelled':

@@ -15,6 +15,7 @@ import {
   useUnreadableOrders,
   type Order,
 } from '@/api';
+import { useBring } from '@/features/orders/bring';
 import { ChargeSheet } from '@/features/selling';
 import { haptics } from '@/platform/haptics';
 import { sounds } from '@/platform/sounds';
@@ -316,6 +317,17 @@ export function BarView(): ReactNode {
     });
   };
 
+  // «Portar-la» on a pickup nobody came for (ADR 0014): the member using the bar brings it, and takes what's ready.
+  // Not in the demo, whose orders aren't the API's.
+  const { bring, picker: bringPicker } = useBring(eventId, shared ? acting?.memberId : device.member?.id);
+  const onBring =
+    device.demo === undefined
+      ? (item: ShelfItem): void => {
+          const order = effective.find((candidate) => candidate.id === item.orderId);
+          if (order !== undefined) bring(order);
+        }
+      : undefined;
+
   const paused = event.data?.customerOrdering.paused ?? false;
   const toggleOrdering = async (): Promise<void> => {
     const next = !paused;
@@ -402,6 +414,7 @@ export function BarView(): ReactNode {
           stationName={stationName}
           memberName={memberName}
           onCollect={onCollect}
+          {...(onBring === undefined ? {} : { onBring })}
           onOpen={openOrder}
           width="fill"
           sections={phoneTab}
@@ -492,6 +505,7 @@ export function BarView(): ReactNode {
             stationName={stationName}
             memberName={memberName}
             onCollect={onCollect}
+            {...(onBring === undefined ? {} : { onBring })}
             onOpen={openOrder}
             width={sidebarWidth}
           />
@@ -652,6 +666,7 @@ export function BarView(): ReactNode {
           }}
         />
       )}
+      {bringPicker}
       {charging === undefined ? null : (
         <ChargeSheet
           open

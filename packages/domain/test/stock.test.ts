@@ -53,6 +53,53 @@ describe('takeStock', () => {
   });
 });
 
+describe('takeStock for an entry off sale to customers only', () => {
+  const customersOnly = { kind: 'unavailable', reason: 'Durant la quina', audience: 'customers' } as const;
+
+  it('lets members take it as an available one, changing nothing', () => {
+    expect(takeStock(entry, customersOnly, 4, 'member')).toEqual({
+      ok: true,
+      value: { menuEntryId: entry, before: customersOnly, after: customersOnly, notifications: [] },
+    });
+  });
+
+  it('refuses customers, and any order without a channel', () => {
+    const refused = { ok: false, error: { code: 'unavailable', menuEntryId: entry, reason: 'Durant la quina' } };
+    expect(takeStock(entry, customersOnly, 1, 'customer')).toEqual(refused);
+    expect(takeStock(entry, customersOnly, 1)).toEqual(refused);
+  });
+
+  it('refuses members when it is off sale to everyone', () => {
+    expect(takeStock(entry, { kind: 'unavailable' }, 1, 'member')).toEqual({
+      ok: false,
+      error: { code: 'unavailable', menuEntryId: entry },
+    });
+  });
+
+  it('is given back to as it was', () => {
+    expect(restoreStock(customersOnly, 3)).toBe(customersOnly);
+  });
+
+  it('reserves for members with the channel', () => {
+    const stock = new Map<string, Availability>([
+      [entry, customersOnly],
+      [other, { kind: 'limited', remaining: 2 }],
+    ]);
+    const requests = [
+      { menuEntryId: entry, quantity: 3 },
+      { menuEntryId: other, quantity: 1 },
+    ];
+    expect(reserveStock((menuEntryId) => stock.get(menuEntryId), requests, 'member')).toMatchObject({
+      ok: true,
+      value: [{ after: customersOnly }, { after: { kind: 'limited', remaining: 1 } }],
+    });
+    expect(reserveStock((menuEntryId) => stock.get(menuEntryId), requests, 'customer')).toMatchObject({
+      ok: false,
+      error: { code: 'unavailable' },
+    });
+  });
+});
+
 describe('reserveStock', () => {
   it('is all or nothing', () => {
     const stock = new Map<string, Availability>([

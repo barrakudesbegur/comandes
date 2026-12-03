@@ -123,7 +123,7 @@ What a member carries between the tables to sell straight away, such as drinks a
 _Avoid_: Basket, stock on hand, hawking
 
 **Pickup**:
-A handover where the customer collects the order at a station once it's ready.
+A handover where the customer collects the order at a station once it's ready. It may say where the customer will be, so a member can bring it if they don't come: then it becomes a delivery (a pickup **brought**, ADR 0014).
 _Avoid_: Collection, takeaway
 
 **Delivery**:
@@ -248,7 +248,7 @@ The terms above are English, for code and docs. The apps speak Catalan, and each
 | Order number | "Comanda 46"; "número" only as a label | |
 | Handover | lliurament | A part handed over: «Lliurat» on the line, «Part lliurada» in the history. |
 | Tray | safata | On screen: «Ja li dones ara» at checkout. |
-| Pickup | Recollida (member) · "Recollir a la barra" (customer) | |
+| Pickup | Recollida (member) · "Recollir a la barra" (customer) | Bringing one instead: «Portar-la» (member), «Te la portem» (customer). |
 | Delivery | A taula / Per portar (member) · "Portar-m'ho" (customer) | |
 | On the spot | Ara (the chip) · "Venda al moment" (the order) | |
 | Payment | pagament; members "cobren", customers "paguen" | |

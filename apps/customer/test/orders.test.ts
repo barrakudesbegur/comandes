@@ -95,6 +95,54 @@ describe('what the order page says', () => {
     expect(view.steps.map((step) => step.state)).toEqual(['done', 'done', 'current', 'todo']);
   });
 
+  it('a pickup with a location says a member brings it if they don’t come', () => {
+    const view = orderView(
+      order({
+        handover: {
+          kind: 'pickup',
+          destination: { kind: 'table', tableId: tableId('b3b3b'), tableLabel: 'B3' },
+        },
+      }),
+    );
+    expect(view.handoverLine).toBe('La recolliràs a la barra. Si no passes, te la portem a la taula B3.');
+    expect(view.broughtNote).toBe('');
+    expect(orderView(order()).handoverLine).toBe('La recolliràs a la barra');
+  });
+
+  it('a pickup brought straight away (ADR 0014): «Te la portem», then the delivery’s stages', () => {
+    const view = orderView(
+      order({
+        handover: {
+          kind: 'delivery',
+          destination: { kind: 'table', tableId: tableId('b3b3b'), tableLabel: 'B3' },
+          fromPickup: { memberId: id('member', 1), at },
+        },
+      }),
+    );
+    expect(view.broughtNote).toBe('Te la portem a la taula B3');
+    expect(view.headline).toBe('Rebuda');
+    expect(view.detail).toContain('Te la portem a la taula B3.');
+    expect(view.steps.map((step) => step.label)).toEqual(['Rebuda', 'Llesta', 'De camí', 'Lliurada']);
+  });
+
+  it('a pickup brought after it waited ready: «No t’hem vist», and nothing once it’s handed over', () => {
+    const base = order();
+    const brought = order({
+      status: 'ready',
+      readyAt: '2026-12-27T20:00:00.000Z',
+      handover: {
+        kind: 'delivery',
+        destination: { kind: 'table', tableId: tableId('b3b3b'), tableLabel: 'B3' },
+        fromPickup: { memberId: id('member', 1), at },
+      },
+      lines: base.lines.map((line) => ({ ...line, readyAt: '2026-12-27T20:00:00.000Z' })),
+    });
+    const view = orderView(brought);
+    expect(view.broughtNote).toBe("No t'hem vist: te la portem a la taula B3");
+    expect(view.headline).toBe('Llesta');
+    expect(orderView({ ...brought, status: 'handedOver' }).broughtNote).toBe('');
+  });
+
   it('cancelled by the customer after paying: says the money comes back', () => {
     const view = orderView(
       order({

@@ -1,3 +1,4 @@
+import type { CategoryTone } from './enums.ts';
 import type {
   CategoryId,
   CombinationId,
@@ -82,6 +83,11 @@ export interface Product {
   readonly illustration?: Illustration;
   /** What one of it is called on orders when nothing more specific names the pick; else its name (line-name.ts). */
   readonly lineName?: LineName;
+  /**
+   * Its card's colour family, when not its category's: Birra keeps beer's butter inside «Begudes». Flows to its menu
+   * entries like its name.
+   */
+  readonly tone?: CategoryTone;
 }
 
 /** The current purchase price: the latest entry by `from`. */

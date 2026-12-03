@@ -22,6 +22,7 @@
   import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
   import { eur, onlyLeft } from '../lib/format.ts';
+  import { handoverInput } from '../lib/handover.ts';
   import { illustrationUrl, PLACEHOLDER_ILLUSTRATION } from '../lib/illustration.ts';
   import { openUnpaidBalances, pickExtras } from '../lib/orders.ts';
   import { router } from '../lib/router.svelte.ts';
@@ -114,15 +115,10 @@
 
   function body(paymentChoice: 'payNow' | 'atHandover'): OrderCreateInput {
     const trimmedName = name.trim();
-    const tableId = session.tableId;
     return {
       lines: orderLines(priced),
-      handover:
-        handover === 'pickup'
-          ? { kind: 'pickup' }
-          : destination === 'table' && tableId !== undefined
-            ? { kind: 'delivery', destination: { kind: 'table', tableId } }
-            : { kind: 'delivery', destination: { kind: 'place', place: placeText } },
+      // Where they are, for a pickup too when they said: if they don't come, a member brings it (ADR 0014).
+      handover: handoverInput(handover, { destination, tableId: session.tableId, place }),
       paymentChoice,
       ...(trimmedName === '' ? {} : { customerName: trimmedName.slice(0, 40) }),
       expectedTotalCents: priced.totalCents,
@@ -401,34 +397,48 @@
           <span class="sub">Un membre de Barrakudes te la porta</span>
         </span>
       </label>
-      {#if handover === 'delivery'}
-        <div class="where" transition:slide={{ duration: reduced ? 0 : 200 }}>
-          {#if destination === 'table' && tableLabel !== undefined}
-            <div class="row-wrap">
-              <button type="button" class="chip" onclick={() => (tablesOpen = true)}>
-                No és la teva taula? Canviar taula
-              </button>
-              <button type="button" class="chip chip-soft" onclick={() => (destination = 'place')}>
-                No soc a cap taula
-              </button>
-            </div>
-          {:else}
-            <label class="lbl">
-              <span>On ets?</span>
-              <input
-                class="field"
-                maxlength="80"
-                placeholder="Al costat de l'escenari, amb samarreta groga…"
-                aria-required="true"
-                aria-invalid={missingPlace && placeText === ''}
-                bind:this={placeInput}
-                bind:value={place}
-              />
-            </label>
-            <button type="button" class="chip" onclick={() => (tablesOpen = true)}>Triar taula</button>
+      <!-- Asked for both: a pickup's is optional, so a member can bring it if they don't come (ADR 0014). -->
+      <div class="where">
+        {#if destination === 'table' && tableLabel !== undefined}
+          {#if handover === 'pickup'}
+            <span class="sub why" transition:slide={{ duration: reduced ? 0 : 200 }}>
+              Si no passes, t'ho portem a la taula {tableLabel}.
+            </span>
           {/if}
-        </div>
-      {/if}
+          <div class="row-wrap">
+            <button type="button" class="chip" onclick={() => (tablesOpen = true)}>
+              No és la teva taula? Canviar taula
+            </button>
+            <button type="button" class="chip chip-soft" onclick={() => (destination = 'place')}>
+              No soc a cap taula
+            </button>
+          </div>
+        {:else}
+          <label class="lbl">
+            {#if handover === 'pickup'}
+              <span>On seràs? <span class="soft">(opcional)</span></span>
+            {:else}
+              <span>On ets?</span>
+            {/if}
+            <input
+              class="field"
+              maxlength="80"
+              placeholder="Al costat de l'escenari, amb samarreta groga…"
+              aria-required={handover === 'delivery'}
+              aria-invalid={handover === 'delivery' && missingPlace && placeText === ''}
+              aria-describedby={handover === 'pickup' ? 'pickup-why' : undefined}
+              bind:this={placeInput}
+              bind:value={place}
+            />
+          </label>
+          {#if handover === 'pickup'}
+            <span class="sub why" id="pickup-why" transition:slide={{ duration: reduced ? 0 : 200 }}>
+              Si no passes, t'ho portem.
+            </span>
+          {/if}
+          <button type="button" class="chip" onclick={() => (tablesOpen = true)}>Triar taula</button>
+        {/if}
+      </div>
     </fieldset>
 
     <label class="lbl">
@@ -681,6 +691,10 @@
 
   .where .lbl {
     width: 100%;
+  }
+
+  .why {
+    font-weight: 700;
   }
 
   .row-wrap {

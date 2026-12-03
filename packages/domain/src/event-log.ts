@@ -29,6 +29,7 @@ export const EVENT_LOG_ENTRY_TYPES = [
   'order.ready',
   'order.unready',
   'order.taken',
+  'order.handover_changed',
   'order.lines_handed_over',
   'order.handed_over',
   'order.cancelled',
@@ -63,7 +64,8 @@ export type EventLogEntryType = (typeof EVENT_LOG_ENTRY_TYPES)[number];
  * The webhook event types. api.md lists the first seven, which quina's cloud subscribes to; the rest were added and
  * an endpoint only gets the types it asked for.
  * - `order.updated`: any other change to an order a receiver may show: part of it ready, or ready no more, or handed
- *   over while the rest is still to come (ADR 0010); ready undone; a line removed or given away.
+ *   over while the rest is still to come (ADR 0010); ready undone; a line removed or given away; a pickup brought to
+ *   the customer instead (`order.handover_changed`, ADR 0014).
  * - `order.expired`: an order paid now that wasn't paid within 15 minutes.
  * - `event.updated`: the event opened, closed or reopened, or customer ordering was paused or resumed.
  * - `webhook.test`: the admin's «Send test» button.
@@ -141,6 +143,8 @@ export const ENTRY_AUDIENCES: Readonly<Record<EventLogEntryType, EntryAudience>>
   'order.ready': forOrder('order.ready', true),
   'order.unready': forOrder('order.updated', true),
   'order.taken': forOrder('order.taken'),
+  // A pickup a member brings becomes a delivery (ADR 0014). Public: its number leaves the ready board.
+  'order.handover_changed': forOrder('order.updated', true),
   // Some lines handed over, with more still to come (ADR 0010). The last part is `order.handed_over`.
   'order.lines_handed_over': forOrder('order.updated', true),
   'order.handed_over': forOrder('order.handed_over', true),

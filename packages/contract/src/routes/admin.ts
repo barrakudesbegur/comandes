@@ -172,6 +172,9 @@ export const updateCategory = admin({
   path: '/categories/{categoryId}',
   operationId: 'updateCategory',
   summary: 'Change a category',
+  description:
+    'Each menu’s copy of it (name, order, tone, icon) follows at every event that isn’t closed. Nothing is streamed: ' +
+    'clients see it the next time they read the menu.',
   tag: 'Catalog',
   problems: ADMIN_PROBLEMS,
 })

@@ -1,6 +1,6 @@
-import type { NotificationKind } from './enums.ts';
+import type { NotificationKind, OrderChannel } from './enums.ts';
 import type { MenuEntryId } from './ids.ts';
-import { type Availability, LOW_STOCK_THRESHOLD, normalizeAvailability } from './menu.ts';
+import { type Availability, isOffSaleToCustomersOnly, LOW_STOCK_THRESHOLD, normalizeAvailability } from './menu.ts';
 import type { DomainProblem } from './problems.ts';
 import { err, ok, type Result } from './result.ts';
 import type { StockItemQuantity } from './stock-items.ts';
@@ -11,7 +11,9 @@ import type { StockItemQuantity } from './stock-items.ts';
  * - it goes back up when the order is cancelled or expires, or a line is removed;
  * - at 0 the entry becomes sold out by itself;
  * - asking for more than `remaining` fails with `soldOut` and says how many are left;
- * - reaching 5 left, and selling out, push a notification to the event's managers.
+ * - reaching 5 left, and selling out, push a notification to the event's managers;
+ * - an entry off sale to customers only (`audience: 'customers'`) is taken from by members as an available one is:
+ *   nothing changes, and it stays as it was.
  *
  * The event's Durable Object handles one request at a time, so "check, then reserve" is one step: two orders for
  * the last unit are simply two calls in a row, and the second gets `soldOut`.
@@ -40,16 +42,23 @@ export function groupStockRequests(requests: Iterable<StockRequest>): readonly S
   return [...totals].map(([menuEntryId, quantity]) => ({ menuEntryId, quantity }));
 }
 
-/** Takes `quantity` units from one entry's availability. */
+/**
+ * Takes `quantity` units from one entry's availability, for an order from `channel`. Without a channel, an
+ * `unavailable` entry is refused whoever it's off sale to.
+ */
 export function takeStock(
   menuEntryId: MenuEntryId,
   availability: Availability,
   quantity: number,
+  channel?: OrderChannel,
 ): Result<StockChange, DomainProblem> {
   switch (availability.kind) {
     case 'available':
       return ok({ menuEntryId, before: availability, after: availability, notifications: [] });
     case 'unavailable':
+      if (channel === 'member' && isOffSaleToCustomersOnly(availability)) {
+        return ok({ menuEntryId, before: availability, after: availability, notifications: [] });
+      }
       return err({
         code: 'unavailable',
         menuEntryId,
@@ -77,12 +86,13 @@ export function takeStock(
 export function reserveStock(
   availabilityOf: (menuEntryId: MenuEntryId) => Availability | undefined,
   requests: Iterable<StockRequest>,
+  channel?: OrderChannel,
 ): Result<readonly StockChange[], DomainProblem> {
   const changes: StockChange[] = [];
   for (const { menuEntryId, quantity } of groupStockRequests(requests)) {
     const availability = availabilityOf(menuEntryId);
     if (availability === undefined) return err({ code: 'unavailable', menuEntryId });
-    const change = takeStock(menuEntryId, availability, quantity);
+    const change = takeStock(menuEntryId, availability, quantity, channel);
     if (!change.ok) return change;
     changes.push(change.value);
   }

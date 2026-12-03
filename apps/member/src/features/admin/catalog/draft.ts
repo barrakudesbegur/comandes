@@ -4,6 +4,7 @@ import {
   createIdFactory,
   resolveIllustration,
   type CategoryId,
+  type CategoryTone,
   type CombinationId,
   type IllustrationLevel,
   type IllustrationPick,
@@ -81,6 +82,8 @@ export interface ProductDraft {
   readonly name: string;
   readonly description: string;
   readonly categoryId: CategoryId | undefined;
+  /** Its card's own colour; undefined: its category's («Com la categoria»). */
+  readonly tone: CategoryTone | undefined;
   readonly alcohol: boolean;
   readonly vat: string;
   readonly customerVisible: boolean;
@@ -128,6 +131,7 @@ export function draftOf(product: Product | undefined, categoryId?: CategoryId): 
       name: '',
       description: '',
       categoryId,
+      tone: undefined,
       alcohol: false,
       vat: '10',
       customerVisible: true,
@@ -143,6 +147,7 @@ export function draftOf(product: Product | undefined, categoryId?: CategoryId): 
     name: product.name,
     description: product.description ?? '',
     categoryId: product.categoryId,
+    tone: product.tone,
     alcohol: product.alcohol,
     vat: String(product.defaultVatRate).replace('.', ','),
     customerVisible: product.customerVisible,
@@ -296,6 +301,7 @@ export function toInput(
       name: draft.name.trim(),
       ...(draft.description.trim() === '' ? {} : { description: draft.description.trim() }),
       categoryId: draft.categoryId,
+      ...(draft.tone === undefined ? {} : { tone: draft.tone }),
       alcohol: draft.alcohol,
       defaultVatRate: vat,
       customerVisible: draft.customerVisible,

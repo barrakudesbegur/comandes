@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  AVAILABILITY_AUDIENCES,
   CATEGORY_TONES,
   ILLUSTRATION_MEDIA_TYPES,
   LOW_STOCK_THRESHOLD,
@@ -69,6 +70,17 @@ export const LineName = component(
   },
 );
 
+/** Who an `unavailable` entry is off sale to, when not to everyone. */
+const audience = z
+  .enum(AVAILABILITY_AUDIENCES)
+  .exactOptional()
+  .meta({
+    description:
+      '`customers`: off sale to customers only. A customer’s order for it fails with `unavailable` (and the reason); ' +
+      'a member’s goes through as if it were available, and nothing about its stock changes. Absent: off sale to ' +
+      'everyone.',
+  });
+
 export const Availability = component(
   'Availability',
   z.discriminatedUnion('kind', [
@@ -84,16 +96,19 @@ export const Availability = component(
     z.object({
       kind: z.literal('unavailable'),
       reason: z.string().exactOptional().meta({ description: 'A short reason to show, e.g. «Durant la quina».' }),
+      audience,
     }),
   ]),
   {
     description:
       'Whether the entry can be ordered now. `soldOut` shows as «Esgotat»; `unavailable` means not on sale right now ' +
-      'and never shows as «Esgotat».',
+      'and never shows as «Esgotat». With `audience: "customers"`, it’s off sale to customers only: customers see it ' +
+      'unavailable with its reason, members sell it as available.',
     examples: [
       { kind: 'available' },
       { kind: 'limited', remaining: 12 },
       { kind: 'unavailable', reason: 'Durant la quina' },
+      { kind: 'unavailable', reason: 'Durant la quina', audience: 'customers' },
     ],
   },
 );
@@ -107,12 +122,18 @@ export const AvailabilityInput = component(
       kind: z.literal('limited'),
       remaining: z.int().min(0).max(100_000).meta({ description: '0 makes it sold out (cause `stock`).' }),
     }),
-    z.object({ kind: z.literal('unavailable'), reason: text(40).exactOptional() }),
+    z.object({ kind: z.literal('unavailable'), reason: text(40).exactOptional(), audience }),
   ]),
   {
     strategy: 'input',
-    description: 'An absolute availability. Sending the same value again is harmless.',
-    examples: [{ kind: 'unavailable', reason: 'Durant la quina' }, { kind: 'available' }],
+    description:
+      'An absolute availability. Sending the same value again is harmless. `{ "kind": "available" }` puts an ' +
+      'unavailable entry back on sale, whoever it was off sale to.',
+    examples: [
+      { kind: 'unavailable', reason: 'Durant la quina' },
+      { kind: 'unavailable', reason: 'Durant la quina', audience: 'customers' },
+      { kind: 'available' },
+    ],
   },
 );
 
@@ -233,6 +254,10 @@ export const PriceLabel = component('PriceLabel', z.string().min(1).max(MAX_PRIC
   examples: ['Des de la Quina 3'],
 });
 
+export const CategoryTone = component('CategoryTone', z.enum(CATEGORY_TONES), {
+  description: 'A colour family (a category’s, or a product’s own), matching the theme’s `--cat-*` tokens.',
+});
+
 export const MenuEntry = component(
   'MenuEntry',
   z.object({
@@ -265,6 +290,10 @@ export const MenuEntry = component(
       }),
     illustration: Illustration.exactOptional(),
     lineName: LineName.exactOptional().meta({ description: 'Absent: the product’s name, with no plural of its own.' }),
+    tone: CategoryTone.exactOptional().meta({
+      description:
+        'The product’s own colour family, from the catalog. Colour its card with `tone`, else its category’s.',
+    }),
     priceLabel: PriceLabel.exactOptional().meta({
       description:
         'Why it costs this now (ADR 0013): show it as is, next to the price. Set together with the prices, so a ' +
@@ -279,10 +308,6 @@ export const MenuEntry = component(
       'then product, then a placeholder. Name a pick the same way with `resolveLineName`, from the `lineName`s.',
   },
 );
-
-export const CategoryTone = component('CategoryTone', z.enum(CATEGORY_TONES), {
-  description: 'The category’s colour family, matching the theme’s `--cat-*` tokens.',
-});
 
 export const Category = component(
   'Category',
@@ -395,6 +420,11 @@ export const MenuEntryPatch = component(
         prices: { variants: [{ variantId: exampleId('variant'), priceCents: 450 }] },
         priceLabel: 'Des de la Quina 3',
         availability: { kind: 'available' },
+      },
+      {
+        prices: { variants: [{ variantId: exampleId('variant'), priceCents: 450 }] },
+        priceLabel: 'Des de la Quina 3',
+        availability: { kind: 'unavailable', reason: 'Durant la quina', audience: 'customers' },
       },
     ],
   },

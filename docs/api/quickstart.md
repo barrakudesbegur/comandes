@@ -99,8 +99,7 @@ curl "$API/events/$EVENT_ID/menu" -H "Comandes-Client: $CPK"
 ```json
 {
   "categories": [
-    { "id": "cat_01mawhdag11800000000000001", "name": "Cerveses", "sortOrder": 2, "tone": "beer" },
-    { "id": "cat_01mawhdag21800000000000002", "name": "Combinats", "sortOrder": 3, "tone": "mix" }
+    { "id": "cat_01mawhdag11800000000000001", "name": "Begudes", "sortOrder": 0, "tone": "drink" }
   ],
   "entries": [
     {
@@ -123,12 +122,13 @@ curl "$API/events/$EVENT_ID/menu" -H "Comandes-Client: $CPK"
         "mediaType": "image/svg+xml"
       },
       "lineName": { "one": "Cervesa", "other": "Cerveses" },
+      "tone": "beer",
       "updatedAt": "2026-12-27T20:00:00.000Z"
     },
     {
       "id": "ent_01mawhdag21g00000000000002",
       "productId": "prd_01mawhdag20r00000000000002",
-      "categoryId": "cat_01mawhdag21800000000000002",
+      "categoryId": "cat_01mawhdag11800000000000001",
       "stationId": "sta_01mawhdag11m00000000000001",
       "name": "Combinat",
       "alcohol": true,
@@ -173,6 +173,7 @@ curl "$API/events/$EVENT_ID/menu" -H "Comandes-Client: $CPK"
       ],
       "combinations": [],
       "lineName": { "one": "Combinat", "other": "Combinats" },
+      "tone": "mix",
       "updatedAt": "2026-12-27T20:00:00.000Z"
     }
   ],
@@ -184,8 +185,9 @@ curl "$API/events/$EVENT_ID/menu" -H "Comandes-Client: $CPK"
 const menu = await client.menu.get({ params: { eventId } });
 ```
 
-- Categories and entries come in display order.
-- `availability.kind` is `available`, `limited` (with `remaining`), `soldOut` (show «Esgotat») or `unavailable` (not on sale right now, with an optional `reason` such as «Durant la quina»; never shown as sold out).
+- Categories and entries come in display order. Only the categories the entries use are listed.
+- Colour an entry's card with its own `tone` when it has one, else its category's (`drink`, `beer`, `mix`, `food`, `card`): inside «Begudes», Cervesa is `beer` and Combinat `mix`.
+- `availability.kind` is `available`, `limited` (with `remaining`), `soldOut` (show «Esgotat») or `unavailable` (not on sale right now, with an optional `reason` such as «Durant la quina»; never shown as sold out). An `unavailable` with `audience: "customers"` is off sale to customers only: to a player it's just unavailable, while members keep selling it at the bar.
 - A product with one variant still has it in `variants`. Show its name only when there are several.
 - An option group asks for `min` to `max` picks (no `max`: no limit). Options with `soldOut: true` can't be picked.
 - Pick the illustration to show with the most specific match: a combination of what was picked, then the option, the variant, the product, and a placeholder. `resolveIllustration()` in `@comandes/client/contract` does it.
@@ -289,7 +291,7 @@ Each line names a menu entry, a variant (always, even when there's only one) and
 - **The total:** each line is (the variant's `priceCents` + the picked options' `priceDeltaCents`) × `quantity`, and the order adds up its lines. Here 2 × 250 + 1 × (500 + 0) = 1000. Send it as `expectedTotalCents`: the server prices the order itself, and refuses it with `priceChanged` if the totals differ. `priceOrder()` in `@comandes/client/contract` is the server's own rule.
 - **The price label:** an entry may carry a `priceLabel` («Des de la Quina 3»), set with its price (ADR 0013). Show it as is, next to the price. Send each line's `expectedPriceLabel` too (`null` when it showed none): the label can change while the price stays the same, and the server then refuses the order with `priceChanged` and the lines' labels now. Each placed line keeps its `priceLabel`.
 - **Limits:** 1–50 lines, a quantity of 1–99, a `note` of up to 140 characters and only on entries with `allowNotes`, and each option group's `min` and `max`.
-- **Handover:** `{ "kind": "pickup" }` (the customer collects it at the bar when its number is called), or `delivery` to a table (`{ "kind": "table", "tableId": "k7m2q" }`) or to a place the customer describes (`{ "kind": "place", "place": "Al costat de l'escenari" }`, up to 80 characters).
+- **Handover:** `{ "kind": "pickup" }` (the customer collects it at the bar when its number is called), or `delivery` to a table (`{ "kind": "table", "tableId": "k7m2q" }`) or to a place the customer describes (`{ "kind": "place", "place": "Al costat de l'escenari" }`, up to 80 characters). A pickup can say where the customer will be, with the same `destination`, optional: `{ "kind": "pickup", "destination": { "kind": "table", "tableId": "k7m2q" } }`. Ask for it, saying why («On seràs? Si no passes, t'ho portem»): if they don't come, or a member chooses to bring it straight away, it becomes a delivery there (`handover.fromPickup`, ADR 0014), and your app gets an `order.updated`.
 - **Paying:** `payNow` pays on the phone before it's prepared, and needs a total of €0.50 or more (Stripe's minimum; less gets `amountTooLow`). `atHandover` pays a member at handover, within the event's `unpaidOrderLimits` (orders paid now don't count). Offer it only within them, or you get `unpaidLimitReached`.
 - `customerName` (up to 40 characters) is the name to call out. It's optional.
 

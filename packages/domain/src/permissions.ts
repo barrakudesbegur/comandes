@@ -32,6 +32,8 @@ export const ACTION_RULES = {
   'order.markTicketReady': { level: 'member', eventStatuses: OPEN },
   'order.undoTicketReady': { level: 'member', eventStatuses: OPEN },
   'order.take': { level: 'member', eventStatuses: OPEN },
+  // «Portar-la» (ADR 0014): whoever may take deliveries may turn a pickup into one
+  'order.bring': { level: 'member', eventStatuses: OPEN },
   'order.handOver': { level: 'member', eventStatuses: OPEN },
   'order.cancelUnpaid': { level: 'member', eventStatuses: OPEN },
   'order.rejectUnpaid': { level: 'member', eventStatuses: OPEN },

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { PRODUCTS, type SeedProduct, STOCK_ITEMS } from '../src/seed/quina.ts';
+import { CATEGORIES, PRODUCTS, RETIRED_CATEGORIES, type SeedProduct, STOCK_ITEMS } from '../src/seed/quina.ts';
 import {
   entryChange,
+  findCategory,
   findProduct,
   productBody,
   type SavedEntry,
@@ -36,6 +37,7 @@ function saved(body: ReturnType<typeof productBody>['body'], id = 'prd_1'): Save
     alcohol: body.alcohol,
     ...(body.illustrationKey === undefined ? {} : { illustration: url(body.illustrationKey) }),
     ...(body.lineName === undefined ? {} : { lineName: body.lineName }),
+    ...(body.tone === undefined ? {} : { tone: body.tone }),
     variants: body.variants.map((variant) => ({
       id: idOf(variant.id, 'var'),
       name: variant.name,
@@ -79,6 +81,7 @@ function entryOf(product: SavedProduct, place: { stationId: string; sortOrder: n
     sortOrder: place.sortOrder,
     ...(product.illustration === undefined ? {} : { illustration: product.illustration }),
     ...(product.lineName === undefined ? {} : { lineName: product.lineName }),
+    ...(product.tone === undefined ? {} : { tone: product.tone }),
     variants: product.variants.map(({ defaultPriceCents, ...variant }) => ({
       ...variant,
       priceCents: defaultPriceCents,
@@ -279,5 +282,61 @@ describe('the catalog sync', () => {
     };
     expect(stockLinksPatch(seedProduct('refresc'), linked, STOCK_ITEMS, stockItemIdOf)).toBeUndefined();
     expect(stockLinksPatch(seedProduct('refresc'), refresc, STOCK_ITEMS, () => undefined)).toBeUndefined();
+  });
+
+  it('has three categories, «Begudes» the old «Refrescs», and merges the other drinks into it', () => {
+    expect(CATEGORIES.map((category) => [category.name, category.tone])).toEqual([
+      ['Begudes', 'drink'],
+      ['Menjar', 'food'],
+      ['Cartrons', 'card'],
+    ]);
+    const begudes = CATEGORIES[0];
+    if (begudes === undefined) throw new Error('Begudes');
+    const refrescs = { id: 'cat_refrescs', name: 'Refrescs' };
+    expect(findCategory(begudes, [{ id: 'cat_menjar', name: 'Menjar' }, refrescs])).toBe(refrescs);
+    // One already named «Begudes» wins over the former name.
+    const named = { id: 'cat_begudes', name: 'begudes' };
+    expect(findCategory(begudes, [refrescs, named])).toBe(named);
+    expect(findCategory(begudes, [{ id: 'cat_menjar', name: 'Menjar' }])).toBeUndefined();
+    expect(RETIRED_CATEGORIES).toEqual([
+      { name: 'Cerveses', into: 'begudes' },
+      { name: 'Combinats', into: 'begudes' },
+      { name: 'Xarrups', into: 'begudes' },
+    ]);
+    const keys = new Set(CATEGORIES.map((category) => category.key));
+    expect(PRODUCTS.every((product) => keys.has(product.category))).toBe(true);
+  });
+
+  it('orders Begudes soft drinks, beer and wine, then spirits, each keeping its colour', () => {
+    const drinks = PRODUCTS.filter((product) => product.category === 'begudes');
+    expect(drinks.map((product) => [product.name, product.tone ?? 'category'])).toEqual([
+      ['Aigua', 'category'],
+      ['Refresc', 'category'],
+      ['Clara', 'beer'],
+      ['Birra', 'beer'],
+      ['Vi blanc', 'beer'],
+      ['Combinat', 'mix'],
+      ['Xarrup', 'mix'],
+    ]);
+    expect(PRODUCTS.filter((product) => product.category !== 'begudes').every((p) => p.tone === undefined)).toBe(true);
+  });
+
+  it('saves a product’s tone, and makes an entry without it again', () => {
+    const birra = seedProduct('birra');
+    const { tone: _tone, ...plain } = birra;
+    const before = saved(productBody(plain, 'cat_1', undefined).body);
+    const body = productBody(birra, 'cat_1', before).body;
+    expect(body.tone).toBe('beer');
+    expect(sameProduct(body, before)).toBe(false);
+    const after = saved(body);
+    expect(sameProduct(productBody(birra, 'cat_1', after).body, after)).toBe(true);
+    const place = { stationId: 'sta_barra', categoryId: 'cat_1', sortOrder: 3 };
+    expect(entryChange(entryOf(before, place), after, place)).toEqual({ kind: 'replace' });
+    expect(entryChange(entryOf(after, place), after, place)).toEqual({ kind: 'none' });
+    // Moved into another category: a patch.
+    expect(entryChange(entryOf(after, place), after, { ...place, categoryId: 'cat_2' })).toEqual({
+      kind: 'patch',
+      patch: { categoryId: 'cat_2' },
+    });
   });
 });

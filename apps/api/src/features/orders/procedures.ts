@@ -102,6 +102,19 @@ const take = os.orders.take.handler(async ({ context: ctx, input }) => {
   return value;
 });
 
+const bring = os.orders.bring.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const header = input.headers['if-match'];
+  const { value } = await runInRoom(ctx, eventId, 'orders.bring', {
+    orderId,
+    ...(header === undefined ? {} : { ifMatch: versionFromIfMatch(header) }),
+    ...opt('tableId', input.body?.tableId),
+    ...opt('place', input.body?.place),
+    ...opt('take', input.body?.take),
+  });
+  return value;
+});
+
 const handOver = os.orders.handOver.handler(async ({ context: ctx, input }) => {
   const { eventId, orderId } = input.params;
   const header = input.headers['if-match'];
@@ -177,6 +190,7 @@ export const ORDER_PROCEDURES = {
   markTicketReady,
   undoTicketReady,
   take,
+  bring,
   handOver,
   reject,
   removeLine,

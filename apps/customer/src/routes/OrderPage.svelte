@@ -103,13 +103,30 @@
     const current = view;
     untrack(() => {
       if (current === undefined || order === undefined) return;
-      const heard = `${current.headline}|${current.partNote}`;
+      const heard = `${current.headline}|${current.partNote}|${current.broughtNote}`;
       if (lastHeard !== undefined && heard !== lastHeard) {
         const number = order.number === undefined ? 'La comanda' : `Comanda ${String(order.number)}`;
-        const note = current.partNote === '' ? '' : ` ${current.partNote}`;
-        announce(`${number}: ${current.headline}. ${current.detail}${note}`);
+        const note = [current.broughtNote, current.partNote].filter((text) => text !== '').join('. ');
+        announce(`${number}: ${current.headline}. ${current.detail}${note === '' ? '' : ` ${note}.`}`);
       }
       lastHeard = heard;
+    });
+  });
+
+  // A pickup a member is bringing instead (ADR 0014): the note pops in, highlighted for a moment, with a tick.
+  let lastHandover: string | undefined;
+  let switched = $state(false);
+  $effect(() => {
+    const kind = order?.handover.kind;
+    untrack(() => {
+      if (lastHandover === 'pickup' && kind === 'delivery') {
+        switched = true;
+        haptics.tick();
+        setTimeout(() => {
+          switched = false;
+        }, 1400);
+      }
+      lastHandover = kind;
     });
   });
 
@@ -226,6 +243,15 @@
         <span class="headline disp" in:fade={{ duration: reduced ? 0 : 220 }}>{view.headline}</span>
       {/key}
       <span class="detail">{view.detail}</span>
+      {#if view.broughtNote !== ''}
+        <span
+          class="brought-note"
+          class:fresh={switched}
+          in:scale={{ duration: reduced ? 0 : 260, start: 0.7, easing: backOut }}
+        >
+          {view.broughtNote}
+        </span>
+      {/if}
       {#if view.partNote !== ''}
         <span class="part-note" transition:fade={{ duration: reduced ? 0 : 200 }}>{view.partNote}</span>
       {/if}
@@ -322,7 +348,9 @@
         <span class="disp total-label">Total</span>
         <span class="disp total">{eur(order.money.itemsCents - order.money.giveAwayCents)}</span>
       </div>
-      <span class="sub handover">{view.handoverLine}</span>
+      {#if view.handoverLine !== ''}
+        <span class="sub handover">{view.handoverLine}</span>
+      {/if}
     </section>
 
     {#if view.canCancel}
@@ -518,6 +546,36 @@
     color: var(--text);
     font-size: 0.875rem;
     font-weight: 800;
+  }
+
+  .brought-note {
+    margin-top: 4px;
+    padding: 4px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--info-bg);
+    color: var(--text);
+    font-size: 0.875rem;
+    font-weight: 800;
+    text-wrap: balance;
+    transition:
+      box-shadow 0.3s,
+      transform 0.3s;
+  }
+
+  /* Just switched: a ring that fades, so the change is seen. */
+  .brought-note.fresh {
+    box-shadow: 0 0 0 3px var(--primary);
+    transform: scale(1.04);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .brought-note {
+      transition: none;
+    }
+
+    .brought-note.fresh {
+      transform: none;
+    }
   }
 
   .what {

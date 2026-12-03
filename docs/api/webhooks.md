@@ -136,7 +136,7 @@ async function verify(secret: string, id: string, timestamp: string, signatures:
 | `order.cancelled` | Cancelled by the customer or a member, or rejected by the bar (with `reason`). | `{ order, change }` |
 | `order.payment_updated` | What it owes or has paid changed: a payment or a refund. | `{ order, change }` |
 | `order.expired` | Paid now, but not paid within 15 minutes. | `{ order, change }` |
-| `order.updated` | Any other change a customer may see, parts included. `change.type` says which: a part ready, ready undone, a part handed over, a line removed or given away (see `data.change`). | `{ order, change }` |
+| `order.updated` | Any other change a customer may see, parts included. `change.type` says which: a part ready, ready undone, a part handed over, a line removed or given away, a pickup brought to the customer instead (see `data.change`). | `{ order, change }` |
 | `menu.entry_updated` | A menu entry was added or changed: prices and their label, availability, sold-out options. One PATCH sends one. | `{ entry }` |
 | `event.updated` | The event opened, closed or reopened, or customer ordering was paused or resumed. | `{ event }` |
 | `webhook.test` | An admin pressed «Enviar prova». | `{ message }` |
@@ -155,7 +155,7 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
 | `channel` | `customer` or `member`. |
 | `customerId?` | Which customer placed it, so you can notify the right phone: the one that sent you this `customerId` with a valid [customer proof](README.md#which-customer-is-this-customer-proofs). |
 | `apiClientId?` | The app it came through. |
-| `handover` | `{ "kind": "pickup" }`, `{ "kind": "delivery", "destination": … }` or `{ "kind": "onTheSpot" }`. A destination is `{ "kind": "table", "tableId", "tableLabel" }` or `{ "kind": "place", "place" }`. |
+| `handover` | `{ "kind": "pickup", "destination"? }`, `{ "kind": "delivery", "destination": …, "fromPickup"? }` or `{ "kind": "onTheSpot" }`. A destination is `{ "kind": "table", "tableId", "tableLabel" }` or `{ "kind": "place", "place" }`. A pickup's is where the customer said they'd be. `fromPickup` (`{ memberId, at }`) marks a pickup a member brought instead ([ADR 0014](../adr/0014-a-pickup-can-be-brought.md)). |
 | `paymentState` | `nothingDue`, `unpaid`, `partlyPaid` or `paid`. |
 | `refunded` | Whether any money went back, or is going back. |
 | `totalCents` | What it costs. |
@@ -170,10 +170,12 @@ Every order message also says what changed: the event log entry behind it, finer
 
 | Field | What |
 |---|---|
-| `type` | The entry. The same as the webhook's `type` for most, but `order.updated` has one of: `order.ticket_ready` (a part ready while the rest is prepared), `order.ticket_unready` or `order.unready` (ready undone), `order.lines_handed_over` (a part handed over, with more still to come), `order.line_removed` or `order.line_given_away`. |
+| `type` | The entry. The same as the webhook's `type` for most, but `order.updated` has one of: `order.ticket_ready` (a part ready while the rest is prepared), `order.ticket_unready` or `order.unready` (ready undone), `order.lines_handed_over` (a part handed over, with more still to come), `order.line_removed`, `order.line_given_away`, or `order.handover_changed` (a pickup a member brings to the customer instead: it's a delivery now, [ADR 0014](../adr/0014-a-pickup-can-be-brought.md)). |
 | `lineIds` | The lines whose marks the change moved: ready, ready no more, taken, handed over, removed or given away. Every line, for an order placed as it's created; none, for a change to its money or status only (`order.payment_updated`, a cancellation, and the `order.placed` of an order paid now, which only comes once it's paid). |
 
 Orders are handed over in parts ([ADR 0010](../adr/0010-orders-are-handed-over-line-by-line.md)), and members take lines, not orders ([ADR 0012](../adr/0012-members-take-lines-not-orders.md)): the drinks can be on their way while the bikini is still at the grill. `change` lets you tell the customer the right thing at once («Les begudes són de camí»). When one change moves the whole order, as when the last part gets ready, only the whole-order message goes out (`order.ready`, not `order.updated` as well), and its `lineIds` are the lines that got ready. Fetch the order for the full picture: each line has `readyAt`, `taken` and `handedOver`, and its `lineName` to say what it is («2 Estrelles», with `countedLineName`; [ADR 0011](../adr/0011-every-pick-has-a-line-name.md)).
+
+**A pickup brought instead.** When nobody came for a pickup, or a member chose to bring it straight away, the order becomes a delivery to where the customer said they'd be: an `order.updated` with `change.type` `order.handover_changed` and `lineIds: []`, and `handover` is now `{ "kind": "delivery", "destination": …, "fromPickup": { "memberId", "at" } }`. The number stays, and leaves the ready board. Then the usual delivery messages follow: `order.taken` when a member takes it, `order.handed_over` at the table. When the member takes it in the same tap, `order.taken` comes right after, and both carry the taken lines in `lineIds`. To tell the customer «No t'hem vist: te la portem», compare `fromPickup.at` with the lines' `readyAt` in the full order.
 
 Messages logged before `change` existed (only retries still in flight when it was added) carry their entry's type and an empty `lineIds`.
 
@@ -425,7 +427,7 @@ Messages logged before `change` existed (only retries still in flight when it wa
       "allowNotes": false,
       "customerVisible": true,
       "sortOrder": 1,
-      "availability": { "kind": "unavailable", "reason": "Durant la quina" },
+      "availability": { "kind": "unavailable", "reason": "Durant la quina", "audience": "customers" },
       "variants": [{ "id": "var_01mawhdag40w00000000000004", "name": "Cartró normal", "priceCents": 1500 }],
       "optionGroups": [],
       "combinations": [],

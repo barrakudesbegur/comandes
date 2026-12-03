@@ -64,10 +64,27 @@ export const s = {
       case 'place':
         return destination.place;
       case 'pickup':
-        return 'Recollida';
+        // Where the customer said they'd be (ADR 0014): «Recollida · taula B3».
+        return destination.spot === undefined
+          ? 'Recollida'
+          : `Recollida · ${destination.spot.kind === 'table' ? `taula ${destination.spot.label}` : destination.spot.place}`;
       case 'onTheSpot':
         return 'Ara';
     }
+  },
+
+  /** «Portar-la» (ADR 0014): a pickup brought to the customer instead. */
+  bring: {
+    action: 'Portar-la',
+    aria: (n: number | undefined, where: string) =>
+      n === undefined ? `Portar-la: ${where}` : `Portar la comanda ${String(n)}: ${where}`,
+    /** The member took it: it's in «Les que portes» now. */
+    done: (n: number | undefined) => (n === undefined ? 'La portes tu' : `La ${String(n)} la portes tu`),
+    /** The detail of a pickup with nowhere to go: the table picker's title. */
+    where: 'On és?',
+    hint: 'Si no ve a buscar-la, porta-la-hi tu.',
+    /** A delivery that was a pickup. */
+    wasPickup: 'Era per recollir',
   },
 
   filters: {
@@ -392,6 +409,10 @@ export const s = {
     nothingDetail: 'Quan la barra marqui una comanda a taula com a llesta, sortirà aquí.',
     readyNow: 'llesta ara',
     readyAgo: (minutes: number) => `llesta fa ${String(minutes)} min`,
+    /** Pickups nobody came for (ADR 0014). */
+    waiting: "Ningú l'ha vinguda a buscar",
+    waitingDetail: 'Porta-les on són.',
+    waitingAgo: (minutes: number) => `espera fa ${String(minutes)} min`,
     takenBy: (name: string) => `La porta ${name}`,
     take: (n: number) => `M'ho emporto (${String(n)})`,
     takeLabel: (n: number) => `M'emporto ${String(n)} ${plural(n, 'comanda', 'comandes')}`,

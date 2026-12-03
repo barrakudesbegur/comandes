@@ -12,6 +12,8 @@ export async function startMock(): Promise<void> {
     __mock: {
       server,
       advance: (orderId: string) => server.advance(orderId),
+      /** A member brings a pickup with a location instead (ADR 0014): `bring(orderId)`. */
+      bring: (orderId: string) => server.bring(orderId),
       advanceAll: () => {
         for (const order of server.state.orders) server.advance(order.id);
       },

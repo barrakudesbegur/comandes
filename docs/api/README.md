@@ -63,6 +63,15 @@ curl -X PATCH "$API/events/$EVENT_ID/menu/entries/$ENTRY_ID" \
   -d '{"availability":{"kind":"unavailable","reason":"Durant la quina"}}'
 ```
 
+To stop an entry for **customers only**, while members keep selling it, add `"audience": "customers"`: a customer's order for it fails with `unavailable` and the reason, a member's goes through, and its stock doesn't change. quina's cloud does this to the cards during a round, in the same PATCH as their prices and label. `{"kind":"available"}` puts it back on sale to everyone.
+
+```sh
+curl -X PATCH "$API/events/$EVENT_ID/menu/entries/$ENTRY_ID" \
+  -H "Authorization: Bearer $COMANDES_SECRET_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"prices":{"variants":[{"variantId":"'$VARIANT_ID'","priceCents":450}]},"priceLabel":"Des de la Quina 3","availability":{"kind":"unavailable","reason":"Durant la quina","audience":"customers"}}'
+```
+
 A price can carry a **price label** saying why it costs this now (ADR 0013). Send it with the price: the whole PATCH is one change and one `menu.entry_updated`, so nobody sees the new price with the old label. `null` takes it off.
 
 ```sh

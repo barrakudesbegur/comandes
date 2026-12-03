@@ -17,6 +17,7 @@ import {
   type Cents,
   type CollaboratorId,
   type CollaboratorKind,
+  type DeliveryDestination,
   type DomainProblem,
   type GiveAwayInput,
   type EventId,
@@ -253,15 +254,23 @@ export class FakeRoom {
   }
 
   private handover(input: Parameters<FakeRoom['createOrder']>[0]['handover']): DomainOrder['handover'] {
-    if (input.kind === 'pickup') return { kind: 'pickup' };
     if (input.kind === 'onTheSpot') return { kind: 'onTheSpot' };
-    const destination = input.destination;
-    if (destination?.kind === 'table') {
-      const table = this.tables.tables.find((candidate) => candidate.id === destination.tableId);
-      if (table === undefined) throw new FakeProblem({ code: 'unknownTable', status: 422, data: {} });
-      return { kind: 'delivery', destination: { kind: 'table', tableId: table.id, tableLabel: table.label } };
+    // A pickup may say where the customer will be (ADR 0014), the same way as a delivery.
+    if (input.kind === 'pickup') {
+      return input.destination === undefined
+        ? { kind: 'pickup' }
+        : { kind: 'pickup', destination: this.destination(input.destination) };
     }
-    return { kind: 'delivery', destination: { kind: 'place', place: destination?.place ?? '' } };
+    return { kind: 'delivery', destination: this.destination(input.destination) };
+  }
+
+  private destination(input: Parameters<FakeRoom['createOrder']>[0]['handover']['destination']): DeliveryDestination {
+    if (input?.kind === 'table') {
+      const table = this.tables.tables.find((candidate) => candidate.id === input.tableId);
+      if (table === undefined) throw new FakeProblem({ code: 'unknownTable', status: 422, data: {} });
+      return { kind: 'table', tableId: table.id, tableLabel: table.label };
+    }
+    return { kind: 'place', place: input?.place ?? '' };
   }
 
   createPayment(

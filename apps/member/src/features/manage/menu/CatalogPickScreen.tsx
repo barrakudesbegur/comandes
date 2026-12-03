@@ -100,7 +100,7 @@ export function CatalogPickScreen(): ReactNode {
             candidates.map((product) => {
               const index = categories.findIndex((category) => category.id === product.categoryId);
               const category = categories[index];
-              const tone = categoryTone(category ?? { name: product.name }, Math.max(0, index));
+              const tone = product.tone ?? categoryTone(category ?? { name: product.name }, Math.max(0, index));
               const price = product.variants[0]?.defaultPriceCents;
               return (
                 <Animated.View

@@ -12,10 +12,12 @@ const NAME_TONES: readonly (readonly [RegExp, CategoryTone])[] = [
 ];
 
 /**
- * The colour family of a product card (`--cat-*`): the category's `tone`, else a guess from its name. Within drinks,
- * an entry with alcohol takes the butter of beer and wine, as in the mockups (Aigua mint, Cervesa butter).
+ * The colour family of a product card (`--cat-*`): the product's own `tone` (Birra's butter inside «Begudes»), else
+ * the category's `tone`, else a guess from its name. Without a tone of its own, within drinks an entry with alcohol
+ * takes the butter of beer and wine, as in the mockups (Aigua mint, Cervesa butter).
  */
-export function entryTone(entry: Pick<MenuEntry, 'alcohol'>, category: Category | undefined): CategoryTone {
+export function entryTone(entry: Pick<MenuEntry, 'alcohol' | 'tone'>, category: Category | undefined): CategoryTone {
+  if (entry.tone !== undefined) return entry.tone;
   const tone = category?.tone ?? NAME_TONES.find(([pattern]) => pattern.test(category?.name ?? ''))?.[1] ?? 'mix';
   return tone === 'drink' && entry.alcohol ? 'beer' : tone;
 }

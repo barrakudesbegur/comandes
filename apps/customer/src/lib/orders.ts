@@ -1,4 +1,11 @@
-import { countedLineName, lineStage, linesToBring, linesToHandOver, orderLineName } from '@comandes/domain';
+import {
+  broughtAfterWaiting,
+  countedLineName,
+  lineStage,
+  linesToBring,
+  linesToHandOver,
+  orderLineName,
+} from '@comandes/domain';
 
 import type { CustomerStreamEvent, Order } from './api/index.ts';
 import { eur } from './format.ts';
@@ -77,6 +84,11 @@ export interface OrderView {
   readonly handoverLine: string;
   /** «Ja tens una part. La resta, de seguida.» while it's handed over in parts; empty otherwise. */
   readonly partNote: string;
+  /**
+   * A pickup a member brings instead (ADR 0014), while it's open: «Te la portem a la taula B3», or «No t'hem vist: te
+   * la portem a la taula B3» when it had waited ready. Empty otherwise.
+   */
+  readonly broughtNote: string;
   /** Whether each line shows where it is (some parts are further on than others). */
   readonly showLineProgress: boolean;
 }
@@ -167,10 +179,31 @@ export function readyCount(order: Order): number {
   return order.status === 'placed' || order.status === 'ready' ? linesToBring(order).length : 0;
 }
 
-function where(order: Order): string {
-  if (order.handover.kind !== 'delivery') return 'a la barra';
-  const { destination } = order.handover;
+type Destination = Extract<Order['handover'], { kind: 'delivery' }>['destination'];
+
+function whereTo(destination: Destination): string {
   return destination.kind === 'table' ? `a la taula ${destination.tableLabel}` : `a: ${destination.place}`;
+}
+
+function where(order: Order): string {
+  return order.handover.kind === 'delivery' ? whereTo(order.handover.destination) : 'a la barra';
+}
+
+/** «Te la portem a la taula B3», or «No t'hem vist: …» when it waited ready (ADR 0014). Empty unless brought. */
+export function broughtNote(order: Order): string {
+  if (order.handover.kind !== 'delivery' || order.handover.fromPickup === undefined || !isOpen(order)) return '';
+  const to = whereTo(order.handover.destination);
+  return broughtAfterWaiting(order) ? `No t'hem vist: te la portem ${to}` : `Te la portem ${to}`;
+}
+
+/** Where the order is handed over, for the line under the lines. Empty while the brought note already says it. */
+function handoverLine(order: Order): string {
+  if (broughtNote(order) !== '') return '';
+  if (order.handover.kind === 'delivery') return `Te la portem ${where(order)}`;
+  const destination = order.handover.kind === 'pickup' ? order.handover.destination : undefined;
+  return destination === undefined
+    ? 'La recolliràs a la barra'
+    : `La recolliràs a la barra. Si no passes, te la portem ${whereTo(destination)}.`;
 }
 
 function paymentTag(order: Order): OrderView['payment'] {
@@ -321,8 +354,9 @@ export function orderView(order: Order): OrderView {
       (order.status === 'placed' || order.status === 'awaitingPayment') &&
       !order.lines.some((line) => line.handedOver !== undefined),
     payment: paymentTag(order),
-    handoverLine: delivery ? `Te la portem ${where(order)}` : 'La recolliràs a la barra',
+    handoverLine: handoverLine(order),
     partNote: inParts(order) ? 'Ja tens una part. La resta, de seguida.' : '',
+    broughtNote: broughtNote(order),
     showLineProgress: linesDiffer(order),
   };
 }

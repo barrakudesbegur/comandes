@@ -50,6 +50,13 @@ export type AvailabilityKind = (typeof AVAILABILITY_KINDS)[number];
 export const SOLD_OUT_CAUSES = ['stock', 'manual'] as const;
 export type SoldOutCause = (typeof SOLD_OUT_CAUSES)[number];
 
+/**
+ * Who an `unavailable` entry is off sale to, when not to everyone: `customers` only (the player app, the customer
+ * app), while members still sell it (domain.md › Menu entry › Availability).
+ */
+export const AVAILABILITY_AUDIENCES = ['customers'] as const;
+export type AvailabilityAudience = (typeof AVAILABILITY_AUDIENCES)[number];
+
 /** A category's colour family, matching the theme's `--cat-*` tokens. The catalog editor sets it. */
 export const CATEGORY_TONES = ['drink', 'beer', 'mix', 'food', 'card'] as const;
 export type CategoryTone = (typeof CATEGORY_TONES)[number];

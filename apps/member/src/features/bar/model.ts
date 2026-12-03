@@ -4,6 +4,8 @@ import {
   latest,
   lineNameFor,
   orderLineName,
+  PICKUP_WAIT_BEFORE_BRINGING_MS,
+  pickupWaitingSince,
   type Cents,
   type LineId,
   type LineName,
@@ -87,6 +89,11 @@ export interface ShelfItem {
   readonly lineIds: readonly LineId[];
   /** A pickup with something ready here: the station hands it over («Recollida»). */
   readonly collectable: boolean;
+  /**
+   * A pickup: since when something of it has waited to be collected (the first part ready, at any station), for
+   * «Espera fa 6 min». Undefined for other handovers.
+   */
+  readonly waitingSince: string | undefined;
   readonly alcohol: boolean;
 }
 
@@ -243,6 +250,7 @@ export function readyShelf(orders: readonly Order[], stationId: StationId): read
       placedBy: order.placedBy?.memberId,
       waitingStations,
       collectable: order.handover.kind === 'pickup',
+      waitingSince: pickupWaitingSince(order),
       alcohol: order.lines.some((line) => line.removed === undefined && line.alcohol),
     });
   }
@@ -348,6 +356,16 @@ export function applyIntents(
   return orders
     .map((order) => intents.reduce((current, intent) => applyIntent(current, intent, now), order))
     .filter((order) => order.status === 'placed' || order.status === 'ready');
+}
+
+/**
+ * Whether a pickup on the shelf has waited long enough that nobody is likely to come (ADR 0014): it then offers
+ * «Portar-la» beside «Recollida». The domain's `PICKUP_WAIT_BEFORE_BRINGING_MS`, 5 minutes.
+ */
+export function waitedTooLong(item: Pick<ShelfItem, 'waitingSince'>, now: number): boolean {
+  if (item.waitingSince === undefined) return false;
+  const since = Date.parse(item.waitingSince);
+  return !Number.isNaN(since) && now - since >= PICKUP_WAIT_BEFORE_BRINGING_MS;
 }
 
 // Age --------------------------------------------------------------------------------------------------------------

@@ -28,7 +28,8 @@ export interface MenuTileProps {
  * sticker filling it. No name or price on it; screen readers hear both, with its state and how many are in the order.
  * A long press opens the product sheet, which names it, as on the cards; with a pointer (the web, an iPad's trackpad)
  * hovering shows the name. Sold out or unavailable: grey, the drawing faded, a small «Esgotat» or «No disponible»,
- * and a tap plays the warning haptic instead of adding. A limited entry shows «Queden N».
+ * and a tap plays the warning haptic instead of adding. A limited entry shows «Queden N»; one off sale to customers
+ * only, quietly, «Clients: Durant la quina».
  */
 export function MenuTile({ entry, card, size, inCart, onPress, onLongPress, selected }: MenuTileProps): ReactNode {
   const theme = useTheme();
@@ -42,9 +43,11 @@ export function MenuTile({ entry, card, size, inCart, onPress, onLongPress, sele
       ? { text: s.menu.soldOut, background: colors.text, color: colors.bg }
       : card.state === 'unavailable'
         ? { text: s.menu.unavailable, background: colors.text, color: colors.bg }
-        : card.left === undefined
-          ? undefined
-          : { text: s.menu.left(card.left), background: colors.warnBg, color: colors.warnText };
+        : card.left !== undefined
+          ? { text: s.menu.left(card.left), background: colors.warnBg, color: colors.warnText }
+          : card.customersNote === undefined
+            ? undefined
+            : { text: card.customersNote, background: colors.surface, color: colors.text2 };
   const caption = hovered ? { text: card.name, background: colors.surface, color: colors.text } : note;
 
   return (

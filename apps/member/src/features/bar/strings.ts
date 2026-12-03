@@ -95,6 +95,9 @@ export const tb = {
     newTag: 'Nova',
     age: (minutes: number) => `${count(minutes)} min`,
     pickup: 'Recollida',
+    /** A pickup that says where the customer will be (ADR 0014): «Recollida · taula B3». */
+    pickupAt: (where: string) => `Recollida · ${where}`,
+    atTable: (label: string) => `taula ${label}`,
     table: (label: string) => `Taula ${label}`,
     waitingFor: (name: string) => `Espera: ${name}`,
     paid: 'Pagada',
@@ -151,6 +154,12 @@ export const tb = {
     collectedToast: (n: number | undefined) => (n === undefined ? 'Recollida' : `Comanda ${count(n)} recollida`),
     pickupTitle: 'Per recollir',
     readyAgo: (minutes: number) => `Llesta fa ${count(minutes)} min`,
+    /** A pickup: how long it has waited to be collected (ADR 0014). */
+    waitingAgo: (minutes: number) => `Espera fa ${count(minutes)} min`,
+    /** Nobody came for it: a member brings it where the customer said they'd be, or asks «On és?». */
+    bring: 'Portar-la',
+    bringAria: (n: number | undefined) =>
+      n === undefined ? 'Portar-la al client' : `Portar la comanda ${count(n)} al client`,
     waitingMember: 'Esperant algú',
     taken: (name: string) => `De camí · ${name}`,
     takenSomeone: 'De camí',

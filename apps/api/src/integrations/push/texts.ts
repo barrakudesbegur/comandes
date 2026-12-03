@@ -86,6 +86,24 @@ export const memberTexts = {
           : 'A punt per recollir';
     return { title, body: `${named}. ${bring}` };
   },
+  /**
+   * A pickup a member is bringing instead (ADR 0014), to the others who have its table, while something of it is ready
+   * and nobody carries it: «La 23 va a la taula B3».
+   */
+  pickupBrought: (
+    number: number | undefined,
+    destination: Extract<Destination, { kind: 'table' | 'place' }>,
+    waited: boolean,
+  ): PushText => {
+    const order = number === undefined ? 'Una comanda' : `La ${String(number)}`;
+    return {
+      title:
+        destination.kind === 'table'
+          ? `${order} va a la taula ${destination.label}`
+          : `${order} va a: ${destination.place}`,
+      body: waited ? 'Ningú l’ha vinguda a buscar. Porta-la.' : 'Era per recollir. Porta-la.',
+    };
+  },
   /** To the member who placed an order on the spot and is waiting for it at the bar. */
   onTheSpotReady: (): PushText => ({ title: 'Ja està llesta', body: 'La comanda que esperes és a punt.' }),
   stockLow: (name: string, remaining: number | undefined): PushText => ({
@@ -115,6 +133,20 @@ export const customerTexts = {
       };
     }
     return { title, body: `${named}. ${pickup ? 'Passa a recollir-ho.' : 'T’ho portem ara.'}` };
+  },
+  /**
+   * Their pickup is brought to them (ADR 0014): «Te la portem a la taula B3», or, when it had waited ready, «No t'hem
+   * vist: te la portem a la taula B3».
+   */
+  brought: (
+    number: number | undefined,
+    destination: Extract<Destination, { kind: 'table' | 'place' }>,
+    waited: boolean,
+  ): PushText => {
+    const where = destination.kind === 'table' ? `a la taula ${destination.label}` : `aquí: ${destination.place}`;
+    return waited
+      ? { title: 'No t’hem vist', body: `Te la portem ${where}.` }
+      : { title: yourOrder(number), body: `Te la portem ${where}.` };
   },
   taken: (number: number | undefined): PushText => ({ title: 'De camí', body: `${yourOrder(number)} ja és de camí.` }),
   cancelled: (number: number | undefined, kind: CancellationKind, reason: string | undefined): PushText => ({

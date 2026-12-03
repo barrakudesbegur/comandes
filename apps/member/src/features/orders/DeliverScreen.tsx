@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 
-import type { MemberId, OrderId, TableId } from '@comandes/domain';
+import { pickupWaitingSince, type MemberId, type OrderId, type TableId } from '@comandes/domain';
 
 import { useOptimisticMutation, type Order } from '@/api';
 import { ChargeSheet } from '@/features/selling';
@@ -27,6 +27,7 @@ import {
   toast,
 } from '@/ui';
 
+import { useBring } from './bring.tsx';
 import { HandoverSheet } from './HandoverSheet.tsx';
 import { useAssignments, useNow, useOpenOrders, useRoster, useViewer } from './hooks.ts';
 import {
@@ -39,6 +40,7 @@ import {
   linesToBring,
   minutesSince,
   otherCarriers,
+  pickupsToBring,
   readySince,
   type Group,
   type OrderLine,
@@ -54,7 +56,8 @@ import { VenueMiniMap } from './VenueMiniMap.tsx';
  * tables first, then the others, each with what's ready to bring: the whole order, or the part that's ready while the
  * rest is prepared («Una part», ADR 0010). Pick several and «M'ho emporto»: they show as taken for everyone, live.
  * The ones I carry come first, each with its table marked on the map and «Lliurat» or «Cobrar»; alcohol opens the
- * handover with «Demana el DNI». A push about a ready order («La comanda 12 de la taula 🌵 està llesta») opens this screen with it
+ * handover with «Demana el DNI». Pickups nobody came for in five minutes that say where the customer is have their
+ * own group, «Ningú l'ha vinguda a buscar», each with «Portar-la» (ADR 0014). A push about a ready order («La comanda 12 de la taula 🌵 està llesta») opens this screen with it
  * picked.
  */
 export function DeliverScreen(): ReactNode {
@@ -75,6 +78,9 @@ export function DeliverScreen(): ReactNode {
   const [charging, setCharging] = useState<Order | undefined>();
 
   const board = deliveryBoard(orders, viewer.memberId, assignments);
+  // Pickups nobody came for (ADR 0014): `now` ticks every half minute, so they show up without a refresh.
+  const waiting = pickupsToBring(orders, now);
+  const { bring, picker } = useBring(eventId, viewer.memberId);
   // What can be taken: orders with ready lines nobody carries (ADR 0012).
   const pickable = new Set<string>(
     [...board.mine, ...board.others].flatMap((group) =>
@@ -140,7 +146,8 @@ export function DeliverScreen(): ReactNode {
     toast.show({ message: part ? s.handover.donePart(order.number) : s.handover.done(order.number) });
   };
 
-  const nothing = board.carrying.length === 0 && board.mine.length === 0 && board.others.length === 0;
+  const nothing =
+    board.carrying.length === 0 && board.mine.length === 0 && board.others.length === 0 && waiting.length === 0;
   const hasTables = board.myTables.length > 0;
 
   const overlay =
@@ -206,6 +213,21 @@ export function DeliverScreen(): ReactNode {
                 ))}
               </Animated.View>
             )}
+            {waiting.length === 0 ? null : (
+              <Animated.View entering={arrival.entering} layout={listItem.layout} style={{ gap: 10 }}>
+                <SectionTitle title={s.deliver.waiting} detail={s.deliver.waitingDetail} count={waiting.length} />
+                {waiting.map((order) => (
+                  <WaitingRow
+                    key={order.id}
+                    order={order}
+                    now={now}
+                    onBring={() => {
+                      bring(order);
+                    }}
+                  />
+                ))}
+              </Animated.View>
+            )}
             {hasTables ? (
               <>
                 <SectionTitle title={s.deliver.myTables} detail={s.deliver.myTablesDetail(myLabels)} />
@@ -237,6 +259,7 @@ export function DeliverScreen(): ReactNode {
         </LayoutAnimationConfig>
       )}
 
+      {picker}
       {handoverId === undefined ? null : (
         <HandoverSheet
           key={handoverId}
@@ -427,6 +450,43 @@ function OrderBody({
         )}
       </View>
     </View>
+  );
+}
+
+/** A pickup nobody came for (ADR 0014): where the customer is, how long it has waited, and «Portar-la». */
+function WaitingRow({
+  order,
+  now,
+  onBring,
+}: {
+  readonly order: Order;
+  readonly now: number;
+  readonly onBring: () => void;
+}): ReactNode {
+  const where = s.where(destinationOf(order));
+  const since = pickupWaitingSince(order);
+  return (
+    <Animated.View entering={arrival.entering} exiting={listItem.exiting} layout={listItem.layout}>
+      <Card style={{ padding: 12, paddingBottom: 14, gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+          <OrderNumber number={order.number} size={44} minWidth={52} />
+          <OrderBody
+            order={order}
+            lines={linesToBring(order)}
+            where={where}
+            ago={since === undefined ? '' : s.deliver.waitingAgo(minutesSince(since, now))}
+          />
+        </View>
+        <Button
+          label={s.bring.action}
+          accessibilityLabel={s.bring.aria(order.number, where)}
+          variant="primary"
+          icon="take"
+          haptic={false}
+          onPress={onBring}
+        />
+      </Card>
+    </Animated.View>
   );
 }
 

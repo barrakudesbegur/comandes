@@ -4,7 +4,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { EventRoom } from '../src/room/event-room.ts';
 import { roomFor } from '../src/room/stub.ts';
-import { addEntry, createCategory, createProduct, createStation, eventIdOf, person } from './event-fixtures.ts';
+import {
+  addEntry,
+  createCategory,
+  createProduct,
+  createStation,
+  creating,
+  eventIdOf,
+  person,
+} from './event-fixtures.ts';
 import { call, createEvent, expectStatus, field, fillOrganization, type Member, text } from './helpers.ts';
 
 /**
@@ -336,5 +344,55 @@ describe('the catalog flowing into the menus', () => {
     expect(await entryOf(owner, draft.id, draft.combinatEntry)).toMatchObject({
       optionGroups: [{ id: combinat.group, min: 1, max: 1 }],
     });
+  });
+
+  it('brings a product’s tone to its entries, and takes it off with it', async () => {
+    const { owner, draft, open, closed, beer } = await threeEvents();
+    const closedBefore = await entryOf(owner, closed.id, closed.beerEntry);
+    const variants = [
+      { id: beer.canya, name: 'Canya', defaultPriceCents: 250 },
+      { id: beer.gerra, name: 'Gerra', defaultPriceCents: 450 },
+    ];
+    const saved = await put(owner, beer.id, { ...beer.body, tone: 'beer', variants, combinations: [] });
+    expect(field(saved, 'tone')).toBe('beer');
+    for (const event of [draft, open]) {
+      expect(field(await entryOf(owner, event.id, event.beerEntry), 'tone')).toBe('beer');
+    }
+    expect(await entryOf(owner, closed.id, closed.beerEntry)).toEqual(closedBefore);
+
+    const plain = await put(owner, beer.id, { ...beer.body, variants, combinations: [] });
+    expect(plain).not.toHaveProperty('tone');
+    expect(await entryOf(owner, open.id, open.beerEntry)).not.toHaveProperty('tone');
+  });
+
+  it('renames the menus’ copy of a category at the events that aren’t closed, and nowhere else', async () => {
+    const { owner, categoryId, draft, open, closed } = await threeEvents();
+    const menuOf = async (eventId: string) => {
+      const result = await call(`/events/${eventId}/menu`, { headers: owner.auth });
+      expectStatus(result, 200);
+      return field(result.body, 'categories');
+    };
+    const closedBefore = await menuOf(closed.id);
+    const openLog = (await logEntries(open.id)).length;
+    const renamed = await call(`/categories/${categoryId}`, {
+      method: 'PUT',
+      headers: creating(owner),
+      json: { name: 'Begudes', sortOrder: 0, tone: 'drink', iconKey: 'icon-copa.svg' },
+    });
+    expectStatus(renamed, 200);
+    for (const event of [draft, open]) {
+      expect(await menuOf(event.id)).toEqual([
+        {
+          id: categoryId,
+          name: 'Begudes',
+          sortOrder: 0,
+          tone: 'drink',
+          icon: field(renamed.body, 'icon'),
+        },
+      ]);
+    }
+    expect(await menuOf(closed.id)).toEqual(closedBefore);
+    // Nothing goes out on the streams for it: the apps read it with the menu.
+    expect((await logEntries(open.id)).length).toBe(openLog);
   });
 });

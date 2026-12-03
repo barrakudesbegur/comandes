@@ -5,20 +5,21 @@ import Animated from 'react-native-reanimated';
 import type { MemberId, StationId } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
-import { listItem } from '@/motion';
+import { arrival, listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { fontFamily, useTheme } from '@/theme';
 import { Button, Divider, Pill, readAs, Sticker, Text, type StickerSource } from '@/ui';
 
 import { useNow } from './clock.ts';
-import { ageMinutes, type CountRow, type ShelfItem } from './model.ts';
+import { ageMinutes, waitedTooLong, type CountRow, type ShelfItem } from './model.ts';
 import { tb } from './strings.ts';
 import { ticketLabel } from './TicketCard.tsx';
 
 /**
  * The bar view's sidebar (BarView › `.side`): what's left to prepare, all day, by entry («Cervesa ×14»), and the
- * ready shelf: pickups to hand over with «Recollida», and deliveries waiting for a member to take them.
+ * ready shelf: pickups to hand over with «Recollida», and deliveries waiting for a member to take them. A pickup says
+ * how long it has waited; once nobody seems to be coming (ADR 0014) it offers «Portar-la» too.
  */
 export interface SidebarProps {
   readonly counts: readonly CountRow[];
@@ -27,6 +28,8 @@ export interface SidebarProps {
   readonly stationName: (stationId: StationId) => string;
   readonly memberName: (memberId: MemberId) => string | undefined;
   readonly onCollect: (item: ShelfItem) => void;
+  /** «Portar-la» on a pickup nobody came for: brought where the customer said they'd be, or «On és?» first. */
+  readonly onBring?: (item: ShelfItem) => void;
   /** Opens the order: charging a delivery, removing a line, cancelling. */
   readonly onOpen?: (item: ShelfItem) => void;
   /** Beside the queue (a tablet): its width. On a phone it fills the screen instead, as one of the bar's tabs. */
@@ -42,6 +45,7 @@ export function Sidebar({
   stationName,
   memberName,
   onCollect,
+  onBring,
   onOpen,
   width = 322,
   sections = 'both',
@@ -119,6 +123,7 @@ export function Sidebar({
                     stationName={stationName}
                     memberName={memberName}
                     onCollect={onCollect}
+                    {...(onBring === undefined ? {} : { onBring })}
                     {...(onOpen === undefined ? {} : { onOpen })}
                   />
                   <Divider />
@@ -170,17 +175,31 @@ function ShelfRow({
   stationName,
   memberName,
   onCollect,
+  onBring,
   onOpen,
 }: {
   readonly item: ShelfItem;
   readonly stationName: (stationId: StationId) => string;
   readonly memberName: (memberId: MemberId) => string | undefined;
   readonly onCollect: (item: ShelfItem) => void;
+  readonly onBring?: (item: ShelfItem) => void;
   readonly onOpen?: (item: ShelfItem) => void;
 }): ReactNode {
   const { colors } = useTheme();
   const now = useNow();
   const pickup = item.handover.kind === 'pickup';
+  // A pickup: how long it has waited, and where the customer said they'd be (ADR 0014).
+  const late = waitedTooLong(item, now);
+  const spot =
+    item.handover.kind === 'pickup' && item.handover.destination !== undefined
+      ? item.handover.destination.kind === 'table'
+        ? tb.ticket.atTable(item.handover.destination.tableLabel)
+        : item.handover.destination.place
+      : undefined;
+  const since =
+    item.waitingSince === undefined
+      ? tb.sidebar.readyAgo(ageMinutes(item.readyAt, now))
+      : tb.sidebar.waitingAgo(ageMinutes(item.waitingSince, now));
   const ground =
     item.handover.kind === 'pickup'
       ? colors.catDrink
@@ -236,8 +255,8 @@ function ShelfRow({
           <Text variant="bodyStrong" numberOfLines={1}>
             {shelfTitle(item, memberName)}
           </Text>
-          <Text variant="sub" numberOfLines={1}>
-            {tb.sidebar.readyAgo(ageMinutes(item.readyAt, now))}
+          <Text variant="sub" numberOfLines={1} {...(late ? { color: colors.warnText } : {})}>
+            {spot === undefined ? since : `${since} · ${spot}`}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
             {pickup && unpaid ? <Pill label={tb.ticket.unpaid(item.owedCents)} tone="bad" /> : null}
@@ -254,16 +273,33 @@ function ShelfRow({
         </View>
       </Pressable>
       {item.collectable ? (
-        <Button
-          label={tb.sidebar.collect}
-          variant="tint"
-          size="sm"
-          haptic={false}
-          accessibilityLabel={tb.sidebar.collectAria(item.number)}
-          onPress={() => {
-            onCollect(item);
-          }}
-        />
+        <View style={{ gap: 6, alignItems: 'stretch' }}>
+          <Button
+            label={tb.sidebar.collect}
+            variant="tint"
+            size="sm"
+            haptic={false}
+            accessibilityLabel={tb.sidebar.collectAria(item.number)}
+            onPress={() => {
+              onCollect(item);
+            }}
+          />
+          {late && onBring !== undefined ? (
+            <Animated.View entering={arrival.entering} exiting={arrival.exiting}>
+              <Button
+                label={tb.sidebar.bring}
+                variant="soft"
+                size="sm"
+                icon="take"
+                haptic={false}
+                accessibilityLabel={tb.sidebar.bringAria(item.number)}
+                onPress={() => {
+                  onBring(item);
+                }}
+              />
+            </Animated.View>
+          ) : null}
+        </View>
       ) : item.waitingStations.length > 0 ? (
         <Pill label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))} tone="neutral" />
       ) : item.handover.kind === 'delivery' ? (

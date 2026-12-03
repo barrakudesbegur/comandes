@@ -40,7 +40,19 @@ export function handoverPill(
 ): { readonly label: string; readonly tone: PillTone; readonly glyph: GlyphName } {
   switch (handover.kind) {
     case 'pickup':
-      return { label: tb.ticket.pickup, tone: 'pickup', glyph: 'pickup' };
+      // Where the customer said they'd be (ADR 0014): «Recollida · taula B3».
+      return {
+        label:
+          handover.destination === undefined
+            ? tb.ticket.pickup
+            : tb.ticket.pickupAt(
+                handover.destination.kind === 'table'
+                  ? tb.ticket.atTable(handover.destination.tableLabel)
+                  : handover.destination.place,
+              ),
+        tone: 'pickup',
+        glyph: 'pickup',
+      };
     case 'delivery':
       return handover.destination.kind === 'table'
         ? { label: tb.ticket.table(handover.destination.tableLabel), tone: 'table', glyph: 'table' }

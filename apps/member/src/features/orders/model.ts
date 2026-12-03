@@ -11,6 +11,7 @@ import {
   stationTickets,
   maxCents,
   orderLineName,
+  waitingPickups,
   orderMoney,
   planIdCheckFailure,
   planRefund,
@@ -19,6 +20,7 @@ import {
   ZERO_CENTS,
   type Action,
   type Cents,
+  type DeliveryDestination,
   type GiveAwayReason,
   type LineId,
   type LineName,
@@ -163,19 +165,51 @@ export function lineSummary(order: Pick<Order, 'lines'>, lines: readonly OrderLi
 
 // Where it goes -------------------------------------------------------------------------------------------------------
 
-export type Destination =
+/** Where a member can bring something: a table (with its label as the order kept it), or a place in words. */
+export type Spot =
   | { readonly kind: 'table'; readonly tableId: TableId; readonly label: string }
-  | { readonly kind: 'place'; readonly place: string }
-  | { readonly kind: 'pickup' }
-  | { readonly kind: 'onTheSpot' };
+  | { readonly kind: 'place'; readonly place: string };
 
-export function destinationOf(order: Pick<Order, 'handover'>): Destination {
-  const { handover } = order;
-  if (handover.kind !== 'delivery') return { kind: handover.kind };
-  const { destination } = handover;
+/** Where an order goes. A pickup may say where the customer will be (`spot`, ADR 0014), to bring it if they don't come. */
+export type Destination = Spot | { readonly kind: 'pickup'; readonly spot?: Spot } | { readonly kind: 'onTheSpot' };
+
+type HandoverDestination = Extract<Order['handover'], { kind: 'delivery' }>['destination'];
+
+function spotOf(destination: HandoverDestination): Spot {
   return destination.kind === 'table'
     ? { kind: 'table', tableId: destination.tableId, label: destination.tableLabel }
     : { kind: 'place', place: destination.place };
+}
+
+export function destinationOf(order: Pick<Order, 'handover'>): Destination {
+  const { handover } = order;
+  switch (handover.kind) {
+    case 'onTheSpot':
+      return { kind: 'onTheSpot' };
+    case 'pickup':
+      return handover.destination === undefined
+        ? { kind: 'pickup' }
+        : { kind: 'pickup', spot: spotOf(handover.destination) };
+    case 'delivery':
+      return spotOf(handover.destination);
+  }
+}
+
+/** Where a pickup's customer said they'd be (ADR 0014). Undefined for other orders, or a pickup that didn't say. */
+export function pickupSpot(order: Pick<Order, 'handover'>): Spot | undefined {
+  return order.handover.kind === 'pickup' && order.handover.destination !== undefined
+    ? spotOf(order.handover.destination)
+    : undefined;
+}
+
+/** A pickup a member brought instead (ADR 0014): a delivery now, «Era per recollir». */
+export function wasPickup(order: Pick<Order, 'handover'>): boolean {
+  return order.handover.kind === 'delivery' && order.handover.fromPickup !== undefined;
+}
+
+/** An open pickup: «Portar-la» can turn it into a delivery (ADR 0014), before it's ready or after it waited. */
+export function canBring(order: Pick<Order, 'status' | 'handover'>): boolean {
+  return order.handover.kind === 'pickup' && (order.status === 'placed' || order.status === 'ready');
 }
 
 export function destinationKey(destination: Destination): string {
@@ -221,7 +255,9 @@ export interface Group<T> {
 export function groupByDestination<T>(items: readonly T[], orderOf: (item: T) => Pick<Order, 'handover'>): Group<T>[] {
   const groups = new Map<string, { destination: Destination; items: T[] }>();
   for (const item of items) {
-    const destination = destinationOf(orderOf(item));
+    const found = destinationOf(orderOf(item));
+    // Pickups are one group, whoever said where they'd be.
+    const destination: Destination = found.kind === 'pickup' ? { kind: 'pickup' } : found;
     const key = destinationKey(destination);
     const group = groups.get(key);
     if (group === undefined) groups.set(key, { destination, items: [item] });
@@ -364,16 +400,28 @@ export function deliveryBoard(
   };
 }
 
+// Per portar: pickups nobody came for (ADR 0014) --------------------------------------------------------------------
+
+/**
+ * «Ningú l'ha vinguda a buscar»: open pickups whose ready part has waited at the bar for the domain's
+ * `PICKUP_WAIT_BEFORE_BRINGING_MS` (5 minutes) and that say where the customer is, longest waiting first. «Portar-la»
+ * brings each one there. Those with nowhere to go stay at the bar; their detail asks «On és?».
+ */
+export function pickupsToBring<O extends Order>(orders: readonly O[], nowMs: number): readonly O[] {
+  return waitingPickups(orders, new Date(nowMs).toISOString()).filter((order) => pickupSpot(order) !== undefined);
+}
+
 /** The tab bar's counts: my open orders, and what's for me in Per portar (what I carry plus what's announced to me). */
 export function badgeCounts(
   orders: readonly Order[],
   memberId: MemberId | undefined,
   assignments: readonly Assignment[],
+  nowMs: number = Date.now(),
 ): { readonly comandes: number; readonly perPortar: number } {
   const board = deliveryBoard(orders, memberId, assignments);
   return {
     comandes: orders.filter((order) => isMine(order, memberId)).length,
-    perPortar: board.carrying.length + board.announced,
+    perPortar: board.carrying.length + board.announced + pickupsToBring(orders, nowMs).length,
   };
 }
 
@@ -602,6 +650,7 @@ function fromDomain(order: Order, next: DomainOrder, now: Timestamp): Order {
   return withMoney({
     ...bumped(rest, now),
     status: next.status,
+    handover: next.handover,
     lines,
     tickets: stationTickets({ status: next.status, lines }).map((ticket) => ({
       ...ticket,
@@ -621,7 +670,7 @@ function fromDomain(order: Order, next: DomainOrder, now: Timestamp): Order {
  */
 export function optimisticCommand(
   order: Order,
-  command: Extract<OrderCommand, { kind: 'markTicketReady' | 'undoTicketReady' | 'handOver' | 'take' }>,
+  command: Extract<OrderCommand, { kind: 'markTicketReady' | 'undoTicketReady' | 'handOver' | 'take' | 'bring' }>,
   memberId: MemberId | undefined,
   now: Timestamp,
 ): Order {
@@ -668,6 +717,24 @@ export function optimisticTicketUnready(order: Order, stationId: StationId, now:
  */
 export function optimisticTake(order: Order, memberId: MemberId, now: Timestamp): Order {
   return optimisticCommand(order, { kind: 'take', memberId }, memberId, now);
+}
+
+/**
+ * «Portar-la» (ADR 0014), by the domain's rule: the pickup becomes a delivery to `destination` (or where the customer
+ * said they'd be), marked as brought by me, and what's ready goes with me at once.
+ */
+export function optimisticBring(
+  order: Order,
+  memberId: MemberId,
+  now: Timestamp,
+  destination?: DeliveryDestination,
+): Order {
+  return optimisticCommand(
+    order,
+    { kind: 'bring', memberId, take: true, ...(destination === undefined ? {} : { destination }) },
+    memberId,
+    now,
+  );
 }
 
 export function optimisticRemoveLine(

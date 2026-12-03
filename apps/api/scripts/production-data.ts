@@ -11,7 +11,9 @@
 // 2. The organization, from .secrets/organization-production.json ({ name, taxId, address, email }), which git
 //    ignores: the repo is public and the NIF stays out of it. Without the file, the organization is left as it is.
 // 3. The illustrations and icons from design/.
-// 4. The catalog: src/seed/quina.ts's categories and products, the organizers' menu and prices.
+// 4. The catalog: src/seed/quina.ts's categories and products, the organizers' menu and prices. A category saved under
+//    a former name is renamed (keeping its id, so its entries stay in it; the menus' copies follow); a retired one's
+//    products (archived ones too) move into the one it was merged into, and it's deleted, once the menus moved too.
 // 5. The events «Assaig» and «Quina Musical», as drafts: stations «Barra» (prepares) and «Cartrons» (doesn't), the
 //    menu, and quina's table link. No venue address and no venue map: the managers set them.
 // 6. quina's API client, its proof key and its webhook endpoint, written to .secrets/quina-production.json (0600),
@@ -51,6 +53,7 @@ import {
   PRODUCTS,
   QUINA_CLIENT,
   QUINA_WEBHOOK,
+  RETIRED_CATEGORIES,
   RETIRED_PRODUCTS,
   STATIONS,
   stationOf,
@@ -58,6 +61,7 @@ import {
 } from '../src/seed/quina.ts';
 import {
   entryChange,
+  findCategory,
   findProduct,
   isNamed,
   keyOf,
@@ -115,6 +119,7 @@ const BearerSession = z.looseObject({
   member: z.looseObject({ id: z.string().regex(/^mem_[0-9a-z]+$/u), kind: z.string(), admin: z.boolean() }),
 });
 const Illustration = z.looseObject({ url: z.string() });
+const Tone = z.enum(['drink', 'beer', 'mix', 'food', 'card']);
 const Category = z.looseObject({
   id: z.string(),
   name: z.string(),
@@ -136,6 +141,7 @@ const Product = z.looseObject({
   alcohol: z.boolean(),
   archived: z.boolean(),
   illustration: Illustration.exactOptional(),
+  tone: Tone.exactOptional(),
   variants: z.array(
     z.looseObject({
       id: z.string(),
@@ -178,10 +184,12 @@ const MenuEntry = z.looseObject({
   stationId: z.string(),
   sortOrder: z.number(),
   illustration: Illustration.exactOptional(),
+  tone: Tone.exactOptional(),
   availability: z.looseObject({
     kind: z.enum(['available', 'soldOut', 'limited', 'unavailable']),
     remaining: z.number().exactOptional(),
     reason: z.string().exactOptional(),
+    audience: z.literal('customers').exactOptional(),
   }),
   variants: z.array(
     z.looseObject({
@@ -445,7 +453,10 @@ interface Counts {
   archived: number;
 }
 
-/** The categories by name: missing ones added, their order, tone and icon brought in line. */
+/**
+ * The categories by name, or a former one: missing ones added, their name, order, tone and icon brought in line (the
+ * API sends a change to the menus' copies at every event that isn't closed).
+ */
 async function categories(counts: Counts): Promise<Map<string, string>> {
   const existing = await call(z.looseObject({ categories: z.array(Category) }), 'GET', '/categories');
   const ids = new Map<string, string>();
@@ -456,13 +467,18 @@ async function categories(counts: Counts): Promise<Map<string, string>> {
       tone: category.tone,
       ...(category.icon === undefined ? {} : { iconKey: category.icon }),
     };
-    const found = existing.categories.find((candidate) => candidate.name === category.name);
+    const found = findCategory(category, existing.categories);
     if (found === undefined) {
       ids.set(category.key, (await call(Category, 'POST', '/categories', input)).id);
       counts.created += 1;
       continue;
     }
-    if (found.sortOrder !== index || found.tone !== category.tone || keyOf(found.icon) !== category.icon) {
+    const same =
+      found.name === category.name &&
+      found.sortOrder === index &&
+      found.tone === category.tone &&
+      keyOf(found.icon) === category.icon;
+    if (!same) {
       await call(Category, 'PUT', `/categories/${found.id}`, input);
       counts.updated += 1;
     }
@@ -522,15 +538,40 @@ async function products(categoryIds: Map<string, string>, counts: Counts) {
   return { saved, retired, flowed };
 }
 
+/**
+ * The retired categories (merged into another): each one's products, archived ones too, move into the one it was
+ * merged into, then it's deleted. Run once the menus moved their entries, so no open menu still needs it.
+ */
+async function retireCategories(categoryIds: Map<string, string>): Promise<number> {
+  const existing = await call(z.looseObject({ categories: z.array(Category) }), 'GET', '/categories');
+  const products = [...(await all(Product, '/products')), ...(await all(Product, '/products?archived=true'))];
+  let deleted = 0;
+  for (const retired of RETIRED_CATEGORIES) {
+    const into = categoryIds.get(retired.into);
+    if (into === undefined) throw new Error(`No category ${retired.into}`);
+    for (const category of existing.categories.filter((candidate) => candidate.name === retired.name)) {
+      if (category.id === into) continue;
+      for (const product of products.filter((candidate) => candidate.categoryId === category.id)) {
+        await call(Product, 'PATCH', `/products/${product.id}`, { categoryId: into });
+      }
+      await request('DELETE', `/categories/${category.id}`);
+      deleted += 1;
+    }
+  }
+  return deleted;
+}
+
 /** An entry's availability, as the API takes it back. */
 function availabilityInput(availability: z.output<typeof MenuEntry>['availability']) {
   switch (availability.kind) {
     case 'limited':
       return { kind: 'limited', remaining: availability.remaining ?? 0 };
     case 'unavailable':
-      return availability.reason === undefined
-        ? { kind: 'unavailable' }
-        : { kind: 'unavailable', reason: availability.reason };
+      return {
+        kind: 'unavailable',
+        ...(availability.reason === undefined ? {} : { reason: availability.reason }),
+        ...(availability.audience === undefined ? {} : { audience: availability.audience }),
+      };
     case 'available':
     case 'soldOut':
       return { kind: availability.kind };
@@ -825,6 +866,8 @@ try {
         `${String(counts.linked)} entries linked.`,
     );
   }
+  const retiredCategories = await retireCategories(categoryIds);
+  say(`Categories merged away: ${String(retiredCategories)} deleted.`);
   const previous = readHandoff();
   const { fresh, ...keys } = await quina(catalog.saved, previous);
   const handoff = {

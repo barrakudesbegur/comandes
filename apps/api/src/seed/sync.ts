@@ -1,4 +1,4 @@
-import type { SeedProduct, SeedStockItem, SeedVariant } from './quina.ts';
+import type { SeedCategory, SeedProduct, SeedStockItem, SeedVariant } from './quina.ts';
 
 /**
  * Bringing the catalog and the menus (their illustrations and line names too) in line with src/seed/quina.ts, for the seed (local and staging, writing D1 and
@@ -26,8 +26,13 @@ interface Named extends Illustrated {
   readonly lineName?: SavedLineName;
 }
 
+/** What a product or an entry may carry on top: its card's own colour (a category tone). */
+interface Toned {
+  readonly tone?: string;
+}
+
 /** A catalog product, as D1 or `GET /products` gives it, as far as the sync reads it. */
-export interface SavedProduct extends Named {
+export interface SavedProduct extends Named, Toned {
   readonly id: string;
   readonly name: string;
   readonly description?: string;
@@ -68,7 +73,7 @@ interface StockLinked {
 }
 
 /** A menu entry, as the room or `GET …/menu/entries` gives it, as far as the sync reads it. */
-export interface SavedEntry extends Named {
+export interface SavedEntry extends Named, Toned {
   readonly id: string;
   readonly productId: string;
   readonly name: string;
@@ -106,6 +111,7 @@ export interface ProductBody {
   readonly alcohol: boolean;
   readonly illustrationKey?: string;
   readonly lineName?: SavedLineName;
+  readonly tone?: SeedProduct['tone'];
   readonly sortOrder?: number;
   readonly variants: readonly {
     readonly id?: string;
@@ -153,6 +159,19 @@ function fold(name: string): string {
 export function isNamed(item: { readonly name: string; readonly formerNames?: readonly string[] }, name: string) {
   const wanted = fold(name);
   return [item.name, ...(item.formerNames ?? [])].some((candidate) => fold(candidate) === wanted);
+}
+
+/**
+ * The saved category a seed category is: one by its name first, then one by a former name (to rename, keeping its id).
+ */
+export function findCategory<T extends { readonly name: string }>(
+  category: SeedCategory,
+  saved: readonly T[],
+): T | undefined {
+  return (
+    saved.find((candidate) => isNamed({ name: category.name }, candidate.name)) ??
+    saved.find((candidate) => isNamed(category, candidate.name))
+  );
 }
 
 /** The saved product a seed product is: an active one first, then an archived one (to bring back). */
@@ -290,6 +309,7 @@ export function productBody(
     alcohol: product.alcohol ?? false,
     ...(product.illustration === undefined ? {} : { illustrationKey: product.illustration }),
     ...(product.lineName === undefined ? {} : { lineName: product.lineName }),
+    ...(product.tone === undefined ? {} : { tone: product.tone }),
     ...(options.sortOrder === undefined ? {} : { sortOrder: options.sortOrder }),
     variants,
     optionGroups,
@@ -316,6 +336,7 @@ function savedShape(saved: SavedProduct, sortOrder: boolean) {
     alcohol: saved.alcohol,
     illustration: keyOf(saved.illustration),
     lineName: nameShape(saved.lineName),
+    tone: saved.tone,
     sortOrder: sortOrder ? saved.sortOrder : undefined,
     variants: saved.variants.map((variant) => ({
       id: variant.id,
@@ -349,6 +370,7 @@ function bodyShape(body: ProductBody) {
     alcohol: body.alcohol,
     illustration: body.illustrationKey,
     lineName: nameShape(body.lineName),
+    tone: body.tone,
     sortOrder: body.sortOrder,
     variants: body.variants.map((variant) => ({
       id: variant.id,
@@ -391,6 +413,7 @@ function structureOf(item: SavedEntry | SavedProduct) {
     description: item.description,
     illustration: keyOf(item.illustration),
     lineName: nameShape(item.lineName),
+    tone: item.tone,
     variants: item.variants.map((variant) => ({
       id: variant.id,
       name: variant.name,
@@ -433,8 +456,8 @@ export interface EntryPatch {
 
 /**
  * How an entry differs from its (saved) product and its place on the menu:
- * - `replace`: what it copied from the product differs (name, description, illustrations, line names, variants,
- *   options, combinations). Saving the product makes most of that flow into the entry, keeping its id
+ * - `replace`: what it copied from the product differs (name, description, illustrations, line names, tone,
+ *   variants, options, combinations). Saving the product makes most of that flow into the entry, keeping its id
  *   (src/features/menu/follow-catalog.ts); what's still `replace` after a save is what the flow leaves for an open
  *   event (a variant, option or group taken away or tightened), so the entry is made again from the product;
  * - `patch`: only prices, the station, the category, the order or the alcohol flag, which a PATCH sets;

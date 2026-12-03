@@ -24,7 +24,7 @@ export default defineConfig({
   projects: [
     {
       name: 'phone',
-      testMatch: /(?:order|stock|price-label)\.spec\.ts/u,
+      testMatch: /(?:order|stock|price-label|bring)\.spec\.ts/u,
       use: { ...devices['Pixel 7'], channel: 'chrome' },
     },
     {

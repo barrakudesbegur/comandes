@@ -122,7 +122,7 @@ function EntryCard({
   const theme = useTheme();
   const { colors } = theme;
   const out = entry.availability.kind === 'soldOut';
-  const tone = out ? 'off' : categoryTone(category ?? { name: entry.name }, index);
+  const tone = out ? 'off' : (entry.tone ?? categoryTone(category ?? { name: entry.name }, index));
   const stickers = entryStickers(entry);
   const price = priceLabel(entry);
   return (

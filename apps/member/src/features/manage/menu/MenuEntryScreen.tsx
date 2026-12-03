@@ -7,6 +7,7 @@ import Animated from 'react-native-reanimated';
 import {
   cents,
   formatEur,
+  isOffSaleToCustomersOnly,
   vatRate,
   type Cents,
   type EventId,
@@ -38,6 +39,7 @@ import {
   PriceLabelPill,
   Tag,
   Text,
+  TextField,
   toast,
 } from '@/ui';
 
@@ -101,23 +103,25 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
   const [edit, setEdit] = useState<(PriceEdit & { readonly target: Target }) | undefined>(undefined);
   const [left, setLeft] = useState<number | undefined>(undefined);
   const [linking, setLinking] = useState<LinkEdit | undefined>(undefined);
+  const [reason, setReason] = useState('');
   const stockItems = useQuery(stockItemsQuery(eventId)).data;
 
   const categoryIndex = categories.findIndex((category) => category.id === entry.categoryId);
   const category = categories[categoryIndex];
   const out = entry.availability.kind === 'soldOut';
-  const tone = out ? 'off' : categoryTone(category ?? { name: entry.name }, Math.max(0, categoryIndex));
+  const customersOnly = isOffSaleToCustomersOnly(entry.availability);
+  const tone = out ? 'off' : (entry.tone ?? categoryTone(category ?? { name: entry.name }, Math.max(0, categoryIndex)));
   const byApi = priceSetByApi(history.data);
   const multi = entry.variants.length > 1;
   const remaining = entry.availability.kind === 'limited' ? entry.availability.remaining : 0;
   const draftLeft = left ?? remaining;
 
-  /** Asks, then applies a patch, then flashes what changed. */
+  /** Asks, then applies a patch, then flashes what changed. Answers whether it went ahead. */
   const apply = async (
     question: { readonly title: string; readonly message: string; readonly yes: string },
     patch: MenuEntryPatch,
     done: string,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     const guard = await guardChange({
       title: question.title,
       message: question.message,
@@ -126,7 +130,7 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
       eventId,
       targetId: entry.id,
     });
-    if (guard === null) return;
+    if (guard === null) return false;
     update.mutate(
       { eventId, entryId: entry.id, patch, ...guard },
       {
@@ -136,6 +140,33 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
         },
       },
     );
+    return true;
+  };
+
+  /**
+   * Stops the sale with a reason (optional, customers see it): to everyone, or to customers only, while members keep
+   * selling it (domain.md › Menu entry › Availability).
+   */
+  const stop = (audience: 'everyone' | 'customers', text: string | undefined): void => {
+    const trimmed = text?.trim() ?? '';
+    const why = trimmed === '' ? {} : { reason: trimmed };
+    haptics.warning();
+    const asked = apply(
+      audience === 'customers'
+        ? { title: m.menu.stopCustomersAsk(entry.name), message: m.menu.stopCustomersDetail, yes: m.menu.yesChange }
+        : { title: m.menu.stopEveryoneAsk(entry.name), message: m.menu.stopEveryoneDetail, yes: m.menu.yesChange },
+      {
+        availability:
+          audience === 'customers'
+            ? { kind: 'unavailable', ...why, audience: 'customers' }
+            : { kind: 'unavailable', ...why },
+      },
+      m.menu.savedAvailability,
+    );
+    // The reason is kept if the manager says no, to try again.
+    void asked.then((went) => {
+      if (went) setReason('');
+    });
   };
 
   const pickAvailability = (kind: 'available' | 'soldOut' | 'limited'): void => {
@@ -384,39 +415,94 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
       {/* Availability */}
       <SectionTitle title={m.menu.availability} />
       {entry.availability.kind === 'unavailable' ? (
-        <View style={{ gap: 12, padding: 16, borderRadius: 24, backgroundColor: colors.infoBg }}>
+        <Animated.View
+          entering={fade.entering}
+          style={{ gap: 12, padding: 16, borderRadius: 24, backgroundColor: colors.infoBg }}
+        >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Glyph name="clock" color={colors.infoText} size={24} />
             <View style={{ flex: 1, gap: 2 }}>
               <Text variant="bodyStrong" size={16}>
-                {m.menu.unavailableBox(entry.availability.reason)}
+                {customersOnly
+                  ? m.menu.customersOff(entry.availability.reason)
+                  : m.menu.unavailableBox(entry.availability.reason)}
               </Text>
-              <Text variant="sub">{m.menu.unavailableBoxDetail}</Text>
+              <Text variant="sub">{customersOnly ? m.menu.customersBoxDetail : m.menu.unavailableBoxDetail}</Text>
             </View>
           </View>
-          <Button
-            label={m.menu.override}
-            size="sm"
-            onPress={() => {
-              void apply(
-                { title: m.menu.overrideAsk(entry.name), message: m.menu.overrideDetail, yes: m.menu.yesChange },
-                { availability: { kind: 'available' } },
-                m.menu.savedAvailability,
-              );
-            }}
-          />
-        </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Button
+              label={m.menu.reopen}
+              size="sm"
+              onPress={() => {
+                void apply(
+                  { title: m.menu.overrideAsk(entry.name), message: m.menu.overrideDetail, yes: m.menu.yesChange },
+                  { availability: { kind: 'available' } },
+                  m.menu.savedAvailability,
+                );
+              }}
+            />
+            <Button
+              label={customersOnly ? m.menu.toEveryone : m.menu.toCustomers}
+              size="sm"
+              variant="soft"
+              onPress={() => {
+                stop(
+                  customersOnly ? 'everyone' : 'customers',
+                  entry.availability.kind === 'unavailable' ? entry.availability.reason : undefined,
+                );
+              }}
+            />
+          </View>
+        </Animated.View>
       ) : (
-        <SegmentedControl
-          accessibilityLabel={m.menu.availability}
-          value={entry.availability.kind}
-          onChange={pickAvailability}
-          segments={[
-            { value: 'available', label: m.menu.available },
-            { value: 'soldOut', label: m.menu.soldOut },
-            { value: 'limited', label: m.menu.limited },
-          ]}
-        />
+        <>
+          <SegmentedControl
+            accessibilityLabel={m.menu.availability}
+            value={entry.availability.kind}
+            onChange={pickAvailability}
+            segments={[
+              { value: 'available', label: m.menu.available },
+              { value: 'soldOut', label: m.menu.soldOut },
+              { value: 'limited', label: m.menu.limited },
+            ]}
+          />
+          <Card padding={16} style={{ gap: 12 }}>
+            <View style={{ gap: 2 }}>
+              <Text variant="lead" size={16}>
+                {m.menu.stop}
+              </Text>
+              <Text variant="sub">{m.menu.stopHint}</Text>
+            </View>
+            <TextField
+              label={m.menu.stopReason}
+              hint={m.menu.stopReasonHint}
+              placeholder={m.menu.stopReasonPlaceholder}
+              value={reason}
+              onChangeText={setReason}
+              maxLength={40}
+              returnKeyType="done"
+            />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Button
+                label={m.menu.stopEveryone}
+                size="sm"
+                variant="soft"
+                onPress={() => {
+                  stop('everyone', reason);
+                }}
+              />
+              <Button
+                label={m.menu.stopCustomers}
+                size="sm"
+                variant="soft"
+                onPress={() => {
+                  stop('customers', reason);
+                }}
+              />
+            </View>
+          </Card>
+        </>
       )}
       {entry.availability.kind === 'limited' ? (
         <>

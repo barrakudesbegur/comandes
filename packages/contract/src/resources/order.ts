@@ -80,41 +80,72 @@ export const DeliveryDestination = component(
   ]),
 );
 
+export const FromPickup = component('FromPickup', z.object({ memberId: MemberId, at: Timestamp }), {
+  description: 'The member who brought a pickup to the customer instead (`POST …/bring`, ADR 0014), and when.',
+});
+
 export const Handover = component(
   'Handover',
   z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('pickup') }),
-    z.object({ kind: z.literal('delivery'), destination: DeliveryDestination }),
+    z.object({
+      kind: z.literal('pickup'),
+      destination: DeliveryDestination.exactOptional().meta({
+        description:
+          'Where the customer will be, when they said: if they don’t come, a member brings it there (ADR 0014).',
+      }),
+    }),
+    z.object({
+      kind: z.literal('delivery'),
+      destination: DeliveryDestination,
+      fromPickup: FromPickup.exactOptional().meta({
+        description: 'Set when it was a pickup a member brought instead. Compare `at` with `readyAt`.',
+      }),
+    }),
     z.object({ kind: z.literal('onTheSpot') }),
   ]),
   {
     description:
-      'How the customer gets the order: `pickup` at the bar once ready, `delivery` by a member to a table or a ' +
-      'place, or `onTheSpot` (members only: handed over to the member who took it, e.g. a sale at the bar counter; ' +
-      'at once, or by itself once other stations have prepared it). An on-the-spot order has no number and is never ' +
-      'on the ready board.',
+      'How the customer gets the order: `pickup` at the bar once ready (with where they’ll be, if they said), ' +
+      '`delivery` by a member to a table or a place (`fromPickup` when a member brought a pickup instead), or ' +
+      '`onTheSpot` (members only: handed over to the member who took it, e.g. a sale at the bar counter; at once, or ' +
+      'by itself once other stations have prepared it). An on-the-spot order has no number and is never on the ready ' +
+      'board, and neither is a delivery.',
   },
+);
+
+/** Where to bring an order, as a request gives it: a table (its label is kept as it is now), or a place. */
+export const DestinationInput = component(
+  'DestinationInput',
+  z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('table'),
+      tableId: TableId.meta({ description: 'From a table QR, or picked from `GET /events/{eventId}/tables`.' }),
+    }),
+    z.object({ kind: z.literal('place'), place: text(80) }),
+  ]),
+  { strategy: 'input' },
 );
 
 export const HandoverInput = component(
   'HandoverInput',
   z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('pickup') }),
     z.object({
-      kind: z.literal('delivery'),
-      destination: z.discriminatedUnion('kind', [
-        z.object({
-          kind: z.literal('table'),
-          tableId: TableId.meta({ description: 'From a table QR, or picked from `GET /events/{eventId}/tables`.' }),
-        }),
-        z.object({ kind: z.literal('place'), place: text(80) }),
-      ]),
+      kind: z.literal('pickup'),
+      destination: DestinationInput.exactOptional().meta({
+        description:
+          'Optional: where the customer will be. If they don’t come for it, a member brings it there (ADR 0014).',
+      }),
     }),
+    z.object({ kind: z.literal('delivery'), destination: DestinationInput }),
     z.object({ kind: z.literal('onTheSpot') }),
   ]),
   {
     strategy: 'input',
-    examples: [{ kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q' } }, { kind: 'pickup' }],
+    examples: [
+      { kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q' } },
+      { kind: 'pickup', destination: { kind: 'table', tableId: 'k7m2q' } },
+      { kind: 'pickup' },
+    ],
   },
 );
 
@@ -540,6 +571,29 @@ export const TakeInput = component('TakeInput', z.object({ orderIds: z.array(Ord
   strategy: 'input',
   description: '“M’ho emporto”: ready deliveries this member is bringing.',
 });
+
+export const BringInput = component(
+  'BringInput',
+  z
+    .object({
+      tableId: TableId.exactOptional().meta({ description: 'Where to bring it, when the pickup didn’t say.' }),
+      place: text(80).exactOptional().meta({ description: 'Or a place, in words. Not with `tableId`.' }),
+      take: z.boolean().exactOptional().meta({
+        description: 'Also take what’s ready, as `POST …/orders/take` does: «Portar-la» in one tap.',
+      }),
+    })
+    .refine((body) => body.tableId === undefined || body.place === undefined, {
+      path: ['place'],
+      error: 'A table or a place, not both.',
+    }),
+  {
+    strategy: 'input',
+    description:
+      'A table or a place replaces the pickup’s own location; left out, the pickup’s own is used, and a pickup with ' +
+      'none is refused with `validation` on `destination`.',
+    examples: [{ take: true }, { tableId: 'k7m2q', take: true }, { place: 'Al costat de l’escenari' }],
+  },
+);
 
 export const OrderLineSummary = component(
   'OrderLineSummary',

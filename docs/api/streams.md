@@ -94,7 +94,7 @@ The public stream needs no credential, so `EventSource` can open it directly, fr
 | `event.updated` | `event` | Opened, closed or reopened, or customer ordering paused or resumed. |
 | `menu.entry_updated` | `entry` | A menu entry as it is now: prices, availability, sold-out options. Entries hidden from customers are never sent. |
 | `menu.entry_removed` | `menuEntryId` | Taken off the menu. |
-| `ready_board.updated` | `readyBoard`, `change` | A pickup number is `preparing` (placed, or «ready» undone), became `ready` (chime and highlight it), or is `gone` (collected or cancelled). |
+| `ready_board.updated` | `readyBoard`, `change` | A pickup number is `preparing` (placed, or «ready» undone), became `ready` (chime and highlight it), or is `gone` (collected, cancelled, or brought to the customer instead). |
 | `venue_map.updated` | `version` | The venue map was saved, or copied from another event: tables, labels, landmarks or areas may have changed. |
 
 Every message also has `seq` and `at`. `event` is `{ status, customerOrdering: { paused, message? } }`, and `readyBoard` is `{ ready: [...], preparing: [...] }`: pickup numbers, oldest first. Deliveries and on-the-spot orders are never on the ready board.
@@ -135,7 +135,7 @@ Nor does it carry the tables. `GET /events/{eventId}/tables` answers the venue m
     "allowNotes": false,
     "customerVisible": true,
     "sortOrder": 1,
-    "availability": { "kind": "unavailable", "reason": "Durant la quina" },
+    "availability": { "kind": "unavailable", "reason": "Durant la quina", "audience": "customers" },
     "variants": [{ "id": "var_01mawhdag40w00000000000004", "name": "Cartró normal", "priceCents": 1500 }],
     "optionGroups": [],
     "combinations": [],
@@ -167,7 +167,7 @@ Nor does it carry the tables. `GET /events/{eventId}/tables` answers the venue m
 | `order.cancelled` | `order` | Cancelled, or rejected with a `cancellation.reason` to show. |
 | `order.payment_updated` | `order` | A payment or a refund changed what it owes. |
 | `order.expired` | `order` | Paid now, but not paid within 15 minutes. |
-| `order.updated` | `order` | Anything else: ready undone, a line removed or given away. |
+| `order.updated` | `order` | Anything else: ready undone, a line removed or given away, or a pickup a member brings to them instead (`handover` is now a delivery with `fromPickup`, ADR 0014): «Te la portem a la taula B3». |
 
 `order` is always the whole `Order` as it is now (the same shape as `GET /events/{eventId}/orders/{orderId}`, shown in [quickstart.md](quickstart.md#6-place-the-order)): replace your copy, and show what `type` says happened. Every message also has `seq` and `at`.
 

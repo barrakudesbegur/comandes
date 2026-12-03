@@ -62,7 +62,13 @@ export function entryStickers(entry: MenuEntry): Sticker[] {
       );
       break;
     case 'unavailable':
-      list.push({ label: entry.availability.reason ?? m.menu.unavailable, ink: 'info' });
+      list.push({
+        label:
+          entry.availability.audience === 'customers'
+            ? m.menu.customersOff(entry.availability.reason)
+            : (entry.availability.reason ?? m.menu.unavailable),
+        ink: 'info',
+      });
       break;
   }
   if (entry.alcohol) list.push({ label: m.menu.alcohol, ink: 'bad' });
@@ -88,7 +94,9 @@ export function availabilityWord(entry: MenuEntry): string {
     case 'limited':
       return m.menu.limitedTo(entry.availability.remaining);
     case 'unavailable':
-      return entry.availability.reason ?? m.menu.unavailable;
+      return entry.availability.audience === 'customers'
+        ? m.menu.customersOff(entry.availability.reason)
+        : (entry.availability.reason ?? m.menu.unavailable);
   }
 }
 
@@ -161,9 +169,11 @@ export function applyEntryPatch(entry: MenuEntry, patch: MenuEntryPatch, itemOf?
             ? { kind: 'soldOut', cause: 'stock' }
             : { kind: 'limited', remaining: input.remaining }
           : input.kind === 'unavailable'
-            ? input.reason === undefined
-              ? { kind: 'unavailable' }
-              : { kind: 'unavailable', reason: input.reason }
+            ? {
+                kind: 'unavailable',
+                ...(input.reason === undefined ? {} : { reason: input.reason.trim() }),
+                ...(input.audience === undefined ? {} : { audience: input.audience }),
+              }
             : { kind: 'available' };
   // ADR 0013: `null` clears the price label; a text sets it.
   const { priceLabel: _label, ...unlabelled } = entry;

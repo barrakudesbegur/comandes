@@ -66,7 +66,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - Android's predictive back (the preview of the screen below while swiping) is off for now (plan.md › Decisions log, 3 Dec): the native stack has no predictive animation yet, and with it on, back skipped the app's own handling.
 
 **Nova (new order)**
-- The menu grid by category, with search. Sold-out entries are greyed out and limited ones show how many are left.
+- The menu grid by category, with search. Sold-out entries are greyed out and limited ones show how many are left. An entry off sale to customers only is on sale here, with a quiet «Clients: Durant la quina» on its card, tile and sheet. Each card takes its product's own colour, else its category's.
 - Two layouts, picked with a toggle by the category chips («Targetes» and «Només dibuixos», two icons):
   - the cards: two columns with the drawing, the name and the price;
   - the drawings alone: small square tiles, 4 to a row on a phone (3 on the narrowest, up to 8 on wide windows). Sold out or unavailable dims the tile with a small «Esgotat» or «No disponible»; a limited one says «Queden N»; a count badge shows how many are in the order. A tap does what a card's does; a long press opens the product sheet, which names it; with a pointer, hovering shows the name. Screen readers hear the name, the price, the state and the count.
@@ -77,6 +77,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - **Checkout:**
   - Handover: "Ara" (on the spot, the default), "A taula" or "Recollida".
   - "A taula" opens a table picker: the venue map, a search by label, or "Un altre lloc" (free text).
+  - "Recollida" may take a table too, optionally («On serà?», the same picker): if nobody comes for it, a member brings it there (ADR 0014).
   - With "A taula" or "Recollida": «Ja li dones ara». The member ticks what they hand over from their tray right now (each line, or «Tot»). Those lines never reach the bar; the rest is prepared and brought later (ADR 0010).
   - An optional customer name.
   - Then "Cobrar ara" or "Cobrar després".
@@ -106,7 +107,9 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
   - «Preparació»: each station's ticket, «Es prepara», «1 de 2 llestes» or «Llesta», with «Llest» and «Desfer». These work on any device and follow live, the same as the bar view;
   - its payments and history;
   - its paid or unpaid badge;
-  - actions: "Lliurar" (the whole order, or the lines picked in the handover sheet), "Cobrar", "Treure línia", "Invitar línia", «Rebutjar» (with a reason the customer sees) and "Cancel·lar".
+  - its handover: «A taula B3», or «Recollida · taula B3» for a pickup that says where the customer will be;
+  - actions: "Lliurar" (the whole order, or the lines picked in the handover sheet), "Cobrar", "Treure línia", "Invitar línia", «Rebutjar» (with a reason the customer sees) and "Cancel·lar";
+  - on an open pickup, «Portar-la» (ADR 0014): it becomes a delivery and the member takes what's ready, in one tap. With no location, «On és?» (the table picker, or a place) comes first.
 - Every order action works from a phone without the tablet. The bar view opens the same detail from a ticket or a shelf row.
 
 **Per portar (ready to take)**
@@ -116,6 +119,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
   - "Lliurat" (prepaid) or "Cobrar" (unpaid). A part that still owes opens the handover sheet: «Lliurar i cobrar»;
   - the table highlighted on the map.
 - Push: "La comanda 12 de la taula 🌵 està llesta", or «Part de la 12 llesta» while the rest is prepared.
+- **«Ningú l'ha vinguda a buscar»:** pickups with a location that have waited ready 5 minutes or more, each with «Portar-la» (one tap: it becomes a delivery and the member takes it; success haptic). Push to a brought pickup's table: «La 23 va a la taula B3».
 
 **Handover**
 - «Què li dones?»: the lines still to hand over, ticked to start with when they're ready. What's handed over already shows «Ja ho té». What's left unticked stays for later: «Queda per després: …».
@@ -166,7 +170,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 
 **Sidebar**
 - **All-day counts:** units of each entry still to prepare, such as "Cervesa ×14".
-- **Ready shelf:** ready pickups with "Recollida", which hands over the part ready here, and ready deliveries waiting for a member.
+- **Ready shelf:** ready pickups with "Recollida", which hands over the part ready here, and ready deliveries waiting for a member. A pickup shows how long it has waited, and «Portar-la» (ADR 0014).
 
 **Counter sale**
 - A "Venda" panel with the same menu grid and charge sheet as the phone, with on the spot as the default.
@@ -183,6 +187,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
   - "Tancar l'esdeveniment" walks through what remains: leftover orders, counting each cash box, the final report.
 - **Menu:**
   - Entries by category: prices per variant and option, availability ("Disponible", "Esgotat", "Limitat a N"), stock left, options sold out, station, visibility.
+  - «Aturar la venda» stops an entry with an optional reason («Motiu», which customers see): «No disponible» for everyone, or «Només per a clients», which members still sell. A stopped one shows why, with «Tornar a obrir» and a switch between the two.
   - "Afegir del catàleg" adds a product from the catalog.
   - Every change asks for confirmation, and the price history is shown.
 - **Stations.**
@@ -202,7 +207,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 ## Admin (member app, or the web build on a laptop)
 - **Members:** the list, disabling a member, making a member an admin. «Afegir un membre» searches first: picking someone already there shows them; a new @barrakudesbegur.org address goes on to the form.
 - **Invitations:** invite to any event, or permanently. «A qui?» is the member picker, inline.
-- **Catalog:** categories, products, variants, option groups and options, purchase-price history, archiving.
+- **Catalog:** categories, products, variants, option groups and options, purchase-price history, archiving. A product's «Color» is «Com la categoria» or one of the five tones, as swatches.
 - **Illustrations,** in the catalog: one for the product, each variant and each option, plus a list of combination illustrations ("Gin + Tònica"). A preview shows which one each pick would show.
 - **Events:** create one, copy from another, set the venue address.
 - **API clients:** keys, allowed origins, scopes, webhook endpoints with a "Send test" button, and recent deliveries.
@@ -234,7 +239,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - **Menu:** by category, with photos where there are some, sold-out entries greyed out, and alcohol marked +18.
 - **Product sheet:** variant, options, quantity, note.
 - **Cart and checkout:**
-  - **Handover:** "Recollir a la barra", or "Portar-m'ho" with the table preselected or a place typed in.
+  - **Handover:** "Recollir a la barra", or "Portar-m'ho" with the table preselected or a place typed in. Both ask where you'll be: for a pickup it's optional, «On seràs? Si no passes, t'ho portem», prefilled with the table from the QR (ADR 0014).
   - **Name:** an optional name ("Com et cridem?").
   - **Paying:**
     - "Pagar ara": Apple Pay and Google Pay buttons at the top, and a card form below on the same page. No redirect.
@@ -248,6 +253,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - **My order:**
   - the order number huge, and its status live: "Rebuda", then "Llesta, passa a recollir-la", "De camí", "Lliurada", or "Cancel·lada" with the reason;
   - in parts: «Una part llesta» or «Una part de camí», with «La resta, de seguida.», and «Ja tens una part. La resta, de seguida.» once part of it is brought;
+  - a pickup brought instead (ADR 0014): «Te la portem a la taula B3», or «No t'hem vist: te la portem a la taula B3» when it had waited ready, highlighted for a moment, and then the delivery's stages;
   - what was ordered, each line tagged while the order is in parts: «Es prepara», «Llest», «De camí», «Lliurat» (pickup: «Recollit»), and the payment state;
   - "Cancel·lar" until the order is ready, and while nothing has been handed over;
   - "Activa el so": a tap that unlocks sounds and keeps the screen on while you wait;
@@ -257,7 +263,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 
 ## Ready board (web, public, full screen)
 - The event's ready pickup numbers, large, in a grid. The newest one is highlighted with a chime.
-- A number stays on the board while any part of its order waits to be collected. When it's collected and the rest is still being made, it goes back to "en preparació". When all of it is collected, it leaves.
+- A number stays on the board while any part of its order waits to be collected. When it's collected and the rest is still being made, it goes back to "en preparació". When all of it is collected, it leaves. It also leaves when a member brings the order to the customer instead (ADR 0014).
 - Optionally, a line of numbers "en preparació".
 - No login. It's opened by link on any spare screen.
 

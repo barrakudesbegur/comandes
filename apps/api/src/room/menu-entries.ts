@@ -5,7 +5,7 @@ import type { ProductView } from '../db/catalog.ts';
 import type { MenuEntryDoc } from './state.ts';
 
 /**
- * Making a menu entry from a catalog product: the product's structure, illustrations, line names and default prices
+ * Making a menu entry from a catalog product: the product's structure, illustrations, line names, tone and default prices
  * are copied into the entry, which is then edited per event (prices, availability, stock). Used by the seed, by
  * copying events, and by W2's `createMenuEntry`.
  */
@@ -67,6 +67,7 @@ export function entryFromProduct(product: ProductView, options: EntryOptions): M
     })),
     ...(product.illustration === undefined ? {} : { illustration: product.illustration }),
     ...(product.lineName === undefined ? {} : { lineName: product.lineName }),
+    ...(product.tone === undefined ? {} : { tone: product.tone }),
     updatedAt: options.now,
   };
   // Parsed, not cast: the catalog's plain numbers become the contract's branded cents and VAT rates.

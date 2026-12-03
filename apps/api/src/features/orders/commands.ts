@@ -8,6 +8,7 @@ import {
   RejectInput,
   RemoveLineInput,
   StationId as StationIdSchema,
+  TableId as TableIdSchema,
   text,
 } from '@comandes/contract';
 import {
@@ -30,6 +31,7 @@ import type { RoomState } from '../../room/state.ts';
 import { emitCashBoxChanged } from '../cash/boxes.ts';
 import { movesCash } from '../payments/refunds.ts';
 import { applyCommand } from './apply.ts';
+import { resolveDestination } from './create.ts';
 import { commitOrder } from './emit.ts';
 import { decisionContext, findOrder, type OrderDoc, orders, orderView, type RefundDoc, refundView } from './store.ts';
 import { ms, opt } from './util.ts';
@@ -160,6 +162,40 @@ export const take = defineCommand({
       return memberView(runOrderCommand(ctx, doc, { kind: 'take', memberId }));
     });
     return { orders: taken };
+  },
+});
+
+/**
+ * «Portar-la» (ADR 0014): a pickup becomes a delivery, to its own location or to the table or place given; with
+ * `take`, the member takes what's ready in the same step. Bringing one already brought changes nothing.
+ */
+export const bring = defineCommand({
+  input: OrderTarget.extend({
+    tableId: TableIdSchema.exactOptional(),
+    place: text(80).exactOptional(),
+    take: z.boolean().exactOptional(),
+  }),
+  access: { callers: ['member'], action: 'order.bring', target: (input) => input.orderId },
+  run(ctx, input) {
+    if (ctx.actor.kind !== 'member') throw new ApiProblem('forbidden');
+    const doc = targetOrder(ctx, input.orderId, input.ifMatch);
+    if (input.tableId !== undefined && input.place !== undefined) {
+      throw new ApiProblem('validation', { issues: [{ path: ['place'], message: 'A table or a place, not both.' }] });
+    }
+    const given =
+      input.tableId !== undefined
+        ? resolveDestination(ctx.room, { kind: 'table', tableId: input.tableId })
+        : input.place === undefined
+          ? undefined
+          : resolveDestination(ctx.room, { kind: 'place', place: input.place });
+    return memberView(
+      runOrderCommand(ctx, doc, {
+        kind: 'bring',
+        memberId: ctx.actor.memberId,
+        ...opt('destination', given),
+        ...opt('take', input.take),
+      }),
+    );
   },
 });
 

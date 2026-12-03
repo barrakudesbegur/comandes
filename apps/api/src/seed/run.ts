@@ -16,9 +16,12 @@ import {
   updateApiClient,
 } from '../db/api-clients.ts';
 import {
+  type CategoryView,
   createCategory,
+  deleteCategory,
   getProducts,
   listCategories,
+  moveCategoryProducts,
   type ProductView,
   saveProduct,
   setProductArchived,
@@ -43,6 +46,7 @@ import {
   PRODUCTS,
   QUINA_CLIENT,
   QUINA_WEBHOOK,
+  RETIRED_CATEGORIES,
   RETIRED_PRODUCTS,
   STATIONS,
   type StationKey,
@@ -50,14 +54,25 @@ import {
   STOCK_ITEMS,
   TABLE_LABELS,
 } from './quina.ts';
-import { entryChange, findProduct, isNamed, keyOf, productBody, sameProduct, stockLinksPatch } from './sync.ts';
+import {
+  entryChange,
+  findCategory,
+  findProduct,
+  isNamed,
+  keyOf,
+  productBody,
+  sameProduct,
+  stockLinksPatch,
+} from './sync.ts';
 
 /**
  * The seed (local and staging, never production): `POST /v1/internal/seed` with `Authorization: Bearer <SEED_TOKEN>`
  * and the illustrations as `{ files: { "product-cervesa.svg": "<svg…" } }` (scripts/seed.ts sends them). It can run
  * again after a deploy or a change to quina.ts:
  * - the catalog and the menus follow quina.ts: what exists (found by name, see sync.ts) is updated in place, keeping
- *   its ids, what's missing is added, and the retired products are archived and taken off the menus. What the catalog
+ *   its ids, what's missing is added, and the retired products are archived and taken off the menus. A retired
+ *   category's products move into the one it was merged into, and it's deleted. A category's name, order, tone and
+ *   icon reach the menus' copies of it, and what the catalog
  *   owns flows into every event's entries as a catalog save does (`catalogToEvents`); a menu entry keeps its id,
  *   availability and sold-out options; the card entries (quina prices them) otherwise only move to «Cartrons»;
  * - events, quina's client, its keys and its webhook endpoint are kept as they are (by slug, name or URL).
@@ -85,6 +100,7 @@ function parsed<K extends 'category' | 'product' | 'station'>(kind: K, value: st
 interface CatalogCounts {
   categoriesCreated: number;
   categoriesUpdated: number;
+  categoriesDeleted: number;
   productsCreated: number;
   productsUpdated: number;
   productsArchived: number;
@@ -100,13 +116,15 @@ async function productsById(db: D1Database, ids: readonly ProductId[], origin: s
 }
 
 /**
- * The catalog as quina.ts has it: categories by name (their order, tone and icon updated), products by name or a
- * former one (updated when they differ, brought back if archived), and the retired ones archived.
+ * The catalog as quina.ts has it: categories by name or a former one (their name, order, tone and icon updated),
+ * products by name or a former one (updated when they differ, brought back if archived), the retired products
+ * archived, and the retired categories merged away.
  */
 async function syncCatalog(db: D1Database, config: Config, now: string) {
   const counts: CatalogCounts = {
     categoriesCreated: 0,
     categoriesUpdated: 0,
+    categoriesDeleted: 0,
     productsCreated: 0,
     productsUpdated: 0,
     productsArchived: 0,
@@ -121,12 +139,17 @@ async function syncCatalog(db: D1Database, config: Config, now: string) {
       tone: category.tone,
       ...(category.icon === undefined ? {} : { iconKey: category.icon }),
     };
-    const found = active.find((candidate) => candidate.name === category.name);
-    const archived = anyCategory.find((candidate) => candidate.name === category.name);
+    const found = findCategory(category, active);
+    const archived = findCategory(category, anyCategory);
     let id: CategoryId;
     if (found !== undefined) {
       id = found.id;
-      if (found.sortOrder !== index || found.tone !== category.tone || keyOf(found.icon) !== category.icon) {
+      const same =
+        found.name === category.name &&
+        found.sortOrder === index &&
+        found.tone === category.tone &&
+        keyOf(found.icon) === category.icon;
+      if (!same) {
         await updateCategory(db, id, input, now);
         counts.categoriesUpdated += 1;
       }
@@ -173,6 +196,17 @@ async function syncCatalog(db: D1Database, config: Config, now: string) {
     if (!view.archived) {
       await setProductArchived(db, view.id, { archived: true }, now);
       counts.productsArchived += 1;
+    }
+  }
+  // Merged categories: their products (archived ones too) move, then nothing is in them and they go.
+  for (const retired of RETIRED_CATEGORIES) {
+    const into = categoryIds.get(retired.into);
+    if (into === undefined) throw new Error(`No category ${retired.into}`);
+    for (const row of anyCategory.filter((candidate) => candidate.name === retired.name)) {
+      const id = parsed('category', row.id);
+      if (id === into) continue;
+      await moveCategoryProducts(db, id, into, now);
+      if ((await deleteCategory(db, id)) === 'deleted') counts.categoriesDeleted += 1;
     }
   }
   return { categoryIds, productIds, retiredIds, counts };
@@ -436,9 +470,14 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
     const view = seededProducts.find((candidate) => candidate.id === productIds.get(product.key));
     if (view !== undefined) productByKey.set(product.key, view);
   }
-  // What the catalog owns reaches every event's entries as a catalog save does, ids kept. All of quina.ts's products,
-  // not only the ones saved now: it costs nothing where they match, and it catches up entries made before the flow.
-  await catalogToEvents(env, [...productByKey.values()], requestId);
+  // What the catalog owns reaches every event's entries as a catalog save does, ids kept, and so do the categories (a
+  // renamed one too) to the menus' copies. All of quina.ts's, not only the ones saved now: it costs nothing where they
+  // match, and it catches up entries made before the flow.
+  const savedCategories = await listCategories(db, config.publicOrigin);
+  const seededCategories: CategoryView[] = savedCategories.filter((category) =>
+    [...categoryIds.values()].includes(category.id),
+  );
+  await catalogToEvents(env, { products: [...productByKey.values()], categories: seededCategories }, requestId);
   const roomCategories = CATEGORIES.flatMap((category, index) => {
     const id = categoryIds.get(category.key);
     if (id === undefined) return [];

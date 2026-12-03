@@ -54,15 +54,18 @@ export type CategoryTone = (typeof CATEGORY_TONES)[number];
 
 // Categories -------------------------------------------------------------------------------------------------
 
+/** A `tone` column: a category tone, NULL for none. */
+const toneColumn = z
+  .enum(CATEGORY_TONES)
+  .nullable()
+  .transform((value) => value ?? undefined);
+
 const CategoryRow = z.object({
   id: CategoryIdSchema,
   name: z.string(),
   sort_order: z.int(),
   icon_key: nullableText,
-  tone: z
-    .enum(CATEGORY_TONES)
-    .nullable()
-    .transform((value) => value ?? undefined),
+  tone: toneColumn,
   archived: bool,
 });
 
@@ -130,6 +133,16 @@ export async function updateCategory(
   return changes === 1;
 }
 
+/** Moves every product in a category (archived ones too) into another: the seed's merge of retired categories. */
+export async function moveCategoryProducts(
+  db: D1Database,
+  from: CategoryId,
+  to: CategoryId,
+  now: string,
+): Promise<number> {
+  return run(db, 'UPDATE products SET category_id = ?, updated_at = ? WHERE category_id = ?', [to, now, from]);
+}
+
 /** Deletes a category, only while no product (archived or not) is in it. */
 export async function deleteCategory(db: D1Database, id: CategoryId): Promise<'deleted' | 'inUse' | 'notFound'> {
   const inUse = await first(db, z.object({ n: z.int() }), 'SELECT count(*) AS n FROM products WHERE category_id = ?', [
@@ -165,6 +178,7 @@ const ProductRow = z.object({
   allow_notes: bool,
   illustration_key: nullableText,
   line_name: lineNameColumn,
+  tone: toneColumn,
   sort_order: z.int(),
   archived: bool,
   created_at: z.string(),
@@ -270,6 +284,8 @@ export interface ProductView {
   }[];
   readonly illustration?: Illustration;
   readonly lineName?: LineName;
+  /** Its card's colour family, when not its category's. */
+  readonly tone?: CategoryTone;
   readonly purchasePriceCents?: number;
   readonly sortOrder: number;
   readonly createdAt: string;
@@ -386,6 +402,7 @@ async function loadProducts(
             },
           ];
         }),
+      ...(row.tone === undefined ? {} : { tone: row.tone }),
       ...(current === undefined ? {} : { purchasePriceCents: current.amountCents }),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -447,6 +464,7 @@ export interface ProductInput {
   readonly allowNotes?: boolean;
   readonly illustrationKey?: string;
   readonly lineName?: LineName;
+  readonly tone?: CategoryTone;
   readonly sortOrder?: number;
   readonly variants: {
     readonly id?: VariantId;
@@ -500,6 +518,7 @@ export async function saveProduct(
     toBool(input.allowNotes ?? false),
     orNull(input.illustrationKey),
     lineNameValue(input.lineName),
+    orNull(input.tone),
     input.sortOrder ?? 0,
   ];
   statements.push(
@@ -507,14 +526,14 @@ export async function saveProduct(
       ? statement(
           db,
           `INSERT INTO products (id, name, description, category_id, alcohol, default_vat_rate, customer_visible, allow_notes,
-             illustration_key, line_name, illustration_media_type, sort_order, archived, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?)`,
+             illustration_key, line_name, tone, illustration_media_type, sort_order, archived, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?)`,
           [id, ...productValues, now, now],
         )
       : statement(
           db,
           `UPDATE products SET name = ?, description = ?, category_id = ?, alcohol = ?, default_vat_rate = ?, customer_visible = ?,
-             allow_notes = ?, illustration_key = ?, line_name = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
+             allow_notes = ?, illustration_key = ?, line_name = ?, tone = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
           [...productValues, now, id],
         ),
   );

@@ -33,10 +33,19 @@ export type DeliveryDestination =
   | { readonly kind: 'table'; readonly tableId: TableId; readonly tableLabel: string }
   | { readonly kind: 'place'; readonly place: string };
 
-/** How the customer gets the order. */
+/** A pickup a member brought instead (ADR 0014): who switched it to a delivery, and when. */
+export interface FromPickup {
+  readonly memberId: MemberId;
+  readonly at: Timestamp;
+}
+
+/**
+ * How the customer gets the order. A pickup may say where the customer will be (ADR 0014), so it can be brought to
+ * them when they don't come, or straight away; a pickup brought is a delivery with `fromPickup`.
+ */
 export type Handover =
-  | { readonly kind: 'pickup' }
-  | { readonly kind: 'delivery'; readonly destination: DeliveryDestination }
+  | { readonly kind: 'pickup'; readonly destination?: DeliveryDestination }
+  | { readonly kind: 'delivery'; readonly destination: DeliveryDestination; readonly fromPickup?: FromPickup }
   | { readonly kind: 'onTheSpot' };
 
 export interface GiveAway {
@@ -227,6 +236,75 @@ export function linesToTake(order: Pick<Order, 'status' | 'lines'>): readonly Or
 /** What one member carries (ADR 0012): the lines to bring that they took. What they hand over by default. */
 export function linesTakenBy(order: Pick<Order, 'status' | 'lines'>, memberId: MemberId): readonly OrderLine[] {
   return linesToBring(order).filter((line) => line.taken?.memberId === memberId);
+}
+
+/**
+ * How long a pickup waits ready at the bar before members are told to bring it (ADR 0014): 5 minutes. The customer
+ * got a push and their number is on the ready board the moment it's ready, and the hall is small enough to cross in
+ * under a minute, so a few minutes leaves room to finish a card's line or a song before walking over. Beyond that a
+ * bikini is going cold and a beer warm, and the player most likely missed it: better to bring it. Members may bring
+ * one sooner, straight away if they like; this only decides when the apps start asking.
+ */
+export const PICKUP_WAIT_BEFORE_BRINGING_MS = 5 * 60 * 1000;
+
+/**
+ * Since when an open pickup has had something waiting to be collected: the earliest of its lines ready and not handed
+ * over (the first thing that started going cold). Undefined for other handovers, or with nothing to collect.
+ */
+export function pickupWaitingSince(order: Pick<Order, 'status' | 'lines' | 'handover'>): Timestamp | undefined {
+  if (order.handover.kind !== 'pickup' || (order.status !== 'placed' && order.status !== 'ready')) return undefined;
+  let first: Timestamp | undefined;
+  for (const line of linesToBring(order)) {
+    const at = line.readyAt ?? line.handedOver?.at;
+    if (at !== undefined && (first === undefined || at < first)) first = at;
+  }
+  return first;
+}
+
+/**
+ * «Ningú l'ha vinguda a buscar» (ADR 0014): the open pickups with something that has waited to be collected for
+ * `PICKUP_WAIT_BEFORE_BRINGING_MS` or more at `now`, longest waiting first. With or without a location: the apps
+ * offer to bring those that have one, and ask «On és?» for the rest.
+ */
+export function waitingPickups<O extends Pick<Order, 'status' | 'lines' | 'handover'>>(
+  orders: Iterable<O>,
+  now: Timestamp,
+): readonly O[] {
+  const cutoff = Date.parse(now) - PICKUP_WAIT_BEFORE_BRINGING_MS;
+  const waiting: { readonly order: O; readonly since: Timestamp }[] = [];
+  for (const order of orders) {
+    const since = pickupWaitingSince(order);
+    if (since !== undefined && Date.parse(since) <= cutoff) waiting.push({ order, since });
+  }
+  return waiting.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0)).map(({ order }) => order);
+}
+
+/** How long something must have waited ready before a pickup brought reads «No t'hem vist»: their push had time to land. */
+const MISSED_AFTER_MS = 60 * 1000;
+
+/**
+ * Whether a pickup was brought after something of it had waited ready to be collected (ADR 0014): «No t'hem vist».
+ * At least a minute, so a pickup brought straight away isn't blamed on the customer, even with a line that was ready
+ * the moment it was placed (a bingo card). A part they did collect doesn't count. False for any order that wasn't a
+ * pickup.
+ */
+export function broughtAfterWaiting(order: {
+  readonly handover: Handover;
+  readonly lines: readonly {
+    readonly removed?: unknown;
+    readonly readyAt?: Timestamp | undefined;
+    readonly handedOver?: { readonly at: Timestamp } | undefined;
+  }[];
+}): boolean {
+  if (order.handover.kind !== 'delivery' || order.handover.fromPickup === undefined) return false;
+  const switchedAt = Date.parse(order.handover.fromPickup.at);
+  return order.lines.some(
+    (line) =>
+      line.removed === undefined &&
+      line.readyAt !== undefined &&
+      (line.handedOver === undefined || Date.parse(line.handedOver.at) >= switchedAt) &&
+      switchedAt - Date.parse(line.readyAt) >= MISSED_AFTER_MS,
+  );
 }
 
 /** Where one line stands, for the apps (ADR 0012). Only what actually left the bar reads «De camí» (`taken`). */

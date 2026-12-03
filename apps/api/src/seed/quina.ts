@@ -9,10 +9,14 @@ import type { WebhookEventType } from '@comandes/domain';
  * Prices are in cents, VAT included, at the catalog's default rate (10%). Nothing here is real personal data.
  */
 
+export type SeedTone = 'drink' | 'beer' | 'mix' | 'food' | 'card';
+
 export interface SeedCategory {
   readonly key: string;
   readonly name: string;
-  readonly tone: 'drink' | 'beer' | 'mix' | 'food' | 'card';
+  /** Names it had before: a category saved under one is renamed, keeping its id (and its menus' entries in it). */
+  readonly formerNames?: readonly string[];
+  readonly tone: SeedTone;
   readonly icon?: string;
 }
 
@@ -65,6 +69,8 @@ export interface SeedProduct extends Named {
   readonly alcohol?: boolean;
   readonly illustration?: string;
   readonly lineName?: SeedLineName;
+  /** Its card's colour, when not its category's: the beers and the spirits inside «Begudes». */
+  readonly tone?: SeedTone;
   /** Several priced forms, all at `priceCents`; a product with one form gets one variant named like the product. */
   readonly variants?: readonly SeedVariant[];
   readonly groups?: readonly SeedOptionGroup[];
@@ -72,13 +78,25 @@ export interface SeedProduct extends Named {
   readonly combinations?: readonly SeedCombination[];
 }
 
+/**
+ * The menu's three pills, in this order (the organizers, 3 Dec 2026). «Begudes» is the old «Refrescs», so it keeps
+ * that id; its icon is the glass (`icon-copa.svg`), which reads as any drink, where the old bottle said soft drink.
+ */
 export const CATEGORIES: readonly SeedCategory[] = [
-  { key: 'refrescs', name: 'Refrescs', tone: 'drink', icon: 'icon-refresc.svg' },
-  { key: 'cerveses', name: 'Cerveses', tone: 'beer', icon: 'icon-cervesa.svg' },
-  { key: 'combinats', name: 'Combinats', tone: 'mix', icon: 'icon-combinat.svg' },
-  { key: 'xarrups', name: 'Xarrups', tone: 'mix', icon: 'icon-xarrup.svg' },
+  { key: 'begudes', name: 'Begudes', formerNames: ['Refrescs'], tone: 'drink', icon: 'icon-copa.svg' },
   { key: 'menjar', name: 'Menjar', tone: 'food' },
   { key: 'cartrons', name: 'Cartrons', tone: 'card' },
+];
+
+/**
+ * Categories merged into another: their products (archived ones too) move into it, then the category is deleted, so
+ * no menu and no catalog list shows it. An event's menu keeps its own copy, used by nothing once its entries moved
+ * (a closed event's entries stay where they were).
+ */
+export const RETIRED_CATEGORIES: readonly { readonly name: string; readonly into: string }[] = [
+  { name: 'Cerveses', into: 'begudes' },
+  { name: 'Combinats', into: 'begudes' },
+  { name: 'Xarrups', into: 'begudes' },
 ];
 
 export interface Spirit {
@@ -151,11 +169,11 @@ function same(name: string): SeedLineName {
 }
 
 export const PRODUCTS: readonly SeedProduct[] = [
-  // Begudes.
+  // Begudes: soft drinks, then beer and wine (beer's colour), then spirits (mix's colour).
   {
     key: 'aigua',
     name: 'Aigua',
-    category: 'refrescs',
+    category: 'begudes',
     priceCents: 150,
     illustration: 'product-aigua.svg',
     lineName: { one: 'Aigua', other: 'Aigües' },
@@ -163,7 +181,7 @@ export const PRODUCTS: readonly SeedProduct[] = [
   {
     key: 'refresc',
     name: 'Refresc',
-    category: 'refrescs',
+    category: 'begudes',
     priceCents: 200,
     illustration: 'product-refresc.svg',
     lineName: { one: 'Refresc', other: 'Refrescos' },
@@ -217,9 +235,10 @@ export const PRODUCTS: readonly SeedProduct[] = [
     key: 'clara',
     name: 'Clara',
     description: 'Cervesa amb llimona',
-    category: 'cerveses',
+    category: 'begudes',
     priceCents: 250,
     alcohol: true,
+    tone: 'beer',
     illustration: 'product-clara.svg',
     lineName: { one: 'Clara', other: 'Clares' },
   },
@@ -227,9 +246,10 @@ export const PRODUCTS: readonly SeedProduct[] = [
     key: 'birra',
     name: 'Birra',
     formerNames: ['Cervesa'],
-    category: 'cerveses',
+    category: 'begudes',
     priceCents: 250,
     alcohol: true,
+    tone: 'beer',
     illustration: 'product-cervesa.svg',
     lineName: { one: 'Birra', other: 'Birres' },
     variants: [
@@ -248,11 +268,22 @@ export const PRODUCTS: readonly SeedProduct[] = [
     ],
   },
   {
+    key: 'vi-blanc',
+    name: 'Vi blanc',
+    category: 'begudes',
+    priceCents: 300,
+    alcohol: true,
+    tone: 'beer',
+    illustration: 'product-vi-blanc.svg',
+    lineName: { one: 'Vi blanc', other: 'Vins blancs' },
+  },
+  {
     key: 'combinat',
     name: 'Combinat',
-    category: 'combinats',
+    category: 'begudes',
     priceCents: 500,
     alcohol: true,
+    tone: 'mix',
     illustration: 'product-combinat.svg',
     lineName: { one: 'Combinat', other: 'Combinats' },
     // «Alcohol» first, as it's asked. Its bottles then show over the mixer's can; a named combination over both. The
@@ -334,23 +365,15 @@ export const PRODUCTS: readonly SeedProduct[] = [
   {
     key: 'xarrup',
     name: 'Xarrup',
-    category: 'xarrups',
+    category: 'begudes',
     priceCents: 200,
     alcohol: true,
+    tone: 'mix',
     illustration: 'product-xarrup.svg',
     lineName: { one: 'Xarrup', other: 'Xarrups' },
     groups: [
       { key: 'que', name: 'Què?', min: 1, max: 1, options: spirits('shot', { one: 'Xarrup', other: 'Xarrups' }) },
     ],
-  },
-  {
-    key: 'vi-blanc',
-    name: 'Vi blanc',
-    category: 'cerveses',
-    priceCents: 300,
-    alcohol: true,
-    illustration: 'product-vi-blanc.svg',
-    lineName: { one: 'Vi blanc', other: 'Vins blancs' },
   },
   // Menjar.
   {

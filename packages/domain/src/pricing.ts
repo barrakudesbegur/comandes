@@ -12,7 +12,7 @@ import type {
 } from './ids.ts';
 import { resolveIllustration } from './illustration.ts';
 import { type LineName, resolveLineName } from './line-name.ts';
-import { type Illustration, isOnSale, type MenuEntry, showsVariants } from './menu.ts';
+import { availabilityFor, type Illustration, isOnSale, type MenuEntry, showsVariants } from './menu.ts';
 import { type Cents, cents, multiplyCents, sumCents } from './money.ts';
 import type { DomainProblem, PriceChangedLine } from './problems.ts';
 import { err, ok, type Result } from './result.ts';
@@ -170,11 +170,13 @@ export function priceMenuEntryLine(
   if (context.channel === 'customer' && !entry.customerVisible) return err({ code: 'unavailable', menuEntryId });
   const giveAwayProblem = checkGiveAway(input.giveAway, context, { menuEntryId });
   if (giveAwayProblem !== undefined) return err(giveAwayProblem);
-  if (entry.availability.kind === 'unavailable') {
-    const { reason } = entry.availability;
+  // Off sale to customers only: a customer's line is refused with its reason, a member's goes on as if available.
+  const availability = availabilityFor(entry.availability, context.channel);
+  if (availability.kind === 'unavailable') {
+    const { reason } = availability;
     return err({ code: 'unavailable', menuEntryId, ...(reason === undefined ? {} : { reason }) });
   }
-  if (!isOnSale(entry.availability)) {
+  if (!isOnSale(availability)) {
     return err({ code: 'soldOut', menuEntryId, remaining: 0, requested: input.quantity });
   }
 
@@ -356,7 +358,7 @@ export function priceOrder(
     if (input.giveAway !== undefined) giveAwayCents += line.value.totalCents;
   }
 
-  const stock = reserveStock((id) => entryOf(id)?.availability, stockRequests);
+  const stock = reserveStock((id) => entryOf(id)?.availability, stockRequests, options.channel);
   if (!stock.ok) return stock;
   const stockItems = reserveStockItems(itemOf, claimsByLine.flat());
   if (!stockItems.ok) return stockItems;

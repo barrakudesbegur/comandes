@@ -20,6 +20,7 @@ import { Button, Chip, PriceLabelPill, Sheet, Stepper, Sticker, stickerSource, T
 import type { CartLine } from '../cart/cart.ts';
 import { useSheetEntry } from '../data/hooks.ts';
 import { s } from '../strings.ts';
+import { customersNote } from './menu-view.ts';
 import {
   applySuggestion,
   checkPick,
@@ -153,6 +154,8 @@ export function PickerBody({
   const illustration = pickIllustration(entry, pick);
   const picked = new Set(pick.optionIds);
   const suggestions = sheetSuggestions(entry);
+  // Off sale to customers only: members still sell it, and the sheet says why customers can't.
+  const note = customersNote(entry);
   const popFor = (id: string): number => (popped.ids.has(id) ? popped.token : 0);
   return (
     <>
@@ -173,6 +176,11 @@ export function PickerBody({
       )}
       {entry.priceLabel === undefined ? null : (
         <PriceLabelPill label={entry.priceLabel} style={{ alignSelf: 'center' }} />
+      )}
+      {note === undefined ? null : (
+        <Text variant="sub" align="center">
+          {note}
+        </Text>
       )}
       {suggestions.length === 0 ? null : (
         <View style={{ gap: 8 }}>

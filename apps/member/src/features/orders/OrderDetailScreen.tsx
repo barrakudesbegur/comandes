@@ -15,17 +15,21 @@ import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import { Button, Card, OrderStatusPill, PaymentPill, Pill, Screen, SkeletonCard, Text, toast } from '@/ui';
 
+import { useBring } from './bring.tsx';
 import { EditSheet, type EditKind } from './EditSheet.tsx';
 import { HandoverSheet } from './HandoverSheet.tsx';
 import { useOrder, useRoster, useViewer } from './hooks.ts';
 import {
   alcoholLines,
+  canBring,
   canChangeLines,
   clockTime,
+  destinationOf,
   linesLeft,
   linesToBring,
   lineProgress,
   partlyHandedOver,
+  wasPickup,
   type OrderLine,
 } from './model.ts';
 import { handOver, markTicketReady, undoTicketReady } from './mutations.ts';
@@ -40,7 +44,8 @@ import { s } from './strings.ts';
  * goes, «Cobrar» and «Lliurar» (the whole order or the part the member carries, ADR 0010), each station's ticket with
  * «Llest» and «Desfer» (from any device, as at the bar), its lines with their stickers and where each one is, payments
  * and history, and «Treure línia», «Invitar línia», «Rebutjar», «Cancel·lar», and «Retornar» on any order that took
- * money, in any state (refund.ts). It follows the order live; a closed one stays readable here.
+ * money, in any state (refund.ts). An open pickup has «Portar-la» (ADR 0014): brought where the customer said they'd
+ * be, or wherever «On és?» says. It follows the order live; a closed one stays readable here.
  */
 type SheetKind = 'handover' | 'charge' | 'refund' | 'reject' | EditKind;
 
@@ -81,6 +86,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
   const roster = useRoster();
   const viewer = useViewer();
   const deliver = useOptimisticMutation(handOver);
+  const { bring, picker } = useBring(eventId, viewer.memberId);
   const [sheet, setSheet] = useState<SheetKind | undefined>();
   const live = order.status === 'placed' || order.status === 'ready';
   const owes = order.money.balanceCents > 0;
@@ -144,6 +150,11 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
             />
           </View>
           <WhereLabel order={order} size={18} />
+          {wasPickup(order) ? (
+            <View style={{ flexDirection: 'row' }}>
+              <Pill label={s.bring.wasPickup} tone="pickup" />
+            </View>
+          ) : null}
           <Text variant="sub">
             {placedBy === undefined ? s.detail.byCustomer(placedAt) : s.detail.byMember(placedBy, placedAt)}
           </Text>
@@ -207,6 +218,23 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
             <Text variant="sub" style={{ paddingHorizontal: 6 }}>
               {s.detail.partNote}
             </Text>
+          ) : null}
+          {canBring(order) ? (
+            <Animated.View entering={fade.entering} exiting={fade.exiting} style={{ gap: 6 }}>
+              <Button
+                label={s.bring.action}
+                icon="take"
+                variant="soft"
+                haptic={false}
+                accessibilityLabel={s.bring.aria(order.number, s.where(destinationOf(order)))}
+                onPress={() => {
+                  bring(order);
+                }}
+              />
+              <Text variant="sub" style={{ paddingHorizontal: 6 }}>
+                {s.bring.hint}
+              </Text>
+            </Animated.View>
           ) : null}
         </View>
       ) : null}
@@ -314,6 +342,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
           }}
         />
       ) : null}
+      {picker}
       <ChargeSheet open={sheet === 'charge'} onClose={close} order={order} />
       {sheet === 'refund' ? <RefundSheet order={order} open onClose={close} /> : null}
       {sheet === 'reject' ? <RejectSheet order={order} open onClose={close} /> : null}

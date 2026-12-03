@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 /** What the mock exposes on `window.__mock` (src/mocks/browser.ts). */
 interface MockControls {
   advance: (orderId: string) => unknown;
+  bring: (orderId: string) => unknown;
   setPaused: (paused: boolean) => void;
   crowdReady: () => void;
   crowdCollect: () => void;

@@ -622,7 +622,7 @@ function seedRoom(event: Event): Room {
   };
   setAvailability('Crispetes', { kind: 'soldOut', cause: 'manual' });
   setAvailability('Tall de pizza', { kind: 'limited', remaining: 8 });
-  setAvailability('Cartró especial', { kind: 'unavailable', reason: 'Durant la quina' });
+  setAvailability('Cartró especial', { kind: 'unavailable', reason: 'Durant la quina', audience: 'customers' });
   const cartro = entries.find((entry) => entry.name === 'Cartró normal');
   if (cartro !== undefined) {
     const variant = cartro.variants[0];

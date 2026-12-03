@@ -107,6 +107,26 @@ describe("what the menu shows of a stock item's count", () => {
     expect(entrySoldOut({ ...pizza(1), availability: { kind: 'soldOut', cause: 'stock' } })).toBe(true);
   });
 
+  it('treats an entry off sale to customers only as any unavailable one, and takes it back once available', () => {
+    const during = { kind: 'unavailable', reason: 'Durant la quina', audience: 'customers' } as const;
+    const card = { ...pizza(1), availability: during };
+    expect(entryOnSale(card)).toBe(false);
+    expect(entrySoldOut(card)).toBe(false);
+    // Already in the cart: the line is blocked, saying why, until it's back on sale.
+    const variant = card.variants[0];
+    if (variant === undefined) throw new Error('a variant');
+    const cart: CartLine[] = [{ key: 'card', menuEntryId: card.id, variantId: variant.id, optionIds: [], quantity: 1 }];
+    const blocked = priceCart(cart, (menuEntryId) => (menuEntryId === card.id ? card : undefined));
+    expect(blocked.hasProblems).toBe(true);
+    const problem = blocked.lines[0]?.problem;
+    expect(problem).toEqual({ code: 'unavailable', menuEntryId: card.id, reason: 'Durant la quina' });
+    expect(problem && lineProblemText(problem, card)).toBe('Ara no es ven: Durant la quina');
+    const back = { ...card, availability: { kind: 'available' } as const };
+    const fine = priceCart(cart, (menuEntryId) => (menuEntryId === back.id ? back : undefined));
+    expect(fine.hasProblems).toBe(false);
+    expect(fine.totalCents).toBe(variant.priceCents);
+  });
+
   it("says «Queden N» for a limited entry, or for its only variant's stock item", () => {
     expect(entryLeft(pizza(4))).toBe(4);
     const redBull = {

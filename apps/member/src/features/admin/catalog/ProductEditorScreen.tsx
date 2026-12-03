@@ -4,7 +4,14 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { cents as toCents, formatEur, type CategoryId, type ProductId } from '@comandes/domain';
+import {
+  CATEGORY_TONES,
+  cents as toCents,
+  formatEur,
+  type CategoryId,
+  type CategoryTone,
+  type ProductId,
+} from '@comandes/domain';
 
 import { useOptimisticMutation, type Category } from '@/api';
 import { categoriesQuery, productQuery, purchasePricesQuery, membersQuery } from '@/features/manage/data/queries';
@@ -12,8 +19,20 @@ import type { Product } from '@/features/manage/data/types';
 import { guardChange } from '@/features/manage/guard';
 import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
-import { useTheme } from '@/theme';
-import { Banner, Button, Card, Divider, IconButton, SwitchRow, Text, TextField, toast } from '@/ui';
+import { cardColor, categoryTone, useTheme } from '@/theme';
+import {
+  Banner,
+  Button,
+  Card,
+  Divider,
+  Glyph,
+  IconButton,
+  PressableScale,
+  SwitchRow,
+  Text,
+  TextField,
+  toast,
+} from '@/ui';
 
 import { longDate } from '../format.ts';
 import { addPurchasePrice, archiveProduct, createProduct, replaceProduct } from '../mutations.ts';
@@ -260,6 +279,13 @@ function Basics({
             .map((category) => ({ value: category.id, label: category.name }))}
         />
       </FieldGroup>
+      <ToneChoice
+        value={draft.tone}
+        category={categories.find((category) => category.id === draft.categoryId)}
+        onChange={(tone) => {
+          change((current) => ({ ...current, tone }));
+        }}
+      />
       <TextField
         label={a.product.vat}
         value={draft.vat}
@@ -605,5 +631,73 @@ function PurchasePrices({ product }: { readonly product: Product }): ReactNode {
         }
       </Loaded>
     </Card>
+  );
+}
+
+/**
+ * The product's own colour: «Com la categoria» (none of its own), or one of the five tones, as swatches. Birra keeps
+ * beer's butter inside «Begudes». Its menu entries follow it.
+ */
+function ToneChoice({
+  value,
+  category,
+  onChange,
+}: {
+  readonly value: CategoryTone | undefined;
+  readonly category: Category | undefined;
+  readonly onChange: (tone: CategoryTone | undefined) => void;
+}): ReactNode {
+  const theme = useTheme();
+  const { colors } = theme;
+  const inherited = category === undefined ? 'drink' : categoryTone(category);
+  const choices: readonly {
+    readonly tone: CategoryTone | undefined;
+    readonly label: string;
+    readonly fill: CategoryTone;
+  }[] = [
+    { tone: undefined, label: a.product.sameAsCategory, fill: inherited },
+    ...CATEGORY_TONES.map((tone) => ({ tone, label: a.categories.tones[tone], fill: tone })),
+  ];
+  return (
+    <FieldGroup label={a.product.tone} hint={a.product.toneHint}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }} accessibilityRole="radiogroup">
+        {choices.map((choice) => {
+          const selected = choice.tone === value;
+          return (
+            <PressableScale
+              key={choice.tone ?? 'category'}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+              accessibilityLabel={choice.label}
+              onPress={() => {
+                onChange(choice.tone);
+              }}
+              style={{
+                minWidth: 76,
+                minHeight: 64,
+                paddingHorizontal: 10,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                borderRadius: 20,
+                backgroundColor: cardColor(colors, choice.fill),
+                // «Com la categoria» is drawn dashed: it has no colour of its own.
+                ...(choice.tone === undefined
+                  ? { borderWidth: 2, borderStyle: 'dashed', borderColor: colors.text2 }
+                  : {}),
+                ...(selected
+                  ? { outlineColor: colors.primary, outlineWidth: 3, outlineStyle: 'solid', outlineOffset: 2 }
+                  : {}),
+              }}
+            >
+              {selected ? <Glyph name="check" color={colors.text} size={18} /> : null}
+              <Text variant="label" color={colors.text}>
+                {choice.label}
+              </Text>
+            </PressableScale>
+          );
+        })}
+      </View>
+    </FieldGroup>
   );
 }

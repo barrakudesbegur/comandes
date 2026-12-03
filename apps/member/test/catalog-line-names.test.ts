@@ -424,3 +424,14 @@ describe('previews and fallbacks', () => {
     expect(name.level).toBe('option');
   });
 });
+
+describe('a product’s own colour', () => {
+  it('is «Com la categoria» (none) or one of the tones, and saves only when set', () => {
+    const toned = draftOf(bikini({ tone: 'food' }));
+    expect(toned.tone).toBe('food');
+    expect(inputOf(toned).tone).toBe('food');
+    expect(inputOf({ ...toned, tone: undefined })).not.toHaveProperty('tone');
+    expect(draftOf(bikini()).tone).toBeUndefined();
+    expect(draftOf(undefined, categoryId).tone).toBeUndefined();
+  });
+});

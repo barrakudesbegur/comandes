@@ -154,7 +154,8 @@ export function lineProblemText(problem: DomainProblem, entry: MenuEntry | undef
       return option === undefined ? "Una opció s'ha esgotat" : `Ja no queda ${option.name}`;
     }
     case 'unavailable':
-      return 'Ara no es ven';
+      // With its reason when it has one: «Ara no es ven: Durant la quina».
+      return problem.reason === undefined ? 'Ara no es ven' : `Ara no es ven: ${problem.reason}`;
     default:
       return 'Ja no es pot demanar així';
   }

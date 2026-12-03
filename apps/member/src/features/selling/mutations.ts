@@ -99,7 +99,7 @@ async function reserveOptimistically(client: QueryClient, sale: SaleOrder) {
     const menuEntryId = line.kind === 'menuEntry' ? parseId('menuEntry', line.menuEntryId) : undefined;
     return menuEntryId === undefined || line.kind !== 'menuEntry' ? [] : [{ ...line, menuEntryId }];
   });
-  const reserved = reserveStock((id) => entryOf(id)?.availability, lines);
+  const reserved = reserveStock((id) => entryOf(id)?.availability, lines, 'member');
   const after = new Map(reserved.ok ? reserved.value.map((change) => [change.menuEntryId, change.after]) : []);
   let entries = menu.entries.map((entry) => {
     const availability = after.get(entry.id);

@@ -407,8 +407,10 @@ export interface PaymentSpec {
   readonly by?: MemberId;
 }
 
-export type Where =
-  { readonly table: TableId; readonly label: string } | { readonly place: string } | 'pickup' | 'onTheSpot';
+type Spot = { readonly table: TableId; readonly label: string } | { readonly place: string };
+
+/** Where it goes; `{ pickup }` is a pickup that says where the customer will be (ADR 0014). */
+export type Where = Spot | { readonly pickup: Spot } | 'pickup' | 'onTheSpot';
 
 export interface OrderSpec {
   readonly n: number;
@@ -517,11 +519,16 @@ function payment(orderN: number, index: number, spec: PaymentSpec): Order['payme
   }
 }
 
+function destination(spot: Spot): Extract<Order['handover'], { kind: 'delivery' }>['destination'] {
+  return 'place' in spot
+    ? { kind: 'place', place: spot.place }
+    : { kind: 'table', tableId: spot.table, tableLabel: spot.label };
+}
+
 function handover(where: Where): Order['handover'] {
   if (where === 'pickup' || where === 'onTheSpot') return { kind: where };
-  return 'place' in where
-    ? { kind: 'delivery', destination: { kind: 'place', place: where.place } }
-    : { kind: 'delivery', destination: { kind: 'table', tableId: where.table, tableLabel: where.label } };
+  if ('pickup' in where) return { kind: 'pickup', destination: destination(where.pickup) };
+  return { kind: 'delivery', destination: destination(where) };
 }
 
 export function makeOrder(spec: OrderSpec): Order {
@@ -736,9 +743,10 @@ export const ORDER_SPECS: readonly OrderSpec[] = [
     n: 11,
     number: 27,
     status: 'ready',
-    where: 'pickup',
-    minutes: 7,
-    readyMinutes: 11,
+    // Nobody came for it (ADR 0014): «Ningú l'ha vinguda a buscar» in Per portar.
+    where: { pickup: at12 },
+    minutes: 2,
+    readyMinutes: 5,
     lines: [{ entry: 'Tall de pizza', variant: 'Formatges' }],
     customerName: 'Jordi',
   },

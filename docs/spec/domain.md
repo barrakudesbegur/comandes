@@ -43,10 +43,13 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - Copying from an earlier event copies its menu, stations, venue map and collaborators.
 
 **Catalog**
-- **Category:** `name`, sort order, an optional `icon`. The starter icons are the hand-drawn drink-token icons in `design/icons/`.
+- **Category:** `name`, sort order, an optional `tone` (its colour family: `drink`, `beer`, `mix`, `food` or `card`, the theme's `--cat-*` tokens) and an optional `icon`. The starter icons are the hand-drawn drink-token icons in `design/icons/`.
+  - The Quina's menu has three: «Begudes» (the old «Refrescs», with the glass icon), «Menjar» and «Cartrons». The beers, the combinats and the shots were merged into «Begudes».
+  - Saving a category brings each menu's copy of it in line (name, order, tone, icon) at every event that isn't closed. It isn't streamed: the apps read categories with the menu. A menu only lists the categories its entries use, so a category nothing uses never shows as an empty pill.
 - **Tokens** (big parties) are ordinary products, e.g. "Fitxa cervesa". Selling them uses the normal order, payment, cash-box and report flow. The swap at the bar isn't recorded in comandes; Barrakudes' Fitxes app keeps tracking the tokens themselves with its NFC scans and counts.
 - **Product:**
   - `name`, `description`, `categoryId`, `illustration`, `lineName`
+  - `tone` (optional): its card's own colour family, when not its category's, so Birra keeps beer's butter and Combinat mix's lilac inside «Begudes». Apps colour a card with the entry's `tone`, else its category's. On screen in the editor: «Color», with «Com la categoria» for none.
   - `alcohol` (boolean), `defaultVatRate` (default 10%), `customerVisible` (default)
   - `archived`
   - purchase-price history: `amount`, `from`, `setBy`. The current purchase price is the latest entry.
@@ -98,9 +101,13 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
   - A PATCH with prices, availability and the label is one change, sent as one `menu.entry_updated`, so nobody sees a new price with an old label.
 - `vatRate`: copied from the product, can be changed
 - `alcohol`: copied from the product
-- `availability`: `available` | `soldOut` | `limited` (with `remaining`) | `unavailable` (with an optional short reason such as «Durant la quina»)
+- `availability`: `available` | `soldOut` | `limited` (with `remaining`) | `unavailable` (with an optional short reason such as «Durant la quina», and an optional `audience`)
   - `unavailable` means "not on sale right now" and is never shown as «Esgotat».
-  - quina's cloud uses it while a round is being played by that card type.
+  - **Off sale to customers only** (`audience: 'customers'`): customers can't order it, and see it unavailable with its reason, as any unavailable entry; members sell it as if it were available. Its stock rules don't change: it has no count of its own, and a member's order changes nothing about it. Without an audience, it's off sale to everyone.
+    - At pricing, a customer's line for it fails with `unavailable` and the reason; a member's goes on. `availabilityFor(availability, channel)` in `packages/domain` gives what each channel sees.
+    - The member app shows it on sale with a quiet «Clients: Durant la quina». Managers set it in «Disponibilitat» › «Aturar la venda» › «Només per a clients», next to «No disponible».
+    - `{ kind: 'available' }` puts it back on sale to everyone.
+  - quina's cloud sets the card entries off sale to customers only from a round's Intro until its win («Durant la quina»), in the same PATCH as their prices and price label: the players can't buy a card mid-round, and members sell them at any moment.
 - `soldOutOptions[]`: options sold out by hand
 - **Stock links:** a variant or an option may be linked to one of the event's stock items, with a quantity per unit (1 by default). See Rules › Stock items.
 - **Suggestions:** up to 4 whole picks the product sheet offers as one-tap chips («Suggeriments»), best first (`suggestCombinations` in `packages/domain`):
@@ -111,7 +118,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
   - The room counts the picks in memory and works the suggestions out when the menu is read. Nothing is stored for them, and a change to them alone is never streamed or sent as a webhook. Orders never refer to them.
 - What an outside app may change (quina's cloud: the price and availability of the card entries) is set by that client's scopes.
 - **What flows from the catalog.** The catalog owns what a product *is*, and the event owns what it does with it. Saving a product brings its entry at every event that isn't closed in line, keeping the entry's id. Each entry that changes goes out as `menu.entry_updated`. The same product saved again changes nothing.
-  - **Flows:** the name, description, illustration and line name. Each variant's and option's name, illustration and line name, by id. Each option group's name and its `min` and `max`. The combinations, with their ids, order, illustrations and line names, less any that name a variant or option the entry hasn't got. Suggestions follow from them.
+  - **Flows:** the name, description, illustration, line name and tone. Each variant's and option's name, illustration and line name, by id. Each option group's name and its `min` and `max`. The combinations, with their ids, order, illustrations and line names, less any that name a variant or option the entry hasn't got. Suggestions follow from them.
   - **Stays the event's:** prices, availability, sold-out options, stock links, station, category, sort order, `customerVisible`, `vatRate`, `alcohol`, `allowNotes` and the price label.
   - **At a draft event** the structure follows fully, since nobody can order yet. New variants and options join at the catalog's default prices, removed ones leave, and the order is the catalog's.
   - **At an open event**, where a cart may hold any pick, only what can't break a pick already made follows. New variants and options join at the catalog's default prices, and a new option group joins only if its `min` is 0. A group's `min` and `max` follow only to loosen. A removed variant, option or group, a new group that needs a pick, and a tightened group wait until the entry is added again. Until then they stay on sale as they were, and a manager sells them out if needed.
@@ -161,6 +168,8 @@ Who placed it:
 Handover:
 - `kind`: `pickup` | `delivery` | `onTheSpot`
 - the destination, for a delivery: a `tableId` (from a table QR, or picked from the event's tables), or a free-text `place`. The order also keeps the table's label as it was when placed.
+- a pickup may have a destination too, the same way: where the customer will be, so a member can bring it if they don't come (ADR 0014). It's optional.
+- `fromPickup` (`memberId`, `at`), on a delivery that was a pickup a member brought instead (ADR 0014).
 - `paymentChoice`: `payNow` | `atHandover` (customer orders only)
 
 Progress:
@@ -234,6 +243,8 @@ stateDiagram-v2
   ready --> placed: a station undoes "ready"
   placed --> handedOver: its last part is handed over
   ready --> handedOver: its last part is collected, delivered, or charged at the table
+  placed --> placed: a pickup brought instead becomes a delivery
+  ready --> ready: a pickup brought instead becomes a delivery
   placed --> cancelled: customer (before ready), member, or bar rejection
   ready --> cancelled: manager only
   placed --> cancelled: every line removed
@@ -259,6 +270,8 @@ stateDiagram-v2
     - If every line is done at once, the order is created handed over.
     - Otherwise the order is `placed` and its other stations' tickets show in their queues as «Ara · Ho espera en <member>». When the last of them is ready, the order is handed over by itself, because the member is waiting at the bar, and their phone gets the ready push.
   - **Pickup:** the station taps "Collected", for the part that's ready there. A pickup can be collected in parts.
+    - **Brought instead** (ADR 0014): any member can turn an open pickup (placed or ready) into a delivery («Portar-la»): straight away, or after it waited ready. It goes to the pickup's own destination, or to a table or place the member gives (which replaces it); with neither it's refused. It keeps its number, payment choice, lines and marks, gets `fromPickup`, and leaves the ready board. The member can take what's ready in the same step. Bringing one already brought changes nothing.
+    - **Waiting:** a pickup with something ready to collect for 5 minutes or more (`PICKUP_WAIT_BEFORE_BRINGING_MS`, from its first part ready) is waiting. The member app lists those with a destination under «Ningú l'ha vinguda a buscar», with «Portar-la».
   - **Delivery:** the member taps "Delivered" for what they carry.
     - A payment that settles a delivery whose every line left is ready and carried by a member marks it delivered by itself.
     - It never does while a line is carried by nobody: one that got ready after the take, or one the member didn't hand over. The member app hands over what the member carries first, then charges.
@@ -338,6 +351,7 @@ stateDiagram-v2
   - add a collaborator with a name and a kind;
   - mark tickets ready and undo it;
   - take and hand over orders, whole or in parts;
+  - bring a pickup to the customer instead (it becomes a delivery);
   - take payments;
   - remove alcohol lines when an ID check fails;
   - cancel an unpaid order before it's ready.
@@ -399,6 +413,7 @@ stateDiagram-v2
 | Order placed | sound in the bar view of its stations | — | `order.placed` |
 | Order ready | delivery: its table's assigned members, or everyone if none | "ready" (pickup: come and collect) | `order.ready` |
 | Taken ("on its way"), for each part taken | other members see it taken | "on its way" | `order.taken` |
+| A pickup brought instead (ADR 0014) | its table's other members, while something ready is carried by nobody («La 23 va a la taula B3») | «Te la portem a la taula B3», or «No t'hem vist: …» when it had waited ready; ready board: its number leaves | `order.updated` (`change.type` `order.handover_changed`) |
 | Part ready (the rest still prepared) | delivery: its table's assigned members, naming the part by its line names («Llest: 2 Estrelles») | "part ready", named the same (pickup: come and collect) | `order.updated` |
 | Part handed over (the rest still to come) | — | stream | `order.updated` |
 | Handed over (the last part) | — | — | `order.handed_over` |

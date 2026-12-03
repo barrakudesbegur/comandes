@@ -8,8 +8,8 @@ import { s } from '../strings.ts';
 
 /**
  * Checkout (screens.md › Nova › Checkout): the handover («Ara», the default; «A taula» with a table or another place;
- * «Recollida»), an optional customer name, then «Cobrar ara» or «Cobrar després». Pure, so its validation is unit
- * tested.
+ * «Recollida», optionally with where the customer will be, ADR 0014), an optional customer name, then «Cobrar ara» or
+ * «Cobrar després». Pure, so its validation is unit tested.
  */
 export type HandoverChoice = 'now' | 'table' | 'pickup';
 
@@ -23,6 +23,11 @@ export interface CheckoutState {
   readonly handover: HandoverChoice;
   /** Kept when switching away from «A taula», so switching back doesn't lose it. */
   readonly destination?: Destination;
+  /**
+   * «Recollida», optionally: where the customer will be («On serà?»), so a member can bring it if they don't come
+   * (ADR 0014). Its own field: a pickup only says where when the member chose it for the pickup.
+   */
+  readonly pickupDestination?: Destination;
   readonly customerName: string;
   /**
    * The cart lines (by key) handed over as the order is placed, from the member's tray (ADR 0010): they never reach
@@ -78,22 +83,35 @@ export type CheckoutResult =
     }
   | { readonly ok: false; readonly issue: CheckoutIssue; readonly cart: PricedCart };
 
+type DestinationBody = Extract<HandoverBody, { kind: 'delivery' }>['destination'];
+
+/** A picked table or place as the API takes it; undefined for a place left blank. */
+function destinationBody(destination: Destination): DestinationBody | undefined {
+  if (destination.kind === 'table') return { kind: 'table', tableId: destination.tableId };
+  const place = destination.place.trim();
+  return place === '' ? undefined : { kind: 'place', place };
+}
+
 export function handoverBody(state: CheckoutState): HandoverBody | undefined {
   switch (state.handover) {
     case 'now':
       return { kind: 'onTheSpot' };
-    case 'pickup':
-      return { kind: 'pickup' };
+    case 'pickup': {
+      const destination = state.pickupDestination === undefined ? undefined : destinationBody(state.pickupDestination);
+      return destination === undefined ? { kind: 'pickup' } : { kind: 'pickup', destination };
+    }
     case 'table': {
-      const destination = state.destination;
-      if (destination === undefined) return undefined;
-      if (destination.kind === 'table') {
-        return { kind: 'delivery', destination: { kind: 'table', tableId: destination.tableId } };
-      }
-      const place = destination.place.trim();
-      return place === '' ? undefined : { kind: 'delivery', destination: { kind: 'place', place } };
+      const destination = state.destination === undefined ? undefined : destinationBody(state.destination);
+      return destination === undefined ? undefined : { kind: 'delivery', destination };
     }
   }
+}
+
+/** The place the chosen handover would send, if any, to check its length. */
+function placeOf(state: CheckoutState): string | undefined {
+  const destination =
+    state.handover === 'table' ? state.destination : state.handover === 'pickup' ? state.pickupDestination : undefined;
+  return destination?.kind === 'place' ? destination.place.trim() : undefined;
 }
 
 /** Whether the order can go, and what it sends; otherwise the first thing to fix. */
@@ -106,13 +124,7 @@ export function validateCheckout(
   if (lines.length === 0) return { ok: false, issue: { kind: 'emptyCart' }, cart };
   if (lines.length > MAX_LINES_PER_ORDER) return { ok: false, issue: { kind: 'tooManyLines' }, cart };
   if (!cart.ok) return { ok: false, issue: { kind: 'cartIssues' }, cart };
-  if (
-    state.handover === 'table' &&
-    state.destination?.kind === 'place' &&
-    state.destination.place.trim().length > MAX_PLACE
-  ) {
-    return { ok: false, issue: { kind: 'placeTooLong' }, cart };
-  }
+  if ((placeOf(state)?.length ?? 0) > MAX_PLACE) return { ok: false, issue: { kind: 'placeTooLong' }, cart };
   const handover = handoverBody(state);
   if (handover === undefined) return { ok: false, issue: { kind: 'needsDestination' }, cart };
   const name = state.customerName.trim();

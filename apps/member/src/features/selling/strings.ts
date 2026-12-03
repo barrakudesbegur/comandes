@@ -26,6 +26,8 @@ export const s = {
     closeSearch: 'Tancar la cerca',
     soldOut: 'Esgotat',
     unavailable: 'No disponible',
+    /** Off sale to customers only; members still sell it. */
+    customersOff: (reason: string | undefined) => `Clients: ${reason ?? 'no disponible'}`,
     left: remaining,
     choose: 'tria',
     adult: '+18',
@@ -118,6 +120,11 @@ export const s = {
     change: 'Canviar',
     changeTable: 'Canviar taula',
     changePlace: 'Canviar lloc',
+    /** «Recollida» may say where the customer will be (ADR 0014), so it can be brought if they don't come. */
+    pickupSpot: 'On serà?',
+    pickupSpotHint: 'Opcional. Si no passa, li portem.',
+    pickupSpotClear: 'Treure',
+    pickupSpotClearAria: 'Treure on serà',
     customerName: 'Nom (opcional)',
     namePlaceholder: 'Com es diu?',
     payLater: 'Cobrar després',

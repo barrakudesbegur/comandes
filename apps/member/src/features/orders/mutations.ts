@@ -7,6 +7,7 @@ import { getRandomBytes } from 'expo-crypto';
 import {
   cents,
   createIdFactory,
+  type DeliveryDestination,
   type EventId,
   type GiveAwayReason,
   type LineId,
@@ -33,6 +34,7 @@ import { haptics } from '@/platform/haptics';
 import { toast } from '@/ui';
 
 import {
+  optimisticBring,
   optimisticCancel,
   optimisticGiveAway,
   optimisticHandOver,
@@ -260,6 +262,40 @@ export const takeOrders = defineMutation({
     }
     return errorMessage(error);
   },
+});
+
+/** Where to bring a pickup that didn't say, as the API's body takes it: a table, or a place in words. */
+function destinationBody(destination: DeliveryDestination | undefined) {
+  if (destination === undefined) return {};
+  return destination.kind === 'table' ? { tableId: destination.tableId } : { place: destination.place };
+}
+
+export interface BringInput extends OrderTarget {
+  /** Who brings it: on the optimistic copy (the server records the real one). */
+  readonly memberId: MemberId;
+  /** Where, when the pickup didn't say (or somewhere else now). Left out, where the customer said they'd be. */
+  readonly destination?: DeliveryDestination | undefined;
+}
+
+/**
+ * «Portar-la» (ADR 0014): the pickup becomes a delivery, and the member takes what's ready in the same step, so it
+ * moves to «Les que portes» at once. No `If-Match`: bringing one already brought changes nothing, and nothing else
+ * that changed meanwhile (a part ready, a payment) makes it wrong.
+ */
+export const bringOrder = defineMutation({
+  key: ['orders', 'bring'],
+  run: (input: BringInput, { idempotencyKey }) =>
+    api.orders.bring(
+      {
+        params: { eventId: input.eventId, orderId: input.orderId },
+        body: { take: true, ...destinationBody(input.destination) },
+      },
+      { idempotencyKey },
+    ),
+  optimistic: (client, input) =>
+    changeOrder(client, input, (order) => optimisticBring(order, input.memberId, now(), input.destination)),
+  onSuccess: applyOrder,
+  errorMessage: (error, input) => orderError(input)(error),
 });
 
 // The age check -----------------------------------------------------------------------------------------------------

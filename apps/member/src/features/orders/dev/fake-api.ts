@@ -1,5 +1,6 @@
 import {
   ApprovalInput,
+  BringInput,
   GiveAwayInput,
   OrderReason,
   PaymentInput,
@@ -26,6 +27,7 @@ import {
   refundAmountForLines,
   withStockAvailability,
   type Cents,
+  type DeliveryDestination,
   type EventLogEntryType,
   type LineId,
   type MemberId,
@@ -37,6 +39,7 @@ import { apiBase, type Menu, type Order, type StockItem } from '@/api';
 
 import {
   changeRule,
+  optimisticBring,
   optimisticCancel,
   optimisticGiveAway,
   optimisticHandOver,
@@ -384,6 +387,28 @@ async function body(request: Request): Promise<unknown> {
 async function orderCommand(request: Request, order: Order, command: string, lineId: string | undefined) {
   const live = order.status === 'placed' || order.status === 'ready';
   switch (command) {
+    case 'bring': {
+      // «Portar-la» (ADR 0014): to where the customer said, or the table or place sent; already brought, unchanged.
+      const input = BringInput.safeParse((await body(request)) ?? {});
+      if (!input.success) return problem({ code: 'validation', issues: [{ path: [], message: 'Bad body' }] });
+      if (order.handover.kind === 'delivery' && order.handover.fromPickup !== undefined) return json(order);
+      let destination: DeliveryDestination | undefined;
+      if (input.data.tableId !== undefined) {
+        const { tableId } = input.data;
+        const found = venueMap().tables.find((candidate) => candidate.id === tableId);
+        if (found === undefined) return problem({ code: 'unknownTable', tableId });
+        destination = { kind: 'table', tableId: found.id, tableLabel: found.label };
+      } else if (input.data.place !== undefined) {
+        destination = { kind: 'place', place: input.data.place };
+      }
+      if (order.handover.kind === 'pickup' && order.handover.destination === undefined && destination === undefined) {
+        return problem({ code: 'validation', issues: [{ path: ['destination'], message: 'Where to bring it' }] });
+      }
+      const next = optimisticBring(order, LAIA, now(), destination);
+      if (next === order) return invalid(order, 'bring');
+      const brought = save(next, 'order.handover_changed', LAIA);
+      return json(next.taken === undefined ? brought : save(brought, 'order.taken', LAIA));
+    }
     case 'hand-over': {
       const input = LinesBody.safeParse((await body(request)) ?? {});
       const lineIds = input.success ? input.data.lineIds : undefined;
@@ -689,7 +714,7 @@ async function route(request: Request): Promise<Response> {
   }
 
   const command =
-    /^\/orders\/([^/]+)\/(?:lines\/([^/]+)\/)?(hand-over|cancel|remove|give-away|payments|refunds)$/u.exec(rest);
+    /^\/orders\/([^/]+)\/(?:lines\/([^/]+)\/)?(bring|hand-over|cancel|remove|give-away|payments|refunds)$/u.exec(rest);
   if (method === 'POST' && command !== null) {
     const orderId = command[1];
     const order = orderId !== undefined && isId('order', orderId) ? data.orders.get(orderId) : undefined;

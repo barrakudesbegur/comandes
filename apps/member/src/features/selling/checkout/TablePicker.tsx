@@ -30,13 +30,22 @@ export interface TablePickerProps {
   readonly onClose: () => void;
   readonly value: Destination | undefined;
   readonly onPick: (destination: Destination) => void;
+  /** The sheet's title: «Triar taula» by default; «On serà?» for a pickup, «On és?» to bring one (ADR 0014). */
+  readonly title?: string;
 }
 
 /**
  * «A taula» (screens.md › Checkout): the venue map to tap a table on, a search by label, every table as a chip, and
  * «Un altre lloc» for a place in words. Tables are at least 44 pt on the map: it scrolls rather than shrinking them.
  */
-export function TablePicker({ eventId, open, onClose, value, onPick }: TablePickerProps): ReactNode {
+export function TablePicker({
+  eventId,
+  open,
+  onClose,
+  value,
+  onPick,
+  title = s.table.title,
+}: TablePickerProps): ReactNode {
   const tables = useQuery(sellingTablesQuery(eventId)).data;
   const map = useQuery(venueMapQuery(eventId)).data;
   const [query, setQuery] = useState('');
@@ -57,7 +66,7 @@ export function TablePicker({ eventId, open, onClose, value, onPick }: TablePick
   };
 
   return (
-    <Sheet open={open} onClose={onClose} title={s.table.title} snapPoints={[0.9]}>
+    <Sheet open={open} onClose={onClose} title={title} snapPoints={[0.9]}>
       {placeMode ? (
         <View style={{ gap: 12 }}>
           <TextField

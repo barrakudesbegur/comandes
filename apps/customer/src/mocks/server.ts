@@ -405,18 +405,21 @@ export class MockServer {
       if (!check.ok) return check.error;
     }
 
+    // As the API: a table keeps its label as it is now; a pickup may say where the customer will be (ADR 0014).
     let handover: Order['handover'];
-    if (body.handover.kind === 'delivery') {
-      const { destination } = body.handover;
-      if (destination.kind === 'table') {
-        const table = this.state.tables.tables.find((candidate) => candidate.id === destination.tableId);
-        if (table === undefined) return { code: 'unknownTable', tableId: destination.tableId };
-        handover = { kind: 'delivery', destination: { kind: 'table', tableId: table.id, tableLabel: table.label } };
-      } else {
-        handover = { kind: 'delivery', destination: { kind: 'place', place: destination.place } };
-      }
+    const requested = body.handover.kind === 'onTheSpot' ? undefined : body.handover.destination;
+    let destination: Extract<Order['handover'], { kind: 'delivery' }>['destination'] | undefined;
+    if (requested?.kind === 'table') {
+      const table = this.state.tables.tables.find((candidate) => candidate.id === requested.tableId);
+      if (table === undefined) return { code: 'unknownTable', tableId: requested.tableId };
+      destination = { kind: 'table', tableId: table.id, tableLabel: table.label };
+    } else if (requested?.kind === 'place') {
+      destination = { kind: 'place', place: requested.place };
+    }
+    if (body.handover.kind === 'delivery' && destination !== undefined) {
+      handover = { kind: 'delivery', destination };
     } else {
-      handover = { kind: 'pickup' };
+      handover = destination === undefined ? { kind: 'pickup' } : { kind: 'pickup', destination };
     }
 
     for (const change of priced.value.stock) {
@@ -748,6 +751,36 @@ export class MockServer {
    * A change to some lines while the order stays open (a part ready, taken or handed over): `order.updated`. The
    * order's `taken` follows its lines' (`latestTaken`).
    */
+  /**
+   * A member brings a pickup instead (ADR 0014), as `POST …/bring` with `take`: a delivery to where the customer said
+   * they'd be, with what's ready taken. It leaves the ready board. Nothing for an order that isn't an open pickup with
+   * a location (`__mock.bring(orderId)`).
+   */
+  bring(orderId: string): Order | undefined {
+    const order = this.order(orderId);
+    if (order?.handover.kind !== 'pickup' || order.handover.destination === undefined) return undefined;
+    if (order.status !== 'placed' && order.status !== 'ready') return undefined;
+    const at = now();
+    const mark = { memberId: mockId('member', 1), at };
+    const ready = new Set(linesToBring(order).map((line) => line.id));
+    const lines = order.lines.map((line) =>
+      ready.has(line.id) && line.taken === undefined ? { ...line, taken: mark } : line,
+    );
+    const taken = latestTaken({ status: order.status, lines });
+    const brought = this.#update(
+      order,
+      {
+        handover: { kind: 'delivery', destination: order.handover.destination, fromPickup: mark },
+        lines,
+        ...(taken === undefined ? {} : { taken }),
+      },
+      'order.updated',
+    );
+    if (order.number !== undefined) this.#emitBoard('gone', order.number);
+    this.#schedule(brought);
+    return brought;
+  }
+
   #withLines(
     order: Order,
     change: (line: Order['lines'][number]) => Order['lines'][number],

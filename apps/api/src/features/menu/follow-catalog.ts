@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { MenuEntry } from '@comandes/contract';
+import { Category, MenuEntry } from '@comandes/contract';
 import type { EventStatus, MenuEntryId } from '@comandes/domain';
 
 import { defineCommand } from '../../room/framework.ts';
@@ -12,7 +12,7 @@ import { CatalogProduct, emitEntry } from './entries.ts';
  * product *is*; each event owns what it does with it. Saving a product (`PUT /products/{id}`, the seed) sends it to
  * every event that isn't closed, and this command brings that product's entry in line, keeping its id.
  *
- * - **Flows**: the name, description, drawing and line name; each variant's and option's name, drawing and line name
+ * - **Flows**: the name, description, drawing, line name and tone (its card's colour); each variant's and option's name, drawing and line name
  *   (by id); each option group's name and its picks' minimum and maximum; the combinations (ids, order, drawings,
  *   line names), less any that name a variant or option the entry hasn't got. Suggestions follow from the
  *   combinations when the menu is read.
@@ -27,6 +27,10 @@ import { CatalogProduct, emitEntry } from './entries.ts';
  *   new group that needs a pick, and a tightened group all wait until the entry is added again. They stay as they
  *   were, still on sale: the event owns availability, so a manager sells them out if they shouldn't be.
  * - **A closed event**: nothing (the Worker doesn't call it either).
+ * - **Categories** (`PUT /categories/{id}`, the seed): the menu keeps its own copy of each category its entries use.
+ *   A saved category the room has is brought in line (name, order, tone, icon), so a renamed one («Refrescs» →
+ *   «Begudes») reads the same everywhere. It isn't sent on any stream: the apps read categories with the menu, and
+ *   see it the next time they do. One the room hasn't got is left out: entries bring theirs.
  *
  * The same product again changes nothing: an entry that comes out the same writes nothing and emits nothing. One
  * that changed is written and goes out as `menu.entry_updated`, as any edit to it does: the member socket, the
@@ -167,10 +171,11 @@ export function followProduct(entry: MenuEntryDoc, product: Product, reach: Reac
       ...(combination.lineName === undefined ? {} : { lineName: combination.lineName }),
     }));
 
-  const { description: _description, ...rest } = withLooks(entry, product);
+  const { description: _description, tone: _tone, ...rest } = withLooks(entry, product);
   return {
     ...rest,
     ...(product.description === undefined ? {} : { description: product.description }),
+    ...(product.tone === undefined ? {} : { tone: product.tone }),
     variants,
     optionGroups,
     combinations,
@@ -191,25 +196,32 @@ const FLOWING_FIELDS = [
   'description',
   'illustration',
   'lineName',
+  'tone',
   'variants',
   'optionGroups',
   'combinations',
 ] as const;
 
 /** Fields the audit shows by value; the rest (lists) by name only. */
-const SHOWN_FIELDS: ReadonlySet<string> = new Set(['name', 'description', 'lineName']);
+const SHOWN_FIELDS: ReadonlySet<string> = new Set(['name', 'description', 'lineName', 'tone']);
 
 /**
  * `menu.followCatalog`: the Worker's, after a catalog save. Takes the products as saved (with their drawings'
  * URLs); answers the entries it changed.
  */
 export const followCatalog = defineCommand({
-  input: z.object({ products: z.array(CatalogProduct).max(500) }),
+  input: z.object({
+    products: z.array(CatalogProduct).max(500),
+    categories: z.array(Category).max(100).exactOptional(),
+  }),
   access: { callers: [] },
   run(ctx, input) {
     const reach = reachAt(ctx.room.status);
     const updated: MenuEntryId[] = [];
     if (reach === undefined) return { updated };
+    // A row only for one that changed (`putCategory` skips the same doc).
+    const known = ctx.room.categories();
+    for (const category of input.categories ?? []) if (known.has(category.id)) ctx.room.putCategory(category);
     const products = new Map(input.products.map((product) => [product.id, product]));
     for (const before of ctx.room.entries().values()) {
       const product = products.get(before.productId);

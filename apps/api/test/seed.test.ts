@@ -6,7 +6,14 @@ import { Menu, ProductId as ProductIdSchema, verifyCustomerProof } from '@comand
 import type { EventId } from '@comandes/domain';
 
 import { newId } from '../src/auth/crypto.ts';
-import { getProduct, type ProductView, saveProduct } from '../src/db/catalog.ts';
+import {
+  createCategory,
+  getProduct,
+  listCategories,
+  type ProductView,
+  saveProduct,
+  setProductArchived,
+} from '../src/db/catalog.ts';
 import { config } from '../src/env.ts';
 import { entryFromProduct } from '../src/room/menu-entries.ts';
 import { callRoom, queryRoom } from '../src/room/stub.ts';
@@ -330,6 +337,7 @@ describe('the seed', () => {
     expect(third.catalog).toEqual({
       categoriesCreated: 0,
       categoriesUpdated: 0,
+      categoriesDeleted: 0,
       productsCreated: 0,
       productsUpdated: 0,
       productsArchived: 0,
@@ -342,6 +350,122 @@ describe('the seed', () => {
       { event: 'quina-prova', created: 0, linked: 0 },
       { event: 'assaig', created: 0, linked: 0 },
     ]);
+  });
+
+  it('merges the drinks into «Begudes» (the old «Refrescs»), keeping each one’s colour, on the catalog and menus', async () => {
+    const first = await seedLocal();
+    const eventId = first.events[0]?.id;
+    if (eventId === undefined) throw new Error('No event');
+    const now = new Date().toISOString();
+    const origin = config(env).publicOrigin;
+    const begudesId = (await listCategories(env.DB, origin)).find((category) => category.name === 'Begudes')?.id;
+    if (begudesId === undefined) throw new Error('No Begudes');
+
+    // Back to six categories: «Refrescs» (now «Begudes»), the beers, the mixes and the shots, each drink in its own,
+    // with no tones of their own, and a retired beer archived in «Cerveses».
+    await env.DB.prepare("UPDATE categories SET name = 'Refrescs', icon_key = 'icon-refresc.svg' WHERE id = ?")
+      .bind(begudesId)
+      .run();
+    const old = {
+      cerveses: await createCategory(env.DB, { name: 'Cerveses', sortOrder: 1, tone: 'beer' }, now),
+      combinats: await createCategory(env.DB, { name: 'Combinats', sortOrder: 2, tone: 'mix' }, now),
+      xarrups: await createCategory(env.DB, { name: 'Xarrups', sortOrder: 3, tone: 'mix' }, now),
+    };
+    const homes: Record<string, keyof typeof old> = {
+      Clara: 'cerveses',
+      Birra: 'cerveses',
+      'Vi blanc': 'cerveses',
+      Combinat: 'combinats',
+      Xarrup: 'xarrups',
+    };
+    for (const [name, home] of Object.entries(homes)) {
+      await env.DB.prepare('UPDATE products SET category_id = ?, tone = NULL WHERE name = ?')
+        .bind(old[home], name)
+        .run();
+    }
+    const freeDamm = await saveProduct(
+      env.DB,
+      {
+        name: 'Free Damm',
+        categoryId: old.cerveses,
+        alcohol: false,
+        variants: [{ name: 'Free Damm', defaultPriceCents: 250 }],
+        optionGroups: [],
+        combinations: [],
+      },
+      now,
+    );
+    await setProductArchived(env.DB, freeDamm, { archived: true }, now);
+    const before = await room(eventId);
+    const productIds = new Map<string, string>();
+    for (const name of [...Object.keys(homes), 'Aigua', 'Refresc']) productIds.set(name, (await productNamed(name)).id);
+    const nameOf = (productId: string) => [...productIds].find(([, id]) => id === productId)?.[0];
+    await callRoom(
+      env,
+      eventId,
+      'template.import',
+      {
+        categories: [
+          { id: begudesId, name: 'Refrescs', sortOrder: 0, tone: 'drink' },
+          { id: old.cerveses, name: 'Cerveses', sortOrder: 1, tone: 'beer' },
+          { id: old.combinats, name: 'Combinats', sortOrder: 2, tone: 'mix' },
+          { id: old.xarrups, name: 'Xarrups', sortOrder: 3, tone: 'mix' },
+        ],
+        entries: before.entries.flatMap((entry) => {
+          const name = nameOf(entry.productId);
+          if (name === undefined) return [];
+          const { tone: _tone, ...untoned } = entry;
+          const home = homes[name];
+          return [{ ...untoned, categoryId: home === undefined ? begudesId : old[home] }];
+        }),
+      },
+      { caller: { kind: 'system' } },
+    );
+
+    const again = await seedLocal();
+    expect(again.catalog).toMatchObject({ categoriesCreated: 0, categoriesUpdated: 1, categoriesDeleted: 3 });
+
+    // The catalog: three categories, «Begudes» with Refrescs' id; every drink in it, the retired beer too.
+    const categories = await listCategories(env.DB, origin);
+    expect(categories.map((category) => [category.name, category.tone])).toEqual([
+      ['Begudes', 'drink'],
+      ['Menjar', 'food'],
+      ['Cartrons', 'card'],
+    ]);
+    expect(categories[0]?.id).toBe(begudesId);
+    expect(categories[0]?.icon?.url).toMatch(/icon-copa\.svg$/u);
+    const left = await env.DB.prepare('SELECT count(*) AS n FROM categories WHERE name IN (?, ?, ?)')
+      .bind('Cerveses', 'Combinats', 'Xarrups')
+      .first();
+    expect(field(left, 'n')).toBe(0);
+    expect((await getProduct(env.DB, freeDamm, origin))?.categoryId).toBe(begudesId);
+    expect((await productNamed('Birra')).tone).toBe('beer');
+    expect((await productNamed('Combinat')).tone).toBe('mix');
+    expect((await productNamed('Aigua')).tone).toBeUndefined();
+
+    // The menu: three pills, «Begudes» renamed in the room's copy too; the drinks in it, in order, with their colours.
+    const { publishableKey } = first.apiClient;
+    if (publishableKey === undefined) throw new Error('No publishable key');
+    const menu = await call(`/events/${eventId}/menu`, {
+      headers: { 'comandes-client': publishableKey, origin: QUINA_ORIGIN },
+    });
+    expectStatus(menu, 200);
+    const shown = Menu.parse(menu.body);
+    expect(shown.categories.map((category) => category.name)).toEqual(['Begudes', 'Menjar', 'Cartrons']);
+    expect(shown.categories[0]?.icon?.url).toMatch(/icon-copa\.svg$/u);
+    const drinks = shown.entries.filter((entry) => entry.categoryId === begudesId);
+    expect(drinks.map((entry) => [entry.name, entry.tone])).toEqual([
+      ['Aigua', undefined],
+      ['Refresc', undefined],
+      ['Clara', 'beer'],
+      ['Birra', 'beer'],
+      ['Vi blanc', 'beer'],
+      ['Combinat', 'mix'],
+      ['Xarrup', 'mix'],
+    ]);
+    // The entries kept their ids.
+    const after = await room(eventId);
+    for (const id of productIds.values()) expect(after.entry(id).id).toBe(before.entry(id).id);
   });
 
   it('locally gives quina its proof key, sealed, rotated only when asked, and no webhook endpoint', async () => {

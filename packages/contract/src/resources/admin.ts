@@ -128,6 +128,10 @@ export const Product = component(
     combinations: z.array(CatalogCombination),
     illustration: Illustration.exactOptional(),
     lineName: LineName.exactOptional().meta({ description: 'Absent: the product’s name, with no plural of its own.' }),
+    tone: CategoryTone.exactOptional().meta({
+      description:
+        'Its card’s colour family, when not its category’s (Birra’s beer inside «Begudes»). Flows to its menu entries.',
+    }),
     purchasePriceCents: NonNegativeCents.exactOptional().meta({ description: 'The current purchase price.' }),
     createdAt: Timestamp,
     updatedAt: Timestamp,
@@ -148,6 +152,9 @@ export const ProductInput = component(
     illustrationKey: IllustrationKey.exactOptional(),
     lineName: LineName.exactOptional().meta({
       description: 'What one of it is called on orders. Left out: none (the product’s name, with no plural).',
+    }),
+    tone: CategoryTone.exactOptional().meta({
+      description: 'Its card’s colour family. Left out: its category’s.',
     }),
     variants: z
       .array(

@@ -1,6 +1,8 @@
 import {
+  availabilityFor,
   formatEur,
   hasPickOnSale,
+  isOffSaleToCustomersOnly,
   isOnSale,
   showsVariants,
   type CategoryId,
@@ -132,6 +134,8 @@ export interface EntryCard {
   readonly priceText: string;
   /** The price's label, as set (ADR 0013): «Des de la Quina 3». */
   readonly priceLabel?: string;
+  /** Off sale to customers only, members still sell it: «Clients: Durant la quina». */
+  readonly customersNote?: string;
   readonly tags: readonly CardTag[];
   /** How many more can go in the cart now, when the entry is limited. */
   readonly left?: number;
@@ -156,16 +160,36 @@ function leftOf(entry: MenuEntry, inCart: number): number | undefined {
 }
 
 /**
- * A card's look. `inCart` is how many of this entry the cart already holds, so a limited entry counts them off
- * («Queden 8» with 3 in the cart says «Queden 5», and at 0 it reads as sold out). An entry with no whole pick left on
- * sale (every variant out of stock, or a group short of options) reads as sold out too.
+ * The note an entry off sale to customers only carries for members, who still sell it: «Clients: Durant la quina».
+ * Undefined for any other entry.
  */
-export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[], inCart = 0): EntryCard {
+export function customersNote(entry: Pick<MenuEntry, 'availability'>): string | undefined {
+  const { availability } = entry;
+  return isOffSaleToCustomersOnly(availability) ? s.menu.customersOff(availability.reason) : undefined;
+}
+
+/**
+ * A card's colour: the product's own tone, else its category's. Without either (an older menu), a drink with alcohol
+ * takes beer's butter, as in the mockups.
+ */
+export function entryTone(entry: MenuEntry, categories: readonly MenuCategory[]): CardTone {
+  if (entry.tone !== undefined) return entry.tone;
   const index = categories.findIndex((category) => category.id === entry.categoryId);
   const category = categories[index];
   const base = category === undefined ? 'drink' : categoryTone(category, index);
-  const tone: CardTone = entry.alcohol && base === 'drink' ? 'beer' : base;
-  const { availability } = entry;
+  return entry.alcohol && base === 'drink' ? 'beer' : base;
+}
+
+/**
+ * A card's look. `inCart` is how many of this entry the cart already holds, so a limited entry counts them off
+ * («Queden 8» with 3 in the cart says «Queden 5», and at 0 it reads as sold out). An entry with no whole pick left on
+ * sale (every variant out of stock, or a group short of options) reads as sold out too. One off sale to customers only
+ * is on sale here (members sell it), with a quiet note saying so.
+ */
+export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[], inCart = 0): EntryCard {
+  const tone = entryTone(entry, categories);
+  const availability = availabilityFor(entry.availability, 'member');
+  const note = customersNote(entry);
   const left = leftOf(entry, inCart);
   const state: CardState =
     availability.kind === 'unavailable'
@@ -182,6 +206,7 @@ export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[],
     const reason = availability.kind === 'unavailable' ? availability.reason : undefined;
     tags.push({ label: reason ?? s.menu.unavailable, ink: 'default', tilt: 'left', off: true });
   } else if (left !== undefined) tags.push({ label: s.menu.left(left), ink: 'warn', tilt: 'left' });
+  else if (note !== undefined) tags.push({ label: note, ink: 'default', tilt: 'left' });
   else if (entry.description !== undefined && entry.description.length <= MAX_TAG_LENGTH) {
     tags.push({ label: entry.description, ink: 'card', tilt: 'left' });
   }
@@ -190,6 +215,7 @@ export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[],
   const extra = [
     state === 'soldOut' ? s.menu.soldOut : state === 'unavailable' ? s.menu.unavailable : undefined,
     left !== undefined && state === 'onSale' ? s.menu.left(left) : undefined,
+    state === 'onSale' ? note : undefined,
     entry.alcohol ? s.menu.adultA11y : undefined,
   ]
     .filter((part) => part !== undefined)
@@ -201,6 +227,7 @@ export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[],
     state,
     priceText,
     ...(entry.priceLabel === undefined ? {} : { priceLabel: entry.priceLabel }),
+    ...(note === undefined ? {} : { customersNote: note }),
     tags,
     ...(left === undefined ? {} : { left }),
     choices,

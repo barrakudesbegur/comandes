@@ -67,6 +67,7 @@ export const CatalogProduct = Product.pick({
   combinations: true,
   illustration: true,
   lineName: true,
+  tone: true,
   createdAt: true,
   updatedAt: true,
 }).extend({ sortOrder: z.int() });
@@ -81,7 +82,12 @@ export function availabilityFrom(input: AvailabilityInputValue): Availability {
     case 'limited':
       return normalizeAvailability({ kind: 'limited', remaining: input.remaining });
     case 'unavailable':
-      return input.reason === undefined ? { kind: 'unavailable' } : { kind: 'unavailable', reason: input.reason };
+      // `audience: 'customers'`: off sale to customers only (domain.md › Menu entry › Availability).
+      return normalizeAvailability({
+        kind: 'unavailable',
+        ...(input.reason === undefined ? {} : { reason: input.reason }),
+        ...(input.audience === undefined ? {} : { audience: input.audience }),
+      });
   }
 }
 

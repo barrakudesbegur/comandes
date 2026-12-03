@@ -340,6 +340,8 @@ export const updateCategoryProcedure = os.catalog.updateCategory.handler(async (
       },
       nowIso(ctx),
     );
+    // The menus' copies follow at every event that isn't closed (follow-catalog.ts › Categories).
+    await catalogToEvents(ctx.env, { categories: [category] }, ctx.requestId);
     return category;
   });
 });
@@ -417,7 +419,7 @@ async function writeProduct(
         nowIso(ctx),
       );
       // What the catalog owns flows into the product's entries at every event that isn't closed (a new product has none).
-      if (productId !== undefined) await catalogToEvents(ctx.env, [product], ctx.requestId);
+      if (productId !== undefined) await catalogToEvents(ctx.env, { products: [product] }, ctx.requestId);
       return product;
     },
     { required: productId === undefined },

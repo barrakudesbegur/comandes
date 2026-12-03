@@ -4,7 +4,7 @@ import Animated from 'react-native-reanimated';
 
 import { formatEur, type EventId } from '@comandes/domain';
 
-import { listItem, useFlash, usePop } from '@/motion';
+import { fade, listItem, useFlash, usePop } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
@@ -60,8 +60,8 @@ export interface CheckoutViewProps {
 
 /**
  * Checkout (Main mockup › CHECKOUT): the lines (tap one to change how many), the total, the handover with «Ara» as
- * the default, the table or place for «A taula», what the member hands over right now from their tray (ADR 0010), an
- * optional name, then «Cobrar després» or «Cobrar ara».
+ * the default, the table or place for «A taula» (and, optionally, for «Recollida»: «On serà?», ADR 0014), what the
+ * member hands over right now from their tray (ADR 0010), an optional name, then «Cobrar després» or «Cobrar ara».
  */
 export function CheckoutView({
   eventId,
@@ -76,6 +76,7 @@ export function CheckoutView({
 }: CheckoutViewProps): ReactNode {
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [picking, setPicking] = useState(false);
+  const [pickingSpot, setPickingSpot] = useState(false);
   const pricedByKey = new Map(priced.lines.map((line) => [line.key, line]));
 
   const choose = (handover: HandoverChoice): void => {
@@ -185,6 +186,55 @@ export function CheckoutView({
             />
           </Card>
         ) : null}
+        {state.handover === 'pickup' ? (
+          <Animated.View entering={fade.entering} exiting={fade.exiting}>
+            <Card
+              padding={12}
+              style={{
+                paddingLeft: 18,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text variant="label">{s.checkout.pickupSpot}</Text>
+                {state.pickupDestination === undefined ? (
+                  <Text variant="sub">{s.checkout.pickupSpotHint}</Text>
+                ) : (
+                  <Text variant="amount" size={24} numberOfLines={2}>
+                    {destinationLabel(state.pickupDestination)}
+                  </Text>
+                )}
+              </View>
+              {state.pickupDestination === undefined ? null : (
+                <Chip
+                  label={s.checkout.pickupSpotClear}
+                  accessibilityLabel={s.checkout.pickupSpotClearAria}
+                  variant="soft"
+                  onPress={() => {
+                    const { pickupDestination: _cleared, ...rest } = state;
+                    onChange(rest);
+                  }}
+                />
+              )}
+              <Chip
+                label={
+                  state.pickupDestination === undefined
+                    ? s.checkout.pickTable
+                    : state.pickupDestination.kind === 'place'
+                      ? s.checkout.changePlace
+                      : s.checkout.changeTable
+                }
+                variant="soft"
+                onPress={() => {
+                  setPickingSpot(true);
+                }}
+              />
+            </Card>
+          </Animated.View>
+        ) : null}
       </View>
 
       {offersTray(state) && cart.lines.length > 0 ? (
@@ -243,6 +293,19 @@ export function CheckoutView({
         onPick={(destination) => {
           onChange({ ...state, handover: 'table', destination });
           setPicking(false);
+        }}
+      />
+      <TablePicker
+        eventId={eventId}
+        open={pickingSpot}
+        title={s.checkout.pickupSpot}
+        onClose={() => {
+          setPickingSpot(false);
+        }}
+        value={state.pickupDestination}
+        onPick={(pickupDestination) => {
+          onChange({ ...state, handover: 'pickup', pickupDestination });
+          setPickingSpot(false);
         }}
       />
     </View>

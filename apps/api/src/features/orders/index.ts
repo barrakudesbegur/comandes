@@ -9,6 +9,7 @@ export const ORDER_COMMANDS = {
   'orders.markTicketReady': commands.markTicketReady,
   'orders.undoTicketReady': commands.undoTicketReady,
   'orders.take': commands.take,
+  'orders.bring': commands.bring,
   'orders.handOver': commands.handOver,
   'orders.cancel': commands.cancel,
   'orders.reject': commands.reject,

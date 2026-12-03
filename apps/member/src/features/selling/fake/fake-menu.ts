@@ -337,7 +337,14 @@ const ENTRIES: readonly EntrySpec[] = [
     priceLabel: 'Des de la Quina 4',
     art: 'product-cartro-normal',
   },
-  { name: 'Cartró especial', category: 'cartrons', price: 500, art: 'product-cartro-especial' },
+  // During a round quina's cloud stops it for the players only: members still sell it.
+  {
+    name: 'Cartró especial',
+    category: 'cartrons',
+    price: 500,
+    art: 'product-cartro-especial',
+    availability: { kind: 'unavailable', reason: 'Durant la quina', audience: 'customers' },
+  },
   {
     name: 'Cartró infantil',
     category: 'cartrons',

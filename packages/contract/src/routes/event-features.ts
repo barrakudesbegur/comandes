@@ -20,7 +20,15 @@ import {
   TerminalQuery,
   UnmatchedPayment,
 } from '../resources/operations.ts';
-import { GiveAwayInput, LinesInput, Order, RejectInput, RemoveLineInput, TakeInput } from '../resources/order.ts';
+import {
+  BringInput,
+  GiveAwayInput,
+  LinesInput,
+  Order,
+  RejectInput,
+  RemoveLineInput,
+  TakeInput,
+} from '../resources/order.ts';
 import { CardIntent, CardIntentInput, PaymentInput, PaymentResult, Refund, RefundInput } from '../resources/payment.ts';
 import { StockAdjustInput, StockItem, StockItemInput, StockItemPatch } from '../resources/stock.ts';
 import { AssignmentInput, Assignments, VenueMap, VenueMapInput } from '../resources/venue.ts';
@@ -444,6 +452,24 @@ export const takeOrders = operation({
 })
   .input(z.object({ params: eventParams, headers, body: TakeInput }))
   .output(z.object({ orders: z.array(Order) }));
+
+export const bringOrder = operation({
+  ...orderCommand(
+    'bringOrder',
+    'bring',
+    'Bring a pickup to the customer',
+    '«Portar-la» (ADR 0014): a pickup becomes a delivery to where the customer said they’d be, or to the table or ' +
+      'place given (which replaces it); a pickup with neither is refused with `validation` on `destination`. Before ' +
+      'it’s ready («bring it straight away») or after it waited. It keeps its number, payment choice, lines and marks, ' +
+      'leaves the ready board, and `handover.fromPickup` says who switched it and when. Webhooks and the customer’s ' +
+      'stream get `order.updated` with `change.type` `order.handover_changed`, then the usual delivery events. With ' +
+      '`take`, what’s ready is taken in the same step (`order.taken` follows). Bringing one already brought changes ' +
+      'nothing; any other delivery, or an order on the spot, is `invalidTransition`.',
+  ),
+  problems: ['invalidTransition', 'unknownTable', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: orderParams, headers: optionallyGuarded, body: BringInput.optional() }))
+  .output(Order);
 
 export const handOverOrder = operation({
   ...orderCommand(

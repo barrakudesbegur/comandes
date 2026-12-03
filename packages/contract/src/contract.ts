@@ -126,6 +126,7 @@ export const contract = {
     markTicketReady: features.markTicketReady,
     undoTicketReady: features.undoTicketReady,
     take: features.takeOrders,
+    bring: features.bringOrder,
     handOver: features.handOverOrder,
     reject: features.rejectOrder,
     removeLine: features.removeOrderLine,

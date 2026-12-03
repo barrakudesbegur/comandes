@@ -221,7 +221,7 @@ export function priceCart(lines: readonly CartLine[], context: PriceCartContext)
     }
     const priced = { key: line.key, unitCents: snapshot.value.unitPriceCents, totalCents: snapshot.value.totalCents };
     const availability = left.get(line.menuEntryId) ?? entry.availability;
-    const taken = takeStock(line.menuEntryId, availability, line.quantity);
+    const taken = takeStock(line.menuEntryId, availability, line.quantity, 'member');
     if (!taken.ok) {
       const problem = taken.error;
       if (problem.code === 'soldOut' && problem.remaining > 0) {

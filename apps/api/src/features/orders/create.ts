@@ -1,12 +1,13 @@
 import type { z } from 'zod';
 
-import { type HandoverInput, OrderCreateInput } from '@comandes/contract';
+import { type DestinationInput, type HandoverInput, OrderCreateInput } from '@comandes/contract';
 import {
   type Cents,
   checkCustomerOrder,
   createOrder,
   type CustomerId,
   type EventLogEntryType,
+  type DeliveryDestination,
   type Handover,
   type LineInput,
   type NewOrderLine,
@@ -66,6 +67,7 @@ import { opt } from './util.ts';
 
 type CreateInput = z.output<typeof OrderCreateInput>;
 type HandoverIn = z.output<typeof HandoverInput>;
+type DestinationIn = z.output<typeof DestinationInput>;
 
 interface Prepared {
   readonly orderId: OrderId;
@@ -113,16 +115,26 @@ function lineInputs(input: CreateInput): LineInput[] {
   });
 }
 
-/** Where the order goes. A table must be on the venue map; the order keeps its label as it is now. */
-function resolveHandover(room: RoomState, handover: HandoverIn): Handover {
-  if (handover.kind !== 'delivery') return handover;
-  const { destination } = handover;
-  if (destination.kind === 'place') {
-    return { kind: 'delivery', destination: { kind: 'place', place: destination.place } };
-  }
+/** Where to bring an order. A table must be on the venue map; the order keeps its label as it is now. */
+export function resolveDestination(room: RoomState, destination: DestinationIn): DeliveryDestination {
+  if (destination.kind === 'place') return { kind: 'place', place: destination.place };
   const table = readVenue(room.sql).doc.tables.find((candidate) => candidate.id === destination.tableId);
   if (table === undefined) throw new ApiProblem('unknownTable', { tableId: destination.tableId });
-  return { kind: 'delivery', destination: { kind: 'table', tableId: table.id, tableLabel: table.label } };
+  return { kind: 'table', tableId: table.id, tableLabel: table.label };
+}
+
+/** Where the order goes: a delivery's destination, and a pickup's when the customer said where they'll be (ADR 0014). */
+function resolveHandover(room: RoomState, handover: HandoverIn): Handover {
+  switch (handover.kind) {
+    case 'onTheSpot':
+      return handover;
+    case 'pickup':
+      return handover.destination === undefined
+        ? { kind: 'pickup' }
+        : { kind: 'pickup', destination: resolveDestination(room, handover.destination) };
+    case 'delivery':
+      return { kind: 'delivery', destination: resolveDestination(room, handover.destination) };
+  }
 }
 
 /**

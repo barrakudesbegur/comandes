@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  availabilityFor,
   cents,
   fromPriceCents,
+  isOffSaleToCustomersOnly,
   isOnSale,
   type LineInput,
   type MenuEntry,
@@ -346,6 +348,47 @@ describe('priceOrder', () => {
     });
   });
 
+  it('refuses customers, but not members, an entry off sale to customers only', () => {
+    const card = withAvailability(beer({ name: 'Cartró normal', alcohol: false }), {
+      kind: 'unavailable',
+      reason: 'Durant la quina',
+      audience: 'customers',
+    });
+    expect(priceOrder(menuOf(card), [line(card)], customer)).toEqual({
+      ok: false,
+      error: { code: 'unavailable', menuEntryId: card.id, reason: 'Durant la quina' },
+    });
+    const sold = priceOrder(menuOf(card), [line(card, 2)], member);
+    expect(sold.ok && sold.value.totalCents).toBe(600);
+    // Nothing to count: it stays off sale to customers, as it was.
+    expect(sold.ok && sold.value.stock).toEqual([
+      { menuEntryId: card.id, before: card.availability, after: card.availability, notifications: [] },
+    ]);
+    // Off sale to everyone, members are refused too.
+    const closed = withAvailability(card, { kind: 'unavailable', reason: 'Durant la quina' });
+    expect(priceOrder(menuOf(closed), [line(closed)], member)).toEqual({
+      ok: false,
+      error: { code: 'unavailable', menuEntryId: card.id, reason: 'Durant la quina' },
+    });
+  });
+
+  it('keeps the other checks for a member selling an entry off sale to customers', () => {
+    const card = withAvailability(beer({ name: 'Cartró normal', alcohol: false }), {
+      kind: 'unavailable',
+      audience: 'customers',
+    });
+    // Still hidden from customers when it isn't customer-visible, whatever its availability.
+    const hidden = { ...card, customerVisible: false };
+    expect(priceOrder(menuOf(hidden), [line(hidden)], customer)).toEqual({
+      ok: false,
+      error: { code: 'unavailable', menuEntryId: card.id },
+    });
+    const variant = card.variants[0];
+    if (variant === undefined) throw new Error('one variant');
+    const out = { ...card, variants: [{ ...variant, soldOut: true }] };
+    expect(priceOrder(menuOf(out), [line(out)], member)).toMatchObject({ ok: false, error: { code: 'soldOut' } });
+  });
+
   it('adds up quantities of the same entry across lines before checking stock', () => {
     const limited = withAvailability(pizza(), { kind: 'limited', remaining: 3 });
     expect(priceOrder(menuOf(limited), [line(limited, 2), line(limited, 2)], member)).toEqual({
@@ -486,12 +529,39 @@ describe('menu helpers', () => {
     expect(isOnSale({ kind: 'limited', remaining: 0 })).toBe(false);
     expect(isOnSale({ kind: 'soldOut', cause: 'manual' })).toBe(false);
     expect(isOnSale({ kind: 'unavailable' })).toBe(false);
+    expect(isOnSale({ kind: 'unavailable', audience: 'customers' })).toBe(false);
+  });
+
+  it('show each channel its availability', () => {
+    const customersOnly = { kind: 'unavailable', reason: 'Durant la quina', audience: 'customers' } as const;
+    expect(isOffSaleToCustomersOnly(customersOnly)).toBe(true);
+    expect(isOffSaleToCustomersOnly({ kind: 'unavailable', reason: 'Durant la quina' })).toBe(false);
+    expect(isOffSaleToCustomersOnly({ kind: 'available' })).toBe(false);
+    expect(availabilityFor(customersOnly, 'member')).toEqual({ kind: 'available' });
+    expect(availabilityFor(customersOnly, 'customer')).toBe(customersOnly);
+    const everyone = { kind: 'unavailable' } as const;
+    expect(availabilityFor(everyone, 'member')).toBe(everyone);
+    const limited = { kind: 'limited', remaining: 3 } as const;
+    expect(availabilityFor(limited, 'member')).toBe(limited);
+    expect(isOnSale(availabilityFor(customersOnly, 'member'))).toBe(true);
+    expect(isOnSale(availabilityFor(customersOnly, 'customer'))).toBe(false);
   });
 
   it('turn limited to 0 into sold out, and refuse negative stock', () => {
     expect(normalizeAvailability({ kind: 'limited', remaining: 0 })).toEqual({ kind: 'soldOut', cause: 'stock' });
     expect(normalizeAvailability({ kind: 'limited', remaining: 4 })).toEqual({ kind: 'limited', remaining: 4 });
     expect(() => normalizeAvailability({ kind: 'limited', remaining: -1 })).toThrow(RangeError);
+  });
+
+  it('keep an unavailable entry’s reason and audience, and nothing undefined', () => {
+    expect(normalizeAvailability({ kind: 'unavailable', reason: 'Durant la quina', audience: 'customers' })).toEqual({
+      kind: 'unavailable',
+      reason: 'Durant la quina',
+      audience: 'customers',
+    });
+    const bare = normalizeAvailability({ kind: 'unavailable' });
+    expect(bare).toStrictEqual({ kind: 'unavailable' });
+    expect(Object.keys(bare)).toEqual(['kind']);
   });
 
   it('give the «des de» price', () => {

@@ -22,6 +22,7 @@ import type {
 import { type Cents, cents, maxCents, ZERO_CENTS } from './money.ts';
 import {
   activeLines,
+  type DeliveryDestination,
   type GiveAway,
   type Handover,
   heldStock,
@@ -61,6 +62,7 @@ import type { StockRequest } from './stock.ts';
  *   placed → ready            everything still to hand over is ready; an on-the-spot order then goes on to handedOver
  *   ready → placed            a station undoes "ready"
  *   placed/ready → handedOver its last part is handed over (collected, delivered, or charged at the table)
+ *   placed/ready → placed/ready a pickup a member brings becomes a delivery (`bring`, ADR 0014), status unchanged
  *   placed → cancelled        the customer (before ready), a member (unpaid), or a bar rejection
  *   ready → cancelled         a manager only
  *   placed/ready → cancelled  every line was removed (`allLinesRemoved`), whatever the handover
@@ -81,6 +83,16 @@ export type OrderCommand =
   /** «Desfer»: the station's ready lines not handed over yet, or only `lineIds` of them. */
   | { readonly kind: 'undoTicketReady'; readonly stationId: StationId; readonly lineIds?: readonly LineId[] }
   | { readonly kind: 'take'; readonly memberId: MemberId }
+  /**
+   * «Portar-la» (ADR 0014): a pickup becomes a delivery, to its own location or to `destination` (which replaces it).
+   * With `take`, the member also takes what's ready, as `take` does.
+   */
+  | {
+      readonly kind: 'bring';
+      readonly memberId: MemberId;
+      readonly destination?: DeliveryDestination;
+      readonly take?: boolean;
+    }
   /** Hands over `lineIds` (what the member carries), or, left out, everything ready that isn't handed over yet. */
   | { readonly kind: 'handOver'; readonly lineIds?: readonly LineId[] }
   | { readonly kind: 'cancel'; readonly reason?: string }
@@ -107,6 +119,7 @@ export const ORDER_COMMAND_KINDS = [
   'markTicketReady',
   'undoTicketReady',
   'take',
+  'bring',
   'handOver',
   'cancel',
   'reject',
@@ -414,6 +427,7 @@ export function allowedAuthorities(
     case 'markTicketReady':
     case 'undoTicketReady':
     case 'take':
+    case 'bring':
     case 'handOver':
       return ['member', 'manager'];
     case 'cancel':
@@ -510,6 +524,21 @@ function withoutReadyAt(order: Order): Order {
 function withoutTaken(order: Order): Order {
   const { taken: _taken, ...rest } = order;
   return rest;
+}
+
+/**
+ * The lines after a member takes what's ready to bring (ADR 0012): the lines nobody carries, so taking again adds what
+ * got ready since. With none left, the take moves to them what other members carry (the order was stuck); what they
+ * carry already stays. Undefined when it would change nothing.
+ */
+function takenLines(order: Order, memberId: MemberId, now: Timestamp): readonly OrderLine[] | undefined {
+  const toBring = linesToBring(order);
+  const untaken = toBring.filter((line) => line.taken === undefined);
+  const taking = untaken.length > 0 ? untaken : toBring.filter((line) => line.taken?.memberId !== memberId);
+  if (taking.length === 0) return undefined;
+  const taken: Taken = { memberId, at: now };
+  const ids = new Set(taking.map((line) => line.id));
+  return order.lines.map((line) => (ids.has(line.id) ? { ...line, taken } : line));
 }
 
 /** A line ready no more: nobody can be carrying it either (ADR 0012). */
@@ -640,18 +669,37 @@ export function applyOrderCommand(
       if (order.handover.kind !== 'delivery' || (order.status !== 'placed' && order.status !== 'ready')) {
         return err(invalid(order, command));
       }
-      const toBring = linesToBring(order);
-      if (toBring.length === 0) return err(invalid(order, command));
-      // The member carries the lines nobody carries (ADR 0012): taking again adds what got ready since. With none
-      // left, the take moves to them what other members carry (the order was stuck); what they carry already stays.
-      const untaken = toBring.filter((line) => line.taken === undefined);
-      const taking = untaken.length > 0 ? untaken : toBring.filter((line) => line.taken?.memberId !== command.memberId);
-      if (taking.length === 0) return ok({ order: stored, effects: [] });
-      const taken: Taken = { memberId: command.memberId, at: now };
-      const ids = new Set(taking.map((line) => line.id));
-      const lines = order.lines.map((line) => (ids.has(line.id) ? { ...line, taken } : line));
+      if (linesToBring(order).length === 0) return err(invalid(order, command));
+      const lines = takenLines(order, command.memberId, now);
+      if (lines === undefined) return ok({ order: stored, effects: [] });
       const updated: Order = { ...order, lines, version: bump(order) };
       return ok(settle(order, updated, now, [{ kind: 'log', type: 'order.taken' }]));
+    }
+
+    case 'bring': {
+      if (order.status !== 'placed' && order.status !== 'ready') return err(invalid(order, command));
+      const { handover } = order;
+      // Brought already: asking again changes nothing (a retry, or two members tapping at once).
+      if (handover.kind === 'delivery' && handover.fromPickup !== undefined) return ok({ order: stored, effects: [] });
+      if (handover.kind !== 'pickup') return err(invalid(order, command));
+      const destination = command.destination ?? handover.destination;
+      if (destination === undefined) {
+        return err({
+          code: 'validation',
+          issues: [{ path: ['destination'], message: 'Say where to bring it: a table or a place' }],
+        });
+      }
+      const brought: Order = {
+        ...order,
+        handover: { kind: 'delivery', destination, fromPickup: { memberId: command.memberId, at: now } },
+        version: bump(order),
+      };
+      const effects: OrderEffect[] = [{ kind: 'log', type: 'order.handover_changed' }];
+      // With `take`, what's ready goes with the member at once, by the take's rules; with nothing ready, it's only
+      // switched, and taken once it's ready.
+      const lines = command.take === true ? takenLines(brought, command.memberId, now) : undefined;
+      if (lines === undefined) return ok(settle(order, brought, now, effects));
+      return ok(settle(order, { ...brought, lines }, now, [...effects, { kind: 'log', type: 'order.taken' }]));
     }
 
     case 'handOver': {
@@ -872,6 +920,8 @@ export function actionForOrderCommand(
       return 'order.undoTicketReady';
     case 'take':
       return 'order.take';
+    case 'bring':
+      return 'order.bring';
     case 'handOver':
       return 'order.handOver';
     case 'cancel':
