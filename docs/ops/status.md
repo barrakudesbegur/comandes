@@ -34,7 +34,7 @@ Released:
 - production API + customer (`fbe313f2`, migration 0007 applied) and member web (`9b5de773`), deployed by Claude once the user allowed it;
 - `production-data.ts` run with the user's sign-in: «Quina Musical» (draft) has the line names with every id kept, card ids included. It also remade 12 entries of the closed «Assaig» (new ids; orders and reports read their snapshots); the loader now leaves closed events alone (986354e).
 
-quina's session has the openapi diff and is adopting 6aebd48; it checked that the quina live today parses the new menus. **Still to do:** once Apple passes `0.1.0 (5)` (still `WAITING_FOR_BETA_REVIEW` on 3 Dec evening), `npm run update:production -- --message "…"`.
+quina runs on 6aebd48 since 3 Dec, 9:52 pm (quina main 97481f99, cloud abbe9dec). Its cloud sends `priceLabel` «Des de la Quina N» with prices and availability at each round change, to the environment its Game links to (today staging's «Quina Musical (prova)»). Nobody has yet handed over an order in parts from a real phone against staging: try it with quina's player app open. **Still to do:** once Apple passes `0.1.0 (5)` (still `WAITING_FOR_BETA_REVIEW` on 3 Dec evening), `npm run update:production -- --message "…"`.
 
 ## Done on 3 Dec
 
