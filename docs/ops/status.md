@@ -19,6 +19,19 @@ Written on 30 Nov 2026, at the end of the second session (the first one built ev
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
+## Done on 3 Dec
+
+The user tried the app and sent five issues; five agents fixed them in 67a3378 (plan.md › Decisions log, tags `handover`, `multidevice`, `sheets`, `nav`, `nova-grid`):
+- **Orders handed over in parts** (ADR 0010): the tray's lines at placing («Ja li dones ara» in the checkout), the rest when ready («Què li dones?»); «Llest»/«Desfer» per station from any device; «Rebutjar»; the order detail opens over the bar view.
+- **No device required:** the bar view on any phone (Perfil › Barra), «Venda» from a phone does the bar's own lines at once (`atStationId`), the customers switch and «Menú» in the bar; managers, tables, blocked customers, devices and metrics now live; resume after sleep in ~3 s; 11 race tests.
+- **Navigation:** three tabs (Comandes, «+», Per portar); Jo + Més are the profile, behind the member's photo; an icon connection badge; every screen has a header back that names where it goes. Android predictive back stays **off** (react-native-screens 4.30 has no predictive animation, and with the flag on, Android 15–16 skips JS back handling): `app.config.ts` says why.
+- **Sheets:** drag down from anywhere, steps with back (button, Android back, Esc, iOS edge swipe), a cancelled confirmed close («Seguir cobrant») springs back open.
+- **Nova:** «Només dibuixos», four columns of illustrations, remembered per device.
+
+Released: staging API + customer (`ff2a4132`), staging member web (`80a08369`), and the `preview` EAS Update (iOS `5ea4a04b…`, Android `1bb0c8da…`). **Not released to production:** the production deploy (`npm run deploy:production`, `npm run deploy:member-web:production`) was refused by the session's auto-mode permission check, so the user runs it. The `production` EAS Update waits for Apple's Beta App Review of `0.1.0 (5)` (still `WAITING_FOR_BETA_REVIEW` on 3 Dec), so the reviewed app doesn't change under the reviewer; then `npm run update:production -- --message "…"`.
+- **quina:** additive only (line `readyAt`/`handedOver`, input `handOverNow`, `{ lineIds }` bodies on member routes), plus a new log type `order.lines_handed_over` in `EVENT_LOG_ENTRY_TYPES` (members' `history` and `LiveChange`). Tell quina's session, as agreed for enum values.
+- **To try on real phones:** the gestures listed in the session's summary (sheet drag with scroll, Android back inside «Cobrar ara», iOS edge swipe in sheets and screens), the bar view on a 320–390 pt phone, reconnecting after the background.
+
 ## Done on 1 Dec
 
 - **Stripe's Terminal app for an iPhone member:** one member invited to Stripe as Terminal Operator (pending until they accept); both production events have their live Terminal Location (plan.md › 2026-12-01 · Terminal). Apple's Tap to Pay terms accepted by the user with the association's Apple Account. Still to do: the Stripe live keys and webhook, without which those payments never reach their orders.
