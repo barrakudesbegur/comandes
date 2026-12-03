@@ -5,7 +5,7 @@ import { haptics } from '@/platform/haptics';
 import { toast } from '@/ui/toast-store';
 
 import { toApiError } from './client.ts';
-import type { ApiError } from './errors.ts';
+import { isConflict, type ApiError } from './errors.ts';
 import {
   registerMutation,
   type MutationDefinition,
@@ -36,8 +36,10 @@ export function defineMutation<TInput, TResult>(
 ): MutationDefinition<TInput, TResult> {
   registerMutation(queryClient, definition, {
     normalizeError: toApiError,
-    notifyError: (message) => {
-      haptics.error();
+    notifyError: (message, error) => {
+      // A race lost to another member (the order moved on, a version changed) warns; anything else is a failure.
+      if (isConflict(error)) haptics.warning();
+      else haptics.error();
       toast.error(message);
     },
   });

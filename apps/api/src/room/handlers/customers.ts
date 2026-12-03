@@ -183,8 +183,10 @@ function setBlocked(blocked: boolean) {
           };
       if (found.doc.blocked !== blocked) {
         ctx.sql.exec('UPDATE customers SET doc = ? WHERE token_hash = ?', JSON.stringify(doc), found.tokenHash);
+        const type = blocked ? 'customer.blocked' : 'customer.unblocked';
         ctx.emit({
-          type: blocked ? 'customer.blocked' : 'customer.unblocked',
+          type,
+          members: { type: 'changed', resource: 'customers', change: ctx.change(type) },
           audit: { action: 'customer.block', target: { kind: 'customer', id: input.customerId }, after: { blocked } },
         });
       }

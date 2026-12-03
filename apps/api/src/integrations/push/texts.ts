@@ -49,6 +49,16 @@ export const memberTexts = {
           ? `Porta-la: ${destination.place}`
           : 'A punt per recollir',
   }),
+  /** Part of a delivery is ready while the rest is still prepared (ADR 0010): the same members. */
+  partReady: (number: number | undefined, destination: Destination): PushText => ({
+    title: number === undefined ? 'Una part llesta' : `Part de la ${String(number)} llesta`,
+    body:
+      destination.kind === 'table'
+        ? `Porta-la a ${destination.label}`
+        : destination.kind === 'place'
+          ? `Porta-la: ${destination.place}`
+          : 'A punt per recollir',
+  }),
   /** To the member who placed an order on the spot and is waiting for it at the bar. */
   onTheSpotReady: (): PushText => ({ title: 'Ja està llesta', body: 'La comanda que esperes és a punt.' }),
   stockLow: (name: string, remaining: number | undefined): PushText => ({
@@ -66,6 +76,11 @@ export const customerTexts = {
   ready: (number: number | undefined, pickup: boolean): PushText => ({
     title: `${yourOrder(number)} està llesta`,
     body: pickup ? 'Passa a recollir-la.' : 'Te la portem ara mateix.',
+  }),
+  /** Part of it is ready while the rest is still prepared (ADR 0010). */
+  partReady: (number: number | undefined, pickup: boolean): PushText => ({
+    title: `Part de ${yourOrder(number).toLocaleLowerCase('ca')} està llesta`,
+    body: pickup ? 'Passa a recollir-la. La resta, de seguida.' : 'Te la portem ara. La resta, de seguida.',
   }),
   taken: (number: number | undefined): PushText => ({ title: 'De camí', body: `${yourOrder(number)} ja és de camí.` }),
   cancelled: (number: number | undefined, kind: CancellationKind, reason: string | undefined): PushText => ({

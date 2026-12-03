@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { MemberId, OrderId, StationId } from '@comandes/domain';
+import type { LineId, MemberId, OrderId, StationId } from '@comandes/domain';
 
 import {
   eventQuery,
@@ -20,7 +20,18 @@ import { haptics } from '@/platform/haptics';
 import { sounds } from '@/platform/sounds';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { Banner, Bubbles, Button, confirm, EmptyState, entrySticker, toast } from '@/ui';
+import {
+  BackChip,
+  Banner,
+  Bubbles,
+  Button,
+  Chip,
+  confirm,
+  EmptyState,
+  entrySticker,
+  SegmentedControl,
+  toast,
+} from '@/ui';
 
 import { ActingChip, NamePickerDialog, WhoIsUsing } from './ActingMember.tsx';
 import { requestApproval } from './Approval.tsx';
@@ -73,6 +84,39 @@ function estimateTicket(ticket: StationTicket): number {
   return 236 + lines;
 }
 
+/** Narrower than this, there's no room for the sidebar beside the queue: a phone. */
+const SIDEBAR_MIN_WIDTH = 760;
+
+type PhoneTab = 'queue' | 'counts' | 'shelf';
+
+/** A phone's bar view: «Per fer», «Recompte» and «Llestes», one at a time. */
+function PhoneTabs({
+  value,
+  onChange,
+  queued,
+  ready,
+}: {
+  readonly value: PhoneTab;
+  readonly onChange: (tab: PhoneTab) => void;
+  readonly queued: number;
+  readonly ready: number;
+}): ReactNode {
+  return (
+    <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
+      <SegmentedControl
+        accessibilityLabel={tb.phoneTabs.label}
+        value={value}
+        onChange={onChange}
+        segments={[
+          { value: 'queue', label: tb.phoneTabs.queue(queued) },
+          { value: 'counts', label: tb.phoneTabs.counts },
+          { value: 'shelf', label: tb.phoneTabs.shelf(ready) },
+        ]}
+      />
+    </View>
+  );
+}
+
 export function BarView(): ReactNode {
   const device = useBarDevice();
   const { eventId, shared } = device;
@@ -99,6 +143,8 @@ export function BarView(): ReactNode {
   // «Cobrades», and the order being refunded from it.
   const [paidOpen, setPaidOpen] = useState(false);
   const [refunding, setRefunding] = useState<Order | undefined>();
+  // On a phone, the queue, the counts and the shelf take turns (a tablet shows them side by side).
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>('queue');
 
   const event = useQuery(eventQuery(eventId));
   const orders = useQuery(openOrdersQuery(eventId));
@@ -161,11 +207,23 @@ export function BarView(): ReactNode {
     return entry === undefined ? undefined : entrySticker(entry, { variantId: row.variantId, optionIds: [] });
   };
 
-  const onReady = (ticket: StationTicket): void => {
-    const input = { eventId, orderId: ticket.orderId, stationId: ticket.stationId, ...actor };
+  const onReady = (ticket: StationTicket, lineIds?: readonly LineId[]): void => {
+    const part = lineIds !== undefined && lineIds.length < ticket.lines.length;
+    const input = {
+      eventId,
+      orderId: ticket.orderId,
+      stationId: ticket.stationId,
+      ...actor,
+      ...(part ? { lineIds } : {}),
+    };
     const waitingFor = ticket.placedBy === undefined ? undefined : memberName(ticket.placedBy);
     const order = effective.find((candidate) => candidate.id === ticket.orderId);
-    if (ticket.handover.kind === 'onTheSpot' && order !== undefined && completesOrder(order, ticket.stationId)) {
+    if (
+      !part &&
+      ticket.handover.kind === 'onTheSpot' &&
+      order !== undefined &&
+      completesOrder(order, ticket.stationId)
+    ) {
       // The last ticket of an on-the-spot order hands it over by itself (its member is waiting at the bar), which
       // can't be undone: it's sent after the toast, unless «Desfer» stops it.
       setFinishing((current) => new Set(current).add(ticket.key));
@@ -196,16 +254,21 @@ export function BarView(): ReactNode {
     }
     ready.mutate(input);
     toast.show({
-      message: tb.ticket.readyToast(ticket.number, waitingFor),
+      message: part ? tb.ticket.readyPartToast(ticket.number) : tb.ticket.readyToast(ticket.number, waitingFor),
       duration: READY_UNDO_MS,
       action: {
         label: t.common.undo,
         onPress: () => {
           haptics.selection();
-          unready.mutate(input);
+          unready.mutate({ eventId, orderId: ticket.orderId, stationId: ticket.stationId, ...actor });
         },
       },
     });
+  };
+
+  // An order's detail over the bar view: charging, removing a line, cancelling or rejecting, from any device.
+  const openOrder = (ticket: { readonly orderId: OrderId }): void => {
+    router.push({ pathname: '/[eventId]/order/[orderId]', params: { eventId, orderId: ticket.orderId } });
   };
 
   // «Recollida» on a pickup that still owes (the customer chose to pay at the bar) charges it first: the charge sheet
@@ -232,7 +295,8 @@ export function BarView(): ReactNode {
       });
     };
     const timer = setTimeout(() => {
-      handOver.mutate({ eventId, orderId: item.orderId, ...actor });
+      // The part that's ready here (ADR 0010): what the customer collects at this station.
+      handOver.mutate({ eventId, orderId: item.orderId, ...actor, lineIds: item.lineIds });
       release();
     }, HANDOVER_UNDO_MS);
     toast.show({
@@ -288,8 +352,11 @@ export function BarView(): ReactNode {
     event.data === undefined ? undefined : t.events.eyebrow(event.data.name, t.events.status[event.data.status]);
   const compact = windowWidth < 1100;
   const sidebarWidth = windowWidth >= 1100 ? 322 : 276;
-  const showSidebar = windowWidth >= 760;
+  const showSidebar = windowWidth >= SIDEBAR_MIN_WIDTH;
+  // A phone (or a narrow window): one column, the header in two rows, the sidebar's sections as tabs.
+  const narrow = !showSidebar;
   const columns = columnsFor(queueWidth, 250, GAP, 4);
+  const sidePadding = narrow ? 14 : 22;
 
   let body: ReactNode;
   if (shared && (acting === undefined || confirming)) {
@@ -320,11 +387,32 @@ export function BarView(): ReactNode {
         }}
       />
     );
+  } else if (narrow && phoneTab !== 'queue') {
+    body = (
+      <View style={{ flex: 1 }}>
+        <PhoneTabs value={phoneTab} onChange={setPhoneTab} queued={queue.length} ready={shelf.length} />
+        <Sidebar
+          counts={counts}
+          shelf={shelf}
+          stickerFor={stickerFor}
+          stationName={stationName}
+          memberName={memberName}
+          onCollect={onCollect}
+          onOpen={openOrder}
+          width="fill"
+          sections={phoneTab}
+        />
+      </View>
+    );
   } else {
     body = (
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <View style={{ flex: 1, minWidth: 0 }}>
+          {narrow ? (
+            <PhoneTabs value={phoneTab} onChange={setPhoneTab} queued={queue.length} ready={shelf.length} />
+          ) : null}
           <QueueHead
+            inset={sidePadding}
             count={queue.length}
             connection={connection.state}
             pending={connection.pending}
@@ -335,7 +423,12 @@ export function BarView(): ReactNode {
           />
           <ScrollView
             style={{ flex: 1 }}
-            contentContainerStyle={{ paddingTop: 4, paddingLeft: 22, paddingRight: 18, paddingBottom: 110 }}
+            contentContainerStyle={{
+              paddingTop: 4,
+              paddingLeft: sidePadding,
+              paddingRight: narrow ? sidePadding : 18,
+              paddingBottom: 110,
+            }}
           >
             <View
               onLayout={(layoutEvent) => {
@@ -380,6 +473,7 @@ export function BarView(): ReactNode {
                     memberName={memberName}
                     onToggleLine={strikes.toggle}
                     onReady={onReady}
+                    onOpen={openOrder}
                   />
                 )}
               />
@@ -394,6 +488,7 @@ export function BarView(): ReactNode {
             stationName={stationName}
             memberName={memberName}
             onCollect={onCollect}
+            onOpen={openOrder}
             width={sidebarWidth}
           />
         ) : null}
@@ -413,8 +508,9 @@ export function BarView(): ReactNode {
         <Bubbles />
         <BarHeader
           eyebrow={device.demo === undefined ? eyebrow : `${tb.demo.eyebrow} · ${eyebrow ?? ''}`}
-          station={station?.name ?? (shared ? tb.title : tb.enrol.newTablet)}
+          station={station?.name ?? tb.title}
           compact={compact}
+          narrow={narrow}
           connection={connection.state}
           left={
             shared ? (
@@ -426,20 +522,45 @@ export function BarView(): ReactNode {
                   }}
                 />
               ) : null
-            ) : device.manager && stationId !== undefined && device.demo === undefined ? (
-              <Button
-                label={tb.header.setUp}
-                variant="soft"
-                size="sm"
-                icon="settings"
-                onPress={() => {
-                  router.push({ pathname: '/[eventId]/bar/enrol', params: { eventId } });
-                }}
-              />
-            ) : null
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {device.demo === undefined ? (
+                  <BackChip
+                    label={tb.header.leave}
+                    onPress={() => {
+                      if (router.canGoBack()) router.back();
+                      else router.replace({ pathname: '/[eventId]/nova', params: { eventId } });
+                    }}
+                  />
+                ) : null}
+                {/* Someone's own phone or tablet can move to another station; a shared one belongs to its own. */}
+                {device.stationId !== undefined && (stations.data?.length ?? 0) > 1 && station !== undefined ? (
+                  <Chip
+                    label={tb.header.changeStation}
+                    glyph="station"
+                    accessibilityLabel={tb.header.changeStationAria(station.name)}
+                    onPress={() => {
+                      chooseStation(eventId, undefined);
+                    }}
+                  />
+                ) : null}
+                {device.manager && !narrow && stationId !== undefined && device.demo === undefined ? (
+                  <Button
+                    label={tb.header.setUp}
+                    variant="soft"
+                    size="sm"
+                    icon="settings"
+                    onPress={() => {
+                      router.push({ pathname: '/[eventId]/bar/enrol', params: { eventId } });
+                    }}
+                  />
+                ) : null}
+              </View>
+            )
           }
+          // Anyone at the bar can reach the switch: a member who isn't a manager is asked for a manager's PIN.
           ordering={
-            working && (shared || device.manager)
+            working
               ? {
                   paused,
                   onPress: () => {
@@ -466,6 +587,13 @@ export function BarView(): ReactNode {
             working && (shared || device.manager) && device.demo === undefined
               ? () => {
                   router.push({ pathname: '/[eventId]/manage/stock', params: { eventId } });
+                }
+              : undefined
+          }
+          onMenu={
+            working && (shared || device.manager) && device.demo === undefined
+              ? () => {
+                  router.push({ pathname: '/[eventId]/manage/menu', params: { eventId } });
                 }
               : undefined
           }

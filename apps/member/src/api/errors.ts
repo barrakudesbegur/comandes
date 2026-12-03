@@ -75,6 +75,15 @@ export function isRetryable(error: ApiError): boolean {
 }
 
 /**
+ * Whether the change lost a race with someone else's: the order or the count moved on (409 `invalidTransition`,
+ * `soldOut`…), or it was edited since it was read (412 `versionConflict`). The app plays the warning haptic for these,
+ * and the error haptic for the rest.
+ */
+export function isConflict(error: ApiError): boolean {
+  return error.kind === 'problem' && (error.status === 409 || error.status === 412);
+}
+
+/**
  * What a failure this version can't put words to is about, for its fallback message: a problem code newer than the
  * app, or one whose fields didn't match the contract. `payment` when the screen was charging (or the API said 402).
  */

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import {
@@ -44,6 +44,9 @@ import { tb } from './strings.ts';
  */
 type SaleHandover = 'onTheSpot' | 'pickup';
 
+/** Narrower than this, the sale's menu and cart stack instead of sitting side by side. */
+const NARROW_WIDTH = 760;
+
 export function SalePanel({
   open,
   onClose,
@@ -63,6 +66,8 @@ export function SalePanel({
 }): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
+  // On a phone the menu and the cart stack: the menu on top, the cart and «Cobrar» below.
+  const narrow = useWindowDimensions().width < NARROW_WIDTH;
   const cart = useCart(`bar:${stationId}`);
   const priced = usePricedCart(eventId, cart.lines);
   const [picking, setPicking] = useState<MenuEntry | undefined>(undefined);
@@ -88,15 +93,15 @@ export function SalePanel({
 
   const charge = (): void => {
     if (cart.lines.length === 0 || !priced.ok) return;
-    setSale(
-      newSale({
-        eventId,
-        lines: cart.lines,
-        handover: { kind: handover },
-        totalCents: priced.totalCents,
-        newKey: newIdempotencyKey,
-      }),
-    );
+    const made = newSale({
+      eventId,
+      lines: cart.lines,
+      handover: { kind: handover },
+      totalCents: priced.totalCents,
+      newKey: newIdempotencyKey,
+    });
+    // On the spot, this station's own lines are done as it's sold, from a phone at the bar as from its tablet.
+    setSale(handover === 'onTheSpot' ? { ...made, body: { ...made.body, atStationId: stationId } } : made);
   };
 
   return (
@@ -109,12 +114,22 @@ export function SalePanel({
       ground="bg"
       padding={0}
     >
-      <View style={{ flex: 1, flexDirection: 'row' }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 14, paddingTop: 18, paddingLeft: 22, paddingRight: 20 }}>
+      <View style={{ flex: 1, flexDirection: narrow ? 'column' : 'row' }}>
+        <View
+          style={{
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+            gap: 14,
+            paddingTop: 18,
+            paddingLeft: narrow ? 14 : 22,
+            paddingRight: narrow ? 14 : 20,
+          }}
+        >
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <View>
               <Text variant="sub">{tb.sale.eyebrow(station)}</Text>
-              <Text variant="title" size={34} accessibilityRole="header">
+              <Text variant="title" size={narrow ? 28 : 34} accessibilityRole="header">
                 {tb.sale.title}
               </Text>
             </View>
@@ -123,7 +138,7 @@ export function SalePanel({
           <View style={{ flex: 1 }}>
             <MenuGrid
               eventId={eventId}
-              columns={3}
+              columns={narrow ? 2 : 3}
               search={false}
               onPick={pick}
               inCart={inCart}
@@ -135,17 +150,15 @@ export function SalePanel({
 
         <View
           style={{
-            width: 392,
-            margin: 12,
-            padding: 18,
-            gap: 14,
+            ...(narrow ? { maxHeight: '48%', margin: 8, padding: 14 } : { width: 392, margin: 12, padding: 18 }),
+            gap: narrow ? 10 : 14,
             borderRadius: 24,
             backgroundColor: colors.surface,
             boxShadow: boxShadow(theme.shadows.card),
           }}
         >
           <View style={{ gap: 2 }}>
-            <Text variant="heading" size={28} accessibilityRole="header">
+            <Text variant="heading" size={narrow ? 22 : 28} accessibilityRole="header">
               {tb.sale.cart}
             </Text>
             <Text variant="body" tone="secondary">

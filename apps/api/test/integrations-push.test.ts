@@ -232,6 +232,31 @@ describe('which pushes an entry makes', () => {
     });
   });
 
+  it('a part ready while the rest is prepared (ADR 0010): the table’s members and the customer hear of it', () => {
+    const jobs = planPushes(entry('order.ticket_ready', { status: 'placed' }), context);
+    expect(memberJobs(jobs)).toEqual([
+      {
+        kind: 'member',
+        target: { kind: 'members', memberIds: [RUNNER] },
+        data: { kind: 'order.ready', eventId: EVENT, orderId: ORDER },
+        text: { title: 'Part de la 12 llesta', body: 'Porta-la a 🌵' },
+      },
+    ]);
+    expect(customerJobs(jobs)[0]).toMatchObject({
+      payload: { title: 'Part de la teva comanda 12 està llesta', body: 'Te la portem ara. La resta, de seguida.' },
+    });
+    // When it made the whole order ready, `order.ready` speaks instead; on the spot, the member waits for it all.
+    expect(planPushes(entry('order.ticket_ready', { status: 'ready' }), context)).toEqual([]);
+    expect(
+      planPushes(entry('order.ticket_ready', { status: 'placed', handover: { kind: 'onTheSpot' } }), context),
+    ).toEqual([]);
+    const pickup = planPushes(entry('order.ticket_ready', { status: 'placed', handover: { kind: 'pickup' } }), context);
+    expect(memberJobs(pickup)).toEqual([]);
+    expect(customerJobs(pickup)[0]).toMatchObject({
+      payload: { body: 'Passa a recollir-la. La resta, de seguida.' },
+    });
+  });
+
   it('taken: «De camí» for the customer, a silent push for the others', () => {
     const jobs = planPushes(
       entry('order.taken', { status: 'ready', taken: { memberId: RUNNER, at: '2026-12-27T21:00:00.000Z' } }),

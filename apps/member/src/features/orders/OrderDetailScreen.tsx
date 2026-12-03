@@ -1,36 +1,48 @@
-import { router } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { cents, formatEur, refundedLineIds, type MemberId, type OrderId } from '@comandes/domain';
+import { cents, formatEur, refundedLineIds, type MemberId, type OrderId, type StationId } from '@comandes/domain';
 
 import { useOptimisticMutation, useUnreadableOrders, type Order } from '@/api';
+import { stationsQuery } from '@/features/bar/queries';
 import { ChargeSheet, TAP_TO_PAY_NAME } from '@/features/selling';
-import { fade } from '@/motion';
+import { arrival, fade, listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { BackChip, Button, Card, OrderStatusPill, PaymentPill, Pill, Screen, SkeletonCard, Text, toast } from '@/ui';
+import { Button, Card, OrderStatusPill, PaymentPill, Pill, Screen, SkeletonCard, Text, toast } from '@/ui';
 
 import { EditSheet, type EditKind } from './EditSheet.tsx';
 import { HandoverSheet } from './HandoverSheet.tsx';
-import { useOrder, useRoster } from './hooks.ts';
-import { activeLines, alcoholLines, clockTime } from './model.ts';
-import { handOver } from './mutations.ts';
-import { lineTag, LineRow, OrderNumber, WhereLabel } from './parts.tsx';
+import { useOrder, useRoster, useViewer } from './hooks.ts';
+import {
+  alcoholLines,
+  canChangeLines,
+  clockTime,
+  linesLeft,
+  linesToBring,
+  lineProgress,
+  partlyHandedOver,
+  type OrderLine,
+} from './model.ts';
+import { handOver, markTicketReady, undoTicketReady } from './mutations.ts';
+import { lineTag, LineRow, OrderNumber, WhereLabel, type LineRowProps } from './parts.tsx';
 import { canRefund } from './refund.ts';
 import { RefundSheet } from './RefundSheet.tsx';
+import { RejectSheet } from './RejectSheet.tsx';
 import { s } from './strings.ts';
 
 /**
  * An order's detail (screens.md › Comandes; MemberOrders › DETAIL): its number, status and payment badge, where it
- * goes, «Cobrar» and «Lliurar», its lines with their stickers, payments and history, and «Treure línia», «Invitar
- * línia», «Cancel·lar», and «Retornar» on any order that took money, in any state (refund.ts). It follows the order
- * live; a closed one stays readable here.
+ * goes, «Cobrar» and «Lliurar» (the whole order or the part the member carries, ADR 0010), each station's ticket with
+ * «Llest» and «Desfer» (from any device, as at the bar), its lines with their stickers and where each one is, payments
+ * and history, and «Treure línia», «Invitar línia», «Rebutjar», «Cancel·lar», and «Retornar» on any order that took
+ * money, in any state (refund.ts). It follows the order live; a closed one stays readable here.
  */
-type SheetKind = 'handover' | 'charge' | 'refund' | EditKind;
+type SheetKind = 'handover' | 'charge' | 'refund' | 'reject' | EditKind;
 
 export function OrderDetailScreen({ orderId }: { readonly orderId: OrderId }): ReactNode {
   const eventId = useEventId();
@@ -39,14 +51,12 @@ export function OrderDetailScreen({ orderId }: { readonly orderId: OrderId }): R
   const unreadable = useUnreadableOrders(eventId).find((candidate) => candidate.id === orderId);
   const title = s.orderTitle(order?.number ?? unreadable?.number);
 
-  const back = (): void => {
-    if (router.canGoBack()) router.back();
-    else router.replace({ pathname: '/[eventId]/comandes', params: { eventId } });
-  };
-
   return (
-    <Screen title={title} {...(eyebrow === undefined ? {} : { eyebrow })}>
-      <BackChip label={s.detail.back} onPress={back} />
+    <Screen
+      title={title}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/comandes', params: { eventId } }, label: s.detail.back } }}
+    >
       {order !== undefined ? (
         <OrderDetail order={order} />
       ) : loading ? (
@@ -69,26 +79,31 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
   const eventId = useEventId();
   const { colors } = useTheme();
   const roster = useRoster();
+  const viewer = useViewer();
   const deliver = useOptimisticMutation(handOver);
   const [sheet, setSheet] = useState<SheetKind | undefined>();
   const live = order.status === 'placed' || order.status === 'ready';
   const owes = order.money.balanceCents > 0;
-  const canHandOver = order.status === 'ready';
+  const left = linesLeft(order);
+  const toBring = linesToBring(order);
+  // Anything left can be handed over: what's ready, or what the member carries (the sheet picks which).
+  const canHandOver = live && left.length > 0;
   const placedAt = clockTime(order.placedAt ?? order.createdAt);
   const placedBy = order.placedBy === undefined ? undefined : roster.name(order.placedBy.memberId);
   const takenBy = order.taken === undefined ? undefined : (roster.name(order.taken.memberId) ?? '…');
-  const active = activeLines(order);
   const close = (): void => {
     setSheet(undefined);
   };
 
   const lliurar = (): void => {
     if (!canHandOver) return;
-    if (alcoholLines(order).length > 0) {
+    // All of it ready, no ID to ask, nothing to charge: one tap. Anything else picks the lines in the sheet.
+    const whole = toBring.length === left.length;
+    if (!whole || alcoholLines(order).length > 0 || owes) {
       setSheet('handover');
       return;
     }
-    deliver.mutate({ eventId, orderId: order.id });
+    deliver.mutate({ eventId, orderId: order.id, memberId: viewer.memberId });
     haptics.success();
     toast.show({ message: s.handover.done(order.number) });
   };
@@ -184,13 +199,19 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
               />
             ) : null}
           </View>
-          {live && !canHandOver ? (
+          {live && toBring.length === 0 ? (
             <Text variant="sub" style={{ paddingHorizontal: 6 }}>
               {s.detail.notReady}
+            </Text>
+          ) : partlyHandedOver(order) ? (
+            <Text variant="sub" style={{ paddingHorizontal: 6 }}>
+              {s.detail.partNote}
             </Text>
           ) : null}
         </View>
       ) : null}
+
+      {live ? <Tickets order={order} /> : null}
 
       <View style={{ gap: 8 }}>
         <Text variant="h" accessibilityRole="header" style={{ paddingHorizontal: 4 }}>
@@ -198,15 +219,18 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
         </Text>
         <Card style={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 8 }}>
           {order.lines.map((line) => (
-            <LineRow
-              key={line.id}
-              line={line}
-              tag={
-                lineTag(line) ??
-                (refunded.has(line.id) ? { label: t.orders.payment.refunded, tone: 'bad' as const } : undefined)
-              }
-              showAlcohol={live}
-            />
+            <Animated.View key={line.id} layout={listItem.layout}>
+              <LineRow
+                line={line}
+                tag={
+                  lineTag(line) ??
+                  (refunded.has(line.id)
+                    ? { label: t.orders.payment.refunded, tone: 'bad' as const }
+                    : progressTag(order, line, live))
+                }
+                showAlcohol={live && line.handedOver === undefined}
+              />
+            </Animated.View>
           ))}
           <Total label={s.detail.total} value={formatEur(order.money.dueCents)} size={26} />
           {paidIn > 0 ? <Total label={s.detail.paid} value={formatEur(paidIn)} size={20} /> : null}
@@ -220,7 +244,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
           ) : null}
           {owes ? <Total label={s.detail.owed} value={formatEur(order.money.balanceCents)} size={20} /> : null}
         </Card>
-        {live && active.length > 0 ? (
+        {canChangeLines(order) ? (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button
               label={s.detail.removeLine}
@@ -231,7 +255,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
             />
             <Button
               label={s.detail.giveAwayLine}
-              disabled={active.every((line) => line.giveAway !== undefined)}
+              disabled={order.lines.every((line) => line.removed !== undefined || line.giveAway !== undefined)}
               onPress={() => {
                 setSheet('giveAway');
               }}
@@ -257,14 +281,24 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
       <History order={order} />
 
       {live ? (
-        <Button
-          label={s.detail.cancel}
-          variant="danger"
-          onPress={() => {
-            setSheet('cancel');
-          }}
-          style={{ width: '100%' }}
-        />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button
+            label={s.detail.reject}
+            variant="soft"
+            onPress={() => {
+              setSheet('reject');
+            }}
+            style={{ flex: 1 }}
+          />
+          <Button
+            label={s.detail.cancel}
+            variant="danger"
+            onPress={() => {
+              setSheet('cancel');
+            }}
+            style={{ flex: 1 }}
+          />
+        </View>
       ) : null}
 
       {sheet === 'handover' ? (
@@ -282,10 +316,113 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
       ) : null}
       <ChargeSheet open={sheet === 'charge'} onClose={close} order={order} />
       {sheet === 'refund' ? <RefundSheet order={order} open onClose={close} /> : null}
+      {sheet === 'reject' ? <RejectSheet order={order} open onClose={close} /> : null}
       {sheet === 'remove' || sheet === 'giveAway' || sheet === 'cancel' ? (
         <EditSheet key={sheet} kind={sheet} order={order} open onClose={close} />
       ) : null}
     </>
+  );
+}
+
+/** Where a line is, while the order is in parts: «Es prepara», «Llest», «Lliurat 21:14». */
+function progressTag(order: Order, line: OrderLine, live: boolean): LineRowProps['tag'] {
+  if (!live || line.removed !== undefined) return undefined;
+  const progress = lineProgress(order, line);
+  if (progress === 'handedOver') {
+    return {
+      label:
+        line.handedOver === undefined
+          ? s.detail.lineProgress.handedOver
+          : s.detail.handedOverAt(clockTime(line.handedOver.at)),
+      tone: 'ok',
+    };
+  }
+  return { label: s.detail.lineProgress[progress], tone: progress === 'ready' ? 'info' : 'neutral' };
+}
+
+/**
+ * Each station's ticket (screens.md › Comandes): its name, whether it's ready (or how much of it), and «Llest» or
+ * «Desfer», from any device: a phone does what the bar's tablet does, and the tablet follows live.
+ */
+function Tickets({ order }: { readonly order: Order }): ReactNode {
+  const eventId = useEventId();
+  const { colors } = useTheme();
+  const stations = useQuery(stationsQuery(eventId)).data;
+  const ready = useOptimisticMutation(markTicketReady);
+  const unready = useOptimisticMutation(undoTicketReady);
+  if (order.tickets.length === 0) return null;
+  const nameOf = (stationId: StationId): string =>
+    stations?.find((station) => station.id === stationId)?.name ?? s.detail.stations;
+  return (
+    <View style={{ gap: 8 }}>
+      <Text variant="h" accessibilityRole="header" style={{ paddingHorizontal: 4 }}>
+        {s.detail.stations}
+      </Text>
+      <Card style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+        {order.tickets.map((ticket, index) => {
+          const name = nameOf(ticket.stationId);
+          const lines = order.lines.filter((line) => ticket.lineIds.includes(line.id));
+          const readyCount = lines.filter((line) => lineProgress(order, line) === 'ready').length;
+          const isReady = ticket.status === 'ready';
+          const label = isReady
+            ? s.detail.ticketReady
+            : readyCount > 0
+              ? s.detail.ticketPart(readyCount, lines.length)
+              : s.detail.ticketPreparing;
+          return (
+            <Animated.View
+              key={ticket.stationId}
+              entering={arrival.entering}
+              layout={listItem.layout}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                paddingVertical: 10,
+                borderTopWidth: index === 0 ? 0 : 2,
+                borderStyle: 'dashed',
+                borderColor: colors.line,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                <Text variant="bodyStrong" size={16} numberOfLines={1}>
+                  {name}
+                </Text>
+                <Animated.View key={label} entering={fade.entering} style={{ flexDirection: 'row' }}>
+                  <Pill label={label} tone={isReady ? 'ok' : readyCount > 0 ? 'info' : 'neutral'} />
+                </Animated.View>
+              </View>
+              {isReady || readyCount > 0 ? (
+                <Button
+                  label={s.detail.undoReady}
+                  variant="soft"
+                  icon="undo"
+                  accessibilityLabel={s.detail.undoReadyAria(name)}
+                  onPress={() => {
+                    unready.mutate({ eventId, orderId: order.id, stationId: ticket.stationId });
+                    toast.show({ message: s.detail.unreadyToast(name) });
+                  }}
+                />
+              ) : null}
+              {isReady ? null : (
+                <Button
+                  label={s.detail.markReady}
+                  variant="ok"
+                  icon="check"
+                  haptic={false}
+                  accessibilityLabel={s.detail.markReadyAria(name)}
+                  onPress={() => {
+                    haptics.success();
+                    ready.mutate({ eventId, orderId: order.id, stationId: ticket.stationId });
+                    toast.show({ message: s.detail.readyToast(name) });
+                  }}
+                />
+              )}
+            </Animated.View>
+          );
+        })}
+      </Card>
+    </View>
   );
 }
 

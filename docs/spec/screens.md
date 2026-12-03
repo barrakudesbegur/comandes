@@ -16,7 +16,7 @@ The screens each app needs, and what's on them. This is the input for the mockup
 
 **Light and dark themes:** every app has both.
 - It follows the device's setting by default.
-- The member app can override it in "Jo", and the override is kept per device, so a bar tablet can stay dark in a dark tent.
+- The member app can override it in the profile, and the override is kept per device, so a bar tablet can stay dark in a dark tent.
 - All colours come from theme tokens, never hard-coded values.
 - Illustrations are the same files in both themes, with no plate. They're drawn to read on both.
 - Category icons switch to a light stroke.
@@ -32,6 +32,12 @@ The screens each app needs, and what's on them. This is the input for the mockup
 - A clear offline banner (ADR 0007).
 - Sounds and vibration for arrivals.
 
+**Sheets** (the member app's bottom sheets, and the bar's modals):
+- Dragged down from anywhere on them to close. Content that scrolls goes back to its top first, then the sheet follows. Sideways scrollers, keypads and steppers keep their own gestures.
+- A flow inside a sheet goes step by step: every step after the first has a back button before the title, and Android's back, Esc and VoiceOver's escape go one step back. Only at the first step do they close. The close button, the scrim and dragging it down always close the whole sheet.
+- A close that needs confirming («Deixar-ho sense cobrar?») asks, and «Seguir cobrant» leaves the sheet fully open, whatever started the close.
+- Steps slide forward and back; with reduced motion, sheets and steps only fade.
+
 ## Member app (phone)
 
 ### Getting in
@@ -40,22 +46,38 @@ The screens each app needs, and what's on them. This is the input for the mockup
 - **First time:** set a 4-digit PIN. Members who are never managers can skip it.
 - **Tap to Pay setup** (native builds, when enabled):
   - an admin accepts Apple's terms;
-  - Apple's education screens appear, and can be reached later from Settings;
+  - Apple's education screens appear, and can be reached later from the profile (Aquest dispositiu › Tap to Pay);
   - Tap to Pay warms up at launch.
 
   Apple requires all three.
 
 ### Home of an event
-The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
+Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (where an event opens), and «Per portar».
+
+**Headers** (every screen):
+- The eyebrow (the event's name and status), then the big title.
+- Top right, the **connection badge**: an icon, not words. Wi-Fi arcs in green when connected, turning arrows in amber while it connects again, struck-through arcs in red with no connection (with the count of changes waiting to go). A change pops it and swaps the icon. A tap or a long press says it in words, as a short toast; screen readers read the words.
+- Beside it, on the three tabs only, the **profile button**: the member's photo, or their coloured initial. On a shared device it shows the acting member, or an empty face while nobody has picked their name.
+
+**Going back:**
+- Every screen that isn't a tab has a back button above its title: «‹ Perfil», «‹ Eines de responsable». It names the screen it goes back to when it knows it, and says «‹ Enrere» otherwise, never another screen's name. Opened from a link or after a reload on the web, with nothing below it, it goes to its usual screen and names that one.
+- iOS: the edge swipe goes back on every pushed screen. Android: the back button or gesture goes back a screen; from «Comandes» or «Per portar» it goes to «Nova», and from «Nova» it leaves the app. The web: the browser's back works the same.
+- Steps inside a screen (the checkout back to the menu, the close-event steps) keep their own «‹» chip; Android's back takes those steps too while the screen is in front.
+- Android's predictive back (the preview of the screen below while swiping) is off for now (plan.md › Decisions log, 3 Dec): the native stack has no predictive animation yet, and with it on, back skipped the app's own handling.
 
 **Nova (new order)**
 - The menu grid by category, with search. Sold-out entries are greyed out and limited ones show how many are left.
+- Two layouts, picked with a toggle by the category chips («Targetes» and «Només dibuixos», two icons):
+  - the cards: two columns with the drawing, the name and the price;
+  - the drawings alone: small square tiles, 4 to a row on a phone (3 on the narrowest, up to 8 on wide windows). Sold out or unavailable dims the tile with a small «Esgotat» or «No disponible»; a limited one says «Queden N»; a count badge shows how many are in the order. A tap does what a card's does; a long press opens the product sheet, which names it; with a pointer, hovering shows the name. Screen readers hear the name, the price, the state and the count.
+  - The choice is kept on the device (not per member or event), shown from the first frame, and only the member changes it. The bar's «Venda» keeps its cards.
 - Tapping an entry opens a **product sheet**: variant, option groups (with min/max checks), quantity, and a note if allowed.
 - A "Import lliure" (custom amount) button: a keypad plus a description.
 - A cart bar along the bottom shows the total.
 - **Checkout:**
   - Handover: "Ara" (on the spot, the default), "A taula" or "Recollida".
   - "A taula" opens a table picker: the venue map, a search by label, or "Un altre lloc" (free text).
+  - With "A taula" or "Recollida": «Ja li dones ara». The member ticks what they hand over from their tray right now (each line, or «Tot»). Those lines never reach the bar; the rest is prepared and brought later (ADR 0010).
   - An optional customer name.
   - Then "Cobrar ara" or "Cobrar després".
 
@@ -75,45 +97,59 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
 - **Efectiu:** keypad for the amount given, quick buttons (€5, €10, €20, €50), the change shown big, and which notes and coins to hand back.
 - **QR per pagar:** shows the pay QR full-screen until it's paid, then a success animation.
 - **Split payments:** after a partial payment, the remaining amount stays shown.
+- **Steps:** the methods come first. «Cobrar una part», Efectiu, Datàfon, QR per pagar, Invitació, «Cobrar amb l'app de Stripe» and Tap to Pay's «s'està preparant» or failure are each a step, with back to the methods. «Rebut» is a step over how the payment went, with back to it. No back while a read card is with the bank, nor on Apple's location pre-alert and How to Tap steps (one button, no way out).
 
 **Comandes (orders)**
 - Lists open orders, with filters: "Meves", "Per taula", "Sense pagar".
 - An order's detail shows:
-  - its lines, payments and history;
+  - its lines, each with where it is: «Es prepara», «Llest», «Lliurat 21:14»;
+  - «Preparació»: each station's ticket, «Es prepara», «1 de 2 llestes» or «Llesta», with «Llest» and «Desfer». These work on any device and follow live, the same as the bar view;
+  - its payments and history;
   - its paid or unpaid badge;
-  - actions: "Lliurar", "Cobrar", "Treure línia", "Invitar línia" and "Cancel·lar".
+  - actions: "Lliurar" (the whole order, or the lines picked in the handover sheet), "Cobrar", "Treure línia", "Invitar línia", «Rebutjar» (with a reason the customer sees) and "Cancel·lar".
+- Every order action works from a phone without the tablet. The bar view opens the same detail from a ticket or a shelf row.
 
 **Per portar (ready to take)**
-- Ready deliveries grouped by table, with my assigned tables first and then the others.
+- Ready deliveries grouped by table, with my assigned tables first and then the others. A delivery shows as soon as part of it is ready, with only that part and «Una part».
 - Select several, then "M'ho emporto". They show as taken for everyone else.
 - In my list, each taken order has:
-  - "Lliurat" (prepaid) or "Cobrar" (unpaid);
+  - "Lliurat" (prepaid) or "Cobrar" (unpaid). A part that still owes opens the handover sheet: «Lliurar i cobrar»;
   - the table highlighted on the map.
-- Push: "La comanda 12 de la taula 🌵 està llesta".
+- Push: "La comanda 12 de la taula 🌵 està llesta", or «Part de la 12 llesta» while the rest is prepared.
 
 **Handover**
-- An order with alcohol shows a "Demana el DNI" banner.
-- "No ha passat el DNI" removes the alcohol lines. If they were paid, it shows how the money goes back.
+- «Què li dones?»: the lines still to hand over, ticked to start with when they're ready. What's handed over already shows «Ja ho té». What's left unticked stays for later: «Queda per després: …».
+- A tick pops with a selection haptic. «Lliurat» or «Lliurar (2)» gives the success haptic.
+- With money still owed: «Lliurar i cobrar 7,50 €» hands over what's ticked first, then opens the charge sheet.
+- When what's ticked has alcohol, a "Demana el DNI" banner shows.
+- "No ha passat el DNI" removes those alcohol lines. If they were paid, it shows how the money goes back.
 
-**Jo (me)**
+**Profile** (the profile button; it was the «Jo» and «Més» tabs)
+- Pushed like any other screen, with «‹» back to the tab it was opened from.
+- Who I am: photo, name and email. On a shared device, the acting member's chip, which opens the name picker.
 - My cash box: expected cash so far.
+- **Eines:** «Barra» (the bar view, where it can open), metrics, the manager tools (below) for managers, «Mode tauleta» for managers on a wide screen (make this device a station's tablet, the enrolment below), «Administració» for admins.
 - "Fet al teu nom", the actions done in my name on shared devices.
-- My PIN, logging out, notifications.
+- **Aquest dispositiu:** the theme, notifications, Tap to Pay's settings (native builds).
+- **Compte:** my PIN (not on a shared device), switching events, logging out.
 
-**Més (more)**
-- Metrics.
-- For managers, the manager tools (below).
-- For managers on a wide screen, «Mode tauleta»: make this device a station's tablet (the enrolment, below).
+**Tablet mode offer:** on a wide screen, a manager (or an admin) signed in on their own device sees a banner in «Nova» while the event isn't closed: «Aquesta pantalla pot ser la tauleta de la barra», with «Activar» (the enrolment) and «Ara no». «Ara no» hides it on that device for good, and a toast says where it lives: «Ho trobaràs a Perfil › Mode tauleta».
 
-**Tablet mode offer:** on a wide screen, a manager (or an admin) signed in on their own device sees a banner in «Nova» while the event isn't closed: «Aquesta pantalla pot ser la tauleta de la barra», with «Activar» (the enrolment) and «Ara no». «Ara no» hides it on that device for good, and a toast says where it lives: «Ho trobaràs a Més › Mode tauleta».
+## Bar view (the member app at a station: a tablet, or anyone's phone)
 
-## Bar view (the member app on a tablet)
+**No device is required.** The bar view is the same screen on a station's shared tablet and on any member's own phone or tablet, so the station's work never waits for its tablet: whoever is free marks a comanda «Llesta» from their phone.
+- **A shared device** (a tablet, or a spare phone standing in for a dead one) always opens on its bar view.
+- **On your own phone or tablet:** the profile's «Barra» opens it. It asks «On prepares?» once (skipped when the event has one station), and «Estació» in the header changes it. «Sortir» goes back.
+- **Phone layout** (narrower than 760 pt): the header takes two rows (the station, «Sortir» or the acting member, and the connection dot; then the switch and the actions, with «Estoc», «Menú» and «Cobrades» as icons), the queue is one column, and «Per fer», «Recompte» and «Llestes» take turns as tabs. «Venda» stacks its menu over its cart.
+- Everything below works on both. A «Venda» from a phone at the bar is done at once for the bar's own lines, as on its tablet (`atStationId`).
+- Every change made anywhere shows on every open bar view within a second or two, through the live socket.
 
 **Header**
 - The station's name.
-- The **acting member** chip ("Ara: Pau"). One tap opens the name picker, a grid of short names.
-- The "Comandes de clients" switch, for managers only, behind their PIN.
+- The **acting member** chip ("Ara: Pau"), on a shared device. One tap opens the name picker, a grid of short names.
+- The "Comandes de clients" switch. A manager on their own device just confirms; anyone else is asked for a manager's PIN.
 - The connection state.
+- «Estoc» and «Menú» (prices and «Esgotat»), for a manager or on a shared device (behind a manager's PIN); «Cobrades»; «Venda».
 
 **Queue**
 - One card per station ticket, oldest first, in a **masonry layout**: columns where each ticket goes into the shortest column so far, so long tickets leave no gaps.
@@ -123,13 +159,14 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
   - its lines, with variants, options and notes;
   - a paid or unpaid badge;
   - an age timer that turns amber and then red.
-- Tapping a line strikes it through. "Llest" marks the ticket ready.
+- Tapping a line strikes it through. "Llest" marks the ticket ready. With some lines struck but not all, «Llestes les ratllades (2)» marks only those ready. The rest stays in the queue, and the ready part goes to the shelf (ADR 0010).
+- The ticket's ›, or a shelf row, opens the order's detail.
 - A "Desfer" toast offers to undo the last "Llest".
 - A new ticket arrives with a sound.
 
 **Sidebar**
 - **All-day counts:** units of each entry still to prepare, such as "Cervesa ×14".
-- **Ready shelf:** ready pickups with "Recollida", and ready deliveries waiting for a member.
+- **Ready shelf:** ready pickups with "Recollida", which hands over the part ready here, and ready deliveries waiting for a member.
 
 **Counter sale**
 - A "Venda" panel with the same menu grid and charge sheet as the phone, with on the spot as the default.
@@ -210,8 +247,9 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
   - **The order button** says that ordering means paying, for example "Demanar i pagar 7,50 €".
 - **My order:**
   - the order number huge, and its status live: "Rebuda", then "Llesta, passa a recollir-la", "De camí", "Lliurada", or "Cancel·lada" with the reason;
-  - what was ordered and the payment state;
-  - "Cancel·lar" until the order is ready;
+  - in parts: «Una part llesta» or «Una part de camí», with «La resta, de seguida.», and «Ja tens una part. La resta, de seguida.» once part of it is brought;
+  - what was ordered, each line tagged while the order is in parts: «Es prepara», «Llest», «De camí», «Lliurat» (pickup: «Recollit»), and the payment state;
+  - "Cancel·lar" until the order is ready, and while nothing has been handed over;
   - "Activa el so": a tap that unlocks sounds and keeps the screen on while you wait;
   - "Avisa'm": asks for push where the browser can do it (Android, or the app on the Home Screen), and hides it where it can't.
 - **Pay page:** opened from a member's pay QR. It shows the amount and the same Apple Pay, Google Pay and card form.
@@ -219,7 +257,7 @@ The bottom tabs are "Nova", "Comandes", "Per portar", "Jo" and "Més".
 
 ## Ready board (web, public, full screen)
 - The event's ready pickup numbers, large, in a grid. The newest one is highlighted with a chime.
-- When one is collected, it leaves the board.
+- A number stays on the board while any part of its order waits to be collected. When it's collected and the rest is still being made, it goes back to "en preparació". When all of it is collected, it leaves.
 - Optionally, a line of numbers "en preparació".
 - No login. It's opened by link on any spare screen.
 

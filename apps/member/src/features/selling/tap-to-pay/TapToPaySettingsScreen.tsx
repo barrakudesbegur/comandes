@@ -1,11 +1,11 @@
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { haptics } from '@/platform/haptics';
-import { useEventEyebrow } from '@/shell/event-context';
+import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
-import { BackChip, Banner, Button, Card, Pill, Screen, Sheet, Text, type PillTone } from '@/ui';
+import { Banner, Button, Card, Pill, Screen, Sheet, Text, type PillTone } from '@/ui';
 
 import { s } from '../strings.ts';
 import { progressPercent, TapError, tapOffered, useTapToPay, type TapStatus } from './context.ts';
@@ -52,8 +52,8 @@ function statusLine(status: TapStatus): { readonly label: string; readonly tone:
  * progress while it configures the phone (3.9.1); turning it on outside the checkout (3.6), admins only (3.5, 3.8),
  * through the same setup wizard as the announcement, past its Hero (TapToPayIntro.tsx: the permissions explained
  * first, Apple's terms, Apple's «How to Tap» right after them (4.2), then «Tot a punt», 3.9), anyone else told to ask
- * an admin (3.8.1); and the education here for later (4.3), Apple's or our steps where Apple's can't show. «Jo» links
- * here.
+ * an admin (3.8.1); and the education here for later (4.3), Apple's or our steps where Apple's can't show. The
+ * profile links here.
  *
  * On iPhone, whoever skipped the setup (✕ on the announcement) can open it here while iOS still has a permission to
  * ask, «Configurar Tap to Pay a l’iPhone»: the pre-alerts come here rather than at a payment (Apple's guide: asked "well
@@ -61,6 +61,7 @@ function statusLine(status: TapStatus): { readonly label: string; readonly tone:
  */
 export function TapToPaySettingsScreen(): ReactNode {
   const tap = useTapToPay();
+  const eventId = useEventId();
   const eyebrow = useEventEyebrow();
   const [steps, setSteps] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -107,15 +108,11 @@ export function TapToPaySettingsScreen(): ReactNode {
   };
 
   return (
-    <Screen title={TAP_TO_PAY_NAME} {...(eyebrow === undefined ? {} : { eyebrow })}>
-      {router.canGoBack() ? (
-        <BackChip
-          label={t.common.back}
-          onPress={() => {
-            router.back();
-          }}
-        />
-      ) : null}
+    <Screen
+      title={TAP_TO_PAY_NAME}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/profile', params: { eventId } }, label: t.titles.profile } }}
+    >
       <Card padding={18} style={{ gap: 10 }}>
         <Text variant="label">{s.tapSettings.statusTitle}</Text>
         <Pill label={line.label} tone={line.tone} size="md" />

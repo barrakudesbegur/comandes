@@ -23,6 +23,7 @@ import { CheckoutView } from './checkout/CheckoutView.tsx';
 import { usePricedCart } from './data/hooks.ts';
 import { sellingOrderQuery } from './data/queries.ts';
 import { CustomAmountSheet } from './menu/CustomAmountSheet.tsx';
+import { useMenuLayout } from './menu/menu-layout-store.ts';
 import { needsChoices } from './menu/menu-view.ts';
 import { MenuGrid } from './menu/MenuGrid.tsx';
 import { quickLine } from './menu/product-pick.ts';
@@ -53,6 +54,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
   const insets = useSafeAreaInsets();
   const clearance = useBottomClearance();
   const place = useOptimisticMutation(placeOrder);
+  const [menuLayout, setMenuLayout] = useMenuLayout();
 
   const [view, setView] = useState<View_>('menu');
   const [sheetEntry, setSheetEntry] = useState<MenuEntry | undefined>(undefined);
@@ -104,6 +106,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
       lines: cart.lines,
       handover: result.handover,
       customerName: result.customerName,
+      handOverNow: result.handOverNow,
       totalCents: result.cart.totalCents,
       newKey: newIdempotencyKey,
     });
@@ -160,6 +163,8 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
       {view === 'menu' ? (
         <MenuGrid
           eventId={eventId}
+          layout={menuLayout}
+          onLayoutChange={setMenuLayout}
           onPick={pick}
           onLongPick={(entry) => {
             setSheetEntry(entry);

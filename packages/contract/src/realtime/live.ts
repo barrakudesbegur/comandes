@@ -40,6 +40,7 @@ export const LIVE_RESOURCES = [
   'unmatchedPayments',
   'managers',
   'devices',
+  'customers',
 ] as const;
 
 const at = Timestamp;

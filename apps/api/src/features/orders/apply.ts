@@ -35,7 +35,12 @@ export function orderActor(ctx: CommandContext<unknown>): OrderActor {
   const { actor } = ctx;
   switch (actor.kind) {
     case 'member':
-      return { kind: 'member', memberId: actor.memberId, managerAuthority: actor.approverId !== undefined };
+      return {
+        kind: 'member',
+        memberId: actor.memberId,
+        managerAuthority: actor.approverId !== undefined,
+        ...opt('deviceId', actor.deviceId),
+      };
     case 'customer':
       return { kind: 'customer', customerId: actor.customerId };
     case 'apiClient':

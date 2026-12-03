@@ -21,7 +21,6 @@ import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { cardColor, categoryTone, useTheme } from '@/theme';
 import {
-  BackChip,
   Banner,
   Button,
   Card,
@@ -68,18 +67,12 @@ export function MenuEntryScreen({ entryId }: { readonly entryId: MenuEntryId }):
   const access = useManagerAccess();
   const entries = useQuery(menuEntriesQuery(eventId));
   const entry = entries.data?.find((candidate) => candidate.id === entryId);
-  const back = (
-    <BackChip
-      label={m.menu.back}
-      onPress={() => {
-        if (router.canGoBack()) router.back();
-        else router.replace({ pathname: '/[eventId]/manage/menu', params: { eventId } });
-      }}
-    />
-  );
   return (
-    <Screen title={entry?.name ?? m.menu.title} {...(eyebrow === undefined ? {} : { eyebrow })}>
-      {back}
+    <Screen
+      title={entry?.name ?? m.menu.title}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage/menu', params: { eventId } }, label: m.menu.back } }}
+    >
       {!access.allowed ? (
         <NotAllowed />
       ) : entry === undefined ? (

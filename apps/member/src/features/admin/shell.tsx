@@ -7,14 +7,15 @@ import { useMe } from '@/auth/session';
 import { NotAllowed } from '@/features/manage/components';
 import { useManagerAccess } from '@/features/manage/guard';
 import { useTheme } from '@/theme';
-import { BackChip, Glyph, PressableScale, Screen, Text, type GlyphName } from '@/ui';
+import { Glyph, PressableScale, Screen, ScreenBackButton, Text, type GlyphName } from '@/ui';
 
 import { a } from './strings.ts';
 
 /**
  * Admin's frame (screens.md › Admin: the member app, or the web build on a laptop). On a window 900 px wide or more,
- * a sidebar of sections sits left of the screens (admin/_layout.tsx); on a phone, the hub lists them and each screen
- * has a back chip.
+ * a sidebar of sections sits left of the screens (admin/_layout.tsx), with the way back out at its top; on a phone,
+ * the hub lists them and each screen has a back button in its header: to the hub, or, on the hub, to where admin was
+ * opened from (the profile or the event picker; the event picker after a reload).
  */
 export type AdminSection =
   'members' | 'invitations' | 'catalog' | 'categories' | 'events' | 'apiClients' | 'audit' | 'organization';
@@ -76,16 +77,8 @@ export function AdminSidebar(): ReactNode {
       style={{ width: 260, backgroundColor: colors.surface, borderRightWidth: 2, borderRightColor: colors.line }}
     >
       <ScrollView contentContainerStyle={{ padding: 14, gap: 6 }}>
-        <PressableScale
-          accessibilityLabel={a.backToEvents}
-          onPress={() => {
-            router.replace('/events');
-          }}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 6 }}
-        >
-          <Glyph name="back" color={colors.text2} size={18} />
-          <Text variant="label">{a.backToEvents}</Text>
-        </PressableScale>
+        {/* Back where admin was opened from (the profile, the event picker), or to the events after a reload. */}
+        <ScreenBackButton back={{ fallback: { href: '/events', label: a.backToEvents } }} />
         <PressableScale
           accessibilityLabel={a.title}
           onPress={() => {
@@ -139,34 +132,28 @@ export interface AdminPageProps {
   readonly headerRight?: ReactNode;
   readonly toolbar?: ReactNode;
   readonly overlay?: ReactNode;
-  /** Where the back chip goes on a phone. The hub by default. */
+  /** Where the back button goes with no history, and its name. The hub by default. */
   readonly back?: { readonly label: string; readonly href: Href };
 }
 
-/** An admin screen: admins only, wide on a laptop (with a readable max width), a back chip on a phone. */
+/** An admin screen: admins only, wide on a laptop (with a readable max width), a back button on a phone. */
 export function AdminPage({ title, children, headerRight, toolbar, overlay, back }: AdminPageProps): ReactNode {
   const wide = useAdminWide();
   const admin = useIsAdmin();
   const target = back ?? { label: a.back, href: '/admin' };
+  // On a laptop the sidebar is the way between sections and out; only a detail (a product, an event) adds its own.
+  const showBack = !wide || (back !== undefined && back.href !== '/events');
   return (
     <Screen
       title={title}
       eyebrow={a.title}
       width={wide ? 'wide' : 'phone'}
       {...(headerRight === undefined ? {} : { headerRight })}
+      {...(showBack ? { back: { fallback: target } } : {})}
       {...(toolbar === undefined ? {} : { toolbar })}
       {...(overlay === undefined ? {} : { overlay })}
       contentStyle={wide ? { paddingHorizontal: 24, maxWidth: 1120, width: '100%', alignSelf: 'center' } : undefined}
     >
-      {!wide || (back !== undefined && back.href !== '/events') ? (
-        <BackChip
-          label={target.label}
-          onPress={() => {
-            if (router.canGoBack()) router.back();
-            else router.replace(target.href);
-          }}
-        />
-      ) : null}
       {admin === false ? <NotAllowed admin /> : children}
     </Screen>
   );

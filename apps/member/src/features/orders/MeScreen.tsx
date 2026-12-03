@@ -7,6 +7,9 @@ import { formatEur, ZERO_CENTS } from '@comandes/domain';
 
 import type { Me } from '@/api';
 import { signOut, useMe } from '@/auth/session';
+import { ActingChip, NamePickerDialog } from '@/features/bar/ActingMember';
+import { useActingMember } from '@/features/bar/stores';
+import { ProfileTools } from '@/features/manage/MoreScreen';
 import { TAP_TO_PAY_NAME } from '@/features/selling/tap-to-pay/tap-name';
 import { useSetPin } from '@/features/session/mutations';
 import { haptics } from '@/platform/haptics';
@@ -38,16 +41,22 @@ import { activityQuery, cashBoxesQuery, type ActivityEntry, type CashBox } from 
 import { s } from './strings.ts';
 
 /**
- * Jo (screens.md › Jo): my cash box (what it should hold so far), «Fet al teu nom» (what was done in my name on
- * shared devices: picked without a PIN, or with it), my PIN, notifications on this device, the theme override (kept
- * on this device, W5) and signing out.
+ * The profile (screens.md › Profile), pushed from the avatar at the top right of Comandes, Nova and Per portar. It
+ * holds what the «Jo» and «Més» tabs had, grouped: who I am, my cash box, the tools («Eines», ProfileTools: metrics,
+ * manager, tablet mode, admin), «Fet al teu nom» (what was done in my name on shared devices), this device (theme,
+ * notifications, Tap to Pay) and the account (PIN, events, signing out).
+ *
+ * On a shared device it's the acting member's: their name heads it, with the picker to change it; the PIN, which
+ * would be the device's account's, isn't offered.
  */
-export function MeScreen(): ReactNode {
+export function ProfileScreen(): ReactNode {
   const { me } = useMe();
+  const eventId = useEventId();
   const eyebrow = useEventEyebrow();
   const { preference, setPreference } = useThemePreference();
   const { colors } = useTheme();
   const [pinOpen, setPinOpen] = useState(false);
+  const shared = me?.device.kind === 'shared';
 
   const logout = (): void => {
     void (async () => {
@@ -62,8 +71,14 @@ export function MeScreen(): ReactNode {
   };
 
   return (
-    <Screen title={t.titles.jo} {...(eyebrow === undefined ? {} : { eyebrow })}>
-      {me === undefined ? null : (
+    <Screen
+      title={t.titles.profile}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/nova', params: { eventId } }, label: t.tabs.nova } }}
+    >
+      {me === undefined ? null : shared ? (
+        <SharedIdentity />
+      ) : (
         <Card padding={16} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <Avatar name={me.member.shortName} seed={me.member.id} photo={me.member.avatarUrl} size={56} />
           <View style={{ flex: 1, gap: 2 }}>
@@ -78,12 +93,10 @@ export function MeScreen(): ReactNode {
       )}
 
       {me === undefined ? null : <MyCashBox me={me} />}
+      <ProfileTools />
       <MyActivity />
 
-      <View style={{ gap: 8 }}>
-        <Text variant="h" style={{ paddingHorizontal: 4 }}>
-          {t.theme.title}
-        </Text>
+      <Section title={t.profile.device}>
         <SegmentedControl<ThemePreference>
           accessibilityLabel={t.theme.title}
           value={preference}
@@ -97,31 +110,41 @@ export function MeScreen(): ReactNode {
         <Text variant="sub" style={{ paddingHorizontal: 4 }}>
           {t.theme.hint}
         </Text>
-      </View>
+        <Card padding={16} style={{ paddingVertical: 4 }}>
+          <NotificationsRow last={Platform.OS === 'web'} />
+          {Platform.OS === 'web' ? null : <TapToPayRow />}
+        </Card>
+      </Section>
 
-      <Card padding={16} style={{ paddingVertical: 4 }}>
-        <ListRow
-          title={s.me.pin}
-          subtitle={
-            me?.member.pinLocked === true ? s.me.pinLocked : me?.member.hasPin === true ? s.me.pinSet : s.me.pinMissing
-          }
-          leading={<Glyph name="lock" color={colors.text2} />}
-          onPress={() => {
-            setPinOpen(true);
-          }}
-          divider
-        />
-        <NotificationsRow />
-        {Platform.OS === 'web' ? null : <TapToPayRow />}
-        <ListRow
-          title={t.events.title}
-          leading={<Glyph name="calendar" color={colors.text2} />}
-          onPress={() => {
-            router.push({ pathname: '/events', params: { pick: '1' } });
-          }}
-        />
-      </Card>
-      <Button label={t.auth.logout} variant="danger" icon="logout" onPress={logout} />
+      <Section title={t.profile.account}>
+        <Card padding={16} style={{ paddingVertical: 4 }}>
+          {shared ? null : (
+            <ListRow
+              title={s.me.pin}
+              subtitle={
+                me?.member.pinLocked === true
+                  ? s.me.pinLocked
+                  : me?.member.hasPin === true
+                    ? s.me.pinSet
+                    : s.me.pinMissing
+              }
+              leading={<Glyph name="lock" color={colors.text2} />}
+              onPress={() => {
+                setPinOpen(true);
+              }}
+              divider
+            />
+          )}
+          <ListRow
+            title={t.events.title}
+            leading={<Glyph name="calendar" color={colors.text2} />}
+            onPress={() => {
+              router.push({ pathname: '/events', params: { pick: '1' } });
+            }}
+          />
+        </Card>
+        <Button label={t.auth.logout} variant="danger" icon="logout" onPress={logout} />
+      </Section>
 
       {pinOpen ? (
         <PinSheet
@@ -131,6 +154,47 @@ export function MeScreen(): ReactNode {
         />
       ) : null}
     </Screen>
+  );
+}
+
+/** A group of the profile, under its short heading. */
+function Section({ title, children }: { readonly title: string; readonly children: ReactNode }): ReactNode {
+  return (
+    <View style={{ gap: 8 }}>
+      <Text variant="h" accessibilityRole="header" style={{ paddingHorizontal: 4 }}>
+        {title}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
+/** A shared device's profile is whoever picked their name: the same chip and picker as the bar view's header. */
+function SharedIdentity(): ReactNode {
+  const eventId = useEventId();
+  const acting = useActingMember(eventId);
+  const [picking, setPicking] = useState(false);
+  return (
+    <Card padding={16} style={{ gap: 10, alignItems: 'flex-start' }}>
+      <Pill label={t.profile.shared} tone="info" glyph="tablet" />
+      <ActingChip
+        acting={acting}
+        onPress={() => {
+          setPicking(true);
+        }}
+      />
+      <NamePickerDialog
+        eventId={eventId}
+        open={picking}
+        acting={acting}
+        onClose={() => {
+          setPicking(false);
+        }}
+        onPicked={() => {
+          setPicking(false);
+        }}
+      />
+    </Card>
   );
 }
 
@@ -249,7 +313,7 @@ function MyActivity(): ReactNode {
 }
 
 /** Avisos, on this device: on registers the push token, off unregisters it. The web has no member push. */
-function NotificationsRow(): ReactNode {
+function NotificationsRow({ last }: { readonly last: boolean }): ReactNode {
   const { colors } = useTheme();
   const available = pushAvailable();
   const [on, setOn] = useState(() => available && pushEnabled());
@@ -274,7 +338,7 @@ function NotificationsRow(): ReactNode {
       onChange={change}
       disabled={!available || busy}
       leading={<Glyph name="bell" color={colors.text2} />}
-      style={{ borderBottomWidth: 2, borderStyle: 'dashed', borderColor: colors.line }}
+      style={last ? undefined : { borderBottomWidth: 2, borderStyle: 'dashed', borderColor: colors.line }}
     />
   );
 }
@@ -294,7 +358,6 @@ function TapToPayRow(): ReactNode {
       onPress={() => {
         router.push({ pathname: '/[eventId]/tap-to-pay', params: { eventId } });
       }}
-      divider
     />
   );
 }

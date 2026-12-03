@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { Event, exampleId, MemberSocketMessage, Order as OrderSchema } from '@comandes/contract';
 import {
@@ -9,7 +9,7 @@ import {
 } from '@comandes/domain';
 
 import { keys } from '../src/api/keys.ts';
-import { applyLiveMessage, readCursor, upsertOrder } from '../src/api/live-apply.ts';
+import { applyLiveMessage, readCursor, REFRESH_DELAY_MS, upsertOrder } from '../src/api/live-apply.ts';
 import type { Order } from '../src/api/types.ts';
 
 const eventId = exampleId('event');
@@ -171,5 +171,87 @@ describe('the live socket into the cache', () => {
       change: { type: 'station.updated' },
     });
     expect(parsed.success).toBe(true);
+  });
+
+  it('keeps what other screens derive from the live data in step', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new QueryClient();
+      const cursor = (seq: number) => {
+        client.setQueryData(keys.event.liveCursor(eventId), { seq });
+      };
+      const isInvalid = (queryKey: readonly unknown[]) => client.getQueryState(queryKey)?.isInvalidated === true;
+      client.setQueryData(keys.event.detail(eventId), event);
+      client.setQueryData(keys.event.roster(eventId), []);
+      client.setQueryData(keys.event.tables(eventId), { tables: [] });
+      client.setQueryData(keys.event.customers(eventId), []);
+      client.setQueryData(keys.event.metrics(eventId), {});
+      client.setQueryData(keys.orders.open(eventId), []);
+
+      // A manager named: the roster's marks (the PIN pad's managers) are fetched again.
+      cursor(1);
+      applyLiveMessage(client, eventId, {
+        type: 'event.updated',
+        seq: 2,
+        prevSeq: 1,
+        at,
+        event: { ...event, managerIds: [exampleId('member')] },
+      });
+      expect(isInvalid(keys.event.roster(eventId))).toBe(true);
+
+      // The venue map saved: the table pickers' own list too.
+      applyLiveMessage(client, eventId, {
+        type: 'changed',
+        seq: 3,
+        prevSeq: 2,
+        at,
+        resource: 'venueMap',
+        change: { type: 'venue_map.updated' },
+      });
+      expect(isInvalid(keys.event.tables(eventId))).toBe(true);
+
+      // A customer blocked by another manager.
+      applyLiveMessage(client, eventId, {
+        type: 'changed',
+        seq: 4,
+        prevSeq: 3,
+        at,
+        resource: 'customers',
+        change: { type: 'customer.blocked' },
+      });
+      expect(isInvalid(keys.event.customers(eventId))).toBe(true);
+
+      // Orders moving refresh the metrics once, a moment later, however many there are.
+      for (const seq of [5, 6, 7]) {
+        applyLiveMessage(client, eventId, {
+          type: 'order.upserted',
+          seq,
+          prevSeq: seq - 1,
+          at,
+          order: order(seq, 'placed', seq),
+          change: { type: 'order.placed' },
+        });
+      }
+      expect(isInvalid(keys.event.metrics(eventId))).toBe(false);
+      await vi.advanceTimersByTimeAsync(REFRESH_DELAY_MS);
+      expect(isInvalid(keys.event.metrics(eventId))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('patches the manager tools’ list of entries too', () => {
+    const client = new QueryClient();
+    client.setQueryData(keys.event.liveCursor(eventId), { seq: 1 });
+    const entryId = exampleId('menuEntry');
+    client.setQueryData(keys.event.menuEntries(eventId), [{ id: entryId, sortOrder: 1, name: 'abans' }]);
+    applyLiveMessage(client, eventId, {
+      type: 'menu.entry_removed',
+      seq: 2,
+      prevSeq: 1,
+      at,
+      menuEntryId: entryId,
+    });
+    expect(client.getQueryData(keys.event.menuEntries(eventId))).toStrictEqual([]);
   });
 });

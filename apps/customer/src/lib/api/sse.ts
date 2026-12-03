@@ -110,6 +110,12 @@ export interface StreamHandle {
 }
 
 const WATCHDOG_MS = 45_000;
+/**
+ * The server sends a comment every 20 s. A page shown again (or back online) whose stream has heard nothing for longer
+ * than this reconnects at once: a phone that slept may hold a stream that's dead without an error, and the watchdog
+ * would only notice it later. The fresh stream catches up from `Last-Event-ID`.
+ */
+const STALE_MS = 25_000;
 const MIN_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
 
@@ -128,6 +134,7 @@ export function openStream(options: StreamOptions): StreamHandle {
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   let serverRetry: number | undefined;
   let state: StreamState = 'connecting';
+  let heardAt = Date.now();
 
   function setState(next: StreamState): void {
     if (next === state) return;
@@ -169,11 +176,13 @@ export function openStream(options: StreamOptions): StreamHandle {
       }
       if (!response.ok || response.body === null) throw new Error(`Stream answered ${String(response.status)}`);
       setState('open');
+      heardAt = Date.now();
       const parser = createSseParser(lastEventId);
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        heardAt = Date.now();
         armWatchdog();
         attempt = 0;
         for (const message of parser.push(value)) {
@@ -190,7 +199,9 @@ export function openStream(options: StreamOptions): StreamHandle {
   }
 
   function retryNow(): void {
-    if (closed || state !== 'retrying') return;
+    if (closed) return;
+    const stale = state === 'open' && Date.now() - heardAt > STALE_MS;
+    if (state !== 'retrying' && !stale) return;
     attempt = 0;
     void connect();
   }

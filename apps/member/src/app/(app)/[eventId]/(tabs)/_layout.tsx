@@ -2,14 +2,24 @@ import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import type { ReactNode } from 'react';
 
 import { useOrderBadges } from '@/features/orders/badges';
+import { ProfileButton } from '@/shell/ProfileButton';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { BottomClearance, TAB_BAR_CLEARANCE, TabBar, useToastOffset, type GlyphName, type TabItem } from '@/ui';
+import {
+  BottomClearance,
+  HeaderAccessory,
+  TAB_BAR_CLEARANCE,
+  TabBar,
+  useToastOffset,
+  type GlyphName,
+  type TabItem,
+} from '@/ui';
 
 /**
- * The phone layout's tabs (screens.md › Home of an event): Comandes, Per portar, the raised «+» for Nova, Jo, Més.
- * Nova is where an event opens. The bar is "B" from the mockups, drawn by `TabBar`; this file feeds it the
- * navigator's state and the badge counts.
+ * The phone layout's tabs (screens.md › Home of an event): Comandes, the raised «+» for Nova, Per portar. Nova is
+ * where an event opens, and where Android's back goes from the other two before it leaves the app. The bar is "B"
+ * from the mockups, drawn by `TabBar`; this file feeds it the navigator's state and the badge counts. Each tab's
+ * header has the profile button (everything that was in «Jo» and «Més»).
  */
 export const unstable_settings = { initialRouteName: 'nova' };
 
@@ -20,10 +30,8 @@ const tabs: Readonly<
   >
 > = {
   comandes: { label: t.tabs.comandes, glyph: 'orders' },
-  'per-portar': { label: t.tabs.perPortar, glyph: 'deliver' },
   nova: { label: t.tabs.nova, glyph: 'plusBold', primary: true, a11y: t.tabs.novaLabel },
-  jo: { label: t.tabs.jo, glyph: 'me' },
-  mes: { label: t.tabs.mes, glyph: 'more' },
+  'per-portar': { label: t.tabs.perPortar, glyph: 'deliver' },
 };
 
 function AppTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps): ReactNode {
@@ -60,16 +68,18 @@ export default function TabsLayout(): ReactNode {
   useToastOffset(108);
   return (
     <BottomClearance value={TAB_BAR_CLEARANCE + 24}>
-      <Tabs
-        tabBar={(props) => <AppTabBar {...props} />}
-        screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.colors.bg } }}
-      >
-        <Tabs.Screen name="comandes" options={{ title: t.tabs.comandes }} />
-        <Tabs.Screen name="per-portar" options={{ title: t.tabs.perPortar }} />
-        <Tabs.Screen name="nova" options={{ title: t.tabs.nova }} />
-        <Tabs.Screen name="jo" options={{ title: t.tabs.jo }} />
-        <Tabs.Screen name="mes" options={{ title: t.tabs.mes }} />
-      </Tabs>
+      <HeaderAccessory value={<ProfileButton />}>
+        <Tabs
+          tabBar={(props) => <AppTabBar {...props} />}
+          // Android's back from Comandes or Per portar goes to Nova, then leaves (Material's top-level destinations).
+          backBehavior="initialRoute"
+          screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.colors.bg } }}
+        >
+          <Tabs.Screen name="comandes" options={{ title: t.tabs.comandes }} />
+          <Tabs.Screen name="nova" options={{ title: t.tabs.nova }} />
+          <Tabs.Screen name="per-portar" options={{ title: t.tabs.perPortar }} />
+        </Tabs>
+      </HeaderAccessory>
     </BottomClearance>
   );
 }

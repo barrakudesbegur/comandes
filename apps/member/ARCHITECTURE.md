@@ -76,7 +76,7 @@ Colours, fonts, radii and shadows come from `useTheme()` (the @comandes/theme to
 
 **Illustrations.** `entrySticker(entry, { variantId, optionIds })` applies the domain's rule (combination, option, variant, product, placeholder). A catalog URL that names a starter file uses the bundled copy; uploaded ones load from their URL (expo-image caches them).
 
-**Sheets.** `<Sheet>` is drawn by the app (same on every platform, snap points, drag to close). For a route that should be a native sheet, use `presentation: 'formSheet'` with `sheetAllowedDetents` in its stack.
+**Sheets.** Every sheet and every flow inside one is a `<Sheet>`, drawn by the app (a transparent Modal, Reanimated and Gesture Handler): the same on iOS, Android and the web, and able to open over the bar's modals and under Apple's Tap to Pay screen, which native form sheets can't (Android's has no nested stack or header). It's dragged from anywhere on native (the content scrolls back to its top first), snaps between its snap points, and closes when flung or dragged down. A flow with steps passes `step` (`key`, `depth`: the content slides forward or back) and `onBack` on every step after the first: a back button shows before the title, and Android's back, Esc and VoiceOver's escape go one step back, closing only at the first step. A close that leaves `open` true (a `confirm`, a refusal) springs the sheet back fully open, whatever started it. The rules are pure in `ui/sheet-motion.ts` (tested). `BarModal` takes `onBack` the same way. Expo Router's `formSheet` stays for whole routes with no steps, if one is ever wanted.
 
 ## Motion and haptics
 

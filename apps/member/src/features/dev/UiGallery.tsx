@@ -18,7 +18,7 @@ import {
   Card,
   Chip,
   confirm,
-  ConnectionPill,
+  ConnectionBadge,
   Dialog,
   Divider,
   EmptyState,
@@ -34,6 +34,7 @@ import {
   PaymentPill,
   Pill,
   PinPad,
+  ScreenBackButton,
   SearchField,
   SegmentedControl,
   Sheet,
@@ -325,7 +326,7 @@ function Column(): ReactNode {
           <Badge count={128} />
         </Row>
         <Row>
-          <ConnectionPill />
+          <ConnectionBadge />
         </Row>
       </Section>
 
@@ -521,15 +522,6 @@ function Column(): ReactNode {
                 onPress: () => undefined,
               },
               {
-                key: 'p',
-                label: t.tabs.perPortar,
-                glyph: 'deliver',
-                focused: false,
-                badge: 3,
-                accessibilityLabel: t.tabs.perPortar,
-                onPress: () => undefined,
-              },
-              {
                 key: 'n',
                 label: t.tabs.nova,
                 glyph: 'plusBold',
@@ -539,19 +531,12 @@ function Column(): ReactNode {
                 onPress: () => undefined,
               },
               {
-                key: 'j',
-                label: t.tabs.jo,
-                glyph: 'me',
+                key: 'p',
+                label: t.tabs.perPortar,
+                glyph: 'deliver',
                 focused: false,
-                accessibilityLabel: t.tabs.jo,
-                onPress: () => undefined,
-              },
-              {
-                key: 'm',
-                label: t.tabs.mes,
-                glyph: 'more',
-                focused: false,
-                accessibilityLabel: t.tabs.mes,
+                badge: 3,
+                accessibilityLabel: t.tabs.perPortar,
                 onPress: () => undefined,
               },
             ]}
@@ -567,6 +552,7 @@ function Column(): ReactNode {
             setSheet(true);
           }}
         />
+        <SteppedSheetDemo />
         <Button
           label="Confirmar"
           variant="plain"
@@ -666,12 +652,87 @@ function Column(): ReactNode {
   );
 }
 
+/**
+ * A sheet with steps, to try them by hand: a long list (drag it from anywhere once it's scrolled to the top), a row of
+ * chips that scrolls sideways, then a keypad one step in. Back goes one step back; closing past the first step asks,
+ * and «Seguir» springs it back fully open, whatever closed it (a drag, the scrim, Android's back, Esc).
+ */
+function SteppedSheetDemo(): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [depth, setDepth] = useState(0);
+  const [entry, setEntry] = useState('');
+  const close = async (): Promise<void> => {
+    if (depth > 0 && !(await confirm({ title: 'Deixar-ho?', confirmLabel: 'Sí', cancelLabel: 'Seguir' }))) return;
+    setOpen(false);
+    setDepth(0);
+  };
+  return (
+    <>
+      <Button
+        label="Obrir un full amb passos"
+        variant="plain"
+        onPress={() => {
+          setOpen(true);
+        }}
+      />
+      <Sheet
+        open={open}
+        onClose={() => void close()}
+        title={depth === 0 ? 'Triar' : 'Import'}
+        snapPoints={[0.6, 0.92]}
+        step={{ key: String(depth), depth }}
+        onBack={
+          depth === 0
+            ? undefined
+            : () => {
+                setDepth(0);
+              }
+        }
+        backLabel="Triar"
+        footer={
+          depth === 0 ? undefined : (
+            <Button label={`Cobrar ${entry === '' ? '0' : entry} €`} variant="primary" onPress={() => void close()} />
+          )
+        }
+      >
+        {depth === 0 ? (
+          <>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {['Gin', 'Rom', 'Vodka', 'Whisky', 'Tequila', 'Vermut', 'Cava', 'Aigua'].map((label) => (
+                <Chip key={label} label={label} variant="soft" />
+              ))}
+            </ScrollView>
+            {Array.from({ length: 16 }, (_, index) => (
+              <ListRow
+                key={index}
+                title={`Opció ${String(index + 1)}`}
+                onPress={() => {
+                  setDepth(1);
+                }}
+              />
+            ))}
+          </>
+        ) : (
+          <Keypad
+            onKey={(key) => {
+              setEntry((current) => (key === 'backspace' ? current.slice(0, -1) : `${current}${key}`));
+            }}
+          />
+        )}
+      </Sheet>
+    </>
+  );
+}
+
 export function UiGallery(): ReactNode {
   const { width } = useWindowDimensions();
   const { colors } = useTheme();
   const sideBySide = width >= 900;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface2 }}>
+      <View style={{ paddingHorizontal: 12, paddingTop: 8 }}>
+        <ScreenBackButton back={{ fallback: { href: '/', label: t.common.back } }} />
+      </View>
       <ScrollView
         contentContainerStyle={{
           padding: 12,

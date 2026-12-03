@@ -107,8 +107,12 @@ The short number used to call an order out, counting from 1 to 99 within an even
 _Avoid_: Ticket number, reference, ID
 
 **Handover**:
-The moment the customer gets their order.
-_Avoid_: Fulfillment, delivery (which is one kind of handover)
+The moment the customer gets their order, or a part of it. An order can be handed over in parts, such as the drinks first and the food later. It stays open until its last part is handed over.
+_Avoid_: Fulfillment, delivery (which is one kind of handover), partial delivery
+
+**Tray**:
+What a member carries between the tables to sell straight away, such as drinks and bingo cards. What a customer takes from it is handed over as the order is placed, and the rest of the order goes to the stations.
+_Avoid_: Basket, stock on hand, hawking
 
 **Pickup**:
 A handover where the customer collects the order at a station once it's ready.
@@ -232,7 +236,8 @@ The terms above are English, for code and docs. The apps speak Catalan, and each
 | Station ticket | comanda | Proposed new entry (`docs/spec/domain.md:145`). Never "tiquet"; a receipt is "rebut". |
 | Order | comanda | Already noted. |
 | Order number | "Comanda 46"; "número" only as a label | |
-| Handover | lliurament | |
+| Handover | lliurament | A part handed over: «Lliurat» on the line, «Part lliurada» in the history. |
+| Tray | safata | On screen: «Ja li dones ara» at checkout. |
 | Pickup | Recollida (member) · "Recollir a la barra" (customer) | |
 | Delivery | A taula / Per portar (member) · "Portar-m'ho" (customer) | |
 | On the spot | Ara (the chip) · "Venda al moment" (the order) | |

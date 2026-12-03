@@ -26,7 +26,11 @@ export function CustomersScreen(): ReactNode {
   const numbered = all.map((customer, index) => ({ customer, n: index + 1 }));
   const shown = numbered.filter(({ customer }) => filter === 'all' || customer.blocked).reverse();
   return (
-    <Screen title={m.customers.title} {...(eyebrow === undefined ? {} : { eyebrow })}>
+    <Screen
+      title={m.customers.title}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } }}
+    >
       {!access.allowed ? (
         <NotAllowed />
       ) : (

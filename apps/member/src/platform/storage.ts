@@ -48,7 +48,7 @@ export const storageKeys = {
   pinSkipped: (memberId: string) => `pin.skipped.${memberId}`,
   /** The event last picked in the list. Written, not read yet: at launch only the only open event opens by itself. */
   lastEvent: 'events.last',
-  /** Jo › Avisos: whether this device wants member pushes (on unless turned off). */
+  /** Perfil › Avisos: whether this device wants member pushes (on unless turned off). */
   pushEnabled: 'push.enabled',
   /** The bar view: the acting member on a shared device, the station on a personal tablet, the struck lines. */
   barActing: (eventId: string) => `bar.acting.${eventId}`,
@@ -64,4 +64,6 @@ export const storageKeys = {
   tapToPayIntro: 'tapToPay.intro',
   /** Tap to Pay on iPhone's one-time launch notification (3.3, 6.3) was scheduled on this device. */
   tapToPayNotice: 'tapToPay.notice',
+  /** Nova's menu layout on this device: `cards` or `drawings` (features/selling/menu/menu-layout.ts). */
+  menuLayout: 'menu.layout',
 } as const;

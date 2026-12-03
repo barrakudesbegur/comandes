@@ -4,7 +4,7 @@
  */
 export { drawing, readAs, stateProps, useInitialFocusOnWeb } from './a11y-state.ts';
 export { Avatar, avatarPair, initials } from './Avatar.tsx';
-export { Banner, ConnectionPill, OfflineBanner, type BannerTone } from './Banner.tsx';
+export { Banner, CONNECTION_BADGE_SIZE, ConnectionBadge, OfflineBanner, type BannerTone } from './Banner.tsx';
 export { Button, type ButtonSize, type ButtonVariant } from './Button.tsx';
 export { Card } from './Card.tsx';
 export { Chip } from './Chip.tsx';
@@ -38,7 +38,17 @@ export { moneyEntryCents, nextMoneyEntry } from './money-entry.ts';
 export { Badge, OrderStatusPill, PaymentPill, Pill, Tag, type PillTone, type TagInk } from './Pill.tsx';
 export { PinPad } from './PinPad.tsx';
 export { PressableScale } from './PressableScale.tsx';
-export { BackChip, BottomClearance, Bubbles, Screen, ScreenHeader, useBottomClearance } from './Screen.tsx';
+export {
+  BackChip,
+  BottomClearance,
+  Bubbles,
+  HeaderAccessory,
+  Screen,
+  ScreenBackButton,
+  ScreenHeader,
+  useBottomClearance,
+  type ScreenBack,
+} from './Screen.tsx';
 export { SegmentedControl, type Segment } from './SegmentedControl.tsx';
 export {
   footButton,

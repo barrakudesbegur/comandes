@@ -20,7 +20,7 @@ import {
   TerminalQuery,
   UnmatchedPayment,
 } from '../resources/operations.ts';
-import { Order, RejectInput, RemoveLineInput, TakeInput, GiveAwayInput } from '../resources/order.ts';
+import { GiveAwayInput, LinesInput, Order, RejectInput, RemoveLineInput, TakeInput } from '../resources/order.ts';
 import { CardIntent, CardIntentInput, PaymentInput, PaymentResult, Refund, RefundInput } from '../resources/payment.ts';
 import { StockAdjustInput, StockItem, StockItemInput, StockItemPatch } from '../resources/stock.ts';
 import { AssignmentInput, Assignments, VenueMap, VenueMapInput } from '../resources/venue.ts';
@@ -403,12 +403,13 @@ export const markTicketReady = operation({
     'tickets/{stationId}/ready',
     'Mark a station’s ticket ready',
     '«Llest». The order is ready once every ticket is; an on-the-spot order is then handed over by itself, since ' +
-      'its member is waiting for it. Marking a ready ticket again is harmless.',
+      'its member is waiting for it. With `lineIds`, only those lines: part of the ticket is ready, the rest is ' +
+      'still prepared. Marking ready lines again is harmless.',
   ),
   path: '/events/{eventId}/orders/{orderId}/tickets/{stationId}/ready',
   problems: ['invalidTransition', 'eventNotOpen', ...GUARD],
 })
-  .input(z.object({ params: ticketParams, headers: optionallyGuarded }))
+  .input(z.object({ params: ticketParams, headers: optionallyGuarded, body: LinesInput.optional() }))
   .output(Order);
 
 export const undoTicketReady = operation({
@@ -416,12 +417,13 @@ export const undoTicketReady = operation({
     'undoTicketReady',
     'tickets/{stationId}/unready',
     'Undo «Llest»',
-    'The ticket is being prepared again; a ready order goes back to placed.',
+    'The ticket’s ready lines that aren’t handed over yet (or only `lineIds` of them) are being prepared again; a ' +
+      'ready order goes back to placed. A part handed over stays handed over.',
   ),
   path: '/events/{eventId}/orders/{orderId}/tickets/{stationId}/unready',
   problems: ['invalidTransition', 'eventNotOpen', ...GUARD],
 })
-  .input(z.object({ params: ticketParams, headers: optionallyGuarded }))
+  .input(z.object({ params: ticketParams, headers: optionallyGuarded, body: LinesInput.optional() }))
   .output(Order);
 
 export const takeOrders = operation({
@@ -430,8 +432,9 @@ export const takeOrders = operation({
   operationId: 'takeOrders',
   summary: 'Take ready deliveries',
   description:
-    '«M’ho emporto»: they show as taken for everyone else, and the customer sees «De camí». Taking one somebody else ' +
-    'took moves it to you. All or nothing: if one can’t be taken (`invalidTransition`), none is.',
+    '«M’ho emporto»: they show as taken for everyone else, and the customer sees «De camí». A delivery can be taken ' +
+    'as soon as part of it is ready to bring. Taking one somebody else took moves it to you. All or nothing: if one ' +
+    'can’t be taken (`invalidTransition`), none is.',
   tag: 'Orders',
   auth: ['member'],
   access: 'everyday',
@@ -444,13 +447,15 @@ export const handOverOrder = operation({
   ...orderCommand(
     'handOverOrder',
     'hand-over',
-    'Hand over an order',
-    '«Recollida» (pickup) or «Lliurat» (delivery). Only ready orders. For an order with alcohol, ask for ID first; if ' +
-      'it fails, remove the alcohol lines with `idCheckFailed`.',
+    'Hand over an order, or part of it',
+    '«Recollida» (pickup) or «Lliurat» (delivery). With `lineIds`, exactly those lines (what the member carries, ' +
+      'ready or not); left out, everything that is ready. The order stays open, keeping its number, until every line ' +
+      'is handed over, and then it’s `handedOver`. For lines with alcohol, ask for ID first; if it fails, remove ' +
+      'them with `idCheckFailed`.',
   ),
   problems: ['invalidTransition', 'eventNotOpen', ...GUARD],
 })
-  .input(z.object({ params: orderParams, headers: optionallyGuarded }))
+  .input(z.object({ params: orderParams, headers: optionallyGuarded, body: LinesInput.optional() }))
   .output(Order);
 
 export const rejectOrder = operation({

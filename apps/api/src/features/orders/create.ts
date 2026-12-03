@@ -55,6 +55,8 @@ import { opt } from './util.ts';
  * - on the spot (members only): lines at the placing shared device's own station are done at once, and so is the
  *   order when nothing else is left (handed over). Otherwise it's placed with no number and waits for its other
  *   stations' tickets, and is handed over by itself when the last one is ready (domain › Handover per kind);
+ * - lines with `handOverNow` (members only, any handover: the tray) are handed over as the order is placed, and the
+ *   rest is prepared and handed over later (ADR 0010);
  * - `payNow`: a PaymentIntent for the total, created in `prepare` (Stripe is the network), the order awaiting payment
  *   with no number until Stripe's webhook says it succeeded (`payments.stripeIntentUpdated`).
  *
@@ -186,6 +188,12 @@ function plan(
     if (input.handover.kind === 'onTheSpot') {
       throw new ApiProblem('validation', { issues: [{ path: ['handover', 'kind'], message: 'Members only' }] });
     }
+    const atOnce = input.lines.findIndex((line) => line.handOverNow === true);
+    if (atOnce !== -1) {
+      throw new ApiProblem('validation', {
+        issues: [{ path: ['lines', atOnce, 'handOverNow'], message: 'Members only' }],
+      });
+    }
   }
   const priced = priceOrder((id) => room.entry(id), lineInputs(input), {
     channel,
@@ -224,12 +232,21 @@ function nonPreparingStations(room: RoomState): StationId[] {
 
 /**
  * On the spot, the stations whose lines are done as the order is placed: the placing shared device's own station (a
- * «Venda» on the bar's tablet). A personal phone has none, so every station with lines waits.
+ * «Venda» on the bar's tablet), or the station a member's own phone or tablet says it's working at (`atStationId`,
+ * from its bar view). A phone selling from «Nova» names none, so every station with lines waits.
  */
-function stationsDoneAtOnce(caller: RoomCaller): StationId[] {
-  if (caller.kind !== 'member' || caller.device.kind !== 'shared' || caller.device.stationId === undefined) return [];
-  const stationId = parseId('station', caller.device.stationId);
-  return stationId === undefined ? [] : [stationId];
+function stationsDoneAtOnce(room: RoomState, caller: RoomCaller, atStationId: string | undefined): StationId[] {
+  if (caller.kind !== 'member') return [];
+  if (caller.device.kind === 'shared') {
+    const own = caller.device.stationId === undefined ? undefined : parseId('station', caller.device.stationId);
+    return own === undefined ? [] : [own];
+  }
+  if (atStationId === undefined) return [];
+  const stationId = parseId('station', atStationId);
+  if (stationId === undefined || !room.stations().has(stationId)) {
+    throw new ApiProblem('notFound', {}, 'No such station at this event.');
+  }
+  return [stationId];
 }
 
 function existingCustomer(room: RoomState, caller: RoomCaller): CustomerDoc | undefined {
@@ -287,9 +304,12 @@ export const create = defineCommand({
     const apiClientId = caller.kind === 'customer' || caller.kind === 'client' ? caller.apiClientId : undefined;
     const lines: NewOrderLine[] = priced.lines.map((line, index) => {
       const giveAway = input.lines[index]?.giveAway;
+      // From the tray (ADR 0010). A customer's is refused by the domain (members only).
+      const handOverNow = input.lines[index]?.handOverNow === true;
       return {
         ...line,
         id: newId('line'),
+        ...(handOverNow ? { handOverNow } : {}),
         ...(giveAway === undefined || member === undefined
           ? {}
           : {
@@ -323,7 +343,9 @@ export const create = defineCommand({
       lines,
       now: ctx.now,
       nonPreparingStations: nonPreparingStations(ctx.room),
-      ...(handover.kind === 'onTheSpot' ? { stationsDoneAtOnce: stationsDoneAtOnce(caller) } : {}),
+      ...(handover.kind === 'onTheSpot'
+        ? { stationsDoneAtOnce: stationsDoneAtOnce(ctx.room, caller, input.atStationId) }
+        : {}),
     });
     if (!created.ok) throw fromDomainProblem(created.error);
     takeStock(ctx, priced.stock);

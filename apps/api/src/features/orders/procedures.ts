@@ -80,6 +80,7 @@ const markTicketReady = os.orders.markTicketReady.handler(async ({ context: ctx,
     orderId,
     stationId,
     ...(header === undefined ? {} : { ifMatch: versionFromIfMatch(header) }),
+    ...(input.body?.lineIds === undefined ? {} : { lineIds: input.body.lineIds }),
   });
   return value;
 });
@@ -91,6 +92,7 @@ const undoTicketReady = os.orders.undoTicketReady.handler(async ({ context: ctx,
     orderId,
     stationId,
     ...(header === undefined ? {} : { ifMatch: versionFromIfMatch(header) }),
+    ...(input.body?.lineIds === undefined ? {} : { lineIds: input.body.lineIds }),
   });
   return value;
 });
@@ -106,6 +108,7 @@ const handOver = os.orders.handOver.handler(async ({ context: ctx, input }) => {
   const { value } = await runInRoom(ctx, eventId, 'orders.handOver', {
     orderId,
     ...(header === undefined ? {} : { ifMatch: versionFromIfMatch(header) }),
+    ...(input.body?.lineIds === undefined ? {} : { lineIds: input.body.lineIds }),
   });
   return value;
 });

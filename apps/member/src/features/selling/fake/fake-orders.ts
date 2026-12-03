@@ -11,8 +11,7 @@ import {
   isOpenOrder,
   orderMoney,
   priceOrder,
-  ticketLines,
-  initialTickets,
+  stationTickets,
   withStockAvailability,
   ZERO_CENTS,
   type Cents,
@@ -172,7 +171,7 @@ export class FakeRoom {
   }
 
   createOrder(body: {
-    readonly lines: readonly LineInput[];
+    readonly lines: readonly (LineInput & { readonly handOverNow?: boolean })[];
     readonly handover: {
       readonly kind: string;
       readonly destination?: { readonly kind: string; readonly tableId?: string; readonly place?: string };
@@ -197,11 +196,14 @@ export class FakeRoom {
       ...(body.customerName === undefined ? {} : { customerName: body.customerName }),
       placedBy: { memberId: fakeMemberId, deviceId: fakeDeviceId },
       handover,
+      // A personal phone has no station of its own: on the spot, every station's lines wait (domain › Handover).
+      ...(handover.kind === 'onTheSpot' ? { stationsDoneAtOnce: [] } : {}),
       lines: priced.value.lines.map((line, index) => {
         const giveAway = body.lines[index]?.giveAway;
         return {
           ...line,
           id: this.newId('line'),
+          ...(body.lines[index]?.handOverNow === true ? { handOverNow: true } : {}),
           ...(giveAway === undefined
             ? {}
             : {
@@ -218,12 +220,6 @@ export class FakeRoom {
     });
     if (!created.ok) throw new FakeProblem(created.error);
     let order = created.value.order;
-    // domain.md › Handover per kind (30 Nov): on the spot waits for the stations that prepare its lines. A personal
-    // phone has no station of its own, so any station line keeps the order placed, with no number, until the bar is done.
-    if (order.handover.kind === 'onTheSpot' && order.tickets.length > 0) {
-      const { readyAt: _ready, handedOverAt: _handed, closedAt: _closed, ...waiting } = order;
-      order = { ...waiting, status: 'placed', tickets: initialTickets(order), placedAt: now };
-    }
     if (created.value.effects.some((effect) => effect.kind === 'assignNumber')) {
       const held = new Set(
         [...this.orders.values()].flatMap((stored) =>
@@ -395,10 +391,16 @@ export class FakeRoom {
     const stored = this.stored(orderId);
     if (stored.order.handover.kind !== 'onTheSpot' || stored.order.status !== 'placed') return toContractOrder(stored);
     const now = this.timestamp();
+    const by = { memberId: fakeMemberId, deviceId: fakeDeviceId, at: now };
     stored.order = {
       ...stored.order,
       status: 'handedOver',
-      tickets: stored.order.tickets.map((ticket) => ({ ...ticket, status: 'ready', readyAt: now })),
+      lines: stored.order.lines.map((line) =>
+        line.kind === 'menuEntry'
+          ? { ...line, readyAt: line.readyAt ?? now, handedOver: line.handedOver ?? by }
+          : { ...line, handedOver: line.handedOver ?? by },
+      ),
+      tickets: [],
       readyAt: now,
       handedOverAt: now,
       closedAt: now,
@@ -428,12 +430,7 @@ export class FakeRoom {
 function toContractOrder(stored: StoredOrder): Order {
   const { order, payments } = stored;
   const money = orderMoney(order, payments, []);
-  const tickets = order.tickets.map((ticket) => ({
-    stationId: ticket.stationId,
-    status: ticket.status,
-    ...(ticket.readyAt === undefined ? {} : { readyAt: ticket.readyAt }),
-    lineIds: ticketLines(order, ticket.stationId).map((line) => line.id),
-  }));
+  const tickets = stationTickets(order).map((ticket) => ({ ...ticket, lineIds: [...ticket.lineIds] }));
   return {
     ...order,
     lines: order.lines.map((line) =>

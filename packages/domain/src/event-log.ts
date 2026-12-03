@@ -29,6 +29,7 @@ export const EVENT_LOG_ENTRY_TYPES = [
   'order.ready',
   'order.unready',
   'order.taken',
+  'order.lines_handed_over',
   'order.handed_over',
   'order.cancelled',
   'order.expired',
@@ -46,6 +47,7 @@ export const EVENT_LOG_ENTRY_TYPES = [
   // Customers and devices
   'customer.blocked',
   'customer.unblocked',
+  'device.enrolled',
   'device.revoked',
   // Stock items (members only: customers see their effect on the menu entries linked to them)
   'stock_item.created',
@@ -60,7 +62,8 @@ export type EventLogEntryType = (typeof EVENT_LOG_ENTRY_TYPES)[number];
 /**
  * The webhook event types. api.md lists the first seven, which quina's cloud subscribes to; the rest were added and
  * an endpoint only gets the types it asked for.
- * - `order.updated`: any other change to an order a receiver may show (ready undone, a line removed or given away).
+ * - `order.updated`: any other change to an order a receiver may show: part of it ready, or ready no more, or handed
+ *   over while the rest is still to come (ADR 0010); ready undone; a line removed or given away.
  * - `order.expired`: an order paid now that wasn't paid within 15 minutes.
  * - `event.updated`: the event opened, closed or reopened, or customer ordering was paused or resumed.
  * - `webhook.test`: the admin's «Send test» button.
@@ -130,15 +133,20 @@ export const ENTRY_AUDIENCES: Readonly<Record<EventLogEntryType, EntryAudience>>
   // An order awaiting payment is invisible to members until it's paid.
   'order.created': { members: false, customer: true, public: false },
   'order.placed': forOrder('order.placed', true),
-  'order.ticket_ready': { members: true, customer: false, public: false },
-  'order.ticket_unready': { members: true, customer: false, public: false },
+  // A part of the order ready, or ready no more: the customer sees it coming, and a pickup's number shows on the ready
+  // board while a part waits there. When it changes the whole order, `order.ready` or `order.unready` says so instead
+  // (the API sends no `order.updated` for it then).
+  'order.ticket_ready': forOrder('order.updated', true),
+  'order.ticket_unready': forOrder('order.updated', true),
   'order.ready': forOrder('order.ready', true),
   'order.unready': forOrder('order.updated', true),
   'order.taken': forOrder('order.taken'),
+  // Some lines handed over, with more still to come (ADR 0010). The last part is `order.handed_over`.
+  'order.lines_handed_over': forOrder('order.updated', true),
   'order.handed_over': forOrder('order.handed_over', true),
   'order.cancelled': forOrder('order.cancelled', true),
   'order.expired': forOrder('order.expired'),
-  'order.line_removed': forOrder('order.updated'),
+  'order.line_removed': forOrder('order.updated', true),
   'order.line_given_away': forOrder('order.updated'),
   'order.payment_updated': forOrder('order.payment_updated'),
   'payment.created': MEMBERS_ONLY,
@@ -150,6 +158,7 @@ export const ENTRY_AUDIENCES: Readonly<Record<EventLogEntryType, EntryAudience>>
   'unmatched_payment.attached': MEMBERS_ONLY,
   'customer.blocked': MEMBERS_ONLY,
   'customer.unblocked': MEMBERS_ONLY,
+  'device.enrolled': MEMBERS_ONLY,
   'device.revoked': MEMBERS_ONLY,
   'stock_item.created': MEMBERS_ONLY,
   'stock_item.updated': MEMBERS_ONLY,

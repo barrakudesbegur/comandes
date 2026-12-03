@@ -1,7 +1,12 @@
 import {
   actionForOrderCommand,
   allowedAuthorities,
+  applyOrderCommand,
   cents,
+  isLineHandedOver,
+  isLineReady,
+  latest,
+  stationTickets,
   maxCents,
   orderMoney,
   planIdCheckFailure,
@@ -15,7 +20,10 @@ import {
   type LineId,
   type LineRemovalReason,
   type MemberId,
+  type Order as DomainOrder,
+  type OrderActor,
   type OrderCommand,
+  type StationId,
   type RefundAllocation,
   type RefundRoute,
   type TableId,
@@ -47,8 +55,47 @@ export function activeLines(order: Pick<Order, 'lines'>): readonly OrderLine[] {
 }
 
 /** The alcohol still to hand over: these need the ID check («Demana el DNI»). */
-export function alcoholLines(order: Pick<Order, 'lines'>): readonly OrderLine[] {
-  return activeLines(order).filter((line) => line.alcohol);
+export function alcoholLines(order: Pick<Order, 'status' | 'lines'>): readonly OrderLine[] {
+  return linesLeft(order).filter((line) => line.alcohol);
+}
+
+// Parts (ADR 0010) ----------------------------------------------------------------------------------------------------
+
+/** Still to hand over: active, and not handed over yet (on its own or with the whole order). */
+export function isLeft(order: Pick<Order, 'status'>, line: OrderLine): boolean {
+  return isActive(line) && !isLineHandedOver(order, line);
+}
+
+/** What's still to hand over. The order stays open while there's some. */
+export function linesLeft(order: Pick<Order, 'status' | 'lines'>): readonly OrderLine[] {
+  return order.lines.filter((line) => isLeft(order, line));
+}
+
+/** Ready and not handed over: what a member can bring, or a customer collect, now. */
+export function linesToBring(order: Pick<Order, 'status' | 'lines'>): readonly OrderLine[] {
+  return linesLeft(order).filter(isLineReady);
+}
+
+/** Part of it is in the customer's hands already, and the rest is still to come. */
+export function partlyHandedOver(order: Pick<Order, 'status' | 'lines'>): boolean {
+  return (
+    (order.status === 'placed' || order.status === 'ready') &&
+    order.lines.some((line) => isActive(line) && line.handedOver !== undefined)
+  );
+}
+
+/** Only part of what's left is ready: bringing it now leaves the rest for later. */
+export function onlyPartReady(order: Pick<Order, 'status' | 'lines'>): boolean {
+  const ready = linesToBring(order).length;
+  return ready > 0 && ready < linesLeft(order).length;
+}
+
+/** Where one line is: handed over, ready, or being prepared. Removed lines are none of these. */
+export type LineProgress = 'handedOver' | 'ready' | 'preparing';
+
+export function lineProgress(order: Pick<Order, 'status'>, line: OrderLine): LineProgress {
+  if (isLineHandedOver(order, line)) return 'handedOver';
+  return isLineReady(line) ? 'ready' : 'preparing';
 }
 
 /** What a line is called on a list: «Cervesa», «Combinat», or a custom amount's description. */
@@ -63,9 +110,9 @@ export function lineDetail(line: OrderLine): string {
   return parts.join(' · ');
 }
 
-/** «2 × Cervesa · Aigua»: the active lines, one after another. */
-export function lineSummary(order: Pick<Order, 'lines'>): string {
-  return activeLines(order)
+/** «2 × Cervesa · Aigua»: some lines (the active ones by default), one after another. */
+export function lineSummary(order: Pick<Order, 'lines'>, lines: readonly OrderLine[] = activeLines(order)): string {
+  return lines
     .map((line) => (line.quantity > 1 ? `${String(line.quantity)} × ${lineName(line)}` : lineName(line)))
     .join(' · ');
 }
@@ -196,8 +243,13 @@ export function filterOrders(orders: readonly Order[], filter: OrderFilter, memb
 
 // Per portar: the board -----------------------------------------------------------------------------------------------
 
-export function isReadyDelivery(order: Pick<Order, 'status' | 'handover'>): boolean {
-  return order.status === 'ready' && order.handover.kind === 'delivery';
+/** A delivery with something ready to bring: the whole order, or the part that's ready while the rest is prepared. */
+export function isReadyDelivery(order: Pick<Order, 'status' | 'handover' | 'lines'>): boolean {
+  return (
+    (order.status === 'ready' || order.status === 'placed') &&
+    order.handover.kind === 'delivery' &&
+    linesToBring(order).length > 0
+  );
 }
 
 export interface Assignment {
@@ -218,8 +270,9 @@ export interface DeliveryBoard {
   readonly announced: number;
 }
 
-function readyTime(order: Pick<Order, 'readyAt' | 'placedAt' | 'createdAt'>): string {
-  return order.readyAt ?? placedTime(order);
+/** Since when what's to bring has been ready: the latest of its lines, or the order's. */
+function readyTime(order: Pick<Order, 'readyAt' | 'placedAt' | 'createdAt' | 'status' | 'lines'>): string {
+  return latest(linesToBring(order).map((line) => line.readyAt)) ?? order.readyAt ?? placedTime(order);
 }
 
 /**
@@ -325,8 +378,8 @@ export interface IdCheckOutcome {
  * what was paid for them goes back by the method it was paid with. Undefined when there's no alcohol to remove or the
  * order can't change any more.
  */
-export function idCheckOutcome(order: Order): IdCheckOutcome | undefined {
-  const plan = planIdCheckFailure(order, order.payments, order.refunds);
+export function idCheckOutcome(order: Order, among?: readonly LineId[]): IdCheckOutcome | undefined {
+  const plan = planIdCheckFailure(order, order.payments, order.refunds, among);
   if (!plan.ok || plan.value.lineIds.length === 0) return undefined;
   const removed = new Set<LineId>(plan.value.lineIds);
   const money = order.money;
@@ -349,20 +402,33 @@ export interface HandoverPlan {
   readonly askId: boolean;
   readonly alcohol: readonly OrderLine[];
   readonly idCheck: IdCheckOutcome | undefined;
-  /** Lliurar needs the order ready; a placed one waits for the bar. */
+  /** Something is picked to hand over. */
   readonly canHandOver: boolean;
-  /** Charging first: it still owes money. */
+  /** Charging too: it still owes money. */
   readonly owes: boolean;
+  /** Handing these over leaves the rest of the order for later. */
+  readonly partial: boolean;
 }
 
-export function handoverPlan(order: Order): HandoverPlan {
-  const alcohol = alcoholLines(order);
+/** The lines a handover starts with picked (ADR 0010): what's ready and not handed over yet. */
+export function defaultPick(order: Pick<Order, 'status' | 'lines'>): readonly LineId[] {
+  return linesToBring(order).map((line) => line.id);
+}
+
+/** The handover of `picked` (the lines the member carries): «Demana el DNI» when they hold alcohol. */
+export function handoverPlan(order: Order, picked: readonly LineId[] = defaultPick(order)): HandoverPlan {
+  const left = linesLeft(order);
+  const chosen = new Set(picked);
+  const handing = left.filter((line) => chosen.has(line.id));
+  const alcohol = handing.filter((line) => line.alcohol);
+  const open = order.status === 'placed' || order.status === 'ready';
   return {
-    askId: alcohol.length > 0 && (order.status === 'placed' || order.status === 'ready'),
+    askId: alcohol.length > 0 && open,
     alcohol,
-    idCheck: idCheckOutcome(order),
-    canHandOver: order.status === 'ready',
+    idCheck: idCheckOutcome(order, picked),
+    canHandOver: open && handing.length > 0,
     owes: owes(order),
+    partial: handing.length > 0 && handing.length < left.length,
   };
 }
 
@@ -371,7 +437,8 @@ export function handoverPlan(order: Order): HandoverPlan {
 export type ManagedChange =
   | { readonly kind: 'removeLine'; readonly lineId: LineId; readonly reason: LineRemovalReason }
   | { readonly kind: 'giveAwayLine'; readonly lineId: LineId; readonly reason: GiveAwayReason }
-  | { readonly kind: 'cancel' };
+  | { readonly kind: 'cancel' }
+  | { readonly kind: 'reject'; readonly reason: string };
 
 export interface ChangeRule {
   /** Whether it's a manager's action here (paid, or ready). */
@@ -386,12 +453,17 @@ function command(change: ManagedChange): OrderCommand {
   return change.kind === 'cancel' ? { kind: 'cancel' } : change;
 }
 
+/** Whether a member can still change the order's lines: removed or given away (not what's handed over already). */
+export function canChangeLines(order: Pick<Order, 'status' | 'lines'>): boolean {
+  return (order.status === 'placed' || order.status === 'ready') && linesLeft(order).length > 0;
+}
+
 /** The domain's rule for a change to this order: everyday work, or a manager's action, and what it refunds. */
 export function changeRule(order: Order, change: ManagedChange): ChangeRule {
   const context = { payments: order.payments, refunds: order.refunds };
   const allowed = allowedAuthorities(order, command(change), context);
   const refundCents =
-    change.kind === 'cancel'
+    change.kind === 'cancel' || change.kind === 'reject'
       ? maxCents(ZERO_CENTS, order.money.paidCents)
       : refundNeededWithout(order, context, change.lineId);
   return {
@@ -447,12 +519,91 @@ export function withMoney(order: Order): Order {
  * Each command bumps the order's version by one, so a change queued after this one sends the `If-Match` it will
  * have. `seq` stays: the server's answer (or the socket) has a newer one and replaces this guess.
  */
-function bumped(order: Order, now: Timestamp): Order {
+function bumped<T extends Pick<Order, 'version' | 'updatedAt'>>(order: T, now: Timestamp): T {
   return { ...order, version: order.version + 1, updatedAt: now };
 }
 
-export function optimisticHandOver(order: Order, now: Timestamp): Order {
-  return { ...bumped(order, now), status: 'handedOver', handedOverAt: now };
+/** A line with the marks the domain gave it (ready, handed over), and nothing else changed. */
+function withMarks(line: OrderLine, next: DomainOrder['lines'][number] | undefined): OrderLine {
+  if (next === undefined) return line;
+  const marks = {
+    ...(next.readyAt === undefined ? {} : { readyAt: next.readyAt }),
+    ...(next.handedOver === undefined ? {} : { handedOver: next.handedOver }),
+  };
+  if (line.kind === 'menuEntry') {
+    const { readyAt: _readyAt, handedOver: _handedOver, ...base } = line;
+    return { ...base, ...marks };
+  }
+  const { readyAt: _readyAt, handedOver: _handedOver, ...base } = line;
+  return { ...base, ...marks };
+}
+
+/** The order as the domain's command left it: its status, times, taken mark, line marks and tickets. */
+function fromDomain(order: Order, next: DomainOrder, now: Timestamp): Order {
+  const byId = new Map(next.lines.map((line) => [line.id, line]));
+  const { readyAt: _readyAt, handedOverAt: _handedOverAt, closedAt: _closedAt, taken: _taken, ...rest } = order;
+  const lines = order.lines.map((line) => withMarks(line, byId.get(line.id)));
+  return withMoney({
+    ...bumped(rest, now),
+    status: next.status,
+    lines,
+    tickets: stationTickets({ status: next.status, lines }).map((ticket) => ({
+      ...ticket,
+      lineIds: [...ticket.lineIds],
+    })),
+    ...(next.readyAt === undefined ? {} : { readyAt: next.readyAt }),
+    ...(next.handedOverAt === undefined ? {} : { handedOverAt: next.handedOverAt }),
+    ...(next.closedAt === undefined ? {} : { closedAt: next.closedAt }),
+    ...(next.taken === undefined ? {} : { taken: next.taken }),
+  });
+}
+
+/**
+ * A ticket or handover command, applied by the domain's own rules (ADR 0010), so the app shows exactly what the API
+ * will do: a part ready, a part handed over, the order ready or closed once its lines say so. Unchanged when the
+ * domain refuses it (the server will say why).
+ */
+export function optimisticCommand(
+  order: Order,
+  command: Extract<OrderCommand, { kind: 'markTicketReady' | 'undoTicketReady' | 'handOver' | 'take' }>,
+  memberId: MemberId | undefined,
+  now: Timestamp,
+): Order {
+  const actor: OrderActor =
+    memberId === undefined ? { kind: 'system' } : { kind: 'member', memberId, managerAuthority: false };
+  const result = applyOrderCommand(order, command, { now, actor, payments: order.payments, refunds: order.refunds });
+  if (!result.ok || result.value.effects.length === 0) return order;
+  return fromDomain(order, result.value.order, now);
+}
+
+/** «Lliurat», «Recollida»: `lineIds` (what the member carries), or everything ready. */
+export function optimisticHandOver(
+  order: Order,
+  now: Timestamp,
+  lineIds?: readonly LineId[],
+  memberId?: MemberId,
+): Order {
+  return optimisticCommand(order, { kind: 'handOver', ...(lineIds === undefined ? {} : { lineIds }) }, memberId, now);
+}
+
+/** «Llest» on one station's ticket (or part of it), from any device. */
+export function optimisticTicketReady(
+  order: Order,
+  stationId: StationId,
+  now: Timestamp,
+  lineIds?: readonly LineId[],
+): Order {
+  return optimisticCommand(
+    order,
+    { kind: 'markTicketReady', stationId, ...(lineIds === undefined ? {} : { lineIds }) },
+    undefined,
+    now,
+  );
+}
+
+/** «Desfer» on one station's ticket. */
+export function optimisticTicketUnready(order: Order, stationId: StationId, now: Timestamp): Order {
+  return optimisticCommand(order, { kind: 'undoTicketReady', stationId }, undefined, now);
 }
 
 export function optimisticTake(order: Order, memberId: MemberId, now: Timestamp): Order {
@@ -497,6 +648,16 @@ export function optimisticCancel(order: Order, reason: string | undefined, membe
     status: 'cancelled',
     closedAt: now,
     cancellation: { kind: 'cancelled', by: 'member', memberId, ...(reason === undefined ? {} : { reason }) },
+  });
+}
+
+/** «Rebutjar»: cancelled by the bar, with the reason the customer sees. */
+export function optimisticReject(order: Order, reason: string, memberId: MemberId, now: Timestamp): Order {
+  return withMoney({
+    ...bumped(order, now),
+    status: 'cancelled',
+    closedAt: now,
+    cancellation: { kind: 'rejected', by: 'member', memberId, reason },
   });
 }
 

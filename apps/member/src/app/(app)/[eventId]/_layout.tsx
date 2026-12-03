@@ -30,8 +30,14 @@ export default function EventLayout(): ReactNode {
           <Stack.Screen name="index" />
           <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
           <Stack.Screen name="bar" options={{ animation: 'fade' }} />
+          {/* Pushed over the tabs: each has a back button, the iOS edge swipe, and Android's back (screens.md › Going back). */}
+          <Stack.Screen name="profile" />
           <Stack.Screen name="manage" />
           <Stack.Screen name="metrics" />
+          <Stack.Screen name="tap-to-pay" />
+          <Stack.Screen name="bar/enrol" />
+          {/* An order's detail over the bar view, so a tablet can charge, remove a line, reject or cancel (ADR 0010). */}
+          <Stack.Screen name="order/[orderId]" />
         </Stack>
         {/* Tap to Pay on iPhone's announcement, once per device (Apple's review guide, 3.3). */}
         <TapToPayIntro />

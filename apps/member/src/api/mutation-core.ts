@@ -127,7 +127,12 @@ export function mutationOptionsFor<TInput, TResult>(
     onMutate: async (variables) =>
       definition.optimistic === undefined ? undefined : definition.optimistic(client, variables.input),
     onError: (error, variables, snapshot) => {
-      if (snapshot !== undefined) restoreSnapshot(client, snapshot);
+      if (snapshot !== undefined) {
+        restoreSnapshot(client, snapshot);
+        // The snapshot is what the screen showed before the change. Another member's change may have reached the
+        // cache meanwhile (the socket), and putting the snapshot back hid it: fetch the server's truth again.
+        for (const [queryKey] of snapshot.entries) void client.invalidateQueries({ queryKey, exact: true });
+      }
       const message =
         definition.errorMessage === undefined ? errorMessage(error) : definition.errorMessage(error, variables.input);
       if (message !== null) dependencies.notifyError(message, error);

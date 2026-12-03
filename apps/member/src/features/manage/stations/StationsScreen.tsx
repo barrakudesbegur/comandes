@@ -38,7 +38,11 @@ export function StationsScreen(): ReactNode {
   const eyebrow = useEventEyebrow();
   const access = useManagerAccess();
   return (
-    <Screen title={m.stations.title} {...(eyebrow === undefined ? {} : { eyebrow })}>
+    <Screen
+      title={m.stations.title}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } }}
+    >
       {access.allowed ? <Stations eventId={eventId} /> : <NotAllowed />}
     </Screen>
   );

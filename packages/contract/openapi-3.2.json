@@ -1562,6 +1562,13 @@
           "removed": {
             "$ref": "#/components/schemas/LineRemoval"
           },
+          "readyAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When its station marked it ready. A custom amount is always ready: nobody prepares it."
+          },
+          "handedOver": {
+            "$ref": "#/components/schemas/LineHandover"
+          },
           "kind": {
             "const": "customAmount"
           },
@@ -3015,6 +3022,24 @@
         "description": "A landmark of the venue map: a prefixed ULID (`lmk_…`). Treat it as opaque.",
         "examples": ["lmk_01mawhdag12w00000000000001"]
       },
+      "LineHandover": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "$ref": "#/components/schemas/MemberId",
+            "description": "Who handed it over, when known."
+          },
+          "deviceId": {
+            "$ref": "#/components/schemas/DeviceId",
+            "description": "On which device."
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": ["at"],
+        "description": "The line is in the customer’s hands. An order can be handed over in parts: a member hands over exactly what they carry. Lines of an order handed over whole before parts existed don’t have it: a `handedOver` order’s lines are all handed over."
+      },
       "LineId": {
         "type": "string",
         "pattern": "^lin_[0-7][0-9a-hjkmnp-tv-z]{25}$",
@@ -3040,6 +3065,21 @@
         },
         "required": ["reason", "memberId", "at"],
         "description": "The line was removed: it counts for nothing and gave its stock back."
+      },
+      "LinesInput": {
+        "type": "object",
+        "properties": {
+          "lineIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/LineId"
+            },
+            "description": "Only these lines. Left out: all of them."
+          }
+        },
+        "description": "Which of the order’s lines a command is about."
       },
       "LiveChange": {
         "type": "object",
@@ -3068,6 +3108,7 @@
               "order.ready",
               "order.unready",
               "order.taken",
+              "order.lines_handed_over",
               "order.handed_over",
               "order.cancelled",
               "order.expired",
@@ -3083,6 +3124,7 @@
               "unmatched_payment.attached",
               "customer.blocked",
               "customer.unblocked",
+              "device.enrolled",
               "device.revoked",
               "stock_item.created",
               "stock_item.updated",
@@ -3600,7 +3642,8 @@
                   "cashBoxes",
                   "unmatchedPayments",
                   "managers",
-                  "devices"
+                  "devices",
+                  "customers"
                 ],
                 "type": "string",
                 "description": "What to fetch again."
@@ -3818,6 +3861,13 @@
           },
           "removed": {
             "$ref": "#/components/schemas/LineRemoval"
+          },
+          "readyAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When its station marked it ready. A custom amount is always ready: nobody prepares it."
+          },
+          "handedOver": {
+            "$ref": "#/components/schemas/LineHandover"
           },
           "kind": {
             "const": "menuEntry"
@@ -4628,10 +4678,12 @@
             "$ref": "#/components/schemas/Timestamp"
           },
           "readyAt": {
-            "$ref": "#/components/schemas/Timestamp"
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When everything still to hand over became ready."
           },
           "handedOverAt": {
-            "$ref": "#/components/schemas/Timestamp"
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When its last part was handed over. Each line has its own `handedOver`."
           },
           "closedAt": {
             "$ref": "#/components/schemas/Timestamp"
@@ -4674,7 +4726,7 @@
           "seq",
           "version"
         ],
-        "description": "One customer’s request for products at an event. Payment progress (`paymentState`) is separate from the order’s progress (`status`)."
+        "description": "One customer’s request for products at an event. Payment progress (`paymentState`) is separate from the order’s progress (`status`). It can be handed over in parts: each line says when it’s ready (`readyAt`) and handed over (`handedOver`), and the order stays `placed` or `ready`, keeping its number, until every line is."
       },
       "OrderChannel": {
         "enum": ["customer", "member"],
@@ -4723,6 +4775,10 @@
           "expectedTotalCents": {
             "$ref": "#/components/schemas/NonNegativeCents",
             "description": "The total the app showed (after give-aways). Required for customer orders: if the price changed, the order is refused with `priceChanged` and the new total."
+          },
+          "atStationId": {
+            "$ref": "#/components/schemas/StationId",
+            "description": "On the spot, from a member working at a station’s bar view on their own phone or tablet: that station’s lines are done as the order is placed, as on its shared device. A shared device always uses its own station."
           }
         },
         "required": ["lines", "handover"],
@@ -4780,6 +4836,7 @@
               "order.ready",
               "order.unready",
               "order.taken",
+              "order.lines_handed_over",
               "order.handed_over",
               "order.cancelled",
               "order.expired",
@@ -4795,6 +4852,7 @@
               "unmatched_payment.attached",
               "customer.blocked",
               "customer.unblocked",
+              "device.enrolled",
               "device.revoked",
               "stock_item.created",
               "stock_item.updated",
@@ -4904,6 +4962,10 @@
               },
               "giveAway": {
                 "$ref": "#/components/schemas/GiveAwayInput"
+              },
+              "handOverNow": {
+                "type": "boolean",
+                "description": "Members only: handed over as the order is placed, such as a beer from the tray of a member walking between the tables. It never shows in a station’s queue; the rest of the order is prepared and handed over later."
               }
             },
             "required": ["kind", "menuEntryId", "variantId", "optionIds", "quantity"]
@@ -4926,6 +4988,10 @@
               },
               "giveAway": {
                 "$ref": "#/components/schemas/GiveAwayInput"
+              },
+              "handOverNow": {
+                "type": "boolean",
+                "description": "Members only: handed over as the order is placed, such as a beer from the tray of a member walking between the tables. It never shows in a station’s queue; the rest of the order is prepared and handed over later."
               }
             },
             "required": ["kind", "description", "amountCents"]
@@ -4934,7 +5000,7 @@
         "discriminator": {
           "propertyName": "kind"
         },
-        "description": "A line to order. Custom amounts and give-aways are for members only.",
+        "description": "A line to order. Custom amounts, give-aways and `handOverNow` are for members only.",
         "examples": [
           {
             "kind": "menuEntry",
@@ -7664,7 +7730,8 @@
           },
           "status": {
             "enum": ["preparing", "ready"],
-            "type": "string"
+            "type": "string",
+            "description": "`ready` once every line it holds is ready."
           },
           "readyAt": {
             "$ref": "#/components/schemas/Timestamp"
@@ -7674,11 +7741,11 @@
             "items": {
               "$ref": "#/components/schemas/LineId"
             },
-            "description": "The active lines this station prepares."
+            "description": "The lines this station prepares that aren’t handed over yet, ready or not."
           }
         },
         "required": ["stationId", "status", "lineIds"],
-        "description": "The order’s lines for one station. The order is ready when all its tickets are."
+        "description": "The order’s lines for one station still to hand over. A part handed over leaves it, and a ticket with nothing left goes. The order is ready when all its tickets are. Each line says whether it’s ready (`readyAt`)."
       },
       "StockAdjustInput": {
         "type": "object",
@@ -18976,7 +19043,7 @@
       "post": {
         "operationId": "markTicketReady",
         "summary": "Mark a station’s ticket ready",
-        "description": "«Llest». The order is ready once every ticket is; an on-the-spot order is then handed over by itself, since its member is waiting for it. Marking a ready ticket again is harmless.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "description": "«Llest». The order is ready once every ticket is; an on-the-spot order is then handed over by itself, since its member is waiting for it. With `lineIds`, only those lines: part of the ticket is ready, the rest is still prepared. Marking ready lines again is harmless.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Orders"],
         "parameters": [
           {
@@ -19045,6 +19112,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinesInput"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -19181,7 +19258,7 @@
       "post": {
         "operationId": "undoTicketReady",
         "summary": "Undo «Llest»",
-        "description": "The ticket is being prepared again; a ready order goes back to placed.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "description": "The ticket’s ready lines that aren’t handed over yet (or only `lineIds` of them) are being prepared again; a ready order goes back to placed. A part handed over stays handed over.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Orders"],
         "parameters": [
           {
@@ -19250,6 +19327,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinesInput"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -19386,7 +19473,7 @@
       "post": {
         "operationId": "takeOrders",
         "summary": "Take ready deliveries",
-        "description": "«M’ho emporto»: they show as taken for everyone else, and the customer sees «De camí». Taking one somebody else took moves it to you. All or nothing: if one can’t be taken (`invalidTransition`), none is.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "description": "«M’ho emporto»: they show as taken for everyone else, and the customer sees «De camí». A delivery can be taken as soon as part of it is ready to bring. Taking one somebody else took moves it to you. All or nothing: if one can’t be taken (`invalidTransition`), none is.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Orders"],
         "parameters": [
           {
@@ -19565,8 +19652,8 @@
     "/events/{eventId}/orders/{orderId}/hand-over": {
       "post": {
         "operationId": "handOverOrder",
-        "summary": "Hand over an order",
-        "description": "«Recollida» (pickup) or «Lliurat» (delivery). Only ready orders. For an order with alcohol, ask for ID first; if it fails, remove the alcohol lines with `idCheckFailed`.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "summary": "Hand over an order, or part of it",
+        "description": "«Recollida» (pickup) or «Lliurat» (delivery). With `lineIds`, exactly those lines (what the member carries, ready or not); left out, everything that is ready. The order stays open, keeping its number, until every line is handed over, and then it’s `handedOver`. For lines with alcohol, ask for ID first; if it fails, remove them with `idCheckFailed`.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Orders"],
         "parameters": [
           {
@@ -19627,6 +19714,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinesInput"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",

@@ -109,7 +109,7 @@ Repeat once with a delivery to a typed place ("Un altre lloc": "al costat de l'e
 2. Switch to M2 › mark a ticket "Llest", then "Desfer", then "Llest" again.
 3. As M2, toggle "Comandes de clients" off: it asks for a manager PIN. MG types a wrong PIN once, then the right one. Toggle it back on.
 4. C1 tries to order while it's off.
-5. On M1's phone: "Jo" › "Fet al teu nom".
+5. On M1's phone: the profile (the photo at the top right) › "Fet al teu nom".
 - Expect: the sale and the "Llest" are recorded in M1's and M2's names (identified as `selected`); the wrong PIN is refused and logged; the approval shows MG; C1 is told ordering is paused; M1 sees the counter sale listed.
 
 (Five wrong PINs lock that member's PIN until they log in again on their own phone. Test that with a spare member account only.)

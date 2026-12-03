@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, Share, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
@@ -9,7 +9,7 @@ import { boxShadow, light } from '@comandes/theme';
 
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { fontFamily } from '@/theme';
-import { BackChip, Banner, Button, Chip, drawing, EmptyState, Screen, Skeleton, Text } from '@/ui';
+import { Banner, Button, Chip, drawing, EmptyState, Screen, Skeleton, Text } from '@/ui';
 
 import { NotAllowed } from '../components.tsx';
 import { eventSettingsQuery, venueMapQuery } from '../data/queries.ts';
@@ -49,14 +49,11 @@ export function PrintTablesScreen(): ReactNode {
   };
 
   return (
-    <Screen title={m.print.title} {...(eyebrow === undefined ? {} : { eyebrow })}>
-      <BackChip
-        label={m.map.title}
-        onPress={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace({ pathname: '/[eventId]/manage/map', params: { eventId } });
-        }}
-      />
+    <Screen
+      title={m.print.title}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage/map', params: { eventId } }, label: m.map.title } }}
+    >
       {!access.allowed ? (
         <NotAllowed />
       ) : map.data === undefined || event === undefined ? (

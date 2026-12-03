@@ -35,9 +35,12 @@ import { customerTexts, type Destination, memberTexts, type PushText } from './t
  *   That leaves out stations that prepare nothing, and an order on the spot that was handed over at once;
  * - `order.ready`, for a delivery → the members assigned to its table, or everyone on the floor when nobody is;
  *   on the spot → the member who placed it, who is waiting at the bar (it's handed over by itself);
+ * - `order.ticket_ready` that leaves a delivery still placed (a part ready while the rest is prepared, ADR 0010) → the
+ *   same members as `order.ready`, with the delivery to bring;
  * - `order.taken` → the same members, but the one who took it, as a silent push so the app clears its notice;
  * - stock down to 5, or sold out → the event's managers.
- * Customers (Web Push, the customer app's service worker): ready, on its way («De camí»), cancelled or rejected.
+ * Customers (Web Push, the customer app's service worker): ready (the whole order, or a part while the rest is
+ * prepared), on its way («De camí»), cancelled or rejected.
  * Once one of a customer's orders closes, their subscriptions go if no order of theirs is still open.
  */
 
@@ -149,6 +152,17 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
           text: memberTexts.orderReady(order.number, destinationOf(order)),
         },
       ];
+    case 'order.ticket_ready':
+      // A part ready while the rest is prepared. When it made the whole order ready, `order.ready` follows instead.
+      if (order.status !== 'placed' || order.handover.kind !== 'delivery') return [];
+      return [
+        {
+          kind: 'member',
+          target: deliveryTarget(order, context),
+          data: { kind: 'order.ready', ...base },
+          text: memberTexts.partReady(order.number, destinationOf(order)),
+        },
+      ];
     case 'order.taken':
       if (order.handover.kind !== 'delivery') return [];
       return [
@@ -177,6 +191,15 @@ function customerJobs(entry: LogEntry, order: PushOrder, customerId: CustomerIdT
         customerId,
         payload: payload(customerTexts.ready(order.number, order.handover.kind !== 'delivery')),
       });
+      break;
+    case 'order.ticket_ready':
+      if (order.status === 'placed' && order.handover.kind !== 'onTheSpot') {
+        jobs.push({
+          kind: 'customer',
+          customerId,
+          payload: payload(customerTexts.partReady(order.number, order.handover.kind === 'pickup')),
+        });
+      }
       break;
     case 'order.taken':
       jobs.push({ kind: 'customer', customerId, payload: payload(customerTexts.taken(order.number)) });

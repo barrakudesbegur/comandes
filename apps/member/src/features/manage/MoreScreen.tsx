@@ -1,73 +1,125 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
+import { View } from 'react-native';
 
 import { useMe } from '@/auth/session';
 import { tb } from '@/features/bar/strings';
-import { openTabletMode, useCanBeTablet } from '@/features/bar/TabletModeBanner';
-import { useCurrentEvent, useEventEyebrow } from '@/shell/event-context';
+import { openBar, openTabletMode, useCanBeTablet, useCanOpenBar } from '@/features/bar/TabletModeBanner';
+import { useCurrentEvent } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { Card, Glyph, ListRow, Screen } from '@/ui';
+import { Card, Glyph, ListRow, Text, type GlyphName } from '@/ui';
 
-/** Més (screens.md › Més): metrics, and the manager and admin tools for those who have them. W9 fills them in. */
-export function MoreScreen(): ReactNode {
+interface ToolRow {
+  readonly key: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly glyph: GlyphName;
+  readonly onPress: () => void;
+}
+
+/**
+ * The profile's «Eines» (what was the «Més» tab, screens.md › Profile): the metrics, and the manager and admin tools
+ * for those who have them, the tablet mode on a wide screen, the component gallery in development builds. Each row
+ * pushes its screen, which has a back button to the profile.
+ */
+export function ProfileTools(): ReactNode {
   const event = useCurrentEvent();
-  const eyebrow = useEventEyebrow();
   const { me } = useMe();
   const { colors } = useTheme();
   const canBeTablet = useCanBeTablet();
-  return (
-    <Screen title={t.titles.mes} {...(eyebrow === undefined ? {} : { eyebrow })}>
-      <Card padding={16} style={{ paddingVertical: 4 }}>
-        <ListRow
-          title={t.titles.metrics}
-          leading={<Glyph name="chart" color={colors.text2} />}
-          onPress={() => {
-            router.push({ pathname: '/[eventId]/metrics', params: { eventId: event.id } });
-          }}
-          divider={event.manager || canBeTablet || me?.member.admin === true || __DEV__}
-        />
-        {event.manager ? (
-          <ListRow
-            title={t.titles.manage}
-            leading={<Glyph name="shield" color={colors.text2} />}
-            onPress={() => {
+  const canOpenBar = useCanOpenBar();
+
+  const rows: ToolRow[] = [
+    ...(canOpenBar
+      ? [
+          {
+            key: 'bar',
+            title: tb.entry.row,
+            subtitle: tb.entry.rowDetail,
+            glyph: 'station',
+            onPress: () => {
+              openBar(event.id);
+            },
+          } satisfies ToolRow,
+        ]
+      : []),
+    {
+      key: 'metrics',
+      title: t.titles.metrics,
+      glyph: 'chart',
+      onPress: () => {
+        router.push({ pathname: '/[eventId]/metrics', params: { eventId: event.id } });
+      },
+    },
+    ...(event.manager
+      ? [
+          {
+            key: 'manage',
+            title: t.titles.manage,
+            glyph: 'shield',
+            onPress: () => {
               router.push({ pathname: '/[eventId]/manage', params: { eventId: event.id } });
-            }}
-            divider={canBeTablet || me?.member.admin === true || __DEV__}
-          />
-        ) : null}
-        {canBeTablet ? (
-          <ListRow
-            title={tb.tabletMode.row}
-            subtitle={tb.tabletMode.rowDetail}
-            leading={<Glyph name="tablet" color={colors.text2} />}
-            onPress={() => {
+            },
+          } satisfies ToolRow,
+        ]
+      : []),
+    ...(canBeTablet
+      ? [
+          {
+            key: 'tablet',
+            title: tb.tabletMode.row,
+            subtitle: tb.tabletMode.rowDetail,
+            glyph: 'tablet',
+            onPress: () => {
               openTabletMode(event.id);
-            }}
-            divider={me?.member.admin === true || __DEV__}
-          />
-        ) : null}
-        {me?.member.admin === true ? (
-          <ListRow
-            title={t.titles.admin}
-            leading={<Glyph name="settings" color={colors.text2} />}
-            onPress={() => {
+            },
+          } satisfies ToolRow,
+        ]
+      : []),
+    ...(me?.member.admin === true
+      ? [
+          {
+            key: 'admin',
+            title: t.titles.admin,
+            glyph: 'settings',
+            onPress: () => {
               router.push('/admin');
-            }}
-            divider={__DEV__}
-          />
-        ) : null}
-        {__DEV__ ? (
-          <ListRow
-            title={t.dev.gallery}
-            leading={<Glyph name="qr" color={colors.text2} />}
-            onPress={() => {
+            },
+          } satisfies ToolRow,
+        ]
+      : []),
+    ...(__DEV__
+      ? [
+          {
+            key: 'gallery',
+            title: t.dev.gallery,
+            glyph: 'qr',
+            onPress: () => {
               router.push('/dev/ui');
-            }}
+            },
+          } satisfies ToolRow,
+        ]
+      : []),
+  ];
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Text variant="h" accessibilityRole="header" style={{ paddingHorizontal: 4 }}>
+        {t.profile.tools}
+      </Text>
+      <Card padding={16} style={{ paddingVertical: 4 }}>
+        {rows.map((row, index) => (
+          <ListRow
+            key={row.key}
+            title={row.title}
+            {...(row.subtitle === undefined ? {} : { subtitle: row.subtitle })}
+            leading={<Glyph name={row.glyph} color={colors.text2} />}
+            onPress={row.onPress}
+            divider={index < rows.length - 1}
           />
-        ) : null}
+        ))}
       </Card>
-    </Screen>
+    </View>
   );
 }

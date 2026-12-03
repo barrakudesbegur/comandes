@@ -131,9 +131,11 @@ describe('orders on the spot', () => {
 
     const atOnce = await memberOrder(tablet, eventId, { lines: [line(night.aigua)], handover: ON_THE_SPOT });
     expectStatus(atOnce, 201);
+    // Handed over line by line as it was placed (ADR 0010): no ticket is left to prepare.
     expect(field(atOnce.body, 'order')).toMatchObject({
       status: 'handedOver',
-      tickets: [{ stationId: night.stationId, status: 'ready' }],
+      tickets: [],
+      lines: [{ handedOver: { memberId: night.owner.id } }],
     });
     expect(field(atOnce.body, 'order')).not.toHaveProperty('number');
     expect(entries(await lastLogEntries(eventId)).map((entry) => entry.type)).toEqual([
@@ -147,13 +149,14 @@ describe('orders on the spot', () => {
     });
     expectStatus(waits, 201);
     const order = field(waits.body, 'order');
+    // The water was handed over at once; only the kitchen's part is left to prepare.
     expect(order).toMatchObject({
       status: 'placed',
-      tickets: [
-        { stationId: night.stationId, status: 'ready' },
-        { stationId: kitchen.stationId, status: 'preparing' },
-      ],
+      tickets: [{ stationId: kitchen.stationId, status: 'preparing' }],
+      lines: [{ kind: 'menuEntry' }, { kind: 'menuEntry' }],
     });
+    expect(field(order, 'lines', 0, 'handedOver', 'at')).toBeTypeOf('string');
+    expect(field(order, 'lines', 1)).not.toHaveProperty('handedOver');
     expect(order).not.toHaveProperty('number');
     // The kitchen, from any device, marks its ticket ready: that hands it over.
     const done = await ready(night.owner, night, text(order, 'id'), kitchen.stationId);

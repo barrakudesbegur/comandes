@@ -66,8 +66,11 @@ class LiveConnection {
       if (online) this.socket?.reconnect();
       else publishStatus(this.eventId, 'offline');
     });
+    // Back in the foreground: a socket that slept "open" may be dead without a close event. `checkAlive` pings it
+    // and reconnects within seconds if nothing answers; the fresh socket resumes from the cursor, so what changed
+    // meanwhile shows at once. One that isn't open retries now.
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && this.socket?.status.state !== 'open') this.socket?.reconnect();
+      if (state === 'active') this.socket?.checkAlive();
     });
     this.cleanups.push(unsubscribeOnline, () => {
       appState.remove();

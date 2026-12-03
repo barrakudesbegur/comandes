@@ -16,9 +16,10 @@ import { Badge } from './Pill.tsx';
 import { Text } from './Text.tsx';
 
 /**
- * Tab bar "B" (design/theme/README.md › Navigation): a floating rounded white bar with four tabs and a raised grape
- * "+" in the middle for «Nova», count badges in `--count`. The tabs layout passes it the navigator's state; this file
- * only draws.
+ * Tab bar "B" (design/theme/README.md › Navigation): a floating rounded white bar with three tabs, «Comandes», a
+ * raised grape "+" in the middle for «Nova», and «Per portar», with count badges in `--count`. The profile isn't a
+ * tab: it's the avatar at the top right of each tab's header. The tabs layout passes it the navigator's state; this
+ * file only draws.
  */
 export interface TabItem {
   readonly key: string;

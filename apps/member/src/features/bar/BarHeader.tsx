@@ -6,7 +6,7 @@ import { boxShadow } from '@comandes/theme';
 
 import { springs } from '@/motion';
 import { fontFamily, useTheme } from '@/theme';
-import { Button, Glyph, PressableScale, Text } from '@/ui';
+import { Button, Glyph, IconButton, PressableScale, Text } from '@/ui';
 
 import type { BarConnection } from './device.tsx';
 import { tb } from './strings.ts';
@@ -27,7 +27,14 @@ export interface BarHeaderProps {
   readonly onPaid?: (() => void) | undefined;
   /** «Estoc»: the shared counts (the Nestea cans), for a manager; a shared tablet asks for one first. */
   readonly onStock?: (() => void) | undefined;
+  /** «Menú»: prices and availability («Esgotat») of the menu's products, for a manager; a shared tablet asks a PIN. */
+  readonly onMenu?: (() => void) | undefined;
   readonly compact: boolean;
+  /**
+   * A phone's width: two rows, the station and who's acting on top, the actions below, with «Estoc», «Menú» and
+   * «Cobrades» as icons.
+   */
+  readonly narrow?: boolean;
 }
 
 export function BarHeader({
@@ -39,8 +46,25 @@ export function BarHeader({
   onSale,
   onPaid,
   onStock,
+  onMenu,
   compact,
+  narrow = false,
 }: BarHeaderProps): ReactNode {
+  if (narrow) {
+    return (
+      <NarrowHeader
+        eyebrow={eyebrow}
+        station={station}
+        left={left}
+        ordering={ordering}
+        connection={connection}
+        onSale={onSale}
+        onPaid={onPaid}
+        onStock={onStock}
+        onMenu={onMenu}
+      />
+    );
+  }
   return (
     <View
       style={{
@@ -89,6 +113,15 @@ export function BarHeader({
             onPress={onStock}
           />
         )}
+        {onMenu === undefined ? null : (
+          <Button
+            label={tb.header.menu}
+            accessibilityLabel={tb.header.menuAria}
+            variant="soft"
+            icon="menu"
+            onPress={onMenu}
+          />
+        )}
         {onPaid === undefined ? null : (
           <Button
             label={tb.header.paid}
@@ -106,6 +139,66 @@ export function BarHeader({
             icon="plusBold"
             onPress={onSale}
             style={{ minWidth: 120 }}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+function NarrowHeader({
+  eyebrow,
+  station,
+  left,
+  ordering,
+  connection,
+  onSale,
+  onPaid,
+  onStock,
+  onMenu,
+}: Omit<BarHeaderProps, 'compact' | 'narrow'>): ReactNode {
+  return (
+    <View style={{ gap: 8, paddingHorizontal: 14, paddingTop: 6, paddingBottom: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        {left}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {eyebrow === undefined ? null : (
+            <Text variant="sub" numberOfLines={1}>
+              {eyebrow}
+            </Text>
+          )}
+          <Text
+            variant="title"
+            size={26}
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={{ fontFamily: fontFamily('display', 800), lineHeight: 30 }}
+          >
+            {station}
+          </Text>
+        </View>
+        <ConnectionState state={connection} dotOnly />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        {ordering === undefined ? null : <OrderingSwitch paused={ordering.paused} onPress={ordering.onPress} compact />}
+        <View style={{ flex: 1 }} />
+        {onStock === undefined ? null : (
+          <IconButton glyph="stock" variant="soft" accessibilityLabel={tb.header.stockAria} onPress={onStock} />
+        )}
+        {onMenu === undefined ? null : (
+          <IconButton glyph="menu" variant="soft" accessibilityLabel={tb.header.menuAria} onPress={onMenu} />
+        )}
+        {onPaid === undefined ? null : (
+          <IconButton glyph="undo" variant="soft" accessibilityLabel={tb.header.paidAria} onPress={onPaid} />
+        )}
+        {onSale === undefined ? null : (
+          <Button
+            label={tb.header.sale}
+            accessibilityLabel={tb.header.saleAria}
+            variant="primary"
+            size="sm"
+            icon="plusBold"
+            onPress={onSale}
           />
         )}
       </View>
@@ -184,7 +277,14 @@ function OrderingSwitch({
 }
 
 /** «Connectat» in green, «Reconnectant…» in amber, «Sense connexió» in red (`.conn`). */
-export function ConnectionState({ state }: { readonly state: BarConnection }): ReactNode {
+export function ConnectionState({
+  state,
+  dotOnly = false,
+}: {
+  readonly state: BarConnection;
+  /** Just the coloured dot, where there's no room for the words (a phone); screen readers still get them. */
+  readonly dotOnly?: boolean;
+}): ReactNode {
   const { colors } = useTheme();
   const palette = {
     open: { background: colors.okBg, foreground: colors.okText, dot: colors.okStrong, label: tb.connection.online },
@@ -205,13 +305,14 @@ export function ConnectionState({ state }: { readonly state: BarConnection }): R
     <View
       accessibilityRole="text"
       accessibilityLiveRegion="polite"
+      {...(dotOnly ? { accessibilityLabel: palette.label } : {})}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
         minHeight: 36,
         paddingLeft: 12,
-        paddingRight: 14,
+        paddingRight: dotOnly ? 12 : 14,
         borderRadius: 999,
         backgroundColor: palette.background,
       }}
@@ -227,9 +328,11 @@ export function ConnectionState({ state }: { readonly state: BarConnection }): R
           outlineStyle: 'solid',
         }}
       />
-      <Text variant="bodyStrong" size={14} color={palette.foreground}>
-        {palette.label}
-      </Text>
+      {dotOnly ? null : (
+        <Text variant="bodyStrong" size={14} color={palette.foreground}>
+          {palette.label}
+        </Text>
+      )}
     </View>
   );
 }

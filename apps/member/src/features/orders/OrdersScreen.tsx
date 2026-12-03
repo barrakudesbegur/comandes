@@ -4,14 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 
-import {
-  orderListQuery,
-  queryClient,
-  useLiveMessages,
-  useUnreadableOrders,
-  type Order,
-  type UnreadableOrder,
-} from '@/api';
+import { orderListQuery, useUnreadableOrders, type Order, type UnreadableOrder } from '@/api';
 import { arrival, listItem } from '@/motion';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
@@ -28,7 +21,6 @@ import {
   ORDER_FILTERS,
   type OrderFilter,
 } from './model.ts';
-import { placeInRecent, placeOwing } from './mutations.ts';
 import { OrderNumber, WhereLabel } from './parts.tsx';
 import { owingOrdersQuery } from './queries.ts';
 import { s } from './strings.ts';
@@ -50,13 +42,8 @@ export function OrdersScreen(): ReactNode {
   const closedOnly = filter === 'closed';
   const every = useQuery({ ...orderListQuery(eventId, {}), enabled: closedOnly });
 
-  // Orders leave the socket's open list when they're handed over; those that still owe stay listed here.
-  useLiveMessages(eventId, (message) => {
-    if (message.type !== 'order.upserted') return;
-    placeOwing(queryClient, message.order);
-    placeInRecent(queryClient, message.order);
-  });
-
+  // Orders leave the socket's open list when they're handed over; those that still owe stay listed here, kept live
+  // by the socket wherever the app is (live-apply.ts › placeInOrderLists).
   const listed = filterOrders(closedOnly ? (every.data ?? []) : listedOrders(open, owing), filter, viewer.memberId);
   const empty = listed.length === 0 && (closedOnly || unreadable.length === 0);
 

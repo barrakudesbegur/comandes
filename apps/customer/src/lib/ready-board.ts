@@ -3,6 +3,9 @@ import type { PublicStreamEvent } from './api/index.ts';
 /**
  * The ready board's state from the public stream. Pure, so it's tested on its own. The stream's lists are the truth;
  * `newest` is the number to highlight and `chimes` counts the arrivals, so the view chimes once per new number.
+ *
+ * Orders are collected in parts (ADR 0010): a number is ready while any part of it waits at the bar, and goes back
+ * to preparing once that part is collected and the rest is still prepared, to come back (and chime) when it's ready.
  */
 export interface BoardState {
   readonly seq: number;
@@ -15,16 +18,25 @@ export interface BoardState {
 
 export const EMPTY_BOARD: BoardState = { seq: 0, ready: [], preparing: [], newest: undefined, chimes: 0 };
 
+/** A number is in one list only: ready wins, since that's what its customer comes for. */
+function lists(board: { readonly ready: readonly number[]; readonly preparing: readonly number[] }): {
+  readonly ready: readonly number[];
+  readonly preparing: readonly number[];
+} {
+  const ready = [...new Set(board.ready)];
+  return { ready, preparing: [...new Set(board.preparing)].filter((number) => !ready.includes(number)) };
+}
+
 export function applyBoardEvent(state: BoardState, event: PublicStreamEvent): BoardState {
   switch (event.type) {
     case 'snapshot': {
-      const { ready, preparing } = event.readyBoard;
+      const { ready, preparing } = lists(event.readyBoard);
       const newest = state.newest !== undefined && ready.includes(state.newest) ? state.newest : ready.at(-1);
       return { seq: event.seq, ready, preparing, newest, chimes: state.chimes };
     }
     case 'ready_board.updated': {
       if (event.seq <= state.seq) return state;
-      const { ready, preparing } = event.readyBoard;
+      const { ready, preparing } = lists(event.readyBoard);
       const { change } = event;
       if (change.kind === 'ready' && ready.includes(change.number)) {
         return { seq: event.seq, ready, preparing, newest: change.number, chimes: state.chimes + 1 };

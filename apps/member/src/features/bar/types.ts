@@ -6,7 +6,7 @@ import type {
   SharedDeviceEnrolled as SharedDeviceEnrolledSchema,
   Station as StationSchema,
 } from '@comandes/contract';
-import type { Action, ApprovalToken, EventId, MemberId, OrderId, StationId } from '@comandes/domain';
+import type { Action, ApprovalToken, EventId, LineId, MemberId, OrderId, StationId } from '@comandes/domain';
 
 import type { Api } from '@/api';
 
@@ -36,11 +36,15 @@ export interface TicketInput extends Acted {
   readonly eventId: EventId;
   readonly orderId: OrderId;
   readonly stationId: StationId;
+  /** Only these lines: part of the ticket (ADR 0010). Left out, all of it. */
+  readonly lineIds?: readonly LineId[];
 }
 
 export interface HandOverInput extends Acted {
   readonly eventId: EventId;
   readonly orderId: OrderId;
+  /** Only these lines: the part that's ready here. Left out, everything ready. */
+  readonly lineIds?: readonly LineId[];
 }
 
 export interface CustomerOrderingInput extends Acted {

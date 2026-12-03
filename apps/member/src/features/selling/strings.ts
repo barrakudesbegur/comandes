@@ -41,6 +41,12 @@ export const s = {
     entryLabel: (name: string, price: string, extra: string) =>
       extra === '' ? `${name}, ${price}` : `${name}, ${price}, ${extra}`,
     added: (name: string) => `Afegit: ${name}`,
+    /** The toggle between the two layouts (menu-layout.ts). */
+    layout: 'Vista del menú',
+    layoutCards: 'Targetes',
+    layoutDrawings: 'Només dibuixos',
+    /** A drawing tile's spoken count of it in the order. */
+    inOrder: (n: number) => `${String(n)} a la comanda`,
   },
 
   /** Shared stock (the Nestea cans): what a toast says when it ran out under the member's fingers. */
@@ -120,6 +126,12 @@ export const s = {
     nameTooLong: 'Un nom més curt',
     placeTooLong: 'Una descripció més curta',
     edit: 'Tornar al menú',
+    /** The tray (ADR 0010): what the member hands over right now; the rest goes to the bar. */
+    trayTitle: 'Ja li dones ara',
+    trayHint: 'El que portes a la safata. No passa per la barra.',
+    trayAll: 'Tot',
+    trayNone: 'Res',
+    trayAria: (line: string, on: boolean) => `${line}: ${on ? 'li dones ara' : 'va a la barra'}`,
   },
 
   table: {

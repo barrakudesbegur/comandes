@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { validateVenueMap, type EventId, type MemberId, type TableId } from '@comandes/domain';
@@ -22,11 +23,13 @@ import {
   initials,
   ListRow,
   PressableScale,
+  ScreenBackButton,
   SegmentedControl,
   Sheet,
   Skeleton,
   Text,
   toast,
+  type ScreenBack,
 } from '@/ui';
 
 import { NotAllowed } from '../components.tsx';
@@ -127,15 +130,25 @@ function ScreenFrame({
   readonly children: ReactNode;
 }): ReactNode {
   const { colors } = useTheme();
+  const eventId = useEventId();
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg, padding: 16, gap: 12 }}>
+    <SafeAreaView
+      edges={['top', 'left', 'right']}
+      style={{ flex: 1, backgroundColor: colors.bg, padding: 16, gap: 12 }}
+    >
+      <ScreenBackButton back={hubBack(eventId)} />
       {eyebrow === undefined ? null : <Text variant="sub">{eyebrow}</Text>}
       <Text variant="title" accessibilityRole="header">
         {title}
       </Text>
       {children}
-    </View>
+    </SafeAreaView>
   );
+}
+
+/** The map's way back: the manager tools, or wherever it was opened from. */
+function hubBack(eventId: EventId): ScreenBack {
+  return { fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } };
 }
 
 interface BuilderProps {
@@ -757,7 +770,8 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
         paddingBottom: 10,
       }}
     >
-      <View style={{ gap: 2, flexShrink: 1 }}>
+      <View style={{ gap: 2, flexShrink: 1, alignItems: 'flex-start' }}>
+        <ScreenBackButton back={hubBack(eventId)} />
         {eyebrow === undefined ? null : <Text variant="sub">{eyebrow}</Text>}
         <Text variant="title" size={30} accessibilityRole="header">
           {mode === 'assign' ? m.map.assignTitle : m.map.title}
@@ -817,7 +831,7 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: colors.bg }}>
       {header}
       {wide ? (
         <View
@@ -908,7 +922,7 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
           setConflict(false);
         }}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 

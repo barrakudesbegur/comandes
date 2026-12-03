@@ -30,7 +30,11 @@ export function UnmatchedPaymentsScreen(): ReactNode {
   const { colors } = useTheme();
   const list = payments.data ?? [];
   return (
-    <Screen title={m.cards.title} {...(eyebrow === undefined ? {} : { eyebrow })}>
+    <Screen
+      title={m.cards.title}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } }}
+    >
       {!access.allowed ? (
         <NotAllowed />
       ) : (

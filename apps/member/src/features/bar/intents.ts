@@ -1,7 +1,7 @@
 import { useMutationState, type MutationKey } from '@tanstack/react-query';
 import { z } from 'zod';
 
-import { OrderId, StationId } from '@comandes/contract';
+import { LineId, OrderId, StationId } from '@comandes/contract';
 
 import type { TicketIntent } from './model.ts';
 import { BAR_MUTATION_PREFIX, HAND_OVER_KEY, TICKET_READY_KEY, TICKET_UNREADY_KEY } from './mutations.ts';
@@ -11,8 +11,9 @@ import { BAR_MUTATION_PREFIX, HAND_OVER_KEY, TICKET_READY_KEY, TICKET_UNREADY_KE
  * first, as intents for the queue to lay over the server's data (model.ts › applyIntents). Their variables come from
  * storage after a restart, so they're checked with Zod like any other storage read.
  */
-const TicketVariables = z.object({ input: z.object({ orderId: OrderId, stationId: StationId }) });
-const OrderVariables = z.object({ input: z.object({ orderId: OrderId }) });
+const LineIds = z.array(LineId).optional();
+const TicketVariables = z.object({ input: z.object({ orderId: OrderId, stationId: StationId, lineIds: LineIds }) });
+const OrderVariables = z.object({ input: z.object({ orderId: OrderId, lineIds: LineIds }) });
 
 function sameKey(a: readonly unknown[] | undefined, b: readonly string[]): boolean {
   return a?.length === b.length && a.every((part, index) => part === b[index]);
@@ -29,12 +30,15 @@ function intentOf(mutation: MutationLike): TicketIntent | undefined {
   if (sameKey(key, TICKET_READY_KEY) || sameKey(key, TICKET_UNREADY_KEY)) {
     const parsed = TicketVariables.safeParse(variables);
     if (!parsed.success) return undefined;
-    const kind = sameKey(key, TICKET_READY_KEY) ? 'ready' : 'unready';
-    return { kind, orderId: parsed.data.input.orderId, stationId: parsed.data.input.stationId };
+    const { orderId, stationId, lineIds } = parsed.data.input;
+    if (sameKey(key, TICKET_UNREADY_KEY)) return { kind: 'unready', orderId, stationId };
+    return { kind: 'ready', orderId, stationId, ...(lineIds === undefined ? {} : { lineIds }) };
   }
   if (sameKey(key, HAND_OVER_KEY)) {
     const parsed = OrderVariables.safeParse(variables);
-    return parsed.success ? { kind: 'handOver', orderId: parsed.data.input.orderId } : undefined;
+    if (!parsed.success) return undefined;
+    const { orderId, lineIds } = parsed.data.input;
+    return { kind: 'handOver', orderId, ...(lineIds === undefined ? {} : { lineIds }) };
   }
   return undefined;
 }

@@ -1,17 +1,27 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 
 import type { EventId } from '@comandes/domain';
 
 import { useLiveStatus, useOnline, usePendingChanges, type LiveStatus } from '@/api';
-import { fade, listItem } from '@/motion';
+import { fade, listItem, useReducedMotion, usePop } from '@/motion';
 import { announce } from '@/platform/announce';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
 
 import { Glyph, type GlyphName } from './Glyph.tsx';
+import { Badge } from './Pill.tsx';
+import { PressableScale } from './PressableScale.tsx';
 import { Text } from './Text.tsx';
+import { toast } from './toast-store.ts';
 
 export type BannerTone = 'info' | 'warn' | 'bad' | 'ok';
 
@@ -129,50 +139,103 @@ const liveLabel: Readonly<Record<LiveStatus, string>> = {
   closed: t.connection.connecting,
 };
 
+const liveGlyph: Readonly<Record<LiveStatus, GlyphName>> = {
+  open: 'wifi',
+  connecting: 'refresh',
+  offline: 'offline',
+  closed: 'refresh',
+};
+
+/** The badge's diameter: the same as the profile button beside it, and a whole tap target. */
+export const CONNECTION_BADGE_SIZE = 44;
+
+/** One turn of the «Connectant…» arrows, while it reconnects. */
+const SPIN_MS = 1100;
+
 /**
- * The header's connection pill (`.pa-live`): «Connectat» in green with a dot, «Connectant…» in amber, «Sense
- * connexió» in red. It follows the event's live socket, or just the network outside an event.
+ * The header's connection badge (`.pa-live`, as an icon): Wi-Fi arcs in green when connected, turning arrows in amber
+ * while it connects again, struck-through arcs in red with no connection (and the changes waiting to go, counted).
+ * It follows the event's live socket, or just the network outside an event. A change pops it and swaps the icon with
+ * a fade; a tap (or a long press) says it in words, as a toast, for whoever can't tell by the colour.
  */
-export function ConnectionPill({ eventId }: { readonly eventId?: EventId | undefined }): ReactNode {
+export function ConnectionBadge({ eventId }: { readonly eventId?: EventId | undefined }): ReactNode {
   const { colors } = useTheme();
   const online = useOnline();
+  const pending = usePendingChanges();
   const live = useLiveStatus(eventId);
+  const reduced = useReducedMotion();
   const status: LiveStatus = !online ? 'offline' : eventId === undefined ? 'open' : live;
+  const kind = status === 'closed' ? 'connecting' : status;
   const palette =
-    status === 'open'
-      ? { background: colors.okBg, foreground: colors.okText, dot: colors.okStrong }
-      : status === 'offline'
-        ? { background: colors.badBg, foreground: colors.badText, dot: colors.badText }
-        : { background: colors.warnBg, foreground: colors.warnText, dot: colors.warnText };
+    kind === 'open'
+      ? { background: colors.okBg, foreground: colors.okText }
+      : kind === 'offline'
+        ? { background: colors.badBg, foreground: colors.badText }
+        : { background: colors.warnBg, foreground: colors.warnText };
+  const words = !online && pending > 0 ? `${liveLabel[status]} · ${t.connection.pending(pending)}` : liveLabel[status];
+
+  // A pop when the state changes (not on the first draw).
+  const [changes, setChanges] = useState(0);
+  const lastKindRef = useRef(kind);
+  useEffect(() => {
+    if (kind !== lastKindRef.current) setChanges((n) => n + 1);
+    lastKindRef.current = kind;
+  }, [kind]);
+  const pop = usePop(changes, 0.12);
+
+  // The arrows turn while it connects; with reduced motion they hold still.
+  const turn = useSharedValue(0);
+  useEffect(() => {
+    if (kind !== 'connecting' || reduced) {
+      cancelAnimation(turn);
+      turn.set(0);
+      return;
+    }
+    turn.set(withRepeat(withTiming(360, { duration: SPIN_MS, easing: Easing.linear }), -1, false));
+  }, [kind, reduced, turn]);
+  const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${String(turn.get())}deg` }] }));
+
+  const say = (): void => {
+    toast.show({ message: words, tone: 'info' });
+  };
+
   return (
-    <View
-      accessibilityRole="text"
+    <PressableScale
+      onPress={say}
+      onLongPress={say}
+      accessibilityLabel={words}
+      accessibilityHint={t.connection.badgeHint}
       accessibilityLiveRegion="polite"
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 7,
-        paddingVertical: 6,
-        paddingLeft: 10,
-        paddingRight: 12,
-        borderRadius: 999,
-        backgroundColor: palette.background,
-      }}
+      scaleTo={0.92}
+      // The label is there for screen readers; with the largest text sizes, a long press shows it big (iOS).
+      accessibilityShowsLargeContentViewer
+      accessibilityLargeContentTitle={words}
     >
-      <View
-        style={{
-          width: 9,
-          height: 9,
-          borderRadius: 5,
-          backgroundColor: palette.dot,
-          outlineColor: colors.surface,
-          outlineWidth: 3,
-          outlineStyle: 'solid',
-        }}
-      />
-      <Text variant="label" size={12.5} color={palette.foreground}>
-        {liveLabel[status]}
-      </Text>
-    </View>
+      <Animated.View
+        style={[
+          {
+            width: CONNECTION_BADGE_SIZE,
+            height: CONNECTION_BADGE_SIZE,
+            borderRadius: CONNECTION_BADGE_SIZE / 2,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: palette.background,
+          },
+          pop,
+        ]}
+      >
+        <Animated.View
+          key={kind}
+          entering={fade.entering}
+          exiting={fade.exiting}
+          style={kind === 'connecting' ? spin : undefined}
+        >
+          <Glyph name={liveGlyph[status]} color={palette.foreground} size={22} />
+        </Animated.View>
+        {kind === 'offline' && pending > 0 ? (
+          <Badge count={pending} style={{ position: 'absolute', top: -4, right: -6 }} />
+        ) : null}
+      </Animated.View>
+    </PressableScale>
   );
 }

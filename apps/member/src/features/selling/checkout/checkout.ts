@@ -24,9 +24,34 @@ export interface CheckoutState {
   /** Kept when switching away from «A taula», so switching back doesn't lose it. */
   readonly destination?: Destination;
   readonly customerName: string;
+  /**
+   * The cart lines (by key) handed over as the order is placed, from the member's tray (ADR 0010): they never reach
+   * the bar's queue. Only for «A taula» and «Recollida»: with «Ara» everything is handed over at once anyway.
+   */
+  readonly handedNow?: readonly string[];
 }
 
 export const INITIAL_CHECKOUT: CheckoutState = { handover: 'now', customerName: '' };
+
+/** Whether the tray applies: with «Ara» the whole order is handed over at once. */
+export function offersTray(state: Pick<CheckoutState, 'handover'>): boolean {
+  return state.handover !== 'now';
+}
+
+/** The cart lines handed over now: those still in the cart, and none with «Ara». */
+export function handedNowKeys(state: CheckoutState, lines: readonly Pick<CartLine, 'key'>[]): readonly string[] {
+  if (!offersTray(state)) return [];
+  const keys = new Set(state.handedNow ?? []);
+  return lines.filter((line) => keys.has(line.key)).map((line) => line.key);
+}
+
+/** Ticks or unticks one line for the tray. */
+export function toggleHandedNow(state: CheckoutState, key: string): CheckoutState {
+  const current = new Set(state.handedNow ?? []);
+  if (current.has(key)) current.delete(key);
+  else current.add(key);
+  return { ...state, handedNow: [...current] };
+}
 
 /** The contract's limits on these fields (OrderCreateInput, HandoverInput). */
 export const MAX_CUSTOMER_NAME = 40;
@@ -47,6 +72,8 @@ export type CheckoutResult =
       readonly ok: true;
       readonly handover: HandoverBody;
       readonly customerName: string | undefined;
+      /** The cart lines handed over as it's placed (the tray). */
+      readonly handOverNow: readonly string[];
       readonly cart: PricedCart;
     }
   | { readonly ok: false; readonly issue: CheckoutIssue; readonly cart: PricedCart };
@@ -90,7 +117,13 @@ export function validateCheckout(
   if (handover === undefined) return { ok: false, issue: { kind: 'needsDestination' }, cart };
   const name = state.customerName.trim();
   if (name.length > MAX_CUSTOMER_NAME) return { ok: false, issue: { kind: 'nameTooLong' }, cart };
-  return { ok: true, handover, customerName: name === '' ? undefined : name, cart };
+  return {
+    ok: true,
+    handover,
+    customerName: name === '' ? undefined : name,
+    handOverNow: handedNowKeys(state, lines),
+    cart,
+  };
 }
 
 /** A few words for the issue, under the buttons. */

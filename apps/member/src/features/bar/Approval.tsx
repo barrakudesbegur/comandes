@@ -156,6 +156,15 @@ function ApprovalDialog({ prompt }: { readonly prompt: Pending }): ReactNode {
         settle(undefined);
       }}
       dismissible={step.kind !== 'pin'}
+      // Android's back on the PIN goes back to «Qui ho aprova?», like «Canviar».
+      onBack={
+        step.kind === 'pin' && !busy
+          ? () => {
+              setStep({ kind: 'pick' });
+            }
+          : undefined
+      }
+      backLabel={tb.approval.who}
       accessibilityLabel={tb.approval.who}
       maxWidth={1080}
       height={wide ? 620 : '94%'}

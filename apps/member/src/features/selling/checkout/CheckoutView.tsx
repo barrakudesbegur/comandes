@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { formatEur, type EventId } from '@comandes/domain';
 
-import { listItem } from '@/motion';
+import { listItem, usePop } from '@/motion';
+import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { Button, Card, Chip, IconButton, PressableScale, Sticker, Text, TextField } from '@/ui';
+import { Button, Card, Chip, Glyph, IconButton, PressableScale, stateProps, Sticker, Text, TextField } from '@/ui';
 
 import type { Cart } from '../cart/cart-store.ts';
 import type { CartLine, LineIssue, PricedCart } from '../cart/cart.ts';
@@ -15,8 +16,11 @@ import { s } from '../strings.ts';
 import {
   destinationLabel,
   HANDOVER_CHOICES,
+  handedNowKeys,
   issueMessage,
   MAX_CUSTOMER_NAME,
+  offersTray,
+  toggleHandedNow,
   type CheckoutIssue,
   type CheckoutState,
   type HandoverChoice,
@@ -56,7 +60,8 @@ export interface CheckoutViewProps {
 
 /**
  * Checkout (Main mockup › CHECKOUT): the lines (tap one to change how many), the total, the handover with «Ara» as
- * the default, the table or place for «A taula», an optional name, then «Cobrar després» or «Cobrar ara».
+ * the default, the table or place for «A taula», what the member hands over right now from their tray (ADR 0010), an
+ * optional name, then «Cobrar després» or «Cobrar ara».
  */
 export function CheckoutView({
   eventId,
@@ -182,6 +187,20 @@ export function CheckoutView({
         ) : null}
       </View>
 
+      {offersTray(state) && cart.lines.length > 0 ? (
+        <Tray
+          lines={cart.lines}
+          handed={handedNowKeys(state, cart.lines)}
+          onToggle={(key) => {
+            onChange(toggleHandedNow(state, key));
+          }}
+          onAll={(all) => {
+            haptics.selection();
+            onChange({ ...state, handedNow: all ? cart.lines.map((line) => line.key) : [] });
+          }}
+        />
+      ) : null}
+
       <TextField
         label={s.checkout.customerName}
         placeholder={s.checkout.namePlaceholder}
@@ -227,6 +246,114 @@ export function CheckoutView({
         }}
       />
     </View>
+  );
+}
+
+/**
+ * «Ja li dones ara»: the member walking between the tables ticks what they hand over from the tray right now (a beer,
+ * a card); the rest goes to the bar, to be brought later. A ticked line pops, with a selection tick.
+ */
+function Tray({
+  lines,
+  handed,
+  onToggle,
+  onAll,
+}: {
+  readonly lines: readonly CartLine[];
+  readonly handed: readonly string[];
+  readonly onToggle: (key: string) => void;
+  readonly onAll: (all: boolean) => void;
+}): ReactNode {
+  const all = handed.length === lines.length;
+  return (
+    <Animated.View entering={listItem.entering} exiting={listItem.exiting} style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="h" accessibilityRole="header">
+            {s.checkout.trayTitle}
+          </Text>
+          <Text variant="sub">{s.checkout.trayHint}</Text>
+        </View>
+        <Chip
+          label={all ? s.checkout.trayNone : s.checkout.trayAll}
+          variant="soft"
+          onPress={() => {
+            onAll(!all);
+          }}
+        />
+      </View>
+      <Card padding={0} style={{ paddingHorizontal: 12, paddingVertical: 4 }}>
+        {lines.map((line) => (
+          <TrayRow
+            key={line.key}
+            line={line}
+            on={handed.includes(line.key)}
+            onToggle={() => {
+              onToggle(line.key);
+            }}
+          />
+        ))}
+      </Card>
+    </Animated.View>
+  );
+}
+
+function TrayRow({
+  line,
+  on,
+  onToggle,
+}: {
+  readonly line: CartLine;
+  readonly on: boolean;
+  readonly onToggle: () => void;
+}): ReactNode {
+  const { colors } = useTheme();
+  const [pops, setPops] = useState(0);
+  const pop = usePop(pops, 0.18);
+  const name = line.kind === 'menuEntry' ? line.name : s.menu.customAmount;
+  const label = `${String(line.quantity)} × ${name}`;
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      {...stateProps('checkbox', { checked: on })}
+      accessibilityLabel={s.checkout.trayAria(label, on)}
+      onPress={() => {
+        haptics.selection();
+        setPops((count) => count + 1);
+        onToggle();
+      }}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        minHeight: 52,
+        paddingHorizontal: 4,
+        borderRadius: 14,
+        backgroundColor: pressed ? colors.surface2 : 'transparent',
+      })}
+    >
+      <Animated.View
+        style={[
+          {
+            width: 28,
+            height: 28,
+            borderRadius: 9,
+            borderWidth: 2,
+            borderColor: on ? colors.primary : colors.text3,
+            backgroundColor: on ? colors.primary : colors.surface,
+            alignItems: 'center',
+            justifyContent: 'center',
+          },
+          pop,
+        ]}
+      >
+        {on ? <Glyph name="check" color={colors.onPrimary} size={18} /> : null}
+      </Animated.View>
+      <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'placeholder'} size={32} />
+      <Text variant="bodyStrong" style={{ flex: 1 }} numberOfLines={2}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 

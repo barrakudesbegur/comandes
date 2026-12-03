@@ -20,7 +20,10 @@ export interface PriceEdit {
   readonly override: boolean;
 }
 
-/** The price editor (ManagerMenu.dc.html › PRICE EDITOR): the price now, the new one big, ±0,10 and ±0,50, or typed. */
+/**
+ * The price editor (ManagerMenu.dc.html › PRICE EDITOR): the price now, the new one big, ±0,10 and ±0,50, or typed.
+ * «Escriu-lo» is a step of its own (the keypad): back, Android's back and Esc return to the steps.
+ */
 export function PriceSheet({
   edit,
   onClose,
@@ -30,17 +33,50 @@ export function PriceSheet({
   readonly onClose: () => void;
   readonly onContinue: (to: Cents) => void;
 }): ReactNode {
+  const editKey = edit === undefined ? undefined : `${edit.what}-${String(edit.from)}`;
+  // The new price and what's typed, kept here so they outlast a step (the sheet's steps remount their content), for
+  // this edit only: a new edit starts over from its price, on the steps.
+  const [draft, setDraft] = useState<PriceDraft | undefined>(undefined);
+  const current = draft !== undefined && draft.key === editKey ? draft : undefined;
+  const typing = current?.typing;
   return (
     <Sheet
       open={edit !== undefined}
       onClose={onClose}
       title={edit === undefined ? '' : edit.delta ? m.menu.deltaTitle(edit.what) : m.menu.priceTitle(edit.what)}
+      step={{ key: typing === undefined ? 'steps' : 'typing', depth: typing === undefined ? 0 : 1 }}
+      onBack={
+        typing === undefined
+          ? undefined
+          : () => {
+              if (current !== undefined) setDraft({ key: current.key, to: current.to });
+            }
+      }
     >
-      {edit === undefined ? null : (
-        <PriceForm key={`${edit.what}-${String(edit.from)}`} edit={edit} onContinue={onContinue} />
+      {edit === undefined || editKey === undefined ? null : (
+        <PriceForm
+          key={editKey}
+          edit={edit}
+          to={current?.to ?? edit.from}
+          typing={typing}
+          onTo={(to) => {
+            setDraft({ key: editKey, to });
+          }}
+          onType={(text) => {
+            setDraft({ key: editKey, to: current?.to ?? edit.from, typing: text });
+          }}
+          onContinue={onContinue}
+        />
       )}
     </Sheet>
   );
+}
+
+interface PriceDraft {
+  readonly key: string;
+  readonly to: Cents;
+  /** What's typed on the keypad: «Escriu-lo» is open. */
+  readonly typing?: string;
 }
 
 function signed(amount: Cents, delta: boolean): string {
@@ -49,13 +85,20 @@ function signed(amount: Cents, delta: boolean): string {
 
 function PriceForm({
   edit,
+  to,
+  typing,
+  onTo,
+  onType,
   onContinue,
 }: {
   readonly edit: PriceEdit;
+  readonly to: Cents;
+  /** What's typed on the keypad; undefined on the steps. */
+  readonly typing: string | undefined;
+  readonly onTo: (to: Cents) => void;
+  readonly onType: (text: string) => void;
   readonly onContinue: (to: Cents) => void;
 }): ReactNode {
-  const [to, setTo] = useState<Cents>(edit.from);
-  const [typing, setTyping] = useState<string | undefined>(undefined);
   const bump = useBump(to, 0.08);
   const value = typing === undefined ? to : moneyEntryCents(typing);
   return (
@@ -83,7 +126,7 @@ function PriceForm({
               label={m.menu.step(step)}
               accessibilityLabel={m.menu.stepAria(step)}
               onPress={() => {
-                setTo(stepPrice(to, step, edit.delta));
+                onTo(stepPrice(to, step, edit.delta));
               }}
               style={{ flex: 1 }}
             />
@@ -92,7 +135,7 @@ function PriceForm({
       ) : (
         <Keypad
           onKey={(key) => {
-            setTyping((current) => nextMoneyEntry(current ?? '', key));
+            onType(nextMoneyEntry(typing, key));
           }}
         />
       )}
@@ -103,7 +146,7 @@ function PriceForm({
           size="sm"
           icon="edit"
           onPress={() => {
-            setTyping('');
+            onType('');
           }}
         />
       ) : null}

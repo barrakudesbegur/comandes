@@ -12,7 +12,7 @@ import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { cardColor, categoryTone, useTheme } from '@/theme';
-import { BackChip, Card, Chip, entrySticker, Screen, SearchField, SkeletonCard, Sticker, Tag, Text, toast } from '@/ui';
+import { Card, Chip, entrySticker, Screen, SearchField, SkeletonCard, Sticker, Tag, Text, toast } from '@/ui';
 
 import { NotAllowed } from '../components.tsx';
 import { categoriesQuery, menuEntriesQuery, productsQuery, stationsQuery } from '../data/queries.ts';
@@ -74,14 +74,11 @@ export function CatalogPickScreen(): ReactNode {
   };
 
   return (
-    <Screen title={m.menu.catalogTitle} {...(eyebrow === undefined ? {} : { eyebrow })}>
-      <BackChip
-        label={m.menu.back}
-        onPress={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace({ pathname: '/[eventId]/manage/menu', params: { eventId } });
-        }}
-      />
+    <Screen
+      title={m.menu.catalogTitle}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage/menu', params: { eventId } }, label: m.menu.back } }}
+    >
       {!access.allowed ? (
         <NotAllowed />
       ) : (

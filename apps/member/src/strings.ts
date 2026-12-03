@@ -80,6 +80,8 @@ export const t = {
     offlineBanner: 'Sense connexió. Ho enviarem quan torni.',
     pending: (n: number) => `${String(n)} ${plural(n, 'canvi per enviar', 'canvis per enviar')}`,
     backOnline: 'Tornem a estar connectats',
+    /** The header's connection badge: its name to screen readers, and what a tap says. */
+    badgeHint: 'Diu com va la connexió',
   },
 
   errors: {
@@ -156,8 +158,6 @@ export const t = {
     novaLabel: 'Nova comanda',
     comandes: 'Comandes',
     perPortar: 'Per portar',
-    jo: 'Jo',
-    mes: 'Més',
     withCount: (label: string, n: number) => (n > 0 ? `${label} (${String(n)})` : label),
   },
 
@@ -165,12 +165,23 @@ export const t = {
     nova: 'Nova comanda',
     comandes: 'Comandes',
     perPortar: 'Per portar',
-    jo: 'Jo',
-    mes: 'Més',
+    profile: 'Perfil',
     bar: 'Barra',
     manage: 'Eines de responsable',
     admin: 'Administració',
     metrics: 'Xifres',
+  },
+
+  /** The profile (screens.md › Profile): the avatar button in the main headers, and the screen it opens. */
+  profile: {
+    /** The avatar button, to screen readers: «Perfil, Laia». */
+    button: (name: string | undefined) => (name === undefined ? 'Perfil' : `Perfil, ${name}`),
+    tools: 'Eines',
+    device: 'Aquest dispositiu',
+    account: 'Compte',
+    /** On a shared device, nobody has picked their name yet. */
+    nobody: 'Ningú triat',
+    shared: 'Dispositiu compartit',
   },
 
   orders: {

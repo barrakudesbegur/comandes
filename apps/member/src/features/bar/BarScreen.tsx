@@ -11,7 +11,8 @@ import { useChosenStation } from './stores.ts';
 
 /**
  * The bar view's route (src/app/(app)/[eventId]/bar.tsx). It works out where it runs from `GET /me`: a shared device
- * knows its station from its session; a personal tablet (a member who opened it from «Més») picks one, once.
+ * knows its station from its session; a member's own phone or tablet (opened from the profile's «Barra») picks one,
+ * once. Phone or tablet, the same view: it lays itself out for the width (BarView).
  */
 export function BarScreen(): ReactNode {
   const eventId = useEventId();

@@ -1,3 +1,5 @@
+import { isLineHandedOver, isLineReady, linesToBring, linesToHandOver } from '@comandes/domain';
+
 import type { CustomerStreamEvent, Order } from './api/index.ts';
 import { eur } from './format.ts';
 
@@ -73,6 +75,72 @@ export interface OrderView {
   readonly canCancel: boolean;
   readonly payment: { readonly label: string; readonly tone: Tone };
   readonly handoverLine: string;
+  /** «Ja tens una part. La resta, de seguida.» while it's handed over in parts; empty otherwise. */
+  readonly partNote: string;
+  /** Whether each line shows where it is (some parts are further on than others). */
+  readonly showLineProgress: boolean;
+}
+
+// Parts (ADR 0010): an order can be brought or collected in parts --------------------------------------------------
+
+type OrderLine = Order['lines'][number];
+
+/** Where one line is: still prepared, ready, on its way to the table, already handed over, or taken off the order. */
+export type LineProgress = 'preparing' | 'ready' | 'onItsWay' | 'handedOver' | 'removed';
+
+export function lineProgress(order: Order, line: OrderLine): LineProgress {
+  if (line.removed !== undefined) return 'removed';
+  if (isLineHandedOver(order, line)) return 'handedOver';
+  if (!isLineReady(line)) return 'preparing';
+  return order.handover.kind === 'delivery' && order.taken !== undefined ? 'onItsWay' : 'ready';
+}
+
+/** A line's progress in words, and its colour. Empty for a removed line (it's struck through instead). */
+export function lineProgressTag(
+  order: Pick<Order, 'handover'>,
+  progress: LineProgress,
+): { readonly label: string; readonly tone: Tone } | undefined {
+  const pickup = order.handover.kind === 'pickup';
+  switch (progress) {
+    case 'preparing':
+      return { label: 'Es prepara', tone: 'neutral' };
+    case 'ready':
+      return pickup ? { label: 'Passa a recollir-ho', tone: 'ok' } : { label: 'Llest', tone: 'ok' };
+    case 'onItsWay':
+      return { label: 'De camí', tone: 'info' };
+    case 'handedOver':
+      return pickup ? { label: 'Recollit', tone: 'ok' } : { label: 'Lliurat', tone: 'ok' };
+    case 'removed':
+      return undefined;
+  }
+}
+
+/** Some lines are in the customer's hands and others still to come. */
+export function inParts(order: Order): boolean {
+  if (order.status !== 'placed' && order.status !== 'ready') return false;
+  return order.lines.some((line) => line.handedOver !== undefined) && linesToHandOver(order).length > 0;
+}
+
+/** A part is ready (or on its way) while the rest is still prepared. */
+function partReady(order: Order): boolean {
+  return order.status === 'placed' && linesToBring(order).length > 0;
+}
+
+/**
+ * Something that says the order's lines aren't all at the same point: handed over in parts, or a part ready while
+ * the rest is prepared. Then each line shows where it is.
+ */
+function linesDiffer(order: Order): boolean {
+  if (order.status !== 'placed' && order.status !== 'ready') return false;
+  const kinds = new Set(
+    order.lines.filter((line) => line.removed === undefined).map((line) => lineProgress(order, line)),
+  );
+  return kinds.size > 1;
+}
+
+/** How many lines are ready to collect or bring: a part ready makes the phone chime, as a whole order does. */
+export function readyCount(order: Order): number {
+  return order.status === 'placed' || order.status === 'ready' ? linesToBring(order).length : 0;
 }
 
 function where(order: Order): string {
@@ -151,10 +219,24 @@ export function orderView(order: Order): OrderView {
       tone = 'info';
       break;
     case 'placed':
-      headline = 'Rebuda';
-      detail = delivery
-        ? `La barra ja la prepara. Te la portem ${where(order)}.`
-        : `La barra ja la prepara. Et cridarem pel ${number}.`;
+      if (partReady(order) && delivery && order.taken !== undefined) {
+        headline = 'Una part de camí';
+        detail = `Arriba ara ${where(order)}. La resta, de seguida.`;
+        tone = 'info';
+      } else if (partReady(order) && delivery) {
+        headline = 'Una part llesta';
+        detail = 'Ara un membre te la porta. La resta, de seguida.';
+        tone = 'ok';
+      } else if (partReady(order)) {
+        headline = 'Una part llesta';
+        detail = `Passa a recollir-la: digues el número ${number}. La resta, de seguida.`;
+        tone = 'ok';
+      } else {
+        headline = 'Rebuda';
+        detail = delivery
+          ? `La barra ja la prepara. Te la portem ${where(order)}.`
+          : `La barra ja la prepara. Et cridarem pel ${number}.`;
+      }
       break;
     case 'ready':
       if (delivery && order.taken !== undefined) {
@@ -209,9 +291,14 @@ export function orderView(order: Order): OrderView {
     steps,
     progress: index <= 0 ? 0 : index / last,
     live: open,
-    canCancel: order.status === 'placed' || order.status === 'awaitingPayment',
+    // Once part of it is in your hands, only the bar can call the rest off.
+    canCancel:
+      (order.status === 'placed' || order.status === 'awaitingPayment') &&
+      !order.lines.some((line) => line.handedOver !== undefined),
     payment: paymentTag(order),
     handoverLine: delivery ? `Te la portem ${where(order)}` : 'La recolliràs a la barra',
+    partNote: inParts(order) ? 'Ja tens una part. La resta, de seguida.' : '',
+    showLineProgress: linesDiffer(order),
   };
 }
 

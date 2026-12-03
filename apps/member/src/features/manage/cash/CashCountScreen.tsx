@@ -13,7 +13,6 @@ import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { useTheme } from '@/theme';
 import {
-  BackChip,
   Button,
   Card,
   Divider,
@@ -64,7 +63,11 @@ export function CashCountScreen({ boxId }: { readonly boxId: CashBoxId }): React
   const box = query.data?.find((candidate) => candidate.id === boxId);
   if (access.allowed && box !== undefined) return <Calculator box={box} eyebrow={eyebrow} />;
   return (
-    <Screen title={c.countTitle} {...(eyebrow === undefined ? {} : { eyebrow })}>
+    <Screen
+      title={c.countTitle}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage/cash', params: { eventId } }, label: c.back } }}
+    >
       {!access.allowed ? (
         <NotAllowed />
       ) : query.isPending ? (
@@ -175,13 +178,8 @@ function Calculator({ box, eyebrow }: { readonly box: CashBox; readonly eyebrow:
       {...(eyebrow === undefined ? {} : { eyebrow })}
       contentStyle={{ paddingBottom: 200 + insets.bottom }}
       overlay={sum}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage/cash', params: { eventId } }, label: c.back } }}
     >
-      <BackChip
-        label={c.back}
-        onPress={() => {
-          back(eventId);
-        }}
-      />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
           <Text variant="label">{c.kind[box.kind]}</Text>

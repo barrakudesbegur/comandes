@@ -24,15 +24,17 @@ import {
 } from '@comandes/contract';
 import {
   type CustomerId,
-  liveTickets,
+  latest,
+  linesToBring,
   type OrderId,
   orderMoney,
   type OrderMoney,
   type RefundRecord,
   type StationId,
+  stationTickets,
   TAP_TO_PAY_SOURCES,
   TICKET_STATUSES,
-  ticketLines,
+  withTicketReadiness,
 } from '@comandes/domain';
 
 import { docColumn } from '../../room/sql.ts';
@@ -92,7 +94,10 @@ export const RefundDoc = RefundSchema.extend({
 });
 export type RefundDoc = z.output<typeof RefundDoc>;
 
-/** A station ticket as stored: its lines are worked out from the order's lines when shown. */
+/**
+ * A station ticket as stored. Since lines carry their own marks (ADR 0010) it's a copy kept in step with them, for
+ * readers that predate it; its lines are worked out from the order's lines when shown.
+ */
 export const StoredTicket = z.object({
   stationId: StationIdSchema,
   status: z.enum(TICKET_STATUSES),
@@ -137,6 +142,18 @@ interface OrderIndex {
 
 const Row = z.object({ doc: docColumn(OrderDoc) });
 
+/**
+ * An order stored before lines carried their own marks (ADR 0010) reads with its lines' readiness taken from its
+ * station tickets, so views and rules see one model. Nothing is written: the next change to the order stores it so.
+ * The same order back when it's already in the new shape.
+ */
+export function upgradeOrderDoc(doc: OrderDoc): OrderDoc {
+  if (doc.lines.some((line) => line.readyAt !== undefined || line.handedOver !== undefined)) return doc;
+  if (!doc.tickets.some((ticket) => ticket.status === 'ready')) return doc;
+  const fallback = doc.readyAt ?? doc.placedAt ?? doc.createdAt;
+  return { ...doc, lines: [...withTicketReadiness(doc.lines, doc.tickets, fallback)] };
+}
+
 function indexDoc(index: OrderIndex, doc: OrderDoc): void {
   index.byId.set(doc.id, doc);
   for (const payment of doc.payments) {
@@ -151,7 +168,7 @@ function indexDoc(index: OrderIndex, doc: OrderDoc): void {
 function orderIndex(room: RoomState): OrderIndex {
   return room.memo('orders', () => {
     const index: OrderIndex = { byId: new Map(), byIntent: new Map(), byRefund: new Map() };
-    for (const { doc } of room.sql.all(Row, 'SELECT doc FROM orders')) indexDoc(index, doc);
+    for (const { doc } of room.sql.all(Row, 'SELECT doc FROM orders')) indexDoc(index, upgradeOrderDoc(doc));
     return index;
   });
 }
@@ -312,10 +329,7 @@ export function orderView(doc: OrderDoc, audience: Audience): OrderView {
       const { stockItems: _stockItems, ...shown } = line;
       return shown;
     }),
-    tickets: liveTickets(doc).map((ticket) => ({
-      ...ticket,
-      lineIds: ticketLines(doc, ticket.stationId).map((line) => line.id),
-    })),
+    tickets: stationTickets(doc).map((ticket) => ({ ...ticket, lineIds: [...ticket.lineIds] })),
     paymentState: money.paymentState,
     refunded: money.refunded,
     money: moneyView(money),
@@ -347,19 +361,35 @@ export function orderSummary(doc: OrderDoc): OrderSummaryView {
   };
 }
 
-/** The pickup numbers ready and still being prepared, oldest first. Deliveries are never on it. */
+/**
+ * Where a pickup's number is on the ready board: `ready` while some part of it waits to be collected (ADR 0010),
+ * `preparing` while it's open with nothing to collect, `gone` once closed. Deliveries, on-the-spot orders and orders
+ * without a number are never on it.
+ */
+export function boardPlace(
+  doc: Pick<OrderDoc, 'handover' | 'number' | 'status' | 'lines'> | undefined,
+): 'preparing' | 'ready' | 'gone' {
+  if (doc?.handover.kind !== 'pickup' || doc.number === undefined) return 'gone';
+  if (doc.status !== 'placed' && doc.status !== 'ready') return 'gone';
+  return linesToBring(doc).length > 0 ? 'ready' : 'preparing';
+}
+
+/** When a pickup's part waiting at the bar got ready: the latest of its lines to collect. */
+function readyToCollectAt(doc: OrderDoc): string {
+  return latest(linesToBring(doc).map((line) => line.readyAt ?? line.handedOver?.at)) ?? doc.readyAt ?? doc.updatedAt;
+}
+
+/** The pickup numbers ready (some part to collect) and still being prepared, oldest first. */
 export function readyBoard(room: RoomState): ReadyBoardView {
-  const pickups = [...orders(room).values()].filter(
-    (doc) => doc.handover.kind === 'pickup' && doc.number !== undefined,
-  );
-  const numbers = (status: 'placed' | 'ready', at: (doc: OrderDoc) => string) =>
+  const pickups = [...orders(room).values()];
+  const numbers = (place: 'preparing' | 'ready', at: (doc: OrderDoc) => string) =>
     pickups
-      .filter((doc) => doc.status === status)
+      .filter((doc) => boardPlace(doc) === place)
       .sort(byKey(at))
       .flatMap((doc) => (doc.number === undefined ? [] : [doc.number]));
   return {
-    ready: numbers('ready', (doc) => doc.readyAt ?? doc.updatedAt),
-    preparing: numbers('placed', (doc) => doc.placedAt ?? doc.createdAt),
+    ready: numbers('ready', readyToCollectAt),
+    preparing: numbers('preparing', (doc) => doc.placedAt ?? doc.createdAt),
   };
 }
 

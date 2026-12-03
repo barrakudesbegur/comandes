@@ -42,7 +42,11 @@ export function PeopleScreen(): ReactNode {
   const eyebrow = useEventEyebrow();
   const access = useManagerAccess();
   return (
-    <Screen title={m.people.title} {...(eyebrow === undefined ? {} : { eyebrow })}>
+    <Screen
+      title={m.people.title}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } }}
+    >
       {access.allowed ? (
         <>
           <Managers eventId={eventId} />

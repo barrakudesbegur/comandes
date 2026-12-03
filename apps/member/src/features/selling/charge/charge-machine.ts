@@ -561,6 +561,51 @@ export function isBusy(screen: ChargeView): boolean {
 }
 
 /**
+ * The charge sheet's steps (ui/Sheet.tsx › `step`): the methods first (depth 0); a method's own view one step in, with
+ * back to the methods; how it went after that; the receipt one more, with back to how it went. No back while a read
+ * card is with the bank, nor on the location pre-alert and the How to Tap steps (Apple: one button, no way out), nor on
+ * «Fet!», whose way on is its buttons.
+ */
+export interface ChargeStep {
+  readonly key: string;
+  readonly depth: number;
+  /** Where back goes: the methods (dropping a Tap to Pay attempt that hasn't read a card), or how it went. */
+  readonly back?: 'methods' | 'result';
+}
+
+export interface ChargeStepContext {
+  /** A Tap to Pay attempt's own step on screen: the location pre-alert, or our How to Tap steps. */
+  readonly asking?: 'location' | 'education' | undefined;
+  /** The receipt is shown over a Tap to Pay result. */
+  readonly receipt: boolean;
+  /** Apple's «s'està preparant» panel, past INITIALIZING_AFTER_MS. */
+  readonly tapPreparing: boolean;
+}
+
+export function chargeStep(screen: ChargeView, context: ChargeStepContext): ChargeStep {
+  if (context.asking !== undefined) return { key: context.asking, depth: 1 };
+  if (context.receipt) return { key: 'receipt', depth: 3, back: 'result' };
+  if (context.tapPreparing) return { key: 'tapPreparing', depth: 1, back: 'methods' };
+  switch (screen.view) {
+    case 'methods':
+      return { key: 'methods', depth: 0 };
+    case 'success':
+      return { key: 'success', depth: 2 };
+    case 'tapToPay':
+      return screen.phase === 'processing'
+        ? { key: 'tapToPay', depth: 1 }
+        : { key: 'tapToPay', depth: 1, back: 'methods' };
+    case 'part':
+    case 'cash':
+    case 'terminal':
+    case 'stripeApp':
+    case 'qr':
+    case 'giveAway':
+      return { key: screen.view, depth: 1, back: 'methods' };
+  }
+}
+
+/**
  * What closing the sheet, or leaving the methods view (another method, «Cobrar una part»), does to a Tap to Pay
  * attempt:
  * - `wait`: a read card is with the bank. Never dropped half-way: the SDK answers, and the sheet says how it ended.

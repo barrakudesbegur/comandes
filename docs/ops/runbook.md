@@ -64,7 +64,7 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 | Tech | errors, latency, the `EventRoom` | Cloudflare › Workers & Pages › `comandes` › **Observability** (Logs, filtered to errors) and **Metrics** (requests, errors, CPU, Durable Objects); or `npx wrangler tail --env production --cwd apps/api --status error --format pretty` | errors keep coming for 2 minutes, or `/v1/health` fails |
 | Tech | the webhook to quina and Stripe's webhooks | Stripe Dashboard › Webhooks › the endpoint's deliveries; Admin › API clients › quina › recent deliveries | deliveries fail |
 | The duty manager | card payments | Stripe Dashboard (live) › **Payments**: failed and incomplete ones; Terminal › Readers | several failures in a few minutes |
-| The duty manager | the queue | "Més" › metrics: orders waiting, the average time to ready, stock left | the wait passes 15 minutes: pause customer orders |
+| The duty manager | the queue | the profile (the photo at the top right) › "Xifres": orders waiting, the average time to ready, stock left | the wait passes 15 minutes: pause customer orders |
 | The bar | the connection state in the bar view's header, the queue | the tablet | offline for more than a minute |
 | quina | quina's console and its webhooks | quina's side | quina reports failures |
 
@@ -172,6 +172,6 @@ As soon as the app works again, and **before closing the event**. Two people per
    3. **The final report:** the Google Sheet refreshes one last time, and the CSV and the audit archive are written.
 6. **Sabadell terminals:** run each terminal's daily close and keep the receipts. Their total must equal "Datàfon" in the report.
 7. **Stripe:** the night's payments in the Dashboard equal Tap to Pay plus the customers' phone payments in the report, refunds included.
-8. **Export:** from "Més" › metrics, open the Google Sheet and download the CSV into the association's shared drive.
+8. **Export:** from the profile › "Xifres", open the Google Sheet and download the CSV into the association's shared drive.
 9. **Cash** goes to the treasurer with the count sheet. Shared devices end with the event: collect the tablets and chargers.
 10. **Tech, the next day:** the Sheet has the final numbers; `npm run deploy:guard` passes again, so deploys are open.

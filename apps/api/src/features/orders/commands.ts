@@ -16,6 +16,7 @@ import {
   checkOrderActor,
   GIVE_AWAY_REASONS,
   giveAwayIssue,
+  MAX_LINES_PER_ORDER,
   type OrderCommand,
   type OrderId,
 } from '@comandes/domain';
@@ -109,14 +110,24 @@ function memberView(outcome: CommandOutcome) {
 
 // Station tickets ----------------------------------------------------------------------------------------------------
 
-const TicketInput = OrderTarget.extend({ stationId: StationIdSchema });
+/** Some of the order's lines (ADR 0010): part of a ticket ready, or the part a member hands over. */
+const LineIds = z.array(LineIdSchema).min(1).max(MAX_LINES_PER_ORDER).exactOptional();
 
+const TicketInput = OrderTarget.extend({ stationId: StationIdSchema, lineIds: LineIds });
+
+/** «Llest»: the ticket, or only `lineIds` of it. From any member's device: the bar's tablet, a phone, the web. */
 export const markTicketReady = defineCommand({
   input: TicketInput,
   access: { callers: ['member'], action: 'order.markTicketReady', target: (input) => input.orderId },
   run(ctx, input) {
     const doc = targetOrder(ctx, input.orderId, input.ifMatch);
-    return memberView(runOrderCommand(ctx, doc, { kind: 'markTicketReady', stationId: input.stationId }));
+    return memberView(
+      runOrderCommand(ctx, doc, {
+        kind: 'markTicketReady',
+        stationId: input.stationId,
+        ...opt('lineIds', input.lineIds),
+      }),
+    );
   },
 });
 
@@ -125,7 +136,13 @@ export const undoTicketReady = defineCommand({
   access: { callers: ['member'], action: 'order.undoTicketReady', target: (input) => input.orderId },
   run(ctx, input) {
     const doc = targetOrder(ctx, input.orderId, input.ifMatch);
-    return memberView(runOrderCommand(ctx, doc, { kind: 'undoTicketReady', stationId: input.stationId }));
+    return memberView(
+      runOrderCommand(ctx, doc, {
+        kind: 'undoTicketReady',
+        stationId: input.stationId,
+        ...opt('lineIds', input.lineIds),
+      }),
+    );
   },
 });
 
@@ -146,12 +163,13 @@ export const take = defineCommand({
   },
 });
 
+/** «Recollida», «Lliurat»: `lineIds` (what the member carries), or everything that's ready (ADR 0010). */
 export const handOver = defineCommand({
-  input: OrderTarget,
+  input: OrderTarget.extend({ lineIds: LineIds }),
   access: { callers: ['member'], action: 'order.handOver', target: (input) => input.orderId },
   run(ctx, input) {
     const doc = targetOrder(ctx, input.orderId, input.ifMatch);
-    return memberView(runOrderCommand(ctx, doc, { kind: 'handOver' }));
+    return memberView(runOrderCommand(ctx, doc, { kind: 'handOver', ...opt('lineIds', input.lineIds) }));
   },
 });
 

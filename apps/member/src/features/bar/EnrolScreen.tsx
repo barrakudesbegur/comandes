@@ -15,7 +15,7 @@ import { haptics } from '@/platform/haptics';
 import { useCurrentEvent, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { Avatar, BackChip, Bubbles, Button, Glyph, Pill, Sticker, SuccessCheck, Text, TextField } from '@/ui';
+import { Avatar, Bubbles, Button, Glyph, Pill, ScreenBackButton, Sticker, SuccessCheck, Text, TextField } from '@/ui';
 
 import { ConnectionState } from './BarHeader.tsx';
 import { useBarConnectionFor } from './device.tsx';
@@ -30,7 +30,7 @@ import { tb } from './strings.ts';
  * as themself, opens the bar view and taps «Fer-la compartida»: they pick the station and a name, and
  * `POST /events/{id}/shared-devices` gives the device a session of its own (theirs on it ends). From then on the
  * tablet asks «Qui fa servir la tauleta?», and each action names the acting member. It expires when the event closes;
- * a manager can revoke it from Més › Gent.
+ * a manager can revoke it from Perfil › Eines de responsable › Persones.
  */
 export function EnrolScreen(): ReactNode {
   const eventId = useEventId();
@@ -88,10 +88,9 @@ export function EnrolScreen(): ReactNode {
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20, flexShrink: 1 }}>
             {done === undefined ? (
-              <BackChip
-                label={tb.title}
-                onPress={() => {
-                  router.back();
+              <ScreenBackButton
+                back={{
+                  fallback: { href: { pathname: '/[eventId]/profile', params: { eventId } }, label: t.titles.profile },
                 }}
               />
             ) : null}
@@ -168,6 +167,9 @@ export function EnrolScreen(): ReactNode {
                 variant="primary"
                 style={{ minWidth: 240, marginTop: 8 }}
                 onPress={() => {
+                  // The device is shared now: the bar view becomes the only screen, so going back can't reopen the
+                  // enrolling manager's screens (the profile, «Persones») on it.
+                  if (router.canDismiss()) router.dismissAll();
                   router.replace({ pathname: '/[eventId]/bar', params: { eventId } });
                 }}
               />

@@ -1,8 +1,8 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
 import { isId, OPEN_ORDER_STATUSES, type EventId } from '@comandes/domain';
 
-import { keys } from './keys.ts';
+import { keys, type LiveResource } from './keys.ts';
 import { forgetUnreadableOrder } from './outdated.ts';
 import type { StrictSocketMessage } from './strict.ts';
 import type { Collaborator, Event, Menu, MenuEntry, MemberSocketMessage, Order, StockItem } from './types.ts';
@@ -67,6 +67,28 @@ export function upsertOrder(client: QueryClient, order: Order): void {
   const current = client.getQueryData<Order>(detailKey);
   if (isNewer(current)) client.setQueryData<Order>(detailKey, order);
   forgetUnreadableOrder(order.eventId, order.id);
+}
+
+/**
+ * Keeps the order lists that outlive the open one up to date, wherever the app is: «handed over but still owing»
+ * (Comandes lists it until someone charges it), and every order, newest first («Tancades», the bar's «Cobrades»).
+ * An older copy never replaces a newer one. Lists not loaded yet stay so.
+ */
+export function placeInOrderLists(client: QueryClient, order: Order): void {
+  client.setQueryData<readonly Order[]>(keys.orders.owing(order.eventId), (orders) => {
+    if (orders === undefined) return undefined;
+    const current = orders.find((candidate) => candidate.id === order.id);
+    if (current !== undefined && current.seq > order.seq) return orders;
+    const others = orders.filter((candidate) => candidate.id !== order.id);
+    return order.status === 'handedOver' && order.money.balanceCents > 0 ? [order, ...others] : others;
+  });
+  client.setQueryData<Order[]>(keys.orders.list(order.eventId, {}), (orders) => {
+    if (orders === undefined) return undefined;
+    const current = orders.find((candidate) => candidate.id === order.id);
+    if (current === undefined) return [order, ...orders];
+    if (current.seq > order.seq) return orders;
+    return orders.map((candidate) => (candidate.id === order.id ? order : candidate));
+  });
 }
 
 /** Takes an order out of the caches: it changed into something this version can't read (outdated.ts). */
@@ -162,10 +184,52 @@ export function applySnapshotParts(
 }
 
 function upsertMenuEntry(menu: Menu, entry: MenuEntry): Menu {
-  const others = menu.entries.filter((candidate) => candidate.id !== entry.id);
-  const entries = [...others, entry];
-  entries.sort((a, b) => a.sortOrder - b.sortOrder);
-  return { ...menu, entries };
+  return { ...menu, entries: upsertEntryList(menu.entries, entry) };
+}
+
+function upsertEntryList(entries: readonly MenuEntry[], entry: MenuEntry): MenuEntry[] {
+  const next = [...entries.filter((candidate) => candidate.id !== entry.id), entry];
+  next.sort((a, b) => a.sortOrder - b.sortOrder);
+  return next;
+}
+
+/**
+ * Lists the socket doesn't carry, refetched a moment after what they're made of changed: the metrics (every order
+ * moves them) and the managers' list of open orders. Changes within `REFRESH_DELAY_MS` share one refetch, so a busy
+ * bar doesn't refetch the metrics on every tap. Only queries on screen refetch; the rest are marked stale.
+ */
+export const REFRESH_DELAY_MS = 1500;
+const refreshTimers = new WeakMap<QueryClient, Set<string>>();
+
+export function refreshSoon(client: QueryClient, queryKey: QueryKey): void {
+  const id = JSON.stringify(queryKey);
+  const pending = refreshTimers.get(client) ?? new Set<string>();
+  refreshTimers.set(client, pending);
+  if (pending.has(id)) return;
+  pending.add(id);
+  setTimeout(() => {
+    pending.delete(id);
+    void client.invalidateQueries({ queryKey });
+  }, REFRESH_DELAY_MS);
+}
+
+function sameMembers(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  return a?.length === b.length && a.every((id) => b.includes(id));
+}
+
+/** The queries a `changed` resource stands for: its own, plus what's derived from it elsewhere. */
+function changedKeys(eventId: EventId, resource: LiveResource): readonly QueryKey[] {
+  switch (resource) {
+    case 'venueMap':
+      // The table pickers read the tables (labels and the map) from their own endpoint.
+      return [keys.event.resource(eventId, resource), keys.event.tables(eventId)];
+    case 'managers':
+      return [keys.event.resource(eventId, resource), keys.event.roster(eventId)];
+    case 'customers':
+      return [keys.event.customers(eventId)];
+    default:
+      return [keys.event.resource(eventId, resource)];
+  }
 }
 
 /**
@@ -194,10 +258,17 @@ export function applyLiveMessage(
   switch (message.type) {
     case 'order.upserted':
       upsertOrder(client, message.order);
+      placeInOrderLists(client, message.order);
+      refreshSoon(client, keys.event.metrics(eventId));
+      refreshSoon(client, keys.orders.forManagers(eventId));
       break;
     case 'menu.entry_updated':
       client.setQueryData<Menu>(keys.event.menu(eventId), (menu) =>
         menu === undefined ? undefined : upsertMenuEntry(menu, message.entry),
+      );
+      // The manager tools' own list of entries: another manager's price or availability shows there too.
+      client.setQueryData<MenuEntry[]>(keys.event.menuEntries(eventId), (entries) =>
+        entries === undefined ? undefined : upsertEntryList(entries, message.entry),
       );
       break;
     case 'menu.entry_removed':
@@ -206,10 +277,19 @@ export function applyLiveMessage(
           ? undefined
           : { ...menu, entries: menu.entries.filter((entry) => entry.id !== message.menuEntryId) },
       );
+      client.setQueryData<MenuEntry[]>(keys.event.menuEntries(eventId), (entries) =>
+        entries?.filter((entry) => entry.id !== message.menuEntryId),
+      );
       break;
-    case 'event.updated':
+    case 'event.updated': {
+      const before = client.getQueryData<Event>(keys.event.detail(eventId));
       client.setQueryData(keys.event.detail(eventId), message.event);
+      // Managers are part of the event: a manager named or removed changes the roster's marks (the PIN pad's list).
+      if (!sameMembers(before?.managerIds, message.event.managerIds)) {
+        void client.invalidateQueries({ queryKey: keys.event.roster(eventId) });
+      }
       break;
+    }
     case 'stock_item.updated':
       upsertStockItem(client, eventId, message.stockItem);
       break;
@@ -222,7 +302,7 @@ export function applyLiveMessage(
       );
       break;
     case 'changed':
-      void client.invalidateQueries({ queryKey: keys.event.resource(eventId, message.resource) });
+      for (const queryKey of changedKeys(eventId, message.resource)) void client.invalidateQueries({ queryKey });
       break;
   }
   writeCursor(client, eventId, message.seq);

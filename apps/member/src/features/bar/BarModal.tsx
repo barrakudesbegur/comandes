@@ -1,6 +1,6 @@
 import { useRef, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Platform, StyleSheet, View, type DimensionValue } from 'react-native';
-import Animated, { FadeIn, FadeInDown, FadeOut, ReduceMotion } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, FadeOut, ReduceMotion, useReducedMotion } from 'react-native-reanimated';
 
 import { boxShadow } from '@comandes/theme';
 
@@ -31,6 +31,13 @@ export interface BarModalProps {
   /** The card's own ground: `surface` (default) or the page's `bg` for a big panel like «Venda». */
   readonly ground?: 'surface' | 'bg';
   readonly padding?: number;
+  /**
+   * Goes one step back (the approval's PIN back to «Qui ho aprova?»). While it's set, Android's back, Esc on the web
+   * and VoiceOver's escape come here instead of closing, and a back button shows before the `title`.
+   */
+  readonly onBack?: (() => void) | undefined;
+  /** Where back goes, for screen readers («Enrere: Qui ho aprova?»). */
+  readonly backLabel?: string | undefined;
 }
 
 // It rises into place rather than zooming: lists inside (the «Venda» menu grid) measure themselves as they mount, and a
@@ -39,6 +46,8 @@ const enter = FadeInDown.springify()
   .duration(springs.snappy.duration)
   .dampingRatio(0.9)
   .reduceMotion(ReduceMotion.System);
+/** With reduced motion: no rise, a short fade. */
+const enterReduced = FadeIn.duration(120).reduceMotion(ReduceMotion.Never);
 
 export function BarModal({
   open,
@@ -52,9 +61,12 @@ export function BarModal({
   dismissible = true,
   ground = 'surface',
   padding = 22,
+  onBack,
+  backLabel,
 }: BarModalProps): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
+  const reduced = useReducedMotion();
   const cardRef = useRef<ComponentRef<typeof Animated.View>>(null);
   useInitialFocusOnWeb(cardRef, open);
   if (!open) return null;
@@ -63,6 +75,11 @@ export function BarModal({
   const close = (): void => {
     if (dismissible) onClose();
   };
+  /** Android's back, Esc and VoiceOver's escape: a step back first, closing only at the first step. */
+  const back = (): void => {
+    if (onBack === undefined) close();
+    else onBack();
+  };
   return (
     <Modal
       transparent
@@ -70,13 +87,13 @@ export function BarModal({
       animationType="none"
       statusBarTranslucent
       supportedOrientations={['landscape', 'portrait']}
-      onRequestClose={close}
+      onRequestClose={back}
       // The web wraps the content in its own dialog: name it, and the card below isn't a second one there.
       {...(Platform.OS === 'web' && label !== undefined ? { 'aria-label': label } : {})}
     >
       <Animated.View
-        entering={FadeIn.duration(150).reduceMotion(ReduceMotion.System)}
-        exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)}
+        entering={FadeIn.duration(150).reduceMotion(ReduceMotion.Never)}
+        exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.Never)}
         style={[
           StyleSheet.absoluteFill,
           {
@@ -98,7 +115,7 @@ export function BarModal({
         />
         <Animated.View
           ref={cardRef}
-          entering={enter}
+          entering={reduced ? enterReduced : enter}
           {...(Platform.OS === 'web'
             ? {}
             : {
@@ -106,7 +123,7 @@ export function BarModal({
                 'aria-modal': true,
                 ...(label === undefined ? {} : { accessibilityLabel: label }),
               })}
-          onAccessibilityEscape={close}
+          onAccessibilityEscape={back}
           style={{
             width,
             maxWidth,
@@ -122,6 +139,14 @@ export function BarModal({
         >
           {title === undefined ? null : (
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              {onBack === undefined ? null : (
+                <IconButton
+                  glyph="back"
+                  accessibilityLabel={backLabel === undefined ? t.common.back : `${t.common.back}: ${backLabel}`}
+                  onPress={onBack}
+                  size={48}
+                />
+              )}
               <Text variant="title" size={28} accessibilityRole="header" style={{ flex: 1 }}>
                 {title}
               </Text>

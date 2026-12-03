@@ -32,6 +32,8 @@ export interface Sale extends SaleOrder {
   readonly totalCents: Cents;
   readonly count: number;
   readonly handoverKind: HandoverBody['kind'];
+  /** The cart lines handed over as it's placed, from the tray (ADR 0010). */
+  readonly handOverNow?: readonly string[];
 }
 
 export interface NewSaleInput {
@@ -43,12 +45,14 @@ export interface NewSaleInput {
   readonly totalCents: Cents;
   /** Two fresh keys: the draft's id and the order's Idempotency-Key. */
   readonly newKey: () => string;
+  /** The cart lines handed over as it's placed, from the tray (ADR 0010). */
+  readonly handOverNow?: readonly string[];
 }
 
 export function newSale(input: NewSaleInput): Sale {
   const name = input.customerName?.trim();
   const body: OrderCreateBody = {
-    lines: cartToOrderLines(input.lines),
+    lines: cartToOrderLines(input.lines, undefined, input.handOverNow),
     handover: input.handover,
     ...(name === undefined || name === '' ? {} : { customerName: name }),
     expectedTotalCents: input.totalCents,
@@ -62,6 +66,7 @@ export function newSale(input: NewSaleInput): Sale {
     totalCents: input.totalCents,
     count: cartCount(input.lines),
     handoverKind: input.handover.kind,
+    ...(input.handOverNow === undefined || input.handOverNow.length === 0 ? {} : { handOverNow: input.handOverNow }),
   };
 }
 
@@ -77,6 +82,10 @@ export function giveAwaySaleOrder(sale: Sale, giveAway: GiveAwayInput): SaleOrde
   return {
     eventId: sale.eventId,
     orderKey: `${sale.orderKey}.gift`,
-    body: { ...sale.body, lines: cartToOrderLines(sale.lines, giveAway), expectedTotalCents: ZERO_CENTS },
+    body: {
+      ...sale.body,
+      lines: cartToOrderLines(sale.lines, giveAway, sale.handOverNow),
+      expectedTotalCents: ZERO_CENTS,
+    },
   };
 }

@@ -22,6 +22,7 @@ export const PLATFORM_COMMANDS = {
   'customers.create': customers.create,
   'customers.block': customers.block,
   'customers.unblock': customers.unblock,
+  'live.announce': platform.announce,
 } satisfies Record<string, AnyCommand>;
 
 export const PLATFORM_QUERIES = {

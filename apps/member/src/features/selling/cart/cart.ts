@@ -225,12 +225,26 @@ export function priceCart(lines: readonly CartLine[], context: PriceCartContext)
   };
 }
 
-/** The cart's lines as the API takes them. With `giveAway`, every line is given away («Invitació»). */
-export function cartToOrderLines(lines: readonly CartLine[], giveAway?: GiveAwayInput): OrderLineBody[] {
+/**
+ * The cart's lines as the API takes them. With `giveAway`, every line is given away («Invitació»). Lines whose key is
+ * in `handOverNow` are handed over as the order is placed, from the member's tray (ADR 0010).
+ */
+export function cartToOrderLines(
+  lines: readonly CartLine[],
+  giveAway?: GiveAwayInput,
+  handOverNow: readonly string[] = [],
+): OrderLineBody[] {
   const gift = giveAway === undefined ? {} : { giveAway: toGiveAwayBody(giveAway) };
   return lines.map((line): OrderLineBody => {
+    const now = handOverNow.includes(line.key) ? { handOverNow: true } : {};
     if (line.kind === 'customAmount') {
-      return { kind: 'customAmount', description: line.description.trim(), amountCents: line.amountCents, ...gift };
+      return {
+        kind: 'customAmount',
+        description: line.description.trim(),
+        amountCents: line.amountCents,
+        ...gift,
+        ...now,
+      };
     }
     const note = line.note?.trim();
     return {
@@ -241,6 +255,7 @@ export function cartToOrderLines(lines: readonly CartLine[], giveAway?: GiveAway
       quantity: line.quantity,
       ...(note === undefined || note === '' ? {} : { note }),
       ...gift,
+      ...now,
     };
   });
 }

@@ -42,7 +42,7 @@ import {
   updateMember,
 } from '../../db/members.ts';
 import { ApiProblem } from '../../http/problem.ts';
-import { roomFor } from '../../room/stub.ts';
+import { callRoom, roomFor } from '../../room/stub.ts';
 import { type ApiContext, nowIso } from '../context.ts';
 import { os } from '../orpc.ts';
 import { requireWorksAt } from '../streams.ts';
@@ -171,6 +171,22 @@ export async function signIn(
 }
 
 /** Closes the live sockets of an ended session or device, in every open event's room. */
+/**
+ * Tells an event's member sockets that its shared devices changed (one enrolled or revoked), so a manager's «Gent»
+ * on another phone shows it at once. Best effort: a room that can't be reached only means a refetch on focus.
+ */
+export async function announceDevices(
+  env: Env,
+  eventId: EventId,
+  type: 'device.enrolled' | 'device.revoked',
+): Promise<void> {
+  try {
+    await callRoom(env, eventId, 'live.announce', { type, resource: 'devices' }, { caller: { kind: 'system' } });
+  } catch (error) {
+    console.warn('Could not announce a device change', error);
+  }
+}
+
 export async function disconnectEverywhere(
   env: Env,
   target: { readonly sessionId?: string; readonly deviceId?: string },

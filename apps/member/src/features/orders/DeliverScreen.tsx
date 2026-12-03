@@ -30,12 +30,12 @@ import {
 import { HandoverSheet } from './HandoverSheet.tsx';
 import { useAssignments, useNow, useOpenOrders, useRoster, useViewer } from './hooks.ts';
 import {
-  activeLines,
-  alcoholLines,
   deliveryBoard,
   destinationOf,
   lineSummary,
+  linesToBring,
   minutesSince,
+  onlyPartReady,
   readySince,
   type Group,
 } from './model.ts';
@@ -47,9 +47,10 @@ import { VenueMiniMap } from './VenueMiniMap.tsx';
 
 /**
  * Per portar (screens.md › Per portar; design/mockups/MemberDeliver): ready deliveries grouped by table, my assigned
- * tables first, then the others. Pick several and «M'ho emporto»: they show as taken for everyone, live. The ones I
- * carry come first, each with its table marked on the map and «Lliurat» or «Cobrar»; alcohol opens the handover with
- * «Demana el DNI». A push about a ready order («La comanda 12 de la taula 🌵 està llesta») opens this screen with it
+ * tables first, then the others, each with what's ready to bring: the whole order, or the part that's ready while the
+ * rest is prepared («Una part», ADR 0010). Pick several and «M'ho emporto»: they show as taken for everyone, live.
+ * The ones I carry come first, each with its table marked on the map and «Lliurat» or «Cobrar»; alcohol opens the
+ * handover with «Demana el DNI». A push about a ready order («La comanda 12 de la taula 🌵 està llesta») opens this screen with it
  * picked.
  */
 export function DeliverScreen(): ReactNode {
@@ -107,17 +108,21 @@ export function DeliverScreen(): ReactNode {
   };
 
   const act = (order: Order): void => {
-    if (alcoholLines(order).length > 0) {
+    const part = onlyPartReady(order);
+    // Alcohol asks for ID; a part that still owes is handed over first and charged after, in the sheet.
+    if (linesToBring(order).some((line) => line.alcohol) || (part && order.money.balanceCents > 0)) {
       setHandoverId(order.id);
       return;
     }
     if (order.money.balanceCents > 0) {
+      // The whole order: the payment that settles it hands it over (domain › handsOverOnPayment).
       setCharging(order);
       return;
     }
-    deliver.mutate({ eventId, orderId: order.id });
+    // What's ready is what they carry: the whole order, or its ready part.
+    deliver.mutate({ eventId, orderId: order.id, memberId: viewer.memberId });
     haptics.success();
-    toast.show({ message: s.handover.done(order.number) });
+    toast.show({ message: part ? s.handover.donePart(order.number) : s.handover.done(order.number) });
   };
 
   const nothing = board.carrying.length === 0 && board.mine.length === 0 && board.others.length === 0;
@@ -332,7 +337,8 @@ function OrderBody({
   readonly ago: string;
   readonly taken?: string;
 }): ReactNode {
-  const lines = activeLines(order);
+  const lines = linesToBring(order);
+  const part = onlyPartReady(order);
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
@@ -342,14 +348,15 @@ function OrderBody({
         <Text variant="label">{readyAgo}</Text>
       </View>
       <Text variant="sub" size={14}>
-        {lineSummary(order)}
+        {lineSummary(order, lines)}
       </Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 }}>
         <Thumbs lines={lines} />
+        {part ? <Pill label={s.deliver.part} accessibilityLabel={s.deliver.partDetail} tone="info" /> : null}
         {taken === undefined ? (
           <>
             <PaymentPill state={order.paymentState} owed={order.money.balanceCents} refunded={order.refunded} />
-            {alcoholLines(order).length > 0 ? (
+            {lines.some((line) => line.alcohol) ? (
               <Pill label={t.orders.alcohol} accessibilityLabel={t.orders.alcoholA11y} tone="info" />
             ) : null}
           </>
@@ -414,8 +421,9 @@ function CarriedCard({
   const destination = destinationOf(order);
   const area = destination.kind === 'table' ? areaOf(venue, destination.tableId) : undefined;
   const where = `${s.where(destination)}${area === undefined ? '' : ` · ${area}`}`;
-  const lines = activeLines(order);
-  const alcohol = alcoholLines(order).length > 0;
+  const lines = linesToBring(order);
+  const part = onlyPartReady(order);
+  const alcohol = lines.some((line) => line.alcohol);
   const owes = order.money.balanceCents > 0;
   const label =
     lines.length === 0 ? s.deliver.done : owes ? s.deliver.charge(order.money.balanceCents) : s.deliver.delivered;
@@ -438,10 +446,11 @@ function CarriedCard({
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
             <Text variant="lead">{where}</Text>
             <Text variant="sub" size={14}>
-              {lineSummary(order)}
+              {lineSummary(order, lines)}
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 }}>
               <Thumbs lines={lines} />
+              {part ? <Pill label={s.deliver.part} accessibilityLabel={s.deliver.partDetail} tone="info" /> : null}
               <PaymentPill state={order.paymentState} owed={order.money.balanceCents} refunded={order.refunded} />
               {alcohol ? <Pill label={s.handover.askIdShort} tone="info" /> : null}
             </View>

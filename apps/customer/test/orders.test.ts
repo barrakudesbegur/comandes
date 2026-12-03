@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import { cents } from '@comandes/domain';
 
+import type { Order } from '../src/lib/api/index.ts';
 import {
   applyCustomerEvent,
+  lineProgress,
+  lineProgressTag,
   NO_ORDERS,
   openUnpaidBalances,
   orderList,
   orderSummary,
   orderView,
+  readyCount,
   upsertOrder,
 } from '../src/lib/orders.ts';
 import { id, order, tableId } from './fixtures.ts';
@@ -125,5 +129,82 @@ describe('the unpaid limits input', () => {
       order({ id: id('order', 3), status: 'handedOver' }),
     ]);
     expect(balances).toEqual([500]);
+  });
+});
+
+describe('an order handed over in parts', () => {
+  const base = order();
+  const beer = base.lines[0];
+  if (beer?.kind !== 'menuEntry') throw new Error('No line');
+  const bikini = { ...beer, id: id('line', 2), productName: 'Bikini', alcohol: false };
+  const by = { memberId: id('member', 1), at };
+  interface Marks {
+    readonly readyAt?: string;
+    readonly handedOver?: typeof by;
+  }
+  const twoLines = (beerMarks: Marks, bikiniMarks: Marks, overrides: Partial<Order> = {}): Order =>
+    order({
+      lines: [
+        { ...beer, ...beerMarks },
+        { ...bikini, ...bikiniMarks },
+      ],
+      ...overrides,
+    });
+  const table: Order['handover'] = {
+    kind: 'delivery',
+    destination: { kind: 'table', tableId: tableId('k7m2q'), tableLabel: '🌵' },
+  };
+
+  it('says a part is ready to collect while the rest is made, and shows where each line is', () => {
+    const partly = twoLines({ readyAt: at }, {});
+    const view = orderView(partly);
+    expect(view.headline).toBe('Una part llesta');
+    expect(view.detail).toContain('Passa a recollir-la: digues el número 12. La resta, de seguida.');
+    expect(view.showLineProgress).toBe(true);
+    expect(view.partNote).toBe('');
+    expect(readyCount(partly)).toBe(1);
+    const [first, second] = partly.lines;
+    if (first === undefined || second === undefined) throw new Error('No lines');
+    expect(lineProgressTag(partly, lineProgress(partly, first))).toEqual({ label: 'Passa a recollir-ho', tone: 'ok' });
+    expect(lineProgressTag(partly, lineProgress(partly, second))).toEqual({ label: 'Es prepara', tone: 'neutral' });
+  });
+
+  it('says what was brought and what is still coming, and no longer offers to cancel', () => {
+    const partly = twoLines({ readyAt: at, handedOver: by }, {}, { handover: table });
+    const view = orderView(partly);
+    expect(view.headline).toBe('Rebuda');
+    expect(view.partNote).toBe('Ja tens una part. La resta, de seguida.');
+    expect(view.canCancel).toBe(false);
+    const [first] = partly.lines;
+    if (first === undefined) throw new Error('No line');
+    expect(lineProgressTag(partly, lineProgress(partly, first))).toEqual({ label: 'Lliurat', tone: 'ok' });
+  });
+
+  it('shows a ready part on its way once a member takes it', () => {
+    const taken = twoLines({ readyAt: at }, {}, { handover: table, taken: { memberId: id('member', 1), at } });
+    expect(orderView(taken).headline).toBe('Una part de camí');
+    const [first] = taken.lines;
+    if (first === undefined) throw new Error('No line');
+    expect(lineProgress(taken, first)).toBe('onItsWay');
+  });
+
+  it('calls a collected pickup line «Recollit», and keeps whole orders as they were', () => {
+    const partly = twoLines({ readyAt: at, handedOver: by }, { readyAt: at }, { status: 'ready' });
+    const [first] = partly.lines;
+    if (first === undefined) throw new Error('No line');
+    expect(lineProgressTag(partly, lineProgress(partly, first))).toEqual({ label: 'Recollit', tone: 'ok' });
+    expect(orderView(partly).headline).toBe('Llesta, passa a recollir-la');
+    expect(orderView(order()).showLineProgress).toBe(false);
+  });
+
+  it('applies a part’s change from the stream like any other', () => {
+    let state = applyCustomerEvent(NO_ORDERS, { type: 'snapshot', seq: 10, at, orders: [order()] });
+    state = applyCustomerEvent(state, {
+      type: 'order.updated',
+      seq: 11,
+      at,
+      order: twoLines({ readyAt: at }, {}, { version: 2, seq: 11 }),
+    });
+    expect(state.byId[id('order', 1)]?.lines[0]?.readyAt).toBe(at);
   });
 });

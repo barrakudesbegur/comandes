@@ -22,6 +22,7 @@ import {
   errorMessage,
   isOpenOrder,
   keys,
+  placeInOrderLists,
   queryClient,
   takeSnapshot,
   upsertOrder,
@@ -35,9 +36,11 @@ import {
   optimisticCancel,
   optimisticGiveAway,
   optimisticHandOver,
+  optimisticReject,
   optimisticRemoveLine,
   optimisticTake,
-  owes,
+  optimisticTicketReady,
+  optimisticTicketUnready,
   type RefundRouteTotal,
 } from './model.ts';
 import type { CashBox } from './queries.ts';
@@ -82,26 +85,14 @@ function orderKeys(eventId: EventId, orderId: OrderId) {
   ] as const;
 }
 
-/** Keeps the list of every order (newest first) up to date: the order replaces its older copy, or goes on top. */
+/** Keeps the list of every order and the «still owing» list up to date (the socket does it too: live-apply.ts). */
 export function placeInRecent(client: QueryClient, order: Order): void {
-  client.setQueryData<Order[]>(keys.orders.list(order.eventId, {}), (orders) => {
-    if (orders === undefined) return undefined;
-    const current = orders.find((candidate) => candidate.id === order.id);
-    if (current === undefined) return [order, ...orders];
-    if (current.seq > order.seq) return orders;
-    return orders.map((candidate) => (candidate.id === order.id ? order : candidate));
-  });
+  placeInOrderLists(client, order);
 }
 
 /** Keeps «handed over but still owing» up to date: in it while the order owes money after its handover. */
 export function placeOwing(client: QueryClient, order: Order): void {
-  client.setQueryData<readonly Order[]>(keys.orders.owing(order.eventId), (orders) => {
-    if (orders === undefined) return undefined;
-    const others = orders.filter((candidate) => candidate.id !== order.id);
-    const current = orders.find((candidate) => candidate.id === order.id);
-    if (current !== undefined && current.seq > order.seq) return orders;
-    return order.status === 'handedOver' && owes(order) ? [order, ...others] : others;
-  });
+  placeInOrderLists(client, order);
 }
 
 /** The server's (or the socket's) order, everywhere it's cached. */
@@ -160,15 +151,72 @@ function orderError(target: OrderTarget) {
 
 // Handing over ------------------------------------------------------------------------------------------------------
 
+/** Some of the order's lines (ADR 0010), as the body the API takes; nothing for «all of them». */
+function linesBody(lineIds: readonly LineId[] | undefined) {
+  return lineIds === undefined ? {} : { body: { lineIds: [...lineIds] } };
+}
+
+export interface HandOverInput extends OrderTarget {
+  /** What the member carries (ADR 0010). Left out, everything that's ready. */
+  readonly lineIds?: readonly LineId[] | undefined;
+  /** Who hands it over, on the optimistic copy (the server records the real one). */
+  readonly memberId?: MemberId | undefined;
+}
+
 /**
- * «Lliurar» / «Lliurat». No `If-Match`: handing over is safe whatever changed meanwhile (a payment, a line), and a
- * payment queued just before it would otherwise make it conflict.
+ * «Lliurar» / «Lliurat», the whole order or the part the member carries. No `If-Match`: handing over is safe whatever
+ * changed meanwhile (a payment, a line), and a payment queued just before it would otherwise make it conflict.
  */
 export const handOver = defineMutation({
   key: ['orders', 'handOver'],
-  run: (input: OrderTarget, { idempotencyKey }) =>
-    api.orders.handOver({ params: { eventId: input.eventId, orderId: input.orderId } }, { idempotencyKey }),
-  optimistic: (client, input) => changeOrder(client, input, (order) => optimisticHandOver(order, now())),
+  run: (input: HandOverInput, { idempotencyKey }) =>
+    api.orders.handOver(
+      { params: { eventId: input.eventId, orderId: input.orderId }, ...linesBody(input.lineIds) },
+      { idempotencyKey },
+    ),
+  optimistic: (client, input) =>
+    changeOrder(client, input, (order) => optimisticHandOver(order, now(), input.lineIds, input.memberId)),
+  onSuccess: applyOrder,
+  errorMessage: (error, input) => orderError(input)(error),
+});
+
+export interface TicketTarget extends OrderTarget {
+  readonly stationId: StationId;
+  /** Only these lines: part of the ticket. Left out, all of it. */
+  readonly lineIds?: readonly LineId[] | undefined;
+}
+
+/**
+ * «Llest» on one station's ticket, from any device (the order's detail on a phone, as on the bar's tablet): the bar
+ * view follows at once through the open orders this changes, and every other device through the socket. Marking a
+ * ready ticket again is harmless, so no `If-Match`.
+ */
+export const markTicketReady = defineMutation({
+  key: ['orders', 'ticketReady'],
+  run: (input: TicketTarget, { idempotencyKey }) =>
+    api.orders.markTicketReady(
+      {
+        params: { eventId: input.eventId, orderId: input.orderId, stationId: input.stationId },
+        ...linesBody(input.lineIds),
+      },
+      { idempotencyKey },
+    ),
+  optimistic: (client, input) =>
+    changeOrder(client, input, (order) => optimisticTicketReady(order, input.stationId, now(), input.lineIds)),
+  onSuccess: applyOrder,
+  errorMessage: (error, input) => orderError(input)(error),
+});
+
+/** «Desfer» on one station's ticket: its ready part that isn't handed over goes back to preparing. */
+export const undoTicketReady = defineMutation({
+  key: ['orders', 'ticketUnready'],
+  run: (input: TicketTarget, { idempotencyKey }) =>
+    api.orders.undoTicketReady(
+      { params: { eventId: input.eventId, orderId: input.orderId, stationId: input.stationId } },
+      { idempotencyKey },
+    ),
+  optimistic: (client, input) =>
+    changeOrder(client, input, (order) => optimisticTicketUnready(order, input.stationId, now())),
   onSuccess: applyOrder,
   errorMessage: (error, input) => orderError(input)(error),
 });
@@ -332,6 +380,25 @@ export const cancelOrder = defineMutation({
     ),
   optimistic: (client, input) =>
     changeOrder(client, input, (order) => optimisticCancel(order, input.reason, input.memberId, now())),
+  onSuccess: applyOrder,
+  errorMessage: (error, input) => orderError(input)(error),
+});
+
+export type RejectInput = Guarded & { readonly reason: string };
+
+/**
+ * «Rebutjar»: the bar can't make it, with a reason the customer sees. Unpaid and not ready: any member. Paid, ready
+ * or partly handed over: a manager, and its payments are refunded.
+ */
+export const rejectOrder = defineMutation({
+  key: ['orders', 'reject'],
+  run: (input: RejectInput, { idempotencyKey }) =>
+    api.orders.reject(
+      { params: { eventId: input.eventId, orderId: input.orderId }, body: { reason: input.reason } },
+      { idempotencyKey, ifMatch: input.version, ...(input.approval === undefined ? {} : { approval: input.approval }) },
+    ),
+  optimistic: (client, input) =>
+    changeOrder(client, input, (order) => optimisticReject(order, input.reason, input.memberId, now())),
   onSuccess: applyOrder,
   errorMessage: (error, input) => orderError(input)(error),
 });

@@ -151,7 +151,7 @@ Progress:
 - `status`: see below
 - `takenBy` and `takenAt`: the optional "I'm taking these", which shows the customer it's on its way
 - `cancelReason` and `rejectReason`: shown to the customer
-- timestamps: `placedAt`, `readyAt`, `handedOverAt`, `closedAt`
+- timestamps: `placedAt`, `readyAt` (everything still to hand over is ready), `handedOverAt` (its last part), `closedAt`
 - `autoClosed`: set when the event's closing closed it
 - `version`, for optimistic concurrency
 
@@ -169,10 +169,16 @@ Progress:
   An optional note goes with any of them.
 - `removed`: optional, with a `reason` (`idCheckFailed` | `cancelled` | `other`), who removed it, and when. A removed line counts for nothing and gives its stock back.
 - A **custom amount** is a line with no menu entry: a `description` and an `amount`, at the event's default VAT rate, and no stock effect.
+- Its progress (ADR 0010):
+  - `readyAt`: when its station marked it ready. A station that prepares nothing marks it at placing; a custom amount is always ready.
+  - `handedOver`: when it was handed over, by which member and on which device.
+  - A line can be handed over as the order is placed («from the tray»): it never reaches a station's queue.
+  - Lines of an order handed over whole before ADR 0010 have no mark: every line of a `handedOver` order counts as handed over.
 
 **Station ticket**
-- The order's lines for one station.
-- It's ready when that station marks it ready. The order is ready when all its tickets are.
+- The order's lines for one station that aren't handed over yet. A part handed over leaves it.
+- It's ready when all its lines are. A station can mark the whole ticket ready, or only some of its lines (the drinks first, the bikini later).
+- The order is ready when all its tickets are.
 
 **Payment**
 - `method`: `customerPhone` | `tapToPay` | `externalTerminal` | `cash`
@@ -206,9 +212,10 @@ stateDiagram-v2
   [*] --> handedOver: on the spot, nothing to prepare
   awaitingPayment --> placed: payment succeeded
   awaitingPayment --> expired: no payment within 15 min
-  placed --> ready: every station ticket is ready
+  placed --> ready: everything still to hand over is ready
   ready --> placed: a station undoes "ready"
-  ready --> handedOver: collected, delivered, or charged at the table
+  placed --> handedOver: its last part is handed over
+  ready --> handedOver: its last part is collected, delivered, or charged at the table
   placed --> cancelled: customer (before ready), member, or bar rejection
   ready --> cancelled: manager only
   placed --> cancelled: every line removed
@@ -221,18 +228,27 @@ stateDiagram-v2
 - **`awaitingPayment`** exists only for customer orders paid now.
   - The order holds its stock but has no number yet, and members don't see it.
   - Once the payment succeeds, it becomes `placed` and gets its number.
+- **In parts** (ADR 0010):
+  - A member hands over exactly the lines they carry: by default what's ready, or any line still to hand over (the bar gave it to them straight away).
+  - The order stays placed or ready, holding its number, until every line still on it is handed over. Then it's `handedOver`, and `handedOverAt` is the time of its last part.
+  - Its status follows from its lines: `ready` once everything still to hand over is ready, `placed` otherwise.
+  - A member can take a delivery («M'ho emporto») as soon as part of it is ready. Handing over a part drops the taken mark: the rest is taken again when it's ready.
+  - Members can also hand over lines as the order is placed, whatever its handover kind: from the tray at a table. The rest is prepared and handed over later.
 - **Handover per kind:**
   - **On the spot** orders are handed over to the member who took them, with no number and never on the ready board.
-    - Lines that no station prepares (tokens, say), or that the placing device's own station prepares (a «Venda» on the bar's tablet), are done at once.
+    - Lines that no station prepares (tokens, say), or that the placing device's station prepares (a «Venda» at the bar, from its tablet or from a member's own phone working there), are done at once.
     - If every line is done at once, the order is created handed over.
     - Otherwise the order is `placed` and its other stations' tickets show in their queues as «Ara · Ho espera en <member>». When the last of them is ready, the order is handed over by itself, because the member is waiting at the bar, and their phone gets the ready push.
-  - **Pickup:** the station taps "Collected".
-  - **Delivery:** the member taps "Delivered", or a payment that settles an unpaid order at handover marks it delivered by itself.
-- **Taken** isn't a state. It's an optional mark on a ready delivery, for the customer's "on its way" and so other members know someone has it.
+  - **Pickup:** the station taps "Collected", for the part that's ready there. A pickup can be collected in parts.
+  - **Delivery:** the member taps "Delivered" for what they carry.
+    - A payment that settles a taken delivery whose every line left is ready marks it delivered by itself.
+    - It never does after a partial handover, because that dropped the taken mark. The member app hands over what the member carries first, then charges.
+- **Taken** isn't a state. It's an optional mark on a delivery with something ready, for the customer's "on its way" and so other members know someone has it.
 - **Cancelling:**
-  - The customer can cancel until the order is ready.
+  - The customer can cancel until the order is ready, and only while nothing is handed over yet.
   - Any member can cancel an unpaid order before it's ready.
-  - Cancelling a paid order, or one that's already ready, needs a manager, and a paid order is refunded.
+  - Cancelling a paid order, one that's already ready, or one with a part already handed over, needs a manager, and a paid order is refunded. Only the stock of lines not handed over goes back.
+  - A line already handed over can't be removed. A manager refunds it instead.
   - A **rejection** is a cancellation by the bar, with a reason the customer sees.
 - **When the event closes,** every order still placed or ready is closed as handed over, with `autoClosed` set. Unpaid ones are listed as such in the report.
 
@@ -273,7 +289,7 @@ stateDiagram-v2
 ### Alcohol
 - Customer apps show the 18+ notice on any menu entry with the alcohol flag.
 - When a member hands over an order with alcohol, the member app shows "Demana el DNI".
-- If the ID check fails, the handing-over member removes the alcohol lines with the reason `idCheckFailed`, without a manager's PIN.
+- If the ID check fails, the handing-over member removes the alcohol lines with the reason `idCheckFailed`, without a manager's PIN. That's only the lines being handed over. Lines already handed over stay.
   - If those lines were paid, comandes refunds them by the method they were paid with:
     - a Stripe payment is refunded through Stripe;
     - a cash payment is refunded from the member's cash box;
@@ -298,7 +314,7 @@ stateDiagram-v2
   - place orders, including custom amounts and give-aways;
   - add a collaborator with a name and a kind;
   - mark tickets ready and undo it;
-  - take and hand over orders;
+  - take and hand over orders, whole or in parts;
   - take payments;
   - remove alcohol lines when an ID check fails;
   - cancel an unpaid order before it's ready.
@@ -360,7 +376,9 @@ stateDiagram-v2
 | Order placed | sound in the bar view of its stations | — | `order.placed` |
 | Order ready | delivery: its table's assigned members, or everyone if none | "ready" (pickup: come and collect) | `order.ready` |
 | Taken ("on its way") | other members see it taken | "on its way" | `order.taken` |
-| Handed over | — | — | `order.handed_over` |
+| Part ready (the rest still prepared) | delivery: its table's assigned members | "part ready" (pickup: come and collect) | `order.updated` |
+| Part handed over (the rest still to come) | — | stream | `order.updated` |
+| Handed over (the last part) | — | — | `order.handed_over` |
 | Cancelled or rejected | — | with the reason | `order.cancelled` |
 | Payment state changes | — | — | `order.payment_updated` |
 | Last 5 left, or sold out | the event's managers | menu stream | `menu.entry_updated` |

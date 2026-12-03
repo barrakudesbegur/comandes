@@ -145,6 +145,11 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
       backgroundImage: `${ART}/android-background-${variant}.png`,
       monochromeImage: `${ART}/android-monochrome.png`,
     },
+    // Android's predictive back stays off (3 Dec, plan.md › Decisions log): react-native-screens 4's native stack, the
+    // one expo-router's Stack uses, has no predictive animation, and with it on, back skips React Native's handlers
+    // (expo/expo#39092, react-native#58407), so a gesture leaves the app instead of closing a sheet or popping a
+    // screen. Back still pops screens with the stack's own animation. Turning it on changes the native fingerprint:
+    // new store builds, not an EAS Update. Revisit with react-native-screens 5's stack.
     predictiveBackGestureEnabled: false,
     permissions: tapToPayAndroid ? ['android.permission.NFC'] : [],
     // Expo's template and some libraries ask for these; the app needs none of them. No files are read or written

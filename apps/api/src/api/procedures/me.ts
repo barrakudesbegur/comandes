@@ -32,7 +32,7 @@ import { queryRoom } from '../../room/stub.ts';
 import { type ApiContext, auditActor, authorizeMember, nowIso, once, requireMember } from '../context.ts';
 import { os } from '../orpc.ts';
 import { deviceView, memberProfile, organizationView, sessionDevice, sessionView } from '../views.ts';
-import { disconnectEverywhere } from './auth.ts';
+import { announceDevices, disconnectEverywhere } from './auth.ts';
 import { syncRoom } from './events.ts';
 
 /** The signed-in member, approvals with a manager's PIN, devices, and the organization. */
@@ -256,6 +256,7 @@ export const enrollShared = os.devices.enrollShared.handler(async ({ context: ct
     },
     now,
   );
+  ctx.waitUntil(announceDevices(ctx.env, eventId, 'device.enrolled'));
   return { device: deviceView(device), session: sessionView(tokens, who.actor.account, device, credential.transport) };
 });
 
@@ -289,6 +290,7 @@ export const revoke = os.devices.revoke.handler(async ({ context: ctx, input }) 
   const now = nowIso(ctx);
   await revokeDevice(ctx.env.DB, device.id, actor.member.id, now);
   ctx.waitUntil(disconnectEverywhere(ctx.env, { deviceId: device.id }));
+  if (device.eventId !== undefined) ctx.waitUntil(announceDevices(ctx.env, device.eventId, 'device.revoked'));
   await audit(
     ctx.env.DB,
     {

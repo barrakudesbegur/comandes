@@ -180,6 +180,8 @@ export function RefundSheet({ order, open, onClose }: RefundSheetProps): ReactNo
       onClose={onClose}
       {...(done === undefined ? { title: s.refund.title(order.number) } : {})}
       dismissible={!asking}
+      // «Fet» slides in as the next step; its way on is «Tancar», not back.
+      step={{ key: done === undefined ? 'form' : 'done', depth: done === undefined ? 0 : 1 }}
       footer={footer}
     >
       {done !== undefined ? (

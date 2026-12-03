@@ -12,6 +12,7 @@ import { ApprovalPad } from './approval.tsx';
 import { useRoster, useViewer } from './hooks.ts';
 import {
   activeLines,
+  linesLeft,
   approvers,
   changeRule,
   lineDetail,
@@ -79,8 +80,9 @@ export function EditSheet({ kind, order, open, onClose }: EditSheetProps): React
   const gift = useOptimisticMutation(giveAwayLine);
   const cancel = useOptimisticMutation(cancelOrder);
 
+  // A line the customer already has can't be removed, only given away (ADR 0010).
   const candidates =
-    kind === 'giveAway' ? activeLines(order).filter((line) => line.giveAway === undefined) : activeLines(order);
+    kind === 'giveAway' ? activeLines(order).filter((line) => line.giveAway === undefined) : linesLeft(order);
   const [lineId, setLineId] = useState<LineId | undefined>(candidates.length === 1 ? candidates[0]?.id : undefined);
   const [choice, setChoice] = useState<Choice | undefined>();
   const [note, setNote] = useState('');

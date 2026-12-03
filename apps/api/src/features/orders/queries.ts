@@ -8,7 +8,7 @@ import {
   TableId as TableIdSchema,
   Timestamp,
 } from '@comandes/contract';
-import { liveTickets, mayReadOrders } from '@comandes/domain';
+import { mayReadOrders, stationTickets } from '@comandes/domain';
 
 import { ApiProblem } from '../../http/problem.ts';
 import { defineQuery, type QueryContext } from '../../room/framework.ts';
@@ -57,7 +57,7 @@ function placedThrough(doc: OrderDoc, apiClientId: string): boolean {
 function matches(doc: OrderDoc, input: ListInput, me: string | undefined): boolean {
   if (input.status !== undefined && !input.status.includes(doc.status)) return false;
   if (input.paymentState !== undefined && !input.paymentState.includes(moneyOf(doc).paymentState)) return false;
-  if (input.stationId !== undefined && !liveTickets(doc).some((ticket) => ticket.stationId === input.stationId)) {
+  if (input.stationId !== undefined && !stationTickets(doc).some((ticket) => ticket.stationId === input.stationId)) {
     return false;
   }
   if (input.tableId !== undefined) {

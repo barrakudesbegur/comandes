@@ -1,6 +1,5 @@
 import { useMutationState, useQuery } from '@tanstack/react-query';
 import { getRandomBytes } from 'expo-crypto';
-import { router } from 'expo-router';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from 'react-native-reanimated';
@@ -21,7 +20,6 @@ import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { useTheme } from '@/theme';
 import {
-  BackChip,
   Button,
   Card,
   Chip,
@@ -73,14 +71,11 @@ export function CollaboratorsScreen(): ReactNode {
   const eyebrow = useEventEyebrow();
   const access = useManagerAccess();
   return (
-    <Screen title={s.title} {...(eyebrow === undefined ? {} : { eyebrow })}>
-      <BackChip
-        label={m.hub.title}
-        onPress={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace({ pathname: '/[eventId]/manage', params: { eventId } });
-        }}
-      />
+    <Screen
+      title={s.title}
+      {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } }}
+    >
       {access.allowed ? <Collaborators eventId={eventId} /> : <NotAllowed />}
     </Screen>
   );

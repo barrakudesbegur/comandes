@@ -17,6 +17,7 @@ import { cashBoxesQuery } from '../data/queries.ts';
 import type { CashBox } from '../data/types.ts';
 import { guardChange, useManagerAccess } from '../guard.tsx';
 import { setCashBoxFloat } from '../mutations.ts';
+import { m } from '../strings.ts';
 import { BoxRow } from './BoxRow.tsx';
 import { cashStrings as c } from './strings.ts';
 
@@ -29,6 +30,7 @@ export function CashBoxesScreen(): ReactNode {
     <Screen
       title={c.title}
       {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } }}
       toolbar={access.allowed ? <ManagerNav eventId={eventId} /> : undefined}
     >
       {access.allowed ? <Boxes /> : <NotAllowed />}

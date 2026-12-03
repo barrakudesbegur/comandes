@@ -1,4 +1,4 @@
-import { dehydrate, hydrate, MutationObserver, onlineManager, QueryClient } from '@tanstack/react-query';
+import { dehydrate, hydrate, MutationObserver, onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { exampleId, Problem } from '@comandes/contract';
@@ -155,6 +155,50 @@ describe('optimistic mutations', () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(queryClient.getQueryData(LIST)).toStrictEqual(['a']);
     expect(deps.notifyError).toHaveBeenCalledWith('Esgotat', refusal);
+  });
+
+  it('after a rollback, fetches the server’s truth again: another member’s change may have come in meanwhile', async () => {
+    const queryClient = client();
+    let server = ['a'];
+    queryClient.setQueryData(LIST, ['a']);
+    // The list is on screen (an observer), so invalidating it refetches it.
+    const unsubscribe = new QueryObserver(queryClient, {
+      queryKey: LIST,
+      queryFn: () => Promise.resolve(server),
+      staleTime: Infinity,
+    }).subscribe(() => undefined);
+    const conflict = new ApiError('problem', 'Conflict', {
+      status: 409,
+      problem: Problem.parse({
+        type: 'https://comandes.barrakudesbegur.org/problems/invalid-transition',
+        title: 'Invalid transition',
+        status: 409,
+        code: 'invalidTransition',
+        orderStatus: 'cancelled',
+        command: 'markTicketReady',
+      }),
+    });
+    const definition: MutationDefinition<Input, string> = {
+      key: ['orders', 'raced'],
+      run: () => {
+        // Meanwhile another member changed the list, and the socket wrote it into the cache.
+        server = ['a', 'c'];
+        queryClient.setQueryData(LIST, server);
+        return Promise.reject(conflict);
+      },
+      optimistic: (cache, input) => optimisticUpdate<string[]>(cache, LIST, (list) => [...(list ?? []), input.id]),
+    };
+    const deps = dependencies();
+    registerMutation(queryClient, definition, deps);
+    const done = observe(queryClient, definition.key).mutate({
+      input: { id: 'b' },
+      idempotencyKey: 'key-0000000000000009',
+    });
+    await expect(done).rejects.toBe(conflict);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(queryClient.getQueryData(LIST)).toStrictEqual(['a', 'c']);
+    expect(deps.notifyError).toHaveBeenCalledTimes(1);
+    unsubscribe();
   });
 
   it('pauses offline, survives a restart, and resumes with the same key', async () => {

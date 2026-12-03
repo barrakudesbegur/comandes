@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { getRandomBytes } from 'expo-crypto';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import Animated from 'react-native-reanimated';
 
 import {
   cents,
@@ -28,11 +27,10 @@ import {
   useOptimisticMutation,
   type Order,
 } from '@/api';
-import { fade } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useDeviceCashBox } from '@/shell/cash-box';
 import { t } from '@/strings';
-import { BackChip, Button, confirm, Sheet, Text } from '@/ui';
+import { Button, confirm, Sheet, Text } from '@/ui';
 import { toast } from '@/ui/toast-store';
 
 import { usePricing } from '../data/hooks.ts';
@@ -78,6 +76,7 @@ import { TAP_TO_PAY_NAME } from '../tap-to-pay/tap-name.ts';
 import {
   cashSummary,
   chargeAmount,
+  chargeStep,
   chargeReducer,
   isBusy,
   tapInFlight,
@@ -773,6 +772,20 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
 
   const title = props.title ?? (live?.number === undefined ? s.charge.title : s.charge.titleFor(live.number));
 
+  const step = chargeStep(screen, {
+    asking: tapAsk?.kind,
+    receipt: shownReceipt !== undefined,
+    tapPreparing,
+  });
+  const back =
+    step.back === 'result'
+      ? (): void => {
+          setShowReceipt(false);
+        }
+      : step.back === 'methods'
+        ? leaveTap
+        : undefined;
+
   return (
     <Sheet
       open={open}
@@ -780,34 +793,12 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
       title={title}
       snapPoints={[0.94]}
       dismissible={!busy && !asking}
+      step={step}
+      onBack={back}
+      backLabel={step.back === 'methods' ? s.charge.methods : undefined}
       footer={footer()}
     >
-      {asking ? null : shownReceipt !== undefined ? (
-        <BackChip
-          label={t.common.back}
-          onPress={() => {
-            setShowReceipt(false);
-          }}
-        />
-      ) : tapPreparing ||
-        (screen.view !== 'methods' &&
-          screen.view !== 'success' &&
-          !(screen.view === 'tapToPay' && screen.phase === 'processing')) ? (
-        <BackChip label={s.charge.methods} onPress={leaveTap} />
-      ) : null}
-      <Animated.View
-        key={
-          tapAsk !== undefined
-            ? tapAsk.kind
-            : shownReceipt !== undefined
-              ? 'receipt'
-              : tapPreparing
-                ? 'tapPreparing'
-                : screen.view
-        }
-        entering={fade.entering}
-        style={{ gap: 12 }}
-      >
+      <View style={{ gap: 12 }}>
         {tapAsk?.kind === 'location' ? (
           <LocationPreAlert />
         ) : tapAsk?.kind === 'education' ? (
@@ -901,7 +892,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
             {screen.method === 'tapToPay' && tapOutcome !== undefined ? <ReceiptButton onPress={openReceipt} /> : null}
           </>
         )}
-      </Animated.View>
+      </View>
     </Sheet>
   );
 

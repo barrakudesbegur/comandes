@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { backoffDelay, createSseParser } from '../src/lib/api/sse.ts';
+import { backoffDelay, createSseParser, openStream } from '../src/lib/api/sse.ts';
 
 describe('the SSE parser', () => {
   it('reads messages split anywhere across chunks, with CRLF line ends', () => {
@@ -37,6 +37,51 @@ describe('reconnecting', () => {
       const base = Math.min(30_000, 1000 * 2 ** attempt);
       expect(delay).toBeGreaterThanOrEqual(base * 0.7 - 1);
       expect(delay).toBeLessThanOrEqual(base * 1.3 + 1);
+    }
+  });
+});
+
+describe('openStream', () => {
+  it('reconnects a stream that went quiet once the page is shown again, from the last id', async () => {
+    const encoder = new TextEncoder();
+    const requests: Headers[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      requests.push(new Headers(init?.headers));
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('id: 5\ndata: {}\n\n'));
+          init?.signal?.addEventListener('abort', () => {
+            controller.error(new Error('aborted'));
+          });
+        },
+      });
+      return Promise.resolve(new Response(body, { status: 200 }));
+    };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const messages: string[] = [];
+      const handle = openStream({
+        url: 'https://api.test/stream',
+        onMessage: (message) => messages.push(message.id ?? ''),
+      });
+      await vi.waitFor(() => {
+        expect(messages).toEqual(['5']);
+      });
+      // Shown again soon: nothing to do.
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(requests).toHaveLength(1);
+      // Shown again after a long sleep: a fresh stream, resuming after what it had.
+      vi.setSystemTime(Date.now() + 60_000);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.waitFor(() => {
+        expect(requests).toHaveLength(2);
+      });
+      expect(requests[1]?.get('last-event-id')).toBe('5');
+      handle.close();
+    } finally {
+      vi.useRealTimers();
+      globalThis.fetch = realFetch;
     }
   });
 });

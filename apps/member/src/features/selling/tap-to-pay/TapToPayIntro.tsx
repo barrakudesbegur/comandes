@@ -49,7 +49,7 @@ interface Flow {
 /**
  * Tap to Pay on iPhone's setup, as one full-screen wizard (ui/SetupWizard.tsx; Apple's review guide, 3.1–3.3, 3.5,
  * 3.8, 3.9, 4.2, 6.2): every step alike, one full-width button with the step's own label, always in the same place.
- * It opens by itself once per device on Apple's «Hero» tile (intro.ts says when), and from «Jo › Tap to Pay a
+ * It opens by itself once per device on Apple's «Hero» tile (intro.ts says when), and from «Perfil › Tap to Pay a
  * l’iPhone › Activar» or «Configurar» without it (setup-request.ts). Plus a one-time notification with Apple's push copy (3.3, 6.3).
  *
  * 1. `hero`: the toolkit's «Hero» tile, unaltered, with the button over its «[Your CTA]» pill (hero.ts) and Apple's
@@ -71,7 +71,7 @@ export function TapToPayIntro(): ReactNode {
   const reduced = useReducedMotion();
   const stage = useWizardStage();
   const [seen, setSeen] = useState(() => readString(storageKeys.tapToPayIntro, IntroSeen));
-  /** Set once the member acts, or when «Jo» opens it: the mode it started in stays while it's open. */
+  /** Set once the member acts, or when the profile opens it: the mode it started in stays while it's open. */
   const [flow, setFlow] = useState<Flow | undefined>(undefined);
   /** What iOS would still ask, read when the Hero shows: the dots count those steps. */
   const [asks, setAsks] = useState<readonly PermissionAsk[]>([]);
@@ -137,7 +137,7 @@ export function TapToPayIntro(): ReactNode {
     go({ ...from, at: nextStep(from.plan, from.at) });
   };
 
-  // «Jo › Activar» or «Configurar»: the same wizard, past the Hero, as things stand when it's asked for.
+  // «Perfil › Activar» or «Configurar»: the same wizard, past the Hero, as things stand when it's asked for.
   const openFromSettings = useEffectEvent((): void => {
     const mode: IntroMode = canAccept ? 'terms' : 'ready';
     void pendingPermissions().then((pending) => {

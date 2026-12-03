@@ -1,4 +1,5 @@
-import { createContext, use, type ReactNode } from 'react';
+import { router, useNavigation, type Href } from 'expo-router';
+import { createContext, use, useSyncExternalStore, type ReactNode } from 'react';
 import { ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,7 +8,8 @@ import { useOptionalEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import { makeStyles, useTheme } from '@/theme';
 
-import { ConnectionPill, OfflineBanner } from './Banner.tsx';
+import { backLabel, previousScreen, type NavigatorLike } from './back.ts';
+import { ConnectionBadge, OfflineBanner } from './Banner.tsx';
 import { Chip } from './Chip.tsx';
 import { Text } from './Text.tsx';
 
@@ -26,6 +28,22 @@ export function BottomClearance({
 
 export function useBottomClearance(): number {
   return use(BottomClearanceContext);
+}
+
+/**
+ * What the main sections' headers show right of the connection badge: the profile button. The tabs layout sets it,
+ * so every tab's own screen has it; a screen with a back button never shows it.
+ */
+const HeaderAccessoryContext = createContext<ReactNode>(null);
+
+export function HeaderAccessory({
+  value,
+  children,
+}: {
+  readonly value: ReactNode;
+  readonly children: ReactNode;
+}): ReactNode {
+  return <HeaderAccessoryContext value={value}>{children}</HeaderAccessoryContext>;
 }
 
 /** The soft bubbles behind the header (`.pa-bub-*`). */
@@ -75,36 +93,95 @@ export function Bubbles(): ReactNode {
   );
 }
 
+/**
+ * The way back from a screen that isn't a tab (screens.md › Going back). It goes to the screen below; with nothing
+ * below (a link, a reload on the web), to `fallback.href`. The button names where it goes (back.ts › backLabel).
+ */
+export interface ScreenBack {
+  /** The usual screen below, and its name. */
+  readonly fallback: { readonly href: Href; readonly label: string };
+}
+
+/** The navigation a screen gets: enough to read what's below it, and to hear when its navigator's state changes. */
+interface WatchedNavigator extends NavigatorLike {
+  readonly addListener: (type: 'state', listener: () => void) => () => void;
+}
+
+/** `previousScreen` as one string, so React can compare snapshots by value. Route names never hold a `|`. */
+function belowKey(navigation: NavigatorLike): string {
+  return previousScreen(navigation)?.join('|') ?? '';
+}
+
+/** «‹ Perfil»: the header's back button, the same chip as `BackChip`, wired to the navigation. */
+export function ScreenBackButton({ back }: { readonly back: ScreenBack }): ReactNode {
+  const navigation = useNavigation<WatchedNavigator>();
+  // Watched, not read once: the first render of a screen just pushed can still see the state from before the push
+  // (nothing below yet), which would send «back» to the fallback with `replace` and stack a second copy of it.
+  const key = useSyncExternalStore(
+    (onChange) => navigation.addListener('state', onChange),
+    () => belowKey(navigation),
+  );
+  const below = key === '' ? undefined : key.split('|');
+  return (
+    <BackChip
+      label={backLabel(below, back.fallback)}
+      onPress={() => {
+        // Read again at the press, for the same reason.
+        if (previousScreen(navigation) !== undefined && router.canGoBack()) router.back();
+        else router.replace(back.fallback.href);
+      }}
+    />
+  );
+}
+
 export interface ScreenHeaderProps {
   readonly title: string;
   /** The line above the title. Inside an event it's the event's name and status. */
   readonly eyebrow?: string;
-  /** Right of the title. Defaults to the connection pill. */
+  /** Right of the title. Defaults to the connection badge, and the profile button on a main section. */
   readonly right?: ReactNode;
+  /** A back button above the title, for every screen that isn't a tab. */
+  readonly back?: ScreenBack;
 }
 
-/** A screen's header (`.pa-head`): the eyebrow, a big Bricolage title, and the connection state. */
-export function ScreenHeader({ title, eyebrow, right }: ScreenHeaderProps): ReactNode {
+/**
+ * A screen's header (`.pa-head`): the back button, the eyebrow, a big Bricolage title, and the connection badge with
+ * the profile button beside it.
+ */
+export function ScreenHeader({ title, eyebrow, right, back }: ScreenHeaderProps): ReactNode {
   const styles = useStyles();
   const eventId = useOptionalEventId();
+  const accessory = use(HeaderAccessoryContext);
   return (
-    <View style={styles.header}>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        {eyebrow === undefined ? null : (
-          <Text variant="sub" numberOfLines={1}>
-            {eyebrow}
+    <View style={[styles.header, back === undefined ? null : styles.headerWithBack]}>
+      {back === undefined ? null : (
+        <View style={styles.backRow}>
+          <ScreenBackButton back={back} />
+        </View>
+      )}
+      <View style={styles.titleRow}>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          {eyebrow === undefined ? null : (
+            <Text variant="sub" numberOfLines={1}>
+              {eyebrow}
+            </Text>
+          )}
+          <Text variant="title" accessibilityRole="header" numberOfLines={2}>
+            {title}
           </Text>
+        </View>
+        {right ?? (
+          <View style={styles.actions}>
+            <ConnectionBadge eventId={eventId} />
+            {back === undefined ? accessory : null}
+          </View>
         )}
-        <Text variant="title" accessibilityRole="header" numberOfLines={2}>
-          {title}
-        </Text>
       </View>
-      <View style={{ marginBottom: 6 }}>{right ?? <ConnectionPill eventId={eventId} />}</View>
     </View>
   );
 }
 
-/** «‹ Comandes»: the chip that goes back (`.pa-back`), above a detail. */
+/** «‹ Comandes»: the chip that goes back (`.pa-back`). Headers use `back`; this is for steps inside a screen. */
 export function BackChip({ label, onPress }: { readonly label: string; readonly onPress: () => void }): ReactNode {
   return (
     <Chip
@@ -121,6 +198,8 @@ export interface ScreenProps {
   readonly title: string;
   readonly eyebrow?: string;
   readonly headerRight?: ReactNode;
+  /** Every screen that isn't a tab has one (screens.md › Going back). */
+  readonly back?: ScreenBack;
   /** Under the header, outside the scroll: filters, category chips. */
   readonly toolbar?: ReactNode;
   readonly children?: ReactNode;
@@ -141,6 +220,7 @@ export function Screen({
   title,
   eyebrow,
   headerRight,
+  back,
   toolbar,
   children,
   scroll = true,
@@ -171,6 +251,7 @@ export function Screen({
           title={title}
           {...(eyebrow === undefined ? {} : { eyebrow })}
           {...(headerRight === undefined ? {} : { right: headerRight })}
+          {...(back === undefined ? {} : { back })}
         />
         <OfflineBanner style={{ marginHorizontal: 16, marginBottom: 8 }} />
         {toolbar}
@@ -187,13 +268,30 @@ const useStyles = makeStyles((theme) => ({
     backgroundColor: theme.colors.bg,
   },
   header: {
+    paddingTop: theme.space.lg,
+    paddingHorizontal: 18,
+    paddingBottom: theme.space.sm,
+    gap: theme.space.sm,
+  },
+  headerWithBack: {
+    paddingTop: theme.space.sm,
+  },
+  backRow: {
+    flexDirection: 'row',
+    // The chip's left edge lines up with the title; its tap target reaches past it.
+    marginLeft: -2,
+  },
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     gap: theme.space.md,
-    paddingTop: theme.space.lg,
-    paddingHorizontal: 18,
-    paddingBottom: theme.space.sm,
+  },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.space.sm,
+    marginBottom: 2,
   },
   content: {
     paddingHorizontal: theme.space.lg,

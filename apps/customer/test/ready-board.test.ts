@@ -45,6 +45,36 @@ describe('the ready board', () => {
     expect(next.chimes).toBe(0);
   });
 
+  it('sends a number back to preparing when its part is collected and the rest is still made, then chimes again', () => {
+    const collected = applyBoardEvent(start, {
+      type: 'ready_board.updated',
+      seq: 6,
+      at,
+      readyBoard: { ready: [12], preparing: [21, 15] },
+      change: { kind: 'preparing', number: 15 },
+    });
+    expect(collected).toMatchObject({ ready: [12], preparing: [21, 15], newest: 12, chimes: 0 });
+    const back = applyBoardEvent(collected, {
+      type: 'ready_board.updated',
+      seq: 7,
+      at,
+      readyBoard: { ready: [12, 15], preparing: [21] },
+      change: { kind: 'ready', number: 15 },
+    });
+    expect(back).toMatchObject({ ready: [12, 15], preparing: [21], newest: 15, chimes: 1 });
+  });
+
+  it('never shows a number in both lists', () => {
+    const both = applyBoardEvent(start, {
+      type: 'ready_board.updated',
+      seq: 6,
+      at,
+      readyBoard: { ready: [12, 15, 21], preparing: [21, 30] },
+      change: { kind: 'ready', number: 21 },
+    });
+    expect(both.preparing).toEqual([30]);
+  });
+
   it('ignores an update older than what it has', () => {
     const stale = applyBoardEvent(start, {
       type: 'ready_board.updated',

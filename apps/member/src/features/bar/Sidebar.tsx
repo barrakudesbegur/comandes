@@ -1,17 +1,19 @@
 import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import type { MemberId, StationId } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
 import { listItem } from '@/motion';
+import { haptics } from '@/platform/haptics';
 import { fontFamily, useTheme } from '@/theme';
 import { Button, Divider, Pill, readAs, Sticker, Text, type StickerSource } from '@/ui';
 
 import { useNow } from './clock.ts';
 import { ageMinutes, type CountRow, type ShelfItem } from './model.ts';
 import { tb } from './strings.ts';
+import { ticketLabel } from './TicketCard.tsx';
 
 /**
  * The bar view's sidebar (BarView › `.side`): what's left to prepare, all day, by entry («Cervesa ×14»), and the
@@ -24,7 +26,12 @@ export interface SidebarProps {
   readonly stationName: (stationId: StationId) => string;
   readonly memberName: (memberId: MemberId) => string | undefined;
   readonly onCollect: (item: ShelfItem) => void;
-  readonly width?: number;
+  /** Opens the order: charging a delivery, removing a line, cancelling. */
+  readonly onOpen?: (item: ShelfItem) => void;
+  /** Beside the queue (a tablet): its width. On a phone it fills the screen instead, as one of the bar's tabs. */
+  readonly width?: number | 'fill';
+  /** On a phone, each section is its own tab: «Recompte» or «Llestes». Both, beside the queue. */
+  readonly sections?: 'both' | 'counts' | 'shelf';
 }
 
 export function Sidebar({
@@ -34,7 +41,9 @@ export function Sidebar({
   stationName,
   memberName,
   onCollect,
+  onOpen,
   width = 322,
+  sections = 'both',
 }: SidebarProps): ReactNode {
   const theme = useTheme();
   const units = counts.reduce((sum, row) => sum + row.quantity, 0);
@@ -42,9 +51,9 @@ export function Sidebar({
   return (
     <View
       style={{
-        width,
-        flexShrink: 0,
-        marginRight: 18,
+        ...(width === 'fill'
+          ? { flex: 1, marginLeft: 16, marginRight: 16 }
+          : { width, flexShrink: 0, marginRight: 18 }),
         marginBottom: 18,
         borderRadius: theme.radii.card,
         backgroundColor: theme.colors.surface,
@@ -53,65 +62,75 @@ export function Sidebar({
       }}
     >
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 20, gap: 22 }}>
-        <View style={{ gap: 6 }}>
-          <SectionHead title={tb.sidebar.counts} detail={tb.sidebar.units(units)} />
-          <View>
-            {counts.map((row) => (
-              <Animated.View
-                key={row.key}
-                entering={listItem.entering}
-                exiting={listItem.exiting}
-                layout={listItem.layout}
-              >
-                <View
-                  {...readAs(tb.sidebar.countAria(row.name, row.quantity))}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 42, paddingVertical: 3 }}
+        {sections === 'shelf' ? null : (
+          <View style={{ gap: 6 }}>
+            <SectionHead title={tb.sidebar.counts} detail={tb.sidebar.units(units)} />
+            <View>
+              {counts.map((row) => (
+                <Animated.View
+                  key={row.key}
+                  entering={listItem.entering}
+                  exiting={listItem.exiting}
+                  layout={listItem.layout}
                 >
-                  <Sticker source={stickerFor(row)} size={28} />
-                  <Text variant="lead" size={16} style={{ flex: 1, minWidth: 0 }} numberOfLines={1}>
-                    {row.name}
-                  </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 2 }}>
-                    <Text variant="bodyStrong" size={17} tone="secondary">
-                      ×
+                  <View
+                    {...readAs(tb.sidebar.countAria(row.name, row.quantity))}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 42, paddingVertical: 3 }}
+                  >
+                    <Sticker source={stickerFor(row)} size={28} />
+                    <Text variant="lead" size={16} style={{ flex: 1, minWidth: 0 }} numberOfLines={1}>
+                      {row.name}
                     </Text>
-                    <Text variant="amount" size={24} style={{ fontVariant: ['tabular-nums'] }}>
-                      {String(row.quantity)}
-                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 2 }}>
+                      <Text variant="bodyStrong" size={17} tone="secondary">
+                        ×
+                      </Text>
+                      <Text variant="amount" size={24} style={{ fontVariant: ['tabular-nums'] }}>
+                        {String(row.quantity)}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-                <Divider />
-              </Animated.View>
-            ))}
-            {counts.length === 0 ? (
-              <Text variant="body" tone="secondary" style={{ paddingVertical: 6 }}>
-                {tb.sidebar.countsEmpty}
-              </Text>
-            ) : null}
+                  <Divider />
+                </Animated.View>
+              ))}
+              {counts.length === 0 ? (
+                <Text variant="body" tone="secondary" style={{ paddingVertical: 6 }}>
+                  {tb.sidebar.countsEmpty}
+                </Text>
+              ) : null}
+            </View>
           </View>
-        </View>
+        )}
 
-        <View style={{ gap: 6 }}>
-          <SectionHead title={tb.sidebar.shelf} detail={tb.sidebar.shelfCount(pickups, shelf.length - pickups)} />
-          <View>
-            {shelf.map((item) => (
-              <Animated.View
-                key={item.key}
-                entering={listItem.entering}
-                exiting={listItem.exiting}
-                layout={listItem.layout}
-              >
-                <ShelfRow item={item} stationName={stationName} memberName={memberName} onCollect={onCollect} />
-                <Divider />
-              </Animated.View>
-            ))}
-            {shelf.length === 0 ? (
-              <Text variant="body" tone="secondary" style={{ paddingVertical: 6 }}>
-                {tb.sidebar.shelfEmpty}
-              </Text>
-            ) : null}
+        {sections === 'counts' ? null : (
+          <View style={{ gap: 6 }}>
+            <SectionHead title={tb.sidebar.shelf} detail={tb.sidebar.shelfCount(pickups, shelf.length - pickups)} />
+            <View>
+              {shelf.map((item) => (
+                <Animated.View
+                  key={item.key}
+                  entering={listItem.entering}
+                  exiting={listItem.exiting}
+                  layout={listItem.layout}
+                >
+                  <ShelfRow
+                    item={item}
+                    stationName={stationName}
+                    memberName={memberName}
+                    onCollect={onCollect}
+                    {...(onOpen === undefined ? {} : { onOpen })}
+                  />
+                  <Divider />
+                </Animated.View>
+              ))}
+              {shelf.length === 0 ? (
+                <Text variant="body" tone="secondary" style={{ paddingVertical: 6 }}>
+                  {tb.sidebar.shelfEmpty}
+                </Text>
+              ) : null}
+            </View>
           </View>
-        </View>
+        )}
       </ScrollView>
     </View>
   );
@@ -150,11 +169,13 @@ function ShelfRow({
   stationName,
   memberName,
   onCollect,
+  onOpen,
 }: {
   readonly item: ShelfItem;
   readonly stationName: (stationId: StationId) => string;
   readonly memberName: (memberId: MemberId) => string | undefined;
   readonly onCollect: (item: ShelfItem) => void;
+  readonly onOpen?: (item: ShelfItem) => void;
 }): ReactNode {
   const { colors } = useTheme();
   const now = useNow();
@@ -171,41 +192,65 @@ function ShelfRow({
   const taker = item.takenBy === undefined ? undefined : memberName(item.takenBy);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9 }}>
-      <View
-        style={{
-          width: 54,
-          height: 54,
-          borderRadius: 27,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: ground,
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={tb.ticket.openAria(ticketLabel(item.number))}
+        disabled={onOpen === undefined}
+        onPress={() => {
+          haptics.selection();
+          onOpen?.(item);
         }}
+        style={({ pressed }) => ({
+          flex: 1,
+          minWidth: 0,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          minHeight: 54,
+          borderRadius: 16,
+          opacity: pressed ? 0.7 : 1,
+        })}
       >
-        <Text
-          variant="number"
-          size={26}
-          style={{ fontFamily: fontFamily('display', 800), lineHeight: 30 }}
-          numberOfLines={1}
-          adjustsFontSizeToFit
+        <View
+          style={{
+            width: 54,
+            height: 54,
+            borderRadius: 27,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: ground,
+          }}
         >
-          {item.number === undefined ? tb.ticket.onTheSpot : String(item.number)}
-        </Text>
-      </View>
-      <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start', gap: 2 }}>
-        <Text variant="bodyStrong" numberOfLines={1}>
-          {shelfTitle(item, memberName)}
-        </Text>
-        <Text variant="sub" numberOfLines={1}>
-          {tb.sidebar.readyAgo(ageMinutes(item.readyAt, now))}
-        </Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-          {pickup && unpaid ? <Pill label={tb.ticket.unpaid(item.owedCents)} tone="bad" /> : null}
-          {item.alcohol && pickup ? <Pill label={tb.sidebar.askId} tone="warn" glyph="idCard" /> : null}
+          <Text
+            variant="number"
+            size={26}
+            style={{ fontFamily: fontFamily('display', 800), lineHeight: 30 }}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {item.number === undefined ? tb.ticket.onTheSpot : String(item.number)}
+          </Text>
         </View>
-      </View>
-      {item.waitingStations.length > 0 ? (
-        <Pill label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))} tone="neutral" />
-      ) : item.collectable ? (
+        <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start', gap: 2 }}>
+          <Text variant="bodyStrong" numberOfLines={1}>
+            {shelfTitle(item, memberName)}
+          </Text>
+          <Text variant="sub" numberOfLines={1}>
+            {tb.sidebar.readyAgo(ageMinutes(item.readyAt, now))}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+            {pickup && unpaid ? <Pill label={tb.ticket.unpaid(item.owedCents)} tone="bad" /> : null}
+            {item.alcohol && pickup ? <Pill label={tb.sidebar.askId} tone="warn" glyph="idCard" /> : null}
+            {item.collectable && item.waitingStations.length > 0 ? (
+              <Pill
+                label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))}
+                tone="neutral"
+              />
+            ) : null}
+          </View>
+        </View>
+      </Pressable>
+      {item.collectable ? (
         <Button
           label={tb.sidebar.collect}
           variant="tint"
@@ -216,6 +261,8 @@ function ShelfRow({
             onCollect(item);
           }}
         />
+      ) : item.waitingStations.length > 0 ? (
+        <Pill label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))} tone="neutral" />
       ) : item.handover.kind === 'delivery' ? (
         item.takenBy === undefined ? (
           <Pill label={tb.sidebar.waitingMember} tone="warn" />

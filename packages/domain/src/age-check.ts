@@ -1,6 +1,6 @@
 import type { LineId } from './ids.ts';
 import { type Cents, cents, sumCents } from './money.ts';
-import { activeLines, type Order } from './order.ts';
+import { activeLines, linesToHandOver, type Order } from './order.ts';
 import {
   chargeableLines,
   orderMoney,
@@ -17,6 +17,9 @@ import { err, ok, type Result } from './result.ts';
  * lines with the reason `idCheckFailed`, without a manager's PIN. Whatever was paid for them goes back by the method it
  * was paid with: Stripe payments through Stripe, cash from the member's cash box, external-terminal payments by hand
  * ("refund it on the terminal"), and the refund is recorded.
+ *
+ * Only lines still to hand over can go (ADR 0010): what the customer already has stays. When a member hands over part
+ * of an order, `among` limits it to the lines they're handing over.
  */
 
 export interface IdCheckFailurePlan {
@@ -35,12 +38,15 @@ export function planIdCheckFailure(
   order: Pick<Order, 'status' | 'lines'>,
   payments: readonly PaymentRecord[],
   refunds: readonly RefundRecord[],
+  among?: readonly LineId[],
 ): Result<IdCheckFailurePlan, DomainProblem> {
   if (order.status !== 'placed' && order.status !== 'ready') {
     return err({ code: 'invalidTransition', orderStatus: order.status, command: 'removeLine' });
   }
   const active = activeLines(order);
-  const alcohol = active.filter((line) => line.alcohol);
+  const alcohol = linesToHandOver(order).filter(
+    (line) => line.alcohol && (among === undefined || among.includes(line.id)),
+  );
   const chargeable = new Set(chargeableLines(order, refunds).map((line) => line.id));
   const removedChargeable = alcohol.filter((line) => chargeable.has(line.id));
   const removedCents = sumCents(removedChargeable.map((line) => line.totalCents));

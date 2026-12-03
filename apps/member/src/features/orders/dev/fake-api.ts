@@ -10,6 +10,7 @@ import {
   StockAdjustInput,
   StockItemInput,
   StockItemPatch,
+  LinesInput as LinesBody,
   TakeInput,
   toProblemBody,
 } from '@comandes/contract';
@@ -39,6 +40,9 @@ import {
   optimisticCancel,
   optimisticGiveAway,
   optimisticHandOver,
+  optimisticTicketReady,
+  optimisticTicketUnready,
+  isReadyDelivery,
   optimisticRemoveLine,
   optimisticTake,
   withMoney,
@@ -319,16 +323,11 @@ function playTheBar(): void {
     .filter((order) => order.status === 'placed')
     .sort((a, b) => (a.placedAt ?? a.createdAt).localeCompare(b.placedAt ?? b.createdAt))[0];
   if (placed === undefined) return;
-  save(
-    {
-      ...placed,
-      status: 'ready',
-      readyAt: now(),
-      version: placed.version + 1,
-      tickets: placed.tickets.map((ticket) => ({ ...ticket, status: 'ready', readyAt: now() })),
-    },
-    'order.ready',
-  );
+  // One station at a time, as a bar does: a part may be ready while the rest is still prepared (ADR 0010).
+  const ticket = placed.tickets.find((candidate) => candidate.status === 'preparing');
+  if (ticket === undefined) return;
+  const ready = optimisticTicketReady(placed, ticket.stationId, now());
+  save(ready, ready.status === 'ready' ? 'order.ready' : 'order.ticket_ready');
 }
 
 // Orders ------------------------------------------------------------------------------------------------------------
@@ -385,8 +384,11 @@ async function orderCommand(request: Request, order: Order, command: string, lin
   const live = order.status === 'placed' || order.status === 'ready';
   switch (command) {
     case 'hand-over': {
-      if (order.status !== 'ready') return invalid(order, 'handOver');
-      return json(save(optimisticHandOver(order, now()), 'order.handed_over', LAIA));
+      const input = LinesBody.safeParse((await body(request)) ?? {});
+      const lineIds = input.success ? input.data.lineIds : undefined;
+      const next = optimisticHandOver(order, now(), lineIds, LAIA);
+      if (next === order) return invalid(order, 'handOver');
+      return json(save(next, next.status === 'handedOver' ? 'order.handed_over' : 'order.lines_handed_over', LAIA));
     }
     case 'cancel': {
       if (!live) return invalid(order, 'cancel');
@@ -658,10 +660,31 @@ async function route(request: Request): Promise<Response> {
       return order === undefined ? [] : [order];
     });
     if (picked.length !== input.data.orderIds.length) return notFound(path);
-    const blocked = picked.find((order) => order.status !== 'ready');
+    const blocked = picked.find((order) => !isReadyDelivery(order));
     if (blocked !== undefined) return invalid(blocked, 'take');
     const taken = picked.map((order) => save(optimisticTake(order, LAIA, now()), 'order.taken', LAIA));
     return json({ orders: taken });
+  }
+
+  // «Llest» and «Desfer» on a station's ticket, from any device.
+  const ticket = /^\/orders\/([^/]+)\/tickets\/([^/]+)\/(ready|unready)$/u.exec(rest);
+  if (method === 'POST' && ticket !== null) {
+    const [, orderId, stationId, verb] = ticket;
+    const order = orderId !== undefined && isId('order', orderId) ? data.orders.get(orderId) : undefined;
+    if (order === undefined || stationId === undefined || !isId('station', stationId)) return notFound(path);
+    if (verb === 'unready') {
+      const next = optimisticTicketUnready(order, stationId, now());
+      return json(
+        next === order
+          ? order
+          : save(next, next.status === order.status ? 'order.ticket_unready' : 'order.unready', LAIA),
+      );
+    }
+    const input = LinesBody.safeParse((await body(request)) ?? {});
+    const next = optimisticTicketReady(order, stationId, now(), input.success ? input.data.lineIds : undefined);
+    return json(
+      next === order ? order : save(next, next.status === order.status ? 'order.ticket_ready' : 'order.ready', LAIA),
+    );
   }
 
   const command =

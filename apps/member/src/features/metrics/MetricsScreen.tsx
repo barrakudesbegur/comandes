@@ -12,6 +12,7 @@ import type { Metrics } from '@/features/manage/data/types';
 import { useManagerAccess } from '@/features/manage/guard';
 import { fade } from '@/motion';
 import { useCurrentEvent, useEventEyebrow, useEventId } from '@/shell/event-context';
+import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import {
   Banner,
@@ -100,6 +101,7 @@ function MetricsFrame({
     <Screen
       title={ms.title}
       {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/profile', params: { eventId } }, label: t.titles.profile } }}
       toolbar={
         <>
           {manager ? <ManagerNav eventId={eventId} /> : null}

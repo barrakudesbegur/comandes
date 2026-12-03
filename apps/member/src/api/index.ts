@@ -38,6 +38,7 @@ export {
   mergeStockItem,
   removeOrder,
   upsertCollaborator,
+  placeInOrderLists,
   upsertOrder,
   upsertStockItem,
 } from './live-apply.ts';

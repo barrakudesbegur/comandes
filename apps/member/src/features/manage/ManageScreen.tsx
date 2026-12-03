@@ -8,6 +8,7 @@ import { useOptimisticMutation } from '@/api';
 import { fade } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
+import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import {
   Badge,
@@ -62,6 +63,7 @@ export function ManageScreen(): ReactNode {
     <Screen
       title={m.hub.title}
       {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/profile', params: { eventId } }, label: t.titles.profile } }}
       toolbar={access.allowed ? <ManagerNav eventId={eventId} /> : undefined}
     >
       {access.allowed ? <ManageHub /> : <NotAllowed />}

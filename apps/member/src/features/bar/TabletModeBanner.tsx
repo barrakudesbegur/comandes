@@ -31,7 +31,7 @@ function goEnrol(eventId: string): void {
 
 /**
  * The offer to make this wide screen a station's tablet (screens.md › Nova): «Activar» opens the enrolment; «Ara no»
- * hides it on this device for good, and the toast says where it lives (Més › Mode tauleta).
+ * hides it on this device for good, and the toast says where it lives (Perfil › Mode tauleta).
  */
 export function TabletModeBanner(): ReactNode {
   const event = useCurrentEvent();
@@ -82,7 +82,23 @@ export function TabletModeBanner(): ReactNode {
   );
 }
 
-/** Its permanent place, in «Més»: the same enrolment, for whoever said «Ara no» or wants it later. */
+/** Its permanent place, in the profile's «Eines»: the same enrolment, for whoever said «Ara no» or wants it later. */
 export function openTabletMode(eventId: string): void {
   goEnrol(eventId);
+}
+
+/**
+ * Whether this device can open the bar view as itself: any member on their own phone or tablet, at an event that isn't
+ * closed. A station's work never waits for its tablet: whoever is free marks a comanda «Llesta» from their phone.
+ * (A shared device opens on its bar view already.)
+ */
+export function useCanOpenBar(): boolean {
+  const { me } = useMe();
+  const event = useCurrentEvent();
+  return me?.device.kind === 'personal' && event.status !== 'closed';
+}
+
+/** The bar view, on this device as it is (no enrolment): it asks which station once, then shows its queue. */
+export function openBar(eventId: string): void {
+  router.push({ pathname: '/[eventId]/bar', params: { eventId } });
 }

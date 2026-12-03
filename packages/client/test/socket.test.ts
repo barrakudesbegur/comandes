@@ -217,6 +217,44 @@ describe('connectMemberSocket', () => {
     expect(socket.status).toMatchObject({ online: false });
   });
 
+  it('checkAlive pings at once, and reconnects within the probe timeout when nothing answers', async () => {
+    let answering = true;
+    const { connections, pings } = fakeLive((client) => {
+      client.send(resumed(1));
+      client.addEventListener('message', (event) => {
+        if (event.data === 'ping' && answering) client.send('pong');
+      });
+    });
+    const socket = connectMemberSocket(memberClient(), {
+      eventId: EVENT_ID,
+      lastEventId: 1,
+      // The regular pings are far away: only checkAlive can find out.
+      pingIntervalMs: 60_000,
+      pongTimeoutMs: 60_000,
+      probeTimeoutMs: 30,
+      reconnect: FAST_RECONNECT,
+    });
+    await vi.waitFor(() => {
+      expect(socket.online).toBe(true);
+    });
+    socket.checkAlive();
+    await vi.waitFor(() => {
+      expect(pings).toEqual([0]);
+    });
+    // It answered: still the same connection.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(connections).toHaveLength(1);
+
+    answering = false;
+    socket.checkAlive();
+    await vi.waitFor(() => {
+      expect(connections).toHaveLength(2);
+    });
+    // The fresh connection resumes from where the dead one was.
+    expect(new URL(connections[1]?.url ?? '').searchParams.get('lastEventId')).toBe('1');
+    socket.close();
+  });
+
   it('stops for good when the server refuses the socket', async () => {
     fakeLive((client) => {
       client.close(4403, 'Device revoked');

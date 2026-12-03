@@ -40,6 +40,7 @@ import { cashBoxesQuery, eventSettingsQuery, openOrdersForManagerQuery } from '.
 import type { CashBox } from '../data/types.ts';
 import { guardChange, useManagerAccess } from '../guard.tsx';
 import { closeEvent, reopenEvent } from '../mutations.ts';
+import { m } from '../strings.ts';
 import { closeStrings as s } from './strings.ts';
 
 type Step = 1 | 2 | 3;
@@ -60,6 +61,7 @@ export function CloseEventScreen(): ReactNode {
       scroll={false}
       title={closed ? s.closedTitle : s.title}
       {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } }}
       toolbar={access.allowed ? <ManagerNav eventId={eventId} /> : undefined}
     >
       {!access.allowed ? (

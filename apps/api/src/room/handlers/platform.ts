@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AuditEntryId, MemberId, StationId } from '@comandes/contract';
 import { encodeUlid, type EventLogEntryType, isId } from '@comandes/domain';
 
-import { defineQuery, type QueryContext } from '../framework.ts';
+import { defineCommand, defineQuery, type QueryContext } from '../framework.ts';
 import { EventLog } from '../log.ts';
 import type { RoomState } from '../state.ts';
 import type { LogEntry } from '../types.ts';
@@ -12,6 +12,22 @@ import type { LogEntry } from '../types.ts';
  * Reads the platform needs from a room: a station (to enroll a shared device for it), and the event log as the
  * event's audit trail (`GET /audit?eventId=`) and as «Fet al teu nom» (`GET /me/activity`).
  */
+
+/**
+ * Tells the event's member sockets that something the Worker keeps in D1 changed (a shared device enrolled or
+ * revoked), so the screens listing it fetch it again (`changed`). System only; nothing else is written.
+ */
+export const announce = defineCommand({
+  input: z.object({ type: z.enum(['device.enrolled', 'device.revoked']), resource: z.enum(['devices']) }),
+  access: { callers: [] },
+  run(ctx, input) {
+    ctx.emit({
+      type: input.type,
+      members: { type: 'changed', resource: input.resource, change: ctx.change(input.type) },
+    });
+    return null;
+  },
+});
 
 export const station = defineQuery({
   input: z.object({ stationId: StationId }),

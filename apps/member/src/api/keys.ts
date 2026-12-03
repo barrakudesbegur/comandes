@@ -33,6 +33,12 @@ export const keys = {
     liveCursor: (eventId: EventId) => ['event', eventId, 'live-cursor'] as const,
     /** «Fet al teu nom»: what was done in my name on shared devices at this event (`GET /me/activity`). */
     activity: (eventId: EventId) => ['event', eventId, 'activity'] as const,
+    /** The manager tools' menu entries (`GET …/menu/entries`), patched by the socket's `menu.entry_*`. */
+    menuEntries: (eventId: EventId) => ['event', eventId, 'menu-entries'] as const,
+    /** The event's customers, for blocking one (`GET …/customers`), refetched on the socket's `changed`. */
+    customers: (eventId: EventId) => ['event', eventId, 'customers'] as const,
+    /** Live metrics: refetched a moment after orders change (live-apply.ts › `refreshSoon`). */
+    metrics: (eventId: EventId) => ['event', eventId, 'metrics'] as const,
     /** A resource the socket only says changed (`changed`), refetched on demand. */
     resource: (eventId: EventId, resource: LiveResource) => ['event', eventId, 'resource', resource] as const,
   },
@@ -43,6 +49,8 @@ export const keys = {
     detail: (eventId: EventId, orderId: OrderId) => ['event', eventId, 'orders', 'detail', orderId] as const,
     /** Orders handed over that still owe money: they stay on Comandes until someone charges them. */
     owing: (eventId: EventId) => ['event', eventId, 'orders', 'owing'] as const,
+    /** The managers' placed and ready orders (closing, attaching card payments): refetched as orders change. */
+    forManagers: (eventId: EventId) => ['event', eventId, 'orders', 'w9-open'] as const,
     /** A list the server filters (closed orders, history): not live, refetched on focus. */
     list: (eventId: EventId, filters: OrderListFilters) => ['event', eventId, 'orders', 'list', filters] as const,
   },

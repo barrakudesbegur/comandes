@@ -75,7 +75,7 @@ export async function registerForPush(ask = true): Promise<boolean> {
   return true;
 }
 
-/** Jo › Avisos: on unless this device turned them off. */
+/** Perfil › Avisos: on unless this device turned them off. */
 export function pushEnabled(): boolean {
   return storage.getBoolean(storageKeys.pushEnabled) !== false;
 }

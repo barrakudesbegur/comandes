@@ -15,12 +15,15 @@ import { tb } from './strings.ts';
  * queue stays readable and usable while it reconnects (ADR 0007).
  */
 export function QueueHead({
+  inset = 22,
   count,
   connection,
   pending,
   onReconnect,
   demo,
 }: {
+  /** The space on its left, the queue's: less on a phone. */
+  readonly inset?: number;
   readonly count: number;
   readonly connection: BarConnection;
   readonly pending: number;
@@ -37,8 +40,8 @@ export function QueueHead({
         gap: 12,
         paddingTop: 4,
         paddingBottom: 12,
-        paddingLeft: 22,
-        paddingRight: 18,
+        paddingLeft: inset,
+        paddingRight: Math.min(18, inset),
         minHeight: 60,
       }}
     >

@@ -192,10 +192,29 @@ export const PickedOption = component(
   z.object({ optionId: OptionId, optionGroupId: OptionGroupId, name: z.string(), priceDeltaCents: Cents }),
 );
 
+export const LineHandover = component(
+  'LineHandover',
+  z.object({
+    memberId: MemberId.exactOptional().meta({ description: 'Who handed it over, when known.' }),
+    deviceId: DeviceId.exactOptional().meta({ description: 'On which device.' }),
+    at: Timestamp,
+  }),
+  {
+    description:
+      'The line is in the customer’s hands. An order can be handed over in parts: a member hands over exactly what ' +
+      'they carry. Lines of an order handed over whole before parts existed don’t have it: a `handedOver` order’s ' +
+      'lines are all handed over.',
+  },
+);
+
 const lineMarks = {
   id: LineId,
   giveAway: GiveAway.exactOptional(),
   removed: LineRemoval.exactOptional(),
+  readyAt: Timestamp.exactOptional().meta({
+    description: 'When its station marked it ready. A custom amount is always ready: nobody prepares it.',
+  }),
+  handedOver: LineHandover.exactOptional(),
 };
 
 export const MenuEntryLine = component(
@@ -249,6 +268,14 @@ export const OrderLineInput = component(
       quantity: z.int().min(1).max(MAX_LINE_QUANTITY),
       note: text(MAX_NOTE_LENGTH).exactOptional().meta({ description: 'Only for entries with `allowNotes`.' }),
       giveAway: GiveAwayInput.exactOptional(),
+      handOverNow: z
+        .boolean()
+        .exactOptional()
+        .meta({
+          description:
+            'Members only: handed over as the order is placed, such as a beer from the tray of a member walking between ' +
+            'the tables. It never shows in a station’s queue; the rest of the order is prepared and handed over later.',
+        }),
     }),
     z.object({
       kind: z.literal('customAmount'),
@@ -259,11 +286,19 @@ export const OrderLineInput = component(
         .max(MAX_CUSTOM_AMOUNT_CENTS)
         .refine((value) => isCents(value)),
       giveAway: GiveAwayInput.exactOptional(),
+      handOverNow: z
+        .boolean()
+        .exactOptional()
+        .meta({
+          description:
+            'Members only: handed over as the order is placed, such as a beer from the tray of a member walking between ' +
+            'the tables. It never shows in a station’s queue; the rest of the order is prepared and handed over later.',
+        }),
     }),
   ]),
   {
     strategy: 'input',
-    description: 'A line to order. Custom amounts and give-aways are for members only.',
+    description: 'A line to order. Custom amounts, give-aways and `handOverNow` are for members only.',
     examples: [
       {
         kind: 'menuEntry',
@@ -282,11 +317,30 @@ export const StationTicket = component(
   'StationTicket',
   z.object({
     stationId: StationId,
-    status: z.enum(TICKET_STATUSES),
+    status: z.enum(TICKET_STATUSES).meta({ description: '`ready` once every line it holds is ready.' }),
     readyAt: Timestamp.exactOptional(),
-    lineIds: z.array(LineId).meta({ description: 'The active lines this station prepares.' }),
+    lineIds: z
+      .array(LineId)
+      .meta({ description: 'The lines this station prepares that aren’t handed over yet, ready or not.' }),
   }),
-  { description: 'The order’s lines for one station. The order is ready when all its tickets are.' },
+  {
+    description:
+      'The order’s lines for one station still to hand over. A part handed over leaves it, and a ticket with nothing ' +
+      'left goes. The order is ready when all its tickets are. Each line says whether it’s ready (`readyAt`).',
+  },
+);
+
+export const LinesInput = component(
+  'LinesInput',
+  z.object({
+    lineIds: z
+      .array(LineId)
+      .min(1)
+      .max(MAX_LINES_PER_ORDER)
+      .exactOptional()
+      .meta({ description: 'Only these lines. Left out: all of them.' }),
+  }),
+  { strategy: 'input', description: 'Which of the order’s lines a command is about.' },
 );
 
 export const Taken = component('Taken', z.object({ memberId: MemberId, at: Timestamp }), {
@@ -350,8 +404,10 @@ export const Order = component(
       .meta({ description: 'Members only: what happened to it, in order.' }),
     createdAt: Timestamp,
     placedAt: Timestamp.exactOptional(),
-    readyAt: Timestamp.exactOptional(),
-    handedOverAt: Timestamp.exactOptional(),
+    readyAt: Timestamp.exactOptional().meta({ description: 'When everything still to hand over became ready.' }),
+    handedOverAt: Timestamp.exactOptional().meta({
+      description: 'When its last part was handed over. Each line has its own `handedOver`.',
+    }),
     closedAt: Timestamp.exactOptional(),
     expiresAt: Timestamp.exactOptional().meta({ description: 'While awaiting payment: when it expires.' }),
     autoClosed: z.boolean().meta({ description: 'Closed as handed over by the event’s closing.' }),
@@ -362,7 +418,8 @@ export const Order = component(
   {
     description:
       'One customer’s request for products at an event. Payment progress (`paymentState`) is separate from the ' +
-      'order’s progress (`status`).',
+      'order’s progress (`status`). It can be handed over in parts: each line says when it’s ready (`readyAt`) and ' +
+      'handed over (`handedOver`), and the order stays `placed` or `ready`, keeping its number, until every line is.',
   },
 );
 
@@ -379,6 +436,11 @@ export const OrderCreateInput = component(
       description:
         'The total the app showed (after give-aways). Required for customer orders: if the price changed, the order ' +
         'is refused with `priceChanged` and the new total.',
+    }),
+    atStationId: StationId.exactOptional().meta({
+      description:
+        'On the spot, from a member working at a station’s bar view on their own phone or tablet: that station’s ' +
+        'lines are done as the order is placed, as on its shared device. A shared device always uses its own station.',
     }),
   }),
   {

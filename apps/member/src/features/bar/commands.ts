@@ -1,4 +1,4 @@
-import type { ApprovalToken, MemberId } from '@comandes/domain';
+import type { ApprovalToken, LineId, MemberId } from '@comandes/domain';
 
 import type { Event, Order } from '@/api';
 
@@ -36,10 +36,18 @@ function headersFor(
   };
 }
 
-/** «Llest»: the station's ticket is ready. Marking it again is harmless, so no If-Match. */
+/** Only some lines (ADR 0010), as the body the API takes; nothing for all of them. */
+function linesBody(lineIds: readonly LineId[] | undefined) {
+  return lineIds === undefined ? {} : { body: { lineIds: [...lineIds] } };
+}
+
+/** «Llest»: the station's ticket (or part of it) is ready. Marking it again is harmless, so no If-Match. */
 export function markTicketReady(client: BarClient, input: TicketInput, options: SendOptions): Promise<Order> {
   const { eventId, orderId, stationId } = input;
-  return client.orders.markTicketReady({ params: { eventId, orderId, stationId } }, headersFor(input, options));
+  return client.orders.markTicketReady(
+    { params: { eventId, orderId, stationId }, ...linesBody(input.lineIds) },
+    headersFor(input, options),
+  );
 }
 
 /** «Desfer»: the ticket goes back to the queue. */
@@ -48,10 +56,13 @@ export function undoTicketReady(client: BarClient, input: TicketInput, options: 
   return client.orders.undoTicketReady({ params: { eventId, orderId, stationId } }, headersFor(input, options));
 }
 
-/** «Recollida»: a ready pickup is handed over at the station. */
+/** «Recollida»: a ready pickup (or the part that's ready here) is handed over at the station. */
 export function handOverOrder(client: BarClient, input: HandOverInput, options: SendOptions): Promise<Order> {
   const { eventId, orderId } = input;
-  return client.orders.handOver({ params: { eventId, orderId } }, headersFor(input, options));
+  return client.orders.handOver(
+    { params: { eventId, orderId }, ...linesBody(input.lineIds) },
+    headersFor(input, options),
+  );
 }
 
 /** The «Comandes de clients» switch: a manager action, so it carries a PIN's approval on a shared device. */

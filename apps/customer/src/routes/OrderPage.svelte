@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { backOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
-  import { fade, slide } from 'svelte/transition';
+  import { fade, scale, slide } from 'svelte/transition';
 
   import Icon from '../components/Icon.svelte';
   import Steps from '../components/Steps.svelte';
@@ -15,7 +16,7 @@
   import { audioUnlocked, chime, haptics, keepScreenOn, unlockAudio } from '../lib/feedback.ts';
   import { eur } from '../lib/format.ts';
   import { lineIllustrationUrl } from '../lib/illustration.ts';
-  import { lineDetail, orderView } from '../lib/orders.ts';
+  import { lineDetail, lineProgress, lineProgressTag, orderView, readyCount } from '../lib/orders.ts';
   import { isStandalone, pushSupport, subscribeToPush } from '../lib/push.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
@@ -65,30 +66,41 @@
     void keepScreenOn(false);
   });
 
-  // When it's ready (or on its way), it sounds and buzzes.
+  // When it's ready (or on its way), it sounds and buzzes. So does a part of it, while the rest is prepared.
   let lastStatus: string | undefined;
+  let lastReady = 0;
   $effect(() => {
     const status = order === undefined ? undefined : `${order.status}${order.taken === undefined ? '' : ':taken'}`;
+    const ready = order === undefined ? 0 : readyCount(order);
     untrack(() => {
-      if (lastStatus !== undefined && status !== lastStatus && (status === 'ready' || status === 'ready:taken')) {
+      const wholeReady = status === 'ready' || status === 'ready:taken';
+      const partReady = status === 'placed' && ready > lastReady;
+      if (lastStatus !== undefined && status !== lastStatus && wholeReady) {
+        if (sound) chime();
+        haptics.success();
+      } else if (lastStatus !== undefined && partReady) {
         if (sound) chime();
         haptics.success();
       }
       lastStatus = status;
+      lastReady = ready;
     });
   });
 
-  // Screen readers hear each change of status (the big card changes on screen). Not on the first render.
-  let lastHeadline: string | undefined;
+  // Screen readers hear each change of status (the big card changes on screen), and a part handed over. Not on the
+  // first render.
+  let lastHeard: string | undefined;
   $effect(() => {
     const current = view;
     untrack(() => {
       if (current === undefined || order === undefined) return;
-      if (lastHeadline !== undefined && current.headline !== lastHeadline) {
+      const heard = `${current.headline}|${current.partNote}`;
+      if (lastHeard !== undefined && heard !== lastHeard) {
         const number = order.number === undefined ? 'La comanda' : `Comanda ${String(order.number)}`;
-        announce(`${number}: ${current.headline}. ${current.detail}`);
+        const note = current.partNote === '' ? '' : ` ${current.partNote}`;
+        announce(`${number}: ${current.headline}. ${current.detail}${note}`);
       }
-      lastHeadline = current.headline;
+      lastHeard = heard;
     });
   });
 
@@ -205,6 +217,9 @@
         <span class="headline disp" in:fade={{ duration: reduced ? 0 : 220 }}>{view.headline}</span>
       {/key}
       <span class="detail">{view.detail}</span>
+      {#if view.partNote !== ''}
+        <span class="part-note" transition:fade={{ duration: reduced ? 0 : 200 }}>{view.partNote}</span>
+      {/if}
     </section>
 
     {#if order.status !== 'cancelled' && order.status !== 'expired' && order.status !== 'awaitingPayment'}
@@ -264,7 +279,9 @@
         <span class="pill tone-{view.payment.tone}">{view.payment.label}</span>
       </div>
       {#each order.lines as line (line.id)}
-        <div class="line" class:removed={line.removed !== undefined}>
+        {@const progress = lineProgress(order, line)}
+        {@const tag = view.showLineProgress ? lineProgressTag(order, progress) : undefined}
+        <div class="line" class:removed={line.removed !== undefined} class:brought={progress === 'handedOver'}>
           <Sticker src={lineIllustrationUrl(line)} size={44} dim={line.removed !== undefined} />
           <div class="what">
             <span class="qty-name">
@@ -273,6 +290,17 @@
               <span class="disp">{line.kind === 'menuEntry' ? line.productName : line.description}</span>
             </span>
             {#if lineDetail(line) !== ''}<span class="sub">{lineDetail(line)}</span>{/if}
+            {#if tag !== undefined}
+              {#key progress}
+                <span
+                  class="pill tone-{tag.tone} line-tag"
+                  in:scale={{ duration: reduced ? 0 : 240, start: 0.6, easing: backOut }}
+                >
+                  {#if progress === 'handedOver'}<Icon name="check" size={14} stroke={3} />{/if}
+                  {tag.label}
+                </span>
+              {/key}
+            {/if}
           </div>
           <span class="disp line-total">{eur(line.totalCents)}</span>
         </div>
@@ -457,6 +485,26 @@
   .removed {
     color: var(--text-2);
     text-decoration: line-through;
+  }
+
+  /* A part already in the customer's hands: quieter, so what's still coming stands out. */
+  .brought .what .qty-name {
+    color: var(--text-2);
+  }
+
+  .line-tag {
+    align-self: flex-start;
+    margin-top: 4px;
+  }
+
+  .part-note {
+    margin-top: 4px;
+    padding: 4px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 0.875rem;
+    font-weight: 800;
   }
 
   .what {

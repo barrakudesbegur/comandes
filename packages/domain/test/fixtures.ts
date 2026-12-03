@@ -159,7 +159,11 @@ export function line(
 export function placeOrder(
   entries: readonly MenuEntry[],
   inputs: readonly LineInput[],
-  options: Partial<Omit<NewOrderInput, 'lines' | 'now' | 'id' | 'eventId'>> & { readonly now?: Timestamp } = {},
+  options: Partial<Omit<NewOrderInput, 'lines' | 'now' | 'id' | 'eventId'>> & {
+    readonly now?: Timestamp;
+    /** The lines (by index) handed over as the order is placed: the tray (ADR 0010). */
+    readonly handOverNow?: readonly number[];
+  } = {},
 ): Order {
   const channel = options.channel ?? 'member';
   const priced = priceOrder(menuOf(...entries), inputs, { channel, defaultVatRate: vatRate(10) });
@@ -178,7 +182,12 @@ export function placeOrder(
       const input = inputs[index];
       const giveAway =
         input?.giveAway === undefined ? undefined : { ...input.giveAway, memberId: MEMBER, at: options.now ?? NOW };
-      return { ...snapshot, id: id('line'), ...(giveAway === undefined ? {} : { giveAway }) };
+      return {
+        ...snapshot,
+        id: id('line'),
+        ...(giveAway === undefined ? {} : { giveAway }),
+        ...(options.handOverNow?.includes(index) === true ? { handOverNow: true } : {}),
+      };
     }),
     now: options.now ?? NOW,
   });

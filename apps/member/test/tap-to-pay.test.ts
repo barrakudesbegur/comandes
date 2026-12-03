@@ -311,7 +311,7 @@ describe('the setup wizard’s steps', () => {
     expect(setupPlan({ hero: true, asks: [], terms: false, ourEducation: false })).toStrictEqual(['hero', 'done']);
   });
 
-  it('starts past the Hero from «Jo», and has our steps where Apple’s education can’t show', () => {
+  it('starts past the Hero from the profile, and has our steps where Apple’s education can’t show', () => {
     expect(setupPlan({ hero: false, asks: ['notifications'], terms: true, ourEducation: true })).toStrictEqual([
       'notifications',
       'terms',

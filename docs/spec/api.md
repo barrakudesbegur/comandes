@@ -90,6 +90,7 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 - Body: `{ type, timestamp, eventId, seq, data }` (`timestamp` as in Standard Webhooks). For order events, `data.order` is `{ id, number?, status, channel, customerId?, apiClientId?, handover, paymentState, refunded, totalCents, balanceCents, takenAt?, reason?, updatedAt, version }`. The contract (`packages/contract`) is the exact source. It never contains the customer token. Receivers drop any update whose `seq` is older than one they already have.
 - Types:
   - `order.placed`, `order.ready`, `order.taken`, `order.handed_over`, `order.cancelled`, `order.expired`, `order.updated`, `order.payment_updated`, `menu.entry_updated`, `event.updated`, `webhook.test` (the exact list and payloads are in `packages/contract` and docs/api/webhooks.md)
+  - An order handed over in parts (ADR 0010) sends `order.updated` when a part is ready or handed over while the rest is still to come. `order.ready` and `order.handed_over` still mean the whole order. The full order (`GET …/orders/{orderId}`) has each line's `readyAt` and `handedOver`.
   - `order.payment_updated`
   - `menu.entry_updated`
 
@@ -145,12 +146,12 @@ Products are archived, never deleted.
 
 | Method and path | What it does |
 |---|---|
-| `POST /events/{eventId}/orders` | Places a member order. Adds `onTheSpot` to the handover kinds, allows `customAmount` lines (`description`, `amountCents`), and `giveAway` on any line. |
+| `POST /events/{eventId}/orders` | Places a member order. Adds `onTheSpot` to the handover kinds, allows `customAmount` lines (`description`, `amountCents`), `giveAway` on any line, and `handOverNow` on any line: handed over as it's placed, from the member's tray, so it never reaches a station's queue (ADR 0010). |
 | `GET /events/{eventId}/orders?status=&stationId=&tableId=&mine=` | Lists orders, filtered. |
 | `GET /events/{eventId}/orders/{orderId}` | One order, with its lines, payments, refunds and history. |
-| `POST …/{orderId}/tickets/{stationId}/ready` · `/unready` | A station marks its ticket ready, or undoes it. |
+| `POST …/{orderId}/tickets/{stationId}/ready` · `/unready` | A station marks its ticket ready, or undoes it, from any member's device. An optional `{ lineIds[] }` marks only part of the ticket (ADR 0010). |
 | `POST /events/{eventId}/orders/take` | `{ orderIds[] }`: "I'm taking these". |
-| `POST …/{orderId}/hand-over` | Collected, or delivered. |
+| `POST …/{orderId}/hand-over` | Collected, or delivered. An optional `{ lineIds[] }` hands over exactly those lines, ready or not. Left out, everything that's ready goes. The order stays open, keeping its number, until every line is handed over (ADR 0010). |
 | `POST …/{orderId}/cancel` · `/reject` | Cancels, or rejects with a reason. Cancelling a paid or ready order needs a manager. |
 | `POST …/{orderId}/lines/{lineId}/remove` | `{ reason }`. With `idCheckFailed` no approval is needed, and any paid amount is refunded automatically. |
 | `POST …/{orderId}/lines/{lineId}/give-away` | `{ reason, note?, collaboratorId?, recipientMemberId? }`: `collaborator` names one of the event's collaborators, `member` may name whose drink, `customer` is a compensation, `other` needs a note. The same fields go in a line's `giveAway` when placing an order. |

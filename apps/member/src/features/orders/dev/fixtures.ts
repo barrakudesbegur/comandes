@@ -483,10 +483,15 @@ function handover(where: Where): Order['handover'] {
 }
 
 export function makeOrder(spec: OrderSpec): Order {
-  const lines = spec.lines.map((candidate, index) => line(spec.n, index, candidate, spec.minutes));
-  const payments = (spec.payments ?? []).map((candidate, index) => payment(spec.n, index, candidate));
   const ready = spec.status === 'ready' || spec.status === 'handedOver';
   const readyMinutes = spec.readyMinutes ?? spec.minutes + 4;
+  // Lines carry their own readiness (ADR 0010).
+  const lines = spec.lines
+    .map((candidate, index) => line(spec.n, index, candidate, spec.minutes))
+    .map((candidate) =>
+      ready && candidate.removed === undefined ? { ...candidate, readyAt: at(readyMinutes) } : candidate,
+    );
+  const payments = (spec.payments ?? []).map((candidate, index) => payment(spec.n, index, candidate));
   let seq = spec.n * 100;
   const history: NonNullable<Order['history']> = [
     {

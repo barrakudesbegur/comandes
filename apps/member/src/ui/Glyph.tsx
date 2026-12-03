@@ -133,6 +133,14 @@ const glyphs = {
       path('M12 19.5h.01M3.5 3.5l17 17'),
     ],
   },
+  /** Connected: the offline glyph's arcs, without the stroke through them. */
+  wifi: {
+    strokeWidth: 2.4,
+    shapes: [
+      path('M2.5 8.8a14 14 0 0 1 19 0M5.8 12.3a9.3 9.3 0 0 1 12.4 0M9.2 15.8a4.6 4.6 0 0 1 5.6 0'),
+      path('M12 19.5h.01'),
+    ],
+  },
   mail: { strokeWidth: 2.2, shapes: [rect(3, 5, 18, 14, 2.5), path('M4 7.5l8 5.8 8-5.8')] },
   key: { strokeWidth: 2.4, shapes: [circle(8, 15, 4), path('M11 12l8.5-8.5M16 7l2.5 2.5M14 9l2 2')] },
   calendar: {
@@ -182,6 +190,26 @@ const glyphs = {
     shapes: [path('M3 10h18M5 10v10M19 10v10M3 20h18'), path('M7 10V6.5a5 5 0 0 1 10 0V10')],
   },
   menu: { strokeWidth: 2.4, shapes: [path('M5 6h14M5 12h14M5 18h9')] },
+  /** Nova's menu as cards: two tall cards, each with its name line. */
+  layoutCards: {
+    strokeWidth: 2.2,
+    shapes: [rect(3, 3.5, 8, 17, 2.5), rect(13, 3.5, 8, 17, 2.5), path('M5.8 16.5h2.4M15.8 16.5h2.4')],
+  },
+  /** Nova's menu as drawings alone: a grid of small tiles. */
+  layoutGrid: {
+    strokeWidth: 2,
+    shapes: [
+      rect(3, 3, 5, 5, 1.4),
+      rect(9.5, 3, 5, 5, 1.4),
+      rect(16, 3, 5, 5, 1.4),
+      rect(3, 9.5, 5, 5, 1.4),
+      rect(9.5, 9.5, 5, 5, 1.4),
+      rect(16, 9.5, 5, 5, 1.4),
+      rect(3, 16, 5, 5, 1.4),
+      rect(9.5, 16, 5, 5, 1.4),
+      rect(16, 16, 5, 5, 1.4),
+    ],
+  },
   settings: {
     strokeWidth: 2.2,
     shapes: [

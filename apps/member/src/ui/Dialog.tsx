@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Platform, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, ReduceMotion, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, ReduceMotion, useReducedMotion, ZoomIn } from 'react-native-reanimated';
 
 import { boxShadow } from '@comandes/theme';
 
@@ -27,6 +27,8 @@ export interface DialogProps {
 }
 
 const enter = ZoomIn.springify().duration(springs.snappy.duration).dampingRatio(0.9).reduceMotion(ReduceMotion.System);
+/** With reduced motion: no zoom, a short fade. */
+const enterReduced = FadeIn.duration(120).reduceMotion(ReduceMotion.Never);
 
 /**
  * A confirm dialog: a centred card on the scrim with a title, a line of text and two buttons. Screen readers start on
@@ -45,6 +47,7 @@ export function Dialog({
 }: DialogProps): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
+  const reduced = useReducedMotion();
   const cardRef = useRef<ComponentRef<typeof Animated.View>>(null);
   useInitialFocusOnWeb(cardRef, open);
   if (!open) return null;
@@ -60,8 +63,8 @@ export function Dialog({
       {...(Platform.OS === 'web' ? { 'aria-label': title } : {})}
     >
       <Animated.View
-        entering={FadeIn.duration(150).reduceMotion(ReduceMotion.System)}
-        exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)}
+        entering={FadeIn.duration(150).reduceMotion(ReduceMotion.Never)}
+        exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.Never)}
         style={[
           StyleSheet.absoluteFill,
           { backgroundColor: scrim, alignItems: 'center', justifyContent: 'center', padding: 24 },
@@ -78,7 +81,7 @@ export function Dialog({
         />
         <Animated.View
           ref={cardRef}
-          entering={enter}
+          entering={reduced ? enterReduced : enter}
           {...(Platform.OS === 'web'
             ? {}
             : { role: 'alertdialog' as const, 'aria-modal': true, accessibilityLabel: title })}
@@ -161,6 +164,12 @@ function subscribe(listener: () => void): () => void {
 }
 
 const read = (): PendingDialog | null => pending;
+const readShown = (): boolean => pending !== null;
+
+/** Whether a `confirm` is up: a Sheet springs back fully open once it's answered, whatever asked it. */
+export function useDialogShown(): boolean {
+  return useSyncExternalStore(subscribe, readShown, readShown);
+}
 
 /*
  * Which host draws the dialog. React Native presents a Modal from the view controller it's mounted under, so on iOS

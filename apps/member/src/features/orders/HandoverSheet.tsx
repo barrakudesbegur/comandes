@@ -1,35 +1,43 @@
 import { useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
-import { formatEur, type OrderId } from '@comandes/domain';
+import { formatEur, type LineId, type OrderId } from '@comandes/domain';
 
 import { useOptimisticMutation, type Order } from '@/api';
 import { TAP_TO_PAY_NAME } from '@/features/selling';
+import { usePop } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { Banner, Button, Glyph, PaymentPill, Sheet, Text, toast, type GlyphName } from '@/ui';
+import { Banner, Button, Glyph, PaymentPill, Sheet, stateProps, Text, toast, type GlyphName } from '@/ui';
 
 import { useOrder, useRoster, useViewer } from './hooks.ts';
 import {
-  activeLines,
+  clockTime,
+  defaultPick,
   destinationOf,
   handoverPlan,
+  isLeft,
   lineName,
+  lineProgress,
+  linesLeft,
   type IdCheckOutcome,
   type OrderLine,
   type RefundRouteTotal,
 } from './model.ts';
 import { failIdCheck, handOver } from './mutations.ts';
-import { lineTag, LineRow, OrderNumber } from './parts.tsx';
+import { lineTag, LineRow, OrderNumber, TickBox } from './parts.tsx';
 import { s } from './strings.ts';
 
 /**
- * The handover (screens.md › Handover; MemberDeliver › the sheet, MemberOrders › «Lliurar»). An order with alcohol
- * shows «Demana el DNI». «No ha passat el DNI» removes the alcohol lines (no PIN needed) and says how the money goes
- * back, then what's left to hand over. «Lliurat» hands it over; an unpaid one is charged first («Cobrar»), and the
- * payment that settles a taken delivery hands it over by itself.
+ * The handover (screens.md › Handover; MemberDeliver › the sheet, MemberOrders › «Lliurar»), whole or in parts
+ * (ADR 0010): the member ticks what they're handing over, starting with what's ready; what's already handed over shows
+ * as such, and what's left stays for later. When what's ticked holds alcohol it shows «Demana el DNI»; «No ha passat el
+ * DNI» removes those alcohol lines (no PIN needed) and says how the money goes back, then what's left to hand over.
+ * «Lliurat» hands the ticked lines over; with money still owed, «Lliurar i cobrar» hands them over first, then opens
+ * the charge sheet, so a payment never hands over anything the member isn't carrying.
  */
 export interface HandoverSheetProps {
   readonly orderId: OrderId;
@@ -159,10 +167,15 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
   const deliver = useOptimisticMutation(handOver);
   const fail = useOptimisticMutation(failIdCheck);
   const [failed, setFailed] = useState<IdCheckOutcome | undefined>();
+  // What the member ticked; until they touch it, what's ready (it follows the order live while untouched).
+  const [ticked, setTicked] = useState<ReadonlySet<LineId> | undefined>();
 
   if (order === undefined) return null;
-  const plan = handoverPlan(order);
-  const left = activeLines(order);
+  const left = linesLeft(order);
+  const picked = (ticked === undefined ? defaultPick(order) : [...ticked]).filter((id) =>
+    left.some((line) => line.id === id),
+  );
+  const plan = handoverPlan(order, picked);
   const owes = order.money.balanceCents > 0;
   const where = s.where(destinationOf(order));
   const mine = order.taken !== undefined && order.taken.memberId === viewer.memberId;
@@ -172,18 +185,31 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
     : takenBy === undefined
       ? t.orders.status[order.status === 'ready' && order.taken !== undefined ? 'taken' : order.status]
       : s.handover.takenBy(takenBy);
+  const rest = left.filter((line) => !picked.includes(line.id));
 
-  const finish = (): void => {
-    deliver.mutate({ eventId, orderId: order.id });
+  const toggle = (lineId: LineId): void => {
+    haptics.selection();
+    const next = new Set(picked);
+    if (next.has(lineId)) next.delete(lineId);
+    else next.add(lineId);
+    setTicked(next);
+  };
+
+  const finish = (then?: () => void): void => {
+    const lineIds = plan.partial ? picked : undefined;
+    deliver.mutate({ eventId, orderId: order.id, lineIds, memberId: viewer.memberId });
     haptics.success();
     const message =
       left.length === 0
         ? s.handover.doneNothingLeft(order.number)
-        : failed === undefined
-          ? s.handover.done(order.number)
-          : s.handover.doneWithoutAlcohol(order.number);
+        : plan.partial
+          ? s.handover.donePart(order.number)
+          : failed === undefined
+            ? s.handover.done(order.number)
+            : s.handover.doneWithoutAlcohol(order.number);
     toast.show({ message });
-    onClose();
+    if (then === undefined) onClose();
+    else then();
   };
 
   const failId = (): void => {
@@ -212,37 +238,45 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
     </View>
   );
 
-  const main = !plan.canHandOver ? (
-    <Button label={s.handover.delivered} variant="ok" size="lg" disabled style={{ width: '100%' }} />
-  ) : left.length === 0 ? (
-    <Button
-      label={s.handover.nothingLeft}
-      variant="ok"
-      size="lg"
-      haptic={false}
-      onPress={finish}
-      style={{ width: '100%' }}
-    />
-  ) : owes ? (
-    <Button
-      label={s.deliver.charge(order.money.balanceCents)}
-      variant="primary"
-      size="lg"
-      onPress={() => {
-        onCharge(order);
-      }}
-      style={{ width: '100%' }}
-    />
-  ) : (
-    <Button
-      label={s.handover.delivered}
-      variant="ok"
-      size="lg"
-      haptic={false}
-      onPress={finish}
-      style={{ width: '100%' }}
-    />
-  );
+  const main =
+    left.length === 0 ? (
+      <Button
+        label={s.handover.nothingLeft}
+        variant="ok"
+        size="lg"
+        haptic={false}
+        onPress={() => {
+          onClose();
+        }}
+        style={{ width: '100%' }}
+      />
+    ) : !plan.canHandOver ? (
+      <Button label={s.handover.pickNothing} variant="ok" size="lg" disabled style={{ width: '100%' }} />
+    ) : owes ? (
+      <Button
+        label={s.handover.deliverAndCharge(order.money.balanceCents)}
+        variant="primary"
+        size="lg"
+        haptic={false}
+        onPress={() => {
+          finish(() => {
+            onCharge(order);
+          });
+        }}
+        style={{ width: '100%' }}
+      />
+    ) : (
+      <Button
+        label={plan.partial ? s.handover.deliverSome(picked.length) : s.handover.delivered}
+        variant="ok"
+        size="lg"
+        haptic={false}
+        onPress={() => {
+          finish();
+        }}
+        style={{ width: '100%' }}
+      />
+    );
 
   return (
     <Sheet open={open} onClose={onClose} header={header} accessibilityLabel={s.handover.title(order.number)}>
@@ -262,6 +296,12 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
           {paidInfo(order)}
         </Text>
       </View>
+      <View style={{ gap: 2, paddingHorizontal: 4 }}>
+        <Text variant="h" accessibilityRole="header">
+          {s.handover.pickTitle}
+        </Text>
+        <Text variant="sub">{s.handover.pickHint}</Text>
+      </View>
       <View
         style={{
           borderWidth: 2,
@@ -271,9 +311,34 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
           paddingVertical: 2,
         }}
       >
-        {order.lines.map((line) => (
-          <LineRow key={line.id} line={line} tag={lineTag(line)} />
-        ))}
+        {order.lines.map((line) =>
+          isLeft(order, line) ? (
+            <PickLine
+              key={line.id}
+              line={line}
+              on={picked.includes(line.id)}
+              ready={lineProgress(order, line) === 'ready'}
+              onToggle={() => {
+                toggle(line.id);
+              }}
+            />
+          ) : (
+            <LineRow
+              key={line.id}
+              line={line}
+              showAlcohol={false}
+              tag={
+                lineTag(line) ?? {
+                  label:
+                    line.handedOver === undefined
+                      ? s.handover.already
+                      : `${s.handover.already} · ${clockTime(line.handedOver.at)}`,
+                  tone: 'ok',
+                }
+              }
+            />
+          ),
+        )}
         <View
           style={{
             flexDirection: 'row',
@@ -290,13 +355,18 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
         </View>
       </View>
       {failed === undefined ? null : <IdCheckResult outcome={failed} ownBox={!viewer.shared} left={left} />}
-      {!plan.canHandOver ? (
+      {left.length > 0 && picked.length === 0 && defaultPick(order).length === 0 ? (
         <Text variant="sub" style={{ paddingHorizontal: 6 }}>
           {s.handover.notReady}
         </Text>
       ) : null}
+      {plan.partial && rest.length > 0 ? (
+        <Text variant="sub" style={{ paddingHorizontal: 6 }} accessibilityLiveRegion="polite">
+          {s.handover.restLater(rest.map(lineText))}
+        </Text>
+      ) : null}
       {main}
-      {plan.canHandOver && owes && left.length > 0 ? (
+      {plan.canHandOver && owes ? (
         <Text variant="sub" align="center">
           {s.handover.chargeAndDeliver}
         </Text>
@@ -311,5 +381,57 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
         />
       ) : null}
     </Sheet>
+  );
+}
+
+/** A line still to hand over, to tick: what it is, whether it's ready, and the tick popping as it's picked. */
+function PickLine({
+  line,
+  on,
+  ready,
+  onToggle,
+}: {
+  readonly line: OrderLine;
+  readonly on: boolean;
+  readonly ready: boolean;
+  readonly onToggle: () => void;
+}): ReactNode {
+  const { colors } = useTheme();
+  const [pops, setPops] = useState(0);
+  const pop = usePop(pops, 0.18);
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      {...stateProps('checkbox', { checked: on })}
+      accessibilityLabel={s.handover.pickAria(lineText(line), on)}
+      onPress={() => {
+        setPops((count) => count + 1);
+        onToggle();
+      }}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        minHeight: 56,
+        borderRadius: 14,
+        backgroundColor: pressed ? colors.surface2 : 'transparent',
+      })}
+    >
+      <Animated.View style={pop}>
+        <TickBox on={on} />
+      </Animated.View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <LineRow
+          line={line}
+          divider={false}
+          tag={
+            lineTag(line) ?? {
+              label: ready ? s.handover.ready : s.handover.preparing,
+              tone: ready ? 'ok' : 'neutral',
+            }
+          }
+        />
+      </View>
+    </Pressable>
   );
 }

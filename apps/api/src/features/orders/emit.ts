@@ -6,7 +6,7 @@ import { ENTRY_AUDIENCES, type EventLogEntryType } from '@comandes/domain';
 import type { CommandContext } from '../../room/framework.ts';
 import type { NewLogEntry } from '../../room/types.ts';
 import { emitCollaboratorUse } from '../collaborators/view.ts';
-import { moneyOf, type OrderDoc, orderSummary, orderView, putOrder, readyBoard } from './store.ts';
+import { boardPlace, moneyOf, type OrderDoc, orderSummary, orderView, putOrder, readyBoard } from './store.ts';
 import { opt } from './util.ts';
 
 /**
@@ -15,7 +15,7 @@ import { opt } from './util.ts';
  * - members: `order.upserted` with the order as it is now and the `change` (bar sounds and pushes key off its type);
  * - the order's customer: their stream's event (the webhook names, plus `order.created`), also kept for an order
  *   with no customer, for a pay token's stream of that one order;
- * - the public stream: the ready board, for pickups with a number;
+ * - the public stream: the ready board, for pickups with a number, when the number moves on it;
  * - webhooks: `{ type, data: { order: OrderSummary } }`;
  * - the audit log: on the first entry, the action, the target and a minimal before and after.
  * Every entry also goes into the order's own history, with who did it.
@@ -33,13 +33,15 @@ const STATUS_TYPES: ReadonlySet<EventLogEntryType> = new Set([
   'order.expired',
 ]);
 
-const PUBLIC_KINDS: Partial<Record<EventLogEntryType, 'preparing' | 'ready' | 'gone'>> = {
-  'order.placed': 'preparing',
-  'order.ready': 'ready',
-  'order.unready': 'preparing',
-  'order.handed_over': 'gone',
-  'order.cancelled': 'gone',
-};
+/**
+ * Entries about part of an order (ADR 0010). When the same change moves the whole order (ready, ready no more, handed
+ * over), that entry tells the customer and the webhooks, so these go to members only then.
+ */
+const PART_TYPES: ReadonlySet<EventLogEntryType> = new Set([
+  'order.ticket_ready',
+  'order.ticket_unready',
+  'order.lines_handed_over',
+]);
 
 /**
  * `order.payment_updated` fires when what the order has paid changes: its payment state, what is paid, or whether
@@ -110,9 +112,16 @@ export function commitOrder(ctx: CommandContext<unknown>, change: OrderChange): 
   // Customer-facing too when it has no customer: a pay token streams this one order (a member's pay QR).
   const customerOrder = orderView(doc, 'customer');
   const summary = orderSummary(doc);
+  // The ready board follows where the pickup's number is (some part to collect, or not), once per change.
+  const wasOnBoard = boardPlace(before);
+  const onBoard = boardPlace(doc);
+  const boardIndex = wasOnBoard === onBoard ? -1 : types.findIndex((type) => ENTRY_AUDIENCES[type].public);
+  const wholeOrderMoved = types.some((type) => STATUS_TYPES.has(type));
   for (const [index, type] of types.entries()) {
-    const audience = ENTRY_AUDIENCES[type];
-    const publicKind = PUBLIC_KINDS[type];
+    const partOnly = PART_TYPES.has(type) && wholeOrderMoved;
+    const audience = partOnly
+      ? { ...ENTRY_AUDIENCES[type], customer: false, webhook: undefined }
+      : ENTRY_AUDIENCES[type];
     const customerType = type === 'order.created' ? type : audience.webhook;
     const entry: NewLogEntry = {
       type,
@@ -128,12 +137,12 @@ export function commitOrder(ctx: CommandContext<unknown>, change: OrderChange): 
             },
           }
         : {}),
-      ...(audience.public && publicKind !== undefined && doc.handover.kind === 'pickup' && doc.number !== undefined
+      ...(index === boardIndex && doc.number !== undefined
         ? {
             public: {
               type: 'ready_board.updated',
               readyBoard: readyBoard(ctx.room),
-              change: { kind: publicKind, number: doc.number },
+              change: { kind: onBoard, number: doc.number },
             },
           }
         : {}),

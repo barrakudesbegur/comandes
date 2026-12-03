@@ -28,10 +28,12 @@ It has a **light** and a **dark** theme. Both are defined in [`tokens.css`](toke
 
 ## Navigation (member app)
 Tab bar "B":
-- a floating rounded white bar (`--surface`) with four tabs: Comandes, Per portar, Jo, Més;
-- a raised grape "+" ("Nova") in the middle;
+- a floating rounded white bar (`--surface`) with two tabs, Comandes and Per portar;
+- a raised grape "+" ("Nova") in the middle, between them;
 - count badges in `--count`.
+
+The profile (what were the "Jo" and "Més" tabs) is the member's round photo at the top right of each tab's header, beside the connection badge, an icon in a 44 px circle on `--ok-bg`, `--warn-bg` or `--bad-bg`.
 
 ## Themes in the apps
 - Follow the device's setting by default.
-- The member app can override it in "Jo", and the override is kept per device.
+- The member app can override it in the profile, and the override is kept per device.

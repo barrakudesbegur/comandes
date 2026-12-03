@@ -4,7 +4,7 @@ import { MemberSocketMessage as MemberSocketMessageSchema } from '@comandes/cont
 
 import type { ComandesClient } from './client.ts';
 import { ComandesNetworkError, ComandesResponseError } from './errors.ts';
-import { Broadcast, type ConnectionStatus, connectionLoop, type ReconnectOptions, safely } from './live.ts';
+import { Broadcast, type ConnectionStatus, connectionLoop, type ReconnectOptions, safely, watchWake } from './live.ts';
 import { classifyStreamError, StreamUnsupportedError } from './sse.ts';
 import { resolvePath, transportOf } from './transport.ts';
 import { toError } from './util.ts';
@@ -49,6 +49,11 @@ export interface MemberSocketOptions {
   readonly pingIntervalMs?: number;
   /** How long to wait for an answer to a ping. Default 10 s. */
   readonly pongTimeoutMs?: number;
+  /**
+   * How long `checkAlive()` (and the page or the network coming back) waits for an answer before it counts the socket
+   * as dead and reconnects. Default 3 s.
+   */
+  readonly probeTimeoutMs?: number;
   readonly reconnect?: ReconnectOptions;
   readonly signal?: AbortSignal;
   readonly onMessage?: (message: MemberSocketMessage) => void;
@@ -65,8 +70,14 @@ export interface MemberSocket extends AsyncIterable<MemberSocketMessage> {
   readonly online: boolean;
   /** The last `seq` seen. */
   readonly lastSeq: number | undefined;
-  /** Reconnect now (when the app comes back to the foreground, say). */
+  /** Reconnect now: drops an open socket and opens a fresh one, which catches up from `lastSeq`. */
   readonly reconnect: () => void;
+  /**
+   * Checks that an open socket still answers (when the app comes back to the foreground, say): it pings now, and
+   * reconnects if no answer comes within `probeTimeoutMs`. A socket waiting to reconnect tries at once. A phone that
+   * slept with the socket "open" finds out in seconds instead of after the next ping and its timeout.
+   */
+  readonly checkAlive: () => void;
   readonly close: () => void;
 }
 
@@ -150,6 +161,10 @@ export function connectMemberSocket(client: ComandesClient, options: MemberSocke
   const { validation } = transport;
   const pingIntervalMs = options.pingIntervalMs ?? 20_000;
   const pongTimeoutMs = options.pongTimeoutMs ?? 10_000;
+  const probeTimeoutMs = options.probeTimeoutMs ?? 3000;
+  /** Pings the open socket now and waits `probeTimeoutMs` for an answer; set while a socket is open. */
+  let probe: (() => void) | undefined;
+  let unwatchWake: (() => void) | undefined;
 
   let lastSeq = options.lastEventId === undefined ? undefined : Number(options.lastEventId);
   let resync = false;
@@ -226,6 +241,7 @@ export function connectMemberSocket(client: ComandesClient, options: MemberSocke
       const settle = (error?: unknown, closeCode = CLOSE_NORMAL): void => {
         if (settled) return;
         settled = true;
+        probe = undefined;
         clearInterval(pinger);
         clearTimeout(pongTimer);
         signal.removeEventListener('abort', onAbort);
@@ -248,16 +264,20 @@ export function connectMemberSocket(client: ComandesClient, options: MemberSocke
         pongTimer = undefined;
         if (connection.state === 'open') setOnline(true);
       };
-      const ping = (): void => {
+      const ping = (timeoutMs = pongTimeoutMs): void => {
         if (socket.readyState !== WEBSOCKET_OPEN) return;
         socket.send('ping');
         pongTimer ??= setTimeout(() => {
-          settle(new SocketDeadError(pongTimeoutMs), CLOSE_RESYNC);
-        }, pongTimeoutMs);
+          settle(new SocketDeadError(timeoutMs), CLOSE_RESYNC);
+        }, timeoutMs);
       };
 
       socket.onopen = () => {
         pinger = setInterval(ping, pingIntervalMs);
+        probe = () => {
+          // A ping already waiting for its answer keeps its own timeout; otherwise this one waits only briefly.
+          if (pongTimer === undefined) ping(probeTimeoutMs);
+        };
       };
       socket.onmessage = (event: MessageEvent<unknown>) => {
         heard();
@@ -312,6 +332,8 @@ export function connectMemberSocket(client: ComandesClient, options: MemberSocke
       safely(options.onStatus, status());
     },
     onClosed: (error) => {
+      unwatchWake?.();
+      unwatchWake = undefined;
       broadcast.end(error);
     },
     onOffline: () => {
@@ -321,6 +343,15 @@ export function connectMemberSocket(client: ComandesClient, options: MemberSocke
     ...(options.reconnect === undefined ? {} : { reconnect: options.reconnect }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
+
+  const checkAlive = (): void => {
+    if (loop.closed) return;
+    if (probe !== undefined) probe();
+    // Waiting to retry: try now. One already connecting is left to finish.
+    else if (connection.state === 'reconnecting') loop.reconnect();
+  };
+  // The page shown again or the network back: an "open" socket may have died meanwhile without a close event.
+  if (!loop.closed) unwatchWake = watchWake(checkAlive);
 
   return {
     get status() {
@@ -333,6 +364,7 @@ export function connectMemberSocket(client: ComandesClient, options: MemberSocke
       return lastSeq;
     },
     reconnect: loop.reconnect,
+    checkAlive,
     close: loop.close,
     [Symbol.asyncIterator]: () => broadcast.iterator(),
   };

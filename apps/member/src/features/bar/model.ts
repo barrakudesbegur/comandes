@@ -1,15 +1,18 @@
-import type {
-  Cents,
-  LineId,
-  MemberId,
-  MenuEntryId,
-  OrderId,
-  PaymentState,
-  StationId,
-  VariantId,
+import {
+  isLineReady,
+  latest,
+  type Cents,
+  type LineId,
+  type MemberId,
+  type MenuEntryId,
+  type OrderId,
+  type PaymentState,
+  type StationId,
+  type VariantId,
 } from '@comandes/domain';
 
 import type { Order } from '@/api';
+import { optimisticHandOver, optimisticTicketReady, optimisticTicketUnready } from '@/features/orders/model';
 
 /**
  * The bar view's data, derived from the open orders the live socket keeps in the cache. Pure (no React, no React
@@ -71,7 +74,9 @@ export interface ShelfItem {
   readonly placedBy: MemberId | undefined;
   /** Other stations the order still waits for; empty once the whole order is ready. */
   readonly waitingStations: readonly StationId[];
-  /** A ready pickup: the station hands it over («Recollida»). */
+  /** The ready lines here: what «Recollida» hands over. */
+  readonly lineIds: readonly LineId[];
+  /** A pickup with something ready here: the station hands it over («Recollida»). */
   readonly collectable: boolean;
   readonly alcohol: boolean;
 }
@@ -92,19 +97,26 @@ function isMenuEntryLine(line: OrderLine): line is MenuEntryLine {
   return line.kind === 'menuEntry';
 }
 
-/** The lines a station prepares: menu entries of that station, not removed. Custom amounts have no station. */
-export function stationLines(order: Pick<Order, 'lines'>, stationId: StationId): readonly MenuEntryLine[] {
+/** Still to hand over: not removed, not handed over (on its own, or with the whole order). ADR 0010. */
+function isLeft(order: Pick<Order, 'status'>, line: OrderLine): boolean {
+  return line.removed === undefined && line.handedOver === undefined && order.status !== 'handedOver';
+}
+
+/**
+ * The lines of a station's ticket: menu entries of that station still to hand over, ready or not. A part handed over
+ * (from a tray, or brought already) has left it. Custom amounts have no station.
+ */
+export function stationLines(order: Pick<Order, 'status' | 'lines'>, stationId: StationId): readonly MenuEntryLine[] {
   return order.lines.filter(
-    (line): line is MenuEntryLine =>
-      isMenuEntryLine(line) && line.removed === undefined && line.stationId === stationId,
+    (line): line is MenuEntryLine => isMenuEntryLine(line) && isLeft(order, line) && line.stationId === stationId,
   );
 }
 
-/** The stations with something left to prepare on this order. */
-function liveStations(order: Pick<Order, 'lines'>): ReadonlySet<StationId> {
+/** The stations with something left to hand over on this order. */
+function liveStations(order: Pick<Order, 'status' | 'lines'>): ReadonlySet<StationId> {
   const stations = new Set<StationId>();
   for (const line of order.lines) {
-    if (isMenuEntryLine(line) && line.removed === undefined) stations.add(line.stationId);
+    if (isMenuEntryLine(line) && isLeft(order, line)) stations.add(line.stationId);
   }
   return stations;
 }
@@ -145,16 +157,14 @@ function byTime<T>(time: (item: T) => string, number: (item: T) => number | unde
 }
 
 /**
- * The station's queue: one ticket for each placed order whose ticket here is still preparing and has lines to
- * prepare, oldest first (screens.md › Queue).
+ * The station's queue: one ticket for each placed order with lines still to prepare here, oldest first (screens.md ›
+ * Queue). It holds only those lines: a part marked ready waits on the shelf, and a part handed over is gone (ADR 0010).
  */
 export function stationQueue(orders: readonly Order[], stationId: StationId): readonly StationTicket[] {
   const tickets: StationTicket[] = [];
   for (const order of orders) {
     if (order.status !== 'placed') continue;
-    const ticket = order.tickets.find((candidate) => candidate.stationId === stationId);
-    if (ticket?.status !== 'preparing') continue;
-    const lines = stationLines(order, stationId);
+    const lines = stationLines(order, stationId).filter((line) => !isLineReady(line));
     if (lines.length === 0) continue;
     const live = liveStations(order);
     tickets.push({
@@ -183,17 +193,18 @@ export function stationQueue(orders: readonly Order[], stationId: StationId): re
 }
 
 /**
- * The ready shelf (screens.md › Sidebar): what this station finished and hasn't been handed over yet. Ready pickups
- * get «Recollida»; deliveries wait for a member («Esperant algú», «De camí · Marc»). An order whose part here is
- * ready but waits for another station shows which.
+ * The ready shelf (screens.md › Sidebar): what this station finished and hasn't been handed over yet, the whole
+ * ticket or the part that's ready (ADR 0010). Ready pickups get «Recollida», which hands over this station's ready
+ * part; deliveries wait for a member («Esperant algú», «De camí · Marc»). An order with a part still being prepared
+ * here or at another station shows which.
  */
 export function readyShelf(orders: readonly Order[], stationId: StationId): readonly ShelfItem[] {
   const items: ShelfItem[] = [];
   for (const order of orders) {
     if (order.status !== 'ready' && order.status !== 'placed') continue;
-    const ticket = order.tickets.find((candidate) => candidate.stationId === stationId);
-    if (ticket?.status !== 'ready') continue;
-    if (stationLines(order, stationId).length === 0) continue;
+    const here = stationLines(order, stationId);
+    const ready = here.filter(isLineReady);
+    if (ready.length === 0) continue;
     const live = liveStations(order);
     const waitingStations =
       order.status === 'ready'
@@ -209,13 +220,14 @@ export function readyShelf(orders: readonly Order[], stationId: StationId): read
       number: order.number,
       handover: order.handover,
       customerName: order.customerName,
-      readyAt: ticket.readyAt ?? order.readyAt ?? order.updatedAt,
+      readyAt: latest(ready.map((line) => line.readyAt)) ?? order.readyAt ?? order.updatedAt,
+      lineIds: ready.map((line) => line.id),
       paymentState: order.paymentState,
       owedCents: order.money.balanceCents,
       takenBy: order.taken?.memberId,
       placedBy: order.placedBy?.memberId,
       waitingStations,
-      collectable: order.status === 'ready' && order.handover.kind === 'pickup',
+      collectable: order.handover.kind === 'pickup',
       alcohol: order.lines.some((line) => line.removed === undefined && line.alcohol),
     });
   }
@@ -259,68 +271,51 @@ export function allDayCounts(
 // Intents: changes this device made that the server hasn't confirmed --------------------------------------------
 
 export type TicketIntent =
-  | { readonly kind: 'ready'; readonly orderId: OrderId; readonly stationId: StationId }
+  | {
+      readonly kind: 'ready';
+      readonly orderId: OrderId;
+      readonly stationId: StationId;
+      /** Only these lines: part of the ticket (ADR 0010). */
+      readonly lineIds?: readonly LineId[];
+    }
   | { readonly kind: 'unready'; readonly orderId: OrderId; readonly stationId: StationId }
-  | { readonly kind: 'handOver'; readonly orderId: OrderId };
+  | { readonly kind: 'handOver'; readonly orderId: OrderId; readonly lineIds?: readonly LineId[] };
 
-function withoutReadyAt<T extends { readonly readyAt?: string }>(value: T): Omit<T, 'readyAt'> {
-  const { readyAt: _readyAt, ...rest } = value;
-  return rest;
-}
-
-/** Whether «Llest» at this station would finish the order: every other station with lines is ready already. */
+/** Whether «Llest» at this station would finish the order: everything else left is ready already. */
 export function completesOrder(order: Order, stationId: StationId): boolean {
-  const live = liveStations(order);
-  return order.tickets.every(
-    (candidate) => candidate.stationId === stationId || !live.has(candidate.stationId) || candidate.status === 'ready',
+  return order.lines.every(
+    (line) => !isLeft(order, line) || (isMenuEntryLine(line) && line.stationId === stationId) || isLineReady(line),
   );
 }
 
 /**
- * «Llest» at one station: its ticket is ready, and the order too once every station with lines is. An on-the-spot
- * order is then handed over by itself: its member is waiting at the bar (domain.md › Handover per kind).
+ * «Llest» at one station (or part of its ticket): those lines are ready, and the order too once everything left is.
+ * An on-the-spot order is then handed over by itself: its member is waiting at the bar (domain.md › Handover per
+ * kind). The domain's own rule, so the queue shows what the API will do.
  */
-export function withTicketReady(order: Order, stationId: StationId, now: string): Order {
-  if (order.status !== 'placed') return order;
-  const ticket = order.tickets.find((candidate) => candidate.stationId === stationId);
-  if (ticket === undefined || ticket.status === 'ready') return order;
-  const tickets = order.tickets.map((candidate) =>
-    candidate.stationId === stationId ? { ...candidate, status: 'ready' as const, readyAt: now } : candidate,
-  );
-  const live = liveStations(order);
-  const allReady = tickets.every((candidate) => !live.has(candidate.stationId) || candidate.status === 'ready');
-  if (!allReady) return { ...order, tickets };
-  return order.handover.kind === 'onTheSpot'
-    ? { ...order, tickets, status: 'handedOver', readyAt: now, handedOverAt: now, closedAt: now }
-    : { ...order, tickets, status: 'ready', readyAt: now };
+export function withTicketReady(order: Order, stationId: StationId, now: string, lineIds?: readonly LineId[]): Order {
+  return optimisticTicketReady(order, stationId, now, lineIds);
 }
 
-/** «Desfer»: the ticket is preparing again, and a ready order goes back to placed. */
-export function withTicketUnready(order: Order, stationId: StationId): Order {
-  if (order.status !== 'placed' && order.status !== 'ready') return order;
-  const ticket = order.tickets.find((candidate) => candidate.stationId === stationId);
-  if (ticket?.status !== 'ready') return order;
-  const tickets = order.tickets.map((candidate) =>
-    candidate.stationId === stationId ? { ...withoutReadyAt(candidate), status: 'preparing' as const } : candidate,
-  );
-  return order.status === 'ready' ? { ...withoutReadyAt(order), tickets, status: 'placed' } : { ...order, tickets };
+/** «Desfer»: the ticket's ready lines are being prepared again, and a ready order goes back to placed. */
+export function withTicketUnready(order: Order, stationId: StationId, now = new Date().toISOString()): Order {
+  return optimisticTicketUnready(order, stationId, now);
 }
 
-/** «Recollida»: a ready order is handed over, and leaves the open orders. */
-export function withHandedOver(order: Order, now: string): Order {
-  if (order.status !== 'ready') return order;
-  return { ...order, status: 'handedOver', handedOverAt: now, closedAt: now };
+/** «Recollida»: the ready part (or all of it) is handed over; the order leaves the open ones once nothing is left. */
+export function withHandedOver(order: Order, now: string, lineIds?: readonly LineId[]): Order {
+  return optimisticHandOver(order, now, lineIds);
 }
 
 export function applyIntent(order: Order, intent: TicketIntent, now: string): Order {
   if (order.id !== intent.orderId) return order;
   switch (intent.kind) {
     case 'ready':
-      return withTicketReady(order, intent.stationId, now);
+      return withTicketReady(order, intent.stationId, now, intent.lineIds);
     case 'unready':
-      return withTicketUnready(order, intent.stationId);
+      return withTicketUnready(order, intent.stationId, now);
     case 'handOver':
-      return withHandedOver(order, now);
+      return withHandedOver(order, now, intent.lineIds);
   }
 }
 

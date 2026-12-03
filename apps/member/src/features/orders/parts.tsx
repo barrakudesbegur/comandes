@@ -5,7 +5,7 @@ import { formatEur } from '@comandes/domain';
 
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { Glyph, Pill, Sticker, stickerSource, Text, type GlyphName } from '@/ui';
+import { Glyph, Pill, Sticker, stickerSource, Text, type GlyphName, type PillTone } from '@/ui';
 
 import { destinationOf, lineDetail, lineName, type Destination, type OrderLine } from './model.ts';
 import { s } from './strings.ts';
@@ -102,14 +102,14 @@ export function Thumbs({ lines }: { readonly lines: readonly OrderLine[] }): Rea
 export interface LineRowProps {
   readonly line: OrderLine;
   /** Struck through and greyed, with its tag: removed or given away. */
-  readonly tag?: { readonly label: string; readonly tone: 'bad' | 'ok' } | undefined;
+  readonly tag?: { readonly label: string; readonly tone: PillTone } | undefined;
   /** Show the «+18» pill on alcohol still to hand over. */
   readonly showAlcohol?: boolean;
   readonly divider?: boolean;
   readonly style?: StyleProp<ViewStyle>;
 }
 
-/** One line (`.pa-line`): sticker, «2 ×» name · variant and options, its pills, its price. */
+/** One line (`.pa-line`): sticker, «2 ×» name · variant and options, its pills (its state, removed or given away), its price. */
 export function LineRow({ line, tag, showAlcohol = true, divider = true, style }: LineRowProps): ReactNode {
   const { colors } = useTheme();
   const removed = line.removed !== undefined;

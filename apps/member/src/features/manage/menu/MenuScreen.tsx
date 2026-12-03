@@ -42,6 +42,7 @@ export function MenuScreen(): ReactNode {
     <Screen
       title={m.menu.title}
       {...(eyebrow === undefined ? {} : { eyebrow })}
+      back={{ fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } }}
       toolbar={access.allowed ? <ManagerNav eventId={eventId} /> : undefined}
       overlay={
         access.allowed ? (

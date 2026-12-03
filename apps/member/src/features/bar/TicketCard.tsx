@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 
-import type { StationId } from '@comandes/domain';
+import type { LineId, StationId } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
 import { haptics } from '@/platform/haptics';
@@ -23,7 +23,10 @@ export interface TicketCardProps {
   readonly stationName: (stationId: StationId) => string;
   readonly memberName: (memberId: string) => string | undefined;
   readonly onToggleLine: (lineKey: string) => void;
-  readonly onReady: (ticket: StationTicket) => void;
+  /** «Llest»: the whole ticket, or (with `lineIds`) only the lines struck through, the rest staying (ADR 0010). */
+  readonly onReady: (ticket: StationTicket, lineIds?: readonly LineId[]) => void;
+  /** Opens the order: charging, removing a line, cancelling, from any device. */
+  readonly onOpen?: (ticket: StationTicket) => void;
 }
 
 export function handoverPill(
@@ -57,6 +60,7 @@ export function TicketCard({
   memberName,
   onToggleLine,
   onReady,
+  onOpen,
 }: TicketCardProps): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
@@ -67,6 +71,9 @@ export function TicketCard({
     struck,
     ticket.lines.map((line) => line.key),
   );
+  // Some lines made, not all: they can go first (drinks first, the bikini later).
+  const struckLines = ticket.lines.filter((line) => struck.has(line.key));
+  const someStruck = struckLines.length > 0 && !done;
   const waitingFor = ticket.placedBy === undefined ? undefined : memberName(ticket.placedBy);
   const kind = handoverPill(ticket.handover, waitingFor);
   const label = ticketLabel(ticket.number);
@@ -102,7 +109,30 @@ export function TicketCard({
           </Text>
           {fresh ? <NewTag /> : null}
         </View>
-        <AgePill minutes={minutes} level={ageLevel(minutes)} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <AgePill minutes={minutes} level={ageLevel(minutes)} />
+          {onOpen === undefined ? null : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tb.ticket.openAria(label)}
+              hitSlop={6}
+              onPress={() => {
+                haptics.selection();
+                onOpen(ticket);
+              }}
+              style={({ pressed }) => ({
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: pressed ? colors.surface2 : 'transparent',
+              })}
+            >
+              <Glyph name="chevronRight" color={colors.text2} size={22} />
+            </Pressable>
+          )}
+        </View>
       </View>
 
       <View aria-hidden style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
@@ -203,6 +233,21 @@ export function TicketCard({
         )}
       </View>
 
+      {someStruck ? (
+        <Button
+          label={tb.ticket.readyStruck(struckLines.length)}
+          variant="soft"
+          haptic={false}
+          accessibilityLabel={tb.ticket.readyStruckAria(label, struckLines.length)}
+          onPress={() => {
+            haptics.success();
+            onReady(
+              ticket,
+              struckLines.map((line) => line.id),
+            );
+          }}
+        />
+      ) : null}
       <Button
         label={tb.ticket.ready}
         variant="ok"

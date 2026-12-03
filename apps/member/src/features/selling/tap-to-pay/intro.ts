@@ -6,7 +6,7 @@ import type { TapStatus } from './context.ts';
  * When Tap to Pay on iPhone's setup wizard opens by itself on its Hero step (TapToPayIntro.tsx; Apple's review
  * guide, 3.1–3.3 and 4.2), on an iPhone that can take it:
  * - once while Apple's terms wait, for an admin (`terms`), who accepts them in it. Anyone else isn't shown it until
- *   it can be used (the user's call, 2 Dec): the checkout button and «Jo» tell them to ask an admin (3.8.1);
+ *   it can be used (the user's call, 2 Dec): the checkout button and the profile tell them to ask an admin (3.8.1);
  * - once when it can be used (`ready`): the first time it's ready, or while Apple sets the phone up, with the
  *   education. That's also how the education reaches members whose admin accepted the terms on the web (4.2).
  *
@@ -64,7 +64,7 @@ export function setupPlan({
   terms,
   ourEducation,
 }: {
-  /** False when it's opened from «Jo», already past the announcement. */
+  /** False when it's opened from the profile, already past the announcement. */
   readonly hero: boolean;
   readonly asks: readonly PermissionAsk[];
   /** Apple's terms wait for this admin. */

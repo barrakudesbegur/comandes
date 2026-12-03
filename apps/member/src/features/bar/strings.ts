@@ -27,8 +27,27 @@ export const tb = {
     paidAria: 'Comandes cobrades, per retornar-ne diners',
     stock: 'Estoc',
     stockAria: 'Estoc: quantes en queden de cada cosa',
+    menu: 'Menú',
+    menuAria: 'Menú: preus i què està esgotat',
     setUp: 'Fer-la compartida',
     station: 'Estació',
+    leave: 'Sortir',
+    changeStation: 'Estació',
+    changeStationAria: (name: string) => `${name}. Canviar d'estació`,
+  },
+
+  /** A phone's bar view: the queue, the counts and the shelf, one at a time. */
+  phoneTabs: {
+    label: 'Què vols veure',
+    queue: (n: number) => `Per fer · ${count(n)}`,
+    counts: 'Recompte',
+    shelf: (n: number) => `Llestes · ${count(n)}`,
+  },
+
+  /** Opening the bar view from the profile, on any member's own phone or tablet. */
+  entry: {
+    row: 'Barra',
+    rowDetail: "Marca comandes llestes des d'aquí",
   },
 
   ordering: {
@@ -84,6 +103,12 @@ export const tb = {
     nothingDue: 'Res a cobrar',
     alsoAt: (stations: string) => `També a ${stations}`,
     ready: 'Llest',
+    /** Part of the ticket ready (ADR 0010): only the lines struck through, the rest stays in the queue. */
+    readyStruck: (n: number) => `Llestes les ratllades (${count(n)})`,
+    readyStruckAria: (label: string, n: number) =>
+      `${label}: ${count(n)} ${plural(n, 'línia ratllada llesta', 'línies ratllades llestes')}, la resta encara no`,
+    open: 'Obrir',
+    openAria: (label: string) => `Obrir ${label.toLocaleLowerCase('ca')}: cobrar, treure una línia o cancel·lar`,
     note: (note: string) => `Nota: ${note}`,
     with: (options: readonly string[]) => `amb ${options.join(', ')}`,
     /** A line as a checkbox: its state (ticked or not) is the checkbox's own, so it isn't repeated here. */
@@ -106,6 +131,8 @@ export const tb = {
     orderLabel: (n: number) => `Comanda ${count(n)}`,
     spotLabel: 'Venda al moment',
     readyAria: (label: string) => `${label}: llest`,
+    readyPartToast: (n: number | undefined) =>
+      n === undefined ? 'Una part llesta' : `Comanda ${count(n)}: una part llesta`,
     readyToast: (n: number | undefined, waitingFor: string | undefined) =>
       n !== undefined ? `Comanda ${count(n)} llesta` : waitingFor === undefined ? 'Llesta' : `Llesta · ${waitingFor}`,
     unreadyToast: (n: number | undefined) =>
@@ -144,7 +171,7 @@ export const tb = {
     memberAria: (name: string, manager: boolean) => (manager ? `${name}, responsable` : name),
     confirmed: (name: string) => `Ara: ${name}`,
     confirmedDetail: 'Tot el que facis en aquesta tauleta quedarà al teu nom fins que algú altre triï el seu.',
-    reviewHint: 'Ho pots revisar al teu mòbil, a Jo › Fet al teu nom.',
+    reviewHint: 'Ho pots revisar al teu mòbil, a Perfil › Fet al teu nom.',
     notMe: 'No soc jo',
     goToBar: 'Anar a la barra',
   },
@@ -174,14 +201,14 @@ export const tb = {
     cancel: 'Ara no',
   },
 
-  /** The offer on a wide screen (TabletModeBanner.tsx), and its row in «Més». */
+  /** The offer on a wide screen (TabletModeBanner.tsx), and its row in the profile's «Eines». */
   tabletMode: {
     title: 'Aquesta pantalla pot ser la tauleta de la barra',
     detail: "Les comandes hi arriben soles, i cada membre s'hi tria amb un toc.",
     enable: 'Activar',
     later: 'Ara no',
     laterA11y: 'Ara no: amagar aquest avís',
-    where: 'Ho trobaràs a Més › Mode tauleta',
+    where: 'Ho trobaràs a Perfil › Mode tauleta',
     row: 'Mode tauleta',
     rowDetail: "Fer d'aquest dispositiu la tauleta d'una estació",
   },
@@ -196,7 +223,7 @@ export const tb = {
     defaultName: (station: string) => `Tauleta ${station}`,
     expires: "Caduca quan es tanqui l'esdeveniment",
     cash: (station: string) => `L'efectiu que s'hi cobri anirà a la caixa de: ${station}`,
-    revoke: 'Un responsable la pot revocar quan vulgui, des de Més › Eines de responsable › Persones.',
+    revoke: 'Un responsable la pot revocar quan vulgui, des de Perfil › Eines de responsable › Persones.',
     submit: 'Configurar',
     session: (name: string) => `Sessió: ${name} · responsable`,
     managersOnly: 'Només un responsable pot configurar la tauleta.',

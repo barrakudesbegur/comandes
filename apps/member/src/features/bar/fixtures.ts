@@ -353,6 +353,13 @@ export function demoOrder(spec: DemoOrder, now: number, seq: number): Order {
       : { stationId, status: 'preparing', lineIds: [] };
   });
   const allReady = tickets.every((ticket) => ticket.status === 'ready');
+  // Lines carry their own readiness (ADR 0010): those of a ready ticket are ready since then.
+  const readyStations = new Set(
+    tickets.filter((ticket) => ticket.status === 'ready').map((ticket) => ticket.stationId),
+  );
+  const markedLines = lines.map((line) =>
+    readyAt !== undefined && readyStations.has(line.stationId) ? { ...line, readyAt: iso(readyAt) } : line,
+  );
   const handover =
     spec.handover.kind === 'pickup'
       ? { kind: 'pickup' }
@@ -379,7 +386,7 @@ export function demoOrder(spec: DemoOrder, now: number, seq: number): Order {
     channel: spec.customerName === undefined ? 'member' : 'customer',
     ...(spec.customerName === undefined ? {} : { customerName: spec.customerName }),
     handover,
-    lines,
+    lines: markedLines,
     tickets: tickets.map((ticket) => ({
       ...ticket,
       lineIds: lines.filter((line) => line.stationId === ticket.stationId).map((line) => line.id),

@@ -74,6 +74,8 @@ export function EventPickerScreen(): ReactNode {
 
   const enter = (event: MeEvent): void => {
     storage.set(storageKeys.lastEvent, event.id);
+    // Switching from an event: that event leaves the stack too, so Android's back never returns to it.
+    if (router.canDismiss()) router.dismissAll();
     router.replace({ pathname: '/[eventId]', params: { eventId: event.id } });
   };
 
@@ -89,8 +91,14 @@ export function EventPickerScreen(): ReactNode {
     })();
   };
 
+  // Opened from an event's profile to switch: back goes there. Opened at launch, it's the first screen.
+  const switching = pick === '1' && router.canGoBack();
   return (
-    <Screen title={t.events.pick} eyebrow={me.member.name}>
+    <Screen
+      title={t.events.pick}
+      eyebrow={me.member.name}
+      {...(switching ? { back: { fallback: { href: '/events', label: t.titles.profile } } } : {})}
+    >
       {open.length === 0 && preparing.length === 0 ? (
         <EmptyState title={t.events.none} detail={t.events.noneDetail} stickers={['product-cartro-normal']} />
       ) : null}

@@ -12,7 +12,6 @@ import {
   handsOverOnPayment,
   hasAlcohol,
   initialStatus,
-  liveTickets,
   onTheSpotWaitingStations,
   type Order,
   type OrderActor,
@@ -20,6 +19,7 @@ import {
   orderMoney,
   type PaymentRecord,
   type RefundRecord,
+  storedTickets,
   type Timestamp,
 } from '../src/index.ts';
 import {
@@ -179,10 +179,9 @@ describe('on-the-spot orders', () => {
     expect(order).toMatchObject({ status: 'placed', placedAt: NOW });
     expect(order).not.toHaveProperty('number');
     expect(order).not.toHaveProperty('readyAt');
-    expect(order.tickets).toEqual([
-      { stationId: BAR, status: 'ready', readyAt: NOW },
-      { stationId: KITCHEN, status: 'preparing' },
-    ]);
+    // The beer was handed over as it was placed, so only the kitchen's ticket is left (ADR 0010).
+    expect(order.tickets).toEqual([{ stationId: KITCHEN, status: 'preparing' }]);
+    expect(order.lines[0]?.handedOver).toEqual({ ...placedBy, at: NOW });
     expect(onTheSpotWaitingStations({ lines: order.lines, stationsDoneAtOnce: [BAR] })).toEqual([KITCHEN]);
     expect(allDayCounts([order], KITCHEN).size).toBe(1);
     expect(allDayCounts([order], BAR).size).toBe(0);
@@ -237,12 +236,13 @@ describe('on-the-spot orders', () => {
     if (sliceLine === undefined) throw new Error('line');
     const result = applyOrderCommand(order, { kind: 'removeLine', lineId: sliceLine.id, reason: 'other' }, context());
     expect(result.ok && result.value.order.status).toBe('handedOver');
+    // The beer was handed over as it was placed: nothing else is, so it isn't announced ready.
     expect(result.ok && result.value.effects.map((effect) => effect.kind === 'log' && effect.type)).toEqual([
       false,
       'order.line_removed',
-      'order.ready',
       'order.handed_over',
     ]);
+    expect(result.ok && result.value.order.handedOverAt).toBe(NOW);
   });
 });
 
@@ -673,7 +673,9 @@ describe('removing and giving away lines', () => {
       context(),
     );
     expect(result.ok && result.value.order.status).toBe('ready');
-    expect(result.ok && liveTickets(result.value.order)).toEqual([{ stationId: BAR, status: 'ready', readyAt: LATER }]);
+    expect(result.ok && storedTickets(result.value.order)).toEqual([
+      { stationId: BAR, status: 'ready', readyAt: LATER },
+    ]);
     expect(result.ok && result.value.effects.at(-1)).toEqual({ kind: 'log', type: 'order.ready' });
   });
 
