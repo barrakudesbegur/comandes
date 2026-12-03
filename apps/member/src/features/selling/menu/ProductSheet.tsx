@@ -15,7 +15,7 @@ import {
 import { usePop, useShake } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useTheme } from '@/theme';
-import { Button, Chip, Sheet, Stepper, Sticker, stickerSource, Text, TextField } from '@/ui';
+import { Button, Chip, PriceLabelPill, Sheet, Stepper, Sticker, stickerSource, Text, TextField } from '@/ui';
 
 import type { CartLine } from '../cart/cart.ts';
 import { useSheetEntry } from '../data/hooks.ts';
@@ -170,6 +170,9 @@ export function PickerBody({
         <Text variant="sub" align="center">
           {entry.description}
         </Text>
+      )}
+      {entry.priceLabel === undefined ? null : (
+        <PriceLabelPill label={entry.priceLabel} style={{ alignSelf: 'center' }} />
       )}
       {suggestions.length === 0 ? null : (
         <View style={{ gap: 8 }}>

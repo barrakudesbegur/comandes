@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import type { OrderLineInput } from '@comandes/contract';
 import {
   cents,
+  countedLineName,
   lineStockClaims,
   MAX_LINE_QUANTITY,
   MAX_LINES_PER_ORDER,
@@ -16,6 +17,7 @@ import {
   type Cents,
   type GiveAwayInput,
   type Illustration,
+  type LineName,
   type MenuEntry,
   type MenuEntryId,
   type OptionId,
@@ -30,7 +32,7 @@ import {
  * tested (test/selling-cart.test.ts); `useCart` (cart-store.ts) keeps one per scope and persists it.
  *
  * A line keeps what the member picked (entry, variant, options, note, quantity) and what it looked like when added
- * (name, detail, sticker, price), but the total always comes from the menu as it is now: prices can change during the
+ * (line name, detail, sticker, price), but the total always comes from the menu as it is now: prices can change during the
  * event, and an entry can sell out while it sits in the cart. `priceCart` says which lines need a second look.
  */
 
@@ -43,11 +45,20 @@ export interface MenuCartLine {
   readonly optionIds: readonly OptionId[];
   readonly quantity: number;
   readonly note?: string;
-  readonly name: string;
-  /** «Gin · Tònica»: the variant (when shown) and the options, for the line under the name. */
+  /**
+   * What one is called (ADR 0011), resolved with the domain's rule before ordering, so the cart line and the order
+   * line read the same: «Estrella» / «Estrelles», «Combinat de rom».
+   */
+  readonly lineName: LineName;
+  /** «Fanta Taronja · «sense gel»»: the picks the name doesn't say, and the note, for the line under the name. */
   readonly detail: string;
-  /** The price of one when it was added. The cart's total uses the menu's current price. */
+  /** The price of one as the line shows it: when added, then the menu's as it changes (`followMenu`). */
   readonly unitCents: Cents;
+  /**
+   * The price label the line shows (ADR 0013), kept like the price: sent as `expectedPriceLabel`, so an order placed
+   * after the label changed is refused with `priceChanged` instead of going through at a price nobody saw.
+   */
+  readonly priceLabel?: string;
   /** The illustration the product sheet showed for these picks (the domain's rule). */
   readonly illustration?: Illustration;
   readonly alcohol: boolean;
@@ -66,6 +77,22 @@ export type CartLine = MenuCartLine | CustomCartLine;
 
 /** What goes to `POST /orders` for each line (the contract's input). */
 export type OrderLineBody = z.input<typeof OrderLineInput>;
+
+/** One of it: «Estrella», or an amount's description. */
+export function cartLineName(line: CartLine): string {
+  return line.kind === 'menuEntry' ? line.lineName.one : line.description;
+}
+
+/** With its count, the way the order will read: «Estrella», «2 Estrelles», «2 × Patates xips». */
+export function cartLineTitle(line: CartLine): string {
+  return line.kind === 'menuEntry' ? countedLineName(line.quantity, line.lineName) : line.description;
+}
+
+/** What goes under its name: the other picks and the note, then the price label (ADR 0013). */
+export function cartLineDetail(line: CartLine): string {
+  if (line.kind === 'customAmount') return line.description;
+  return [line.detail, line.priceLabel].filter((part) => part !== undefined && part !== '').join(' · ');
+}
 
 export function menuLineKey(line: {
   readonly menuEntryId: MenuEntryId;
@@ -226,6 +253,42 @@ export function priceCart(lines: readonly CartLine[], context: PriceCartContext)
 }
 
 /**
+ * The cart following the menu (ADR 0013): a line whose entry's price or price label changed takes the new ones in
+ * place, so what it shows is what will be charged. Lines whose entry is gone or can't be priced stay as they are
+ * (`priceCart` flags them). Undefined when nothing changed; else the lines and the keys of those that changed.
+ */
+export function followMenu(
+  lines: readonly CartLine[],
+  context: Pick<PriceCartContext, 'entryOf' | 'defaultVatRate'>,
+): { readonly lines: readonly CartLine[]; readonly changed: readonly string[] } | undefined {
+  const { entryOf } = context;
+  if (entryOf === undefined) return undefined;
+  const changed: string[] = [];
+  const next = lines.map((line, lineIndex): CartLine => {
+    if (line.kind !== 'menuEntry') return line;
+    const entry = entryOf(line.menuEntryId);
+    if (entry === undefined) return line;
+    const snapshot = priceMenuEntryLine(
+      entry,
+      {
+        kind: 'menuEntry',
+        menuEntryId: line.menuEntryId,
+        variantId: line.variantId,
+        optionIds: line.optionIds,
+        quantity: line.quantity,
+      },
+      { channel: 'member', defaultVatRate: context.defaultVatRate, lineIndex },
+    );
+    const unitCents = snapshot.ok ? snapshot.value.unitPriceCents : line.unitCents;
+    if (unitCents === line.unitCents && entry.priceLabel === line.priceLabel) return line;
+    changed.push(line.key);
+    const { priceLabel: _old, ...rest } = line;
+    return { ...rest, unitCents, ...(entry.priceLabel === undefined ? {} : { priceLabel: entry.priceLabel }) };
+  });
+  return changed.length === 0 ? undefined : { lines: next, changed };
+}
+
+/**
  * The cart's lines as the API takes them. With `giveAway`, every line is given away («Invitació»). Lines whose key is
  * in `handOverNow` are handed over as the order is placed, from the member's tray (ADR 0010).
  */
@@ -254,6 +317,7 @@ export function cartToOrderLines(
       optionIds: [...line.optionIds],
       quantity: line.quantity,
       ...(note === undefined || note === '' ? {} : { note }),
+      expectedPriceLabel: line.priceLabel ?? null,
       ...gift,
       ...now,
     };

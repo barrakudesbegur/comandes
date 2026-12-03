@@ -28,7 +28,7 @@ test('selling the last Nestea as a Combinat mixer sells out Refresc · Nestea', 
   const mixer = combinat.getByRole('button', { name: /^Nestea/u });
   await expect(mixer).toContainText('Queda 1');
   await mixer.click();
-  await combinat.getByRole('button', { name: /Afegir a la cistella/u }).click();
+  await combinat.getByRole('button', { name: /^Afegir Combinat de gin/u }).click();
   await expect(combinat).toBeHidden();
 
   await page.getByRole('link', { name: /Veure la cistella/u }).click();

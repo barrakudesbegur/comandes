@@ -1,7 +1,7 @@
-import type { SeedProduct, SeedStockItem } from './quina.ts';
+import type { SeedProduct, SeedStockItem, SeedVariant } from './quina.ts';
 
 /**
- * Bringing the catalog and the menus in line with src/seed/quina.ts, for the seed (local and staging, writing D1 and
+ * Bringing the catalog and the menus (their illustrations and line names too) in line with src/seed/quina.ts, for the seed (local and staging, writing D1 and
  * the rooms itself) and for scripts/production-data.ts (production, through the admin API). Plain data only, with no
  * runtime imports, so the script can load it as it is.
  *
@@ -15,8 +15,19 @@ export interface Illustrated {
   readonly illustration?: { readonly url: string };
 }
 
+/** A line name (ADR 0011), as saved. */
+export interface SavedLineName {
+  readonly one: string;
+  readonly other: string;
+}
+
+/** Illustrated, and maybe with a line name. */
+interface Named extends Illustrated {
+  readonly lineName?: SavedLineName;
+}
+
 /** A catalog product, as D1 or `GET /products` gives it, as far as the sync reads it. */
-export interface SavedProduct extends Illustrated {
+export interface SavedProduct extends Named {
   readonly id: string;
   readonly name: string;
   readonly description?: string;
@@ -28,7 +39,7 @@ export interface SavedProduct extends Illustrated {
     readonly id: string;
     readonly name: string;
     readonly defaultPriceCents: number;
-  } & Illustrated)[];
+  } & Named)[];
   readonly optionGroups: readonly {
     readonly id: string;
     readonly name: string;
@@ -38,16 +49,18 @@ export interface SavedProduct extends Illustrated {
       readonly id: string;
       readonly name: string;
       readonly defaultPriceDeltaCents: number;
-    } & Illustrated)[];
+    } & Named)[];
   }[];
   readonly combinations: readonly SavedCombination[];
 }
 
 interface SavedCombination {
+  /** Left out by quina.ts's own shapes; D1 and the API always have one. */
+  readonly id?: string;
   readonly variantId?: string;
   readonly optionIds: readonly string[];
   readonly illustration: { readonly url: string };
-  readonly name?: string;
+  readonly lineName?: SavedLineName;
 }
 
 interface StockLinked {
@@ -55,7 +68,7 @@ interface StockLinked {
 }
 
 /** A menu entry, as the room or `GET …/menu/entries` gives it, as far as the sync reads it. */
-export interface SavedEntry extends Illustrated {
+export interface SavedEntry extends Named {
   readonly id: string;
   readonly productId: string;
   readonly name: string;
@@ -68,7 +81,7 @@ export interface SavedEntry extends Illustrated {
     readonly id: string;
     readonly name: string;
     readonly priceCents: number;
-  } & Illustrated &
+  } & Named &
     StockLinked)[];
   readonly optionGroups: readonly {
     readonly id: string;
@@ -79,7 +92,7 @@ export interface SavedEntry extends Illustrated {
       readonly id: string;
       readonly name: string;
       readonly priceDeltaCents: number;
-    } & Illustrated &
+    } & Named &
       StockLinked)[];
   }[];
   readonly combinations: readonly SavedCombination[];
@@ -92,12 +105,14 @@ export interface ProductBody {
   readonly categoryId: string;
   readonly alcohol: boolean;
   readonly illustrationKey?: string;
+  readonly lineName?: SavedLineName;
   readonly sortOrder?: number;
   readonly variants: readonly {
     readonly id?: string;
     readonly name: string;
     readonly defaultPriceCents: number;
     readonly illustrationKey?: string;
+    readonly lineName?: SavedLineName;
   }[];
   readonly optionGroups: readonly {
     readonly id?: string;
@@ -109,13 +124,15 @@ export interface ProductBody {
       readonly name: string;
       readonly defaultPriceDeltaCents: number;
       readonly illustrationKey?: string;
+      readonly lineName?: SavedLineName;
     }[];
   }[];
   readonly combinations: readonly {
+    readonly id?: string;
     readonly variantId?: string;
     readonly optionIds: readonly string[];
     readonly illustrationKey: string;
-    readonly name?: string;
+    readonly lineName?: SavedLineName;
   }[];
 }
 
@@ -151,6 +168,18 @@ function withKey<T extends object>(value: T, key: string | undefined): T & { ill
   return key === undefined ? value : { ...value, illustrationKey: key };
 }
 
+function withLineName<T extends object>(
+  value: T,
+  lineName: SavedLineName | undefined,
+): T & { lineName?: SavedLineName } {
+  return lineName === undefined ? value : { ...value, lineName };
+}
+
+/** A line name to compare: absent and undefined are the same. */
+function nameShape(lineName: SavedLineName | undefined) {
+  return lineName === undefined ? undefined : { one: lineName.one, other: lineName.other };
+}
+
 /**
  * The whole product as quina.ts wants it, keeping the ids `saved` has for the same variants, groups and options.
  * `mint` gives new ones an id up front (the seed, which writes D1 itself); without it they go without one, the API makes
@@ -167,18 +196,21 @@ export function productBody(
     const value = found?.id ?? mint?.(kind);
     return value === undefined ? {} : { id: value };
   };
-  const forms = product.variants ?? [{ key: product.key, name: product.name }];
+  const forms: readonly SeedVariant[] = product.variants ?? [{ key: product.key, name: product.name }];
   const variants = forms.map((variant) =>
-    withKey(
-      {
-        ...id(
-          'variant',
-          saved?.variants.find((candidate) => isNamed(variant, candidate.name)),
-        ),
-        name: variant.name,
-        defaultPriceCents: product.priceCents,
-      },
-      variant.illustration,
+    withLineName(
+      withKey(
+        {
+          ...id(
+            'variant',
+            saved?.variants.find((candidate) => isNamed(variant, candidate.name)),
+          ),
+          name: variant.name,
+          defaultPriceCents: product.priceCents,
+        },
+        variant.illustration,
+      ),
+      variant.lineName,
     ),
   );
   // A product with one form keeps its only variant, whatever it was called (it's named like the product).
@@ -193,16 +225,19 @@ export function productBody(
       min: group.min,
       ...(group.max === undefined ? {} : { max: group.max }),
       options: group.options.map((option) =>
-        withKey(
-          {
-            ...id(
-              'option',
-              savedGroup?.options.find((candidate) => isNamed(option, candidate.name)),
-            ),
-            name: option.name,
-            defaultPriceDeltaCents: option.deltaCents,
-          },
-          option.illustration,
+        withLineName(
+          withKey(
+            {
+              ...id(
+                'option',
+                savedGroup?.options.find((candidate) => isNamed(option, candidate.name)),
+              ),
+              name: option.name,
+              defaultPriceDeltaCents: option.deltaCents,
+            },
+            option.illustration,
+          ),
+          option.lineName,
         ),
       ),
     };
@@ -233,12 +268,18 @@ export function productBody(
       ready = false;
       return [];
     }
+    // The saved combination of the same pick keeps its id, so saving the same product again changes no entry.
+    const pick = [...ids].sort().join(',');
+    const savedId = saved?.combinations.find(
+      (candidate) => candidate.variantId === variantId && [...candidate.optionIds].sort().join(',') === pick,
+    )?.id;
     return [
       {
+        ...(savedId === undefined ? {} : { id: savedId }),
         ...(variantId === undefined ? {} : { variantId }),
         optionIds: ids,
         illustrationKey: combination.illustration,
-        ...(combination.name === undefined ? {} : { name: combination.name }),
+        ...(combination.lineName === undefined ? {} : { lineName: combination.lineName }),
       },
     ];
   });
@@ -248,6 +289,7 @@ export function productBody(
     categoryId,
     alcohol: product.alcohol ?? false,
     ...(product.illustration === undefined ? {} : { illustrationKey: product.illustration }),
+    ...(product.lineName === undefined ? {} : { lineName: product.lineName }),
     ...(options.sortOrder === undefined ? {} : { sortOrder: options.sortOrder }),
     variants,
     optionGroups,
@@ -261,7 +303,7 @@ function combinationShape(combination: SavedCombination) {
     variantId: combination.variantId,
     optionIds: [...combination.optionIds],
     illustration: keyOf(combination.illustration),
-    name: combination.name,
+    lineName: nameShape(combination.lineName),
   };
 }
 
@@ -273,12 +315,14 @@ function savedShape(saved: SavedProduct, sortOrder: boolean) {
     categoryId: saved.categoryId,
     alcohol: saved.alcohol,
     illustration: keyOf(saved.illustration),
+    lineName: nameShape(saved.lineName),
     sortOrder: sortOrder ? saved.sortOrder : undefined,
     variants: saved.variants.map((variant) => ({
       id: variant.id,
       name: variant.name,
       price: variant.defaultPriceCents,
       illustration: keyOf(variant.illustration),
+      lineName: nameShape(variant.lineName),
     })),
     optionGroups: saved.optionGroups.map((group) => ({
       id: group.id,
@@ -290,6 +334,7 @@ function savedShape(saved: SavedProduct, sortOrder: boolean) {
         name: option.name,
         delta: option.defaultPriceDeltaCents,
         illustration: keyOf(option.illustration),
+        lineName: nameShape(option.lineName),
       })),
     })),
     combinations: saved.combinations.map(combinationShape),
@@ -303,12 +348,14 @@ function bodyShape(body: ProductBody) {
     categoryId: body.categoryId,
     alcohol: body.alcohol,
     illustration: body.illustrationKey,
+    lineName: nameShape(body.lineName),
     sortOrder: body.sortOrder,
     variants: body.variants.map((variant) => ({
       id: variant.id,
       name: variant.name,
       price: variant.defaultPriceCents,
       illustration: variant.illustrationKey,
+      lineName: nameShape(variant.lineName),
     })),
     optionGroups: body.optionGroups.map((group) => ({
       id: group.id,
@@ -320,13 +367,14 @@ function bodyShape(body: ProductBody) {
         name: option.name,
         delta: option.defaultPriceDeltaCents,
         illustration: option.illustrationKey,
+        lineName: nameShape(option.lineName),
       })),
     })),
     combinations: body.combinations.map((combination) => ({
       variantId: combination.variantId,
       optionIds: [...combination.optionIds],
       illustration: combination.illustrationKey,
-      name: combination.name,
+      lineName: nameShape(combination.lineName),
     })),
   };
 }
@@ -342,10 +390,12 @@ function structureOf(item: SavedEntry | SavedProduct) {
     name: item.name,
     description: item.description,
     illustration: keyOf(item.illustration),
+    lineName: nameShape(item.lineName),
     variants: item.variants.map((variant) => ({
       id: variant.id,
       name: variant.name,
       illustration: keyOf(variant.illustration),
+      lineName: nameShape(variant.lineName),
     })),
     optionGroups: item.optionGroups.map((group) => ({
       id: group.id,
@@ -356,6 +406,7 @@ function structureOf(item: SavedEntry | SavedProduct) {
         id: option.id,
         name: option.name,
         illustration: keyOf(option.illustration),
+        lineName: nameShape(option.lineName),
       })),
     })),
     combinations: item.combinations.map(combinationShape),
@@ -382,8 +433,10 @@ export interface EntryPatch {
 
 /**
  * How an entry differs from its (saved) product and its place on the menu:
- * - `replace`: what it copied from the product changed (name, description, illustrations, variants, options,
- *   combinations), so it's made again from the product;
+ * - `replace`: what it copied from the product differs (name, description, illustrations, line names, variants,
+ *   options, combinations). Saving the product makes most of that flow into the entry, keeping its id
+ *   (src/features/menu/follow-catalog.ts); what's still `replace` after a save is what the flow leaves for an open
+ *   event (a variant, option or group taken away or tightened), so the entry is made again from the product;
  * - `patch`: only prices, the station, the category, the order or the alcohol flag, which a PATCH sets;
  * - `none`.
  */

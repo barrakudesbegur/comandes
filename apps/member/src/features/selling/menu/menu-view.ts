@@ -128,7 +128,10 @@ export interface EntryCard {
   readonly name: string;
   readonly tone: CardTone;
   readonly state: CardState;
-  readonly priceLabel: string;
+  /** The price as shown: «2,50 €». */
+  readonly priceText: string;
+  /** The price's label, as set (ADR 0013): «Des de la Quina 3». */
+  readonly priceLabel?: string;
   readonly tags: readonly CardTag[];
   /** How many more can go in the cart now, when the entry is limited. */
   readonly left?: number;
@@ -171,7 +174,7 @@ export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[],
         ? 'soldOut'
         : 'onSale';
   const price = fromPrice(entry);
-  const priceLabel = price === undefined ? '' : formatEur(price);
+  const priceText = price === undefined ? '' : formatEur(price);
   const tags: CardTag[] = [];
   if (entry.alcohol) tags.push({ label: s.menu.adult, ink: 'bad', tilt: 'left' });
   if (state === 'soldOut') tags.push({ label: s.menu.soldOut, ink: 'default', tilt: 'left', off: true });
@@ -196,10 +199,15 @@ export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[],
     name: entry.name,
     tone: state === 'onSale' ? tone : 'off',
     state,
-    priceLabel,
+    priceText,
+    ...(entry.priceLabel === undefined ? {} : { priceLabel: entry.priceLabel }),
     tags,
     ...(left === undefined ? {} : { left }),
     choices,
-    accessibilityLabel: s.menu.entryLabel(entry.name, priceLabel, extra),
+    accessibilityLabel: s.menu.entryLabel(
+      entry.name,
+      entry.priceLabel === undefined ? priceText : `${priceText}, ${entry.priceLabel}`,
+      extra,
+    ),
   };
 }

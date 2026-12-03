@@ -434,7 +434,9 @@ function toContractOrder(stored: StoredOrder): Order {
   return {
     ...order,
     lines: order.lines.map((line) =>
-      line.kind === 'menuEntry' ? { ...line, options: [...line.options] } : { ...line },
+      line.kind === 'menuEntry'
+        ? { ...line, options: [...line.options], otherPicks: [...line.otherPicks] }
+        : { ...line },
     ),
     tickets,
     paymentState: money.paymentState,

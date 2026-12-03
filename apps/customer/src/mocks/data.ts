@@ -133,16 +133,31 @@ interface EntrySpec {
   readonly alcohol?: boolean;
   readonly allowNotes?: boolean;
   readonly availability?: MenuEntry['availability'];
-  readonly variants?: readonly (readonly [name: string, art?: string])[];
+  /** The line name (ADR 0011): singular and plural. */
+  readonly line?: Plural;
+  /** Why it costs this now (ADR 0013), as quina's cloud sets it with the price. */
+  readonly priceLabel?: string;
+  readonly variants?: readonly (readonly [name: string, art?: string | undefined, line?: Plural])[];
   readonly groups?: readonly {
     readonly name: string;
     readonly min: number;
     readonly max?: number;
     readonly options: readonly (readonly [name: string, delta: number, art?: string])[];
   }[];
-  readonly combos?: readonly { readonly variant?: string; readonly options: readonly string[]; readonly art: string }[];
+  readonly combos?: readonly {
+    readonly variant?: string;
+    readonly options: readonly string[];
+    readonly art: string;
+    readonly line?: Plural;
+  }[];
   /** Variants and options (by name) that take from a stock item. */
   readonly stock?: Readonly<Record<string, StockKey>>;
+}
+
+type Plural = readonly [one: string, other: string];
+
+function lineName(line: Plural | undefined) {
+  return line === undefined ? {} : { lineName: { one: line[0], other: line[1] } };
 }
 
 function stockLink(spec: EntrySpec, name: string) {
@@ -152,11 +167,12 @@ function stockLink(spec: EntrySpec, name: string) {
 
 function entry(spec: EntrySpec, sortOrder: number): MenuEntry {
   const n = next();
-  const variants = (spec.variants ?? [[spec.name]]).map(([name, variantArt], i) => ({
+  const variants = (spec.variants ?? [[spec.name]]).map(([name, variantArt, line], i) => ({
     id: mockId('variant', n * 10 + i),
     name,
     priceCents: cents(spec.price),
     ...(variantArt === undefined ? {} : { illustration: art(variantArt) }),
+    ...lineName(line),
     ...stockLink(spec, name),
   }));
   const optionGroups = (spec.groups ?? []).map((group, g) => ({
@@ -187,6 +203,7 @@ function entry(spec: EntrySpec, sortOrder: number): MenuEntry {
         return id === undefined ? [] : [id];
       }),
       illustration: art(combo.art),
+      ...lineName(combo.line),
     };
   });
   const category = categories[spec.category];
@@ -208,12 +225,14 @@ function entry(spec: EntrySpec, sortOrder: number): MenuEntry {
     optionGroups,
     combinations,
     ...(spec.art === undefined ? {} : { illustration: art(spec.art) }),
+    ...lineName(spec.line),
+    ...(spec.priceLabel === undefined ? {} : { priceLabel: spec.priceLabel }),
     updatedAt: UPDATED,
   };
 }
 
 const SPECS: readonly EntrySpec[] = [
-  { name: 'Aigua', category: 0, price: 150, art: 'product-aigua' },
+  { name: 'Aigua', category: 0, price: 150, art: 'product-aigua', line: ['Aigua', 'Aigües'] },
   {
     name: 'Refresc',
     category: 0,
@@ -221,20 +240,27 @@ const SPECS: readonly EntrySpec[] = [
     art: 'product-refresc',
     description: 'Coca-Cola, Fanta taronja i més',
     variants: [
-      ['Coca-Cola', 'variant-refresc-coca-cola'],
-      ['Coca-Cola Zero', 'variant-refresc-coca-cola-zero'],
-      ['Fanta taronja', 'variant-refresc-fanta-taronja'],
-      ['Fanta llimona', 'variant-refresc-fanta-llimona'],
-      ['Nestea', 'variant-refresc-nestea'],
-      ['Aquarius', 'variant-refresc-aquarius'],
-      ['Red Bull', 'variant-refresc-red-bull'],
+      ['Coca-Cola', 'variant-refresc-coca-cola', ['Coca-Cola', 'Coca-Coles']],
+      ['Coca-Cola Zero', 'variant-refresc-coca-cola-zero', ['Coca-Cola Zero', 'Coca-Coles Zero']],
+      ['Fanta taronja', 'variant-refresc-fanta-taronja', ['Fanta de taronja', 'Fantes de taronja']],
+      ['Fanta llimona', 'variant-refresc-fanta-llimona', ['Fanta de llimona', 'Fantes de llimona']],
+      ['Nestea', 'variant-refresc-nestea', ['Nestea', 'Nesteas']],
+      ['Aquarius', 'variant-refresc-aquarius', ['Aquarius', 'Aquarius']],
+      ['Red Bull', 'variant-refresc-red-bull', ['Red Bull', 'Red Bulls']],
     ],
     stock: { Nestea: 'nestea', 'Red Bull': 'redBull' },
   },
-  { name: 'Cervesa', category: 0, price: 250, art: 'product-cervesa', alcohol: true },
-  { name: 'Clara', category: 0, price: 200, art: 'product-clara', alcohol: true },
+  { name: 'Cervesa', category: 0, price: 250, art: 'product-cervesa', alcohol: true, line: ['Cervesa', 'Cerveses'] },
+  { name: 'Clara', category: 0, price: 200, art: 'product-clara', alcohol: true, line: ['Clara', 'Clares'] },
   { name: 'Free Damm', category: 0, price: 250, art: 'product-free-damm', description: 'Sense alcohol' },
-  { name: 'Vi blanc', category: 0, price: 300, art: 'product-vi-blanc', alcohol: true },
+  {
+    name: 'Vi blanc',
+    category: 0,
+    price: 300,
+    art: 'product-vi-blanc',
+    alcohol: true,
+    line: ['Vi blanc', 'Vins blancs'],
+  },
   {
     name: 'Combinat',
     category: 1,
@@ -243,7 +269,12 @@ const SPECS: readonly EntrySpec[] = [
     alcohol: true,
     allowNotes: true,
     description: 'Gin, rom, vodka o whisky',
-    variants: [['Gin'], ['Rom'], ['Vodka'], ['Whisky']],
+    variants: [
+      ['Gin', undefined, ['Combinat de gin', 'Combinats de gin']],
+      ['Rom', undefined, ['Combinat de rom', 'Combinats de rom']],
+      ['Vodka', undefined, ['Combinat de vodka', 'Combinats de vodka']],
+      ['Whisky', undefined, ['Combinat de whisky', 'Combinats de whisky']],
+    ],
     groups: [
       {
         name: 'Amb què?',
@@ -258,7 +289,9 @@ const SPECS: readonly EntrySpec[] = [
         ],
       },
     ],
-    combos: [{ variant: 'Gin', options: ['Tònica'], art: 'combination-combinat-gin-tonica' }],
+    combos: [
+      { variant: 'Gin', options: ['Tònica'], art: 'combination-combinat-gin-tonica', line: ['Gintònic', 'Gintònics'] },
+    ],
     stock: { Nestea: 'nestea', 'Red Bull': 'redBull' },
   },
   {
@@ -268,6 +301,7 @@ const SPECS: readonly EntrySpec[] = [
     art: 'product-xarrup',
     alcohol: true,
     description: 'Un xupito de la casa',
+    line: ['Xarrup', 'Xarrups'],
   },
   { name: 'Patates xips', category: 2, price: 150, art: 'product-patates-xips' },
   { name: 'Fruits secs', category: 2, price: 100, art: 'product-fruits-secs' },
@@ -287,15 +321,22 @@ const SPECS: readonly EntrySpec[] = [
     description: 'Pernil i formatge o formatges',
     availability: { kind: 'limited', remaining: 8 },
     variants: [
-      ['Pernil i formatge', 'variant-pizza-pernil-i-formatge'],
-      ['Formatges', 'variant-pizza-formatges'],
+      [
+        'Pernil i formatge',
+        'variant-pizza-pernil-i-formatge',
+        ['Tall de pernil i formatge', 'Talls de pernil i formatge'],
+      ],
+      ['Formatges', 'variant-pizza-formatges', ['Tall de formatges', 'Talls de formatges']],
     ],
   },
   {
     name: 'Cartró normal',
     category: 3,
-    price: 1500,
+    // 1,50 € for each Quina still to play: 7 from the fourth one (ADR 0004, ADR 0013).
+    price: 1050,
+    priceLabel: 'Des de la Quina 4',
     art: 'product-cartro-normal',
+    line: ['Cartró normal', 'Cartrons normals'],
     description: 'Per a la propera ronda',
   },
   { name: 'Cartró especial', category: 3, price: 500, art: 'product-cartro-especial', description: 'Juga tota la nit' },

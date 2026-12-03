@@ -186,7 +186,8 @@ describe('the per-line CSV', () => {
     expect(lines[3]).toBe('');
     expect(lines[1]).toBe(
       'ord_01jfaaaaaaaaaaaaaaaaaaaaaa;7;Membre;Lliurada;2026-12-27T20:00:00.000Z;2026-12-27T20:10:00.000Z;No;' +
-        'lin_01jfaaaaaaaaaaaaaaaaaaaaaa;Producte;Cervesa;Canya;;1;3,00;3,00;10;Barra;Membre;;;;0,00;Efectiu',
+        // The last column is the price label (ADR 0013): this line had none.
+        'lin_01jfaaaaaaaaaaaaaaaaaaaaaa;Producte;Cervesa;Canya;;1;3,00;3,00;10;Barra;Membre;;;;0,00;Efectiu;',
     );
     // A typed name that looks like a formula is text, quoted because of its separator, quote and line break; a
     // negative amount stays a number.

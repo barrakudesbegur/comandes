@@ -59,6 +59,10 @@ const CATEGORIES: readonly CategorySpec[] = [
 
 interface EntrySpec {
   readonly name: string;
+  /** The line name's plural (ADR 0011); left out, the name has none of its own («2 × Patates xips»). */
+  readonly plural?: string;
+  /** The price's label (ADR 0013): «Des de la Quina 4». */
+  readonly priceLabel?: string;
   readonly category: string;
   readonly price: number;
   readonly alcohol?: boolean;
@@ -66,6 +70,8 @@ interface EntrySpec {
   readonly description?: string;
   readonly variants?: readonly {
     readonly name: string;
+    /** The variant's own line name, singular and plural: «Coca-Cola» / «Coca-Coles». */
+    readonly lineName?: readonly [string, string];
     readonly art?: string;
     readonly price?: number;
     /** The shared stock item it takes from (`FAKE_STOCK`). */
@@ -87,7 +93,8 @@ interface EntrySpec {
     readonly variant: string;
     readonly option: string;
     readonly art: string;
-    readonly name?: string;
+    /** Its line name, singular and plural: «Gintònic» / «Gintònics». */
+    readonly lineName?: readonly [string, string];
   }[];
   readonly availability?: MenuEntry['availability'];
   readonly allowNotes?: boolean;
@@ -145,37 +152,53 @@ const BAR = fakeId('station', 1);
 const KITCHEN = fakeId('station', 2);
 
 const ENTRIES: readonly EntrySpec[] = [
-  { name: 'Aigua', category: 'refrescs', price: 150, art: 'product-aigua' },
+  { name: 'Aigua', plural: 'Aigües', category: 'refrescs', price: 150, art: 'product-aigua' },
   {
     name: 'Refresc',
     category: 'refrescs',
     price: 200,
     art: 'product-refresc',
     variants: [
-      { name: 'Coca-Cola', art: 'variant-refresc-coca-cola', stock: 'cocaCola' },
-      { name: 'Coca-Cola Zero', art: 'variant-refresc-coca-cola-zero' },
-      { name: 'Fanta taronja', art: 'variant-refresc-fanta-taronja' },
-      { name: 'Fanta llimona', art: 'variant-refresc-fanta-llimona' },
-      { name: 'Nestea', art: 'variant-refresc-nestea', stock: 'nestea' },
-      { name: 'Aquarius', art: 'variant-refresc-aquarius' },
+      { name: 'Coca-Cola', lineName: ['Coca-Cola', 'Coca-Coles'], art: 'variant-refresc-coca-cola', stock: 'cocaCola' },
+      {
+        name: 'Coca-Cola Zero',
+        lineName: ['Coca-Cola Zero', 'Coca-Coles Zero'],
+        art: 'variant-refresc-coca-cola-zero',
+      },
+      {
+        name: 'Fanta taronja',
+        lineName: ['Fanta de taronja', 'Fantes de taronja'],
+        art: 'variant-refresc-fanta-taronja',
+      },
+      {
+        name: 'Fanta llimona',
+        lineName: ['Fanta de llimona', 'Fantes de llimona'],
+        art: 'variant-refresc-fanta-llimona',
+      },
+      { name: 'Nestea', lineName: ['Nestea', 'Nesteas'], art: 'variant-refresc-nestea', stock: 'nestea' },
+      { name: 'Aquarius', lineName: ['Aquarius', 'Aquarius'], art: 'variant-refresc-aquarius' },
     ],
   },
   { name: 'Aigua amb gas', category: 'refrescs', price: 180, art: 'product-aigua' },
-  { name: 'Tònica', category: 'refrescs', price: 200, art: 'product-refresc' },
-  { name: 'Red Bull', category: 'refrescs', price: 300, art: 'option-combinat-red-bull' },
-  { name: 'Suc de taronja', category: 'refrescs', price: 200 },
+  { name: 'Tònica', plural: 'Tòniques', category: 'refrescs', price: 200, art: 'product-refresc' },
+  { name: 'Red Bull', plural: 'Red Bulls', category: 'refrescs', price: 300, art: 'option-combinat-red-bull' },
+  { name: 'Suc de taronja', plural: 'Sucs de taronja', category: 'refrescs', price: 200 },
   {
     name: 'Cafè',
     category: 'refrescs',
     price: 120,
     allowNotes: true,
-    variants: [{ name: 'Sol' }, { name: 'Tallat' }, { name: 'Amb llet', price: 150 }],
+    variants: [
+      { name: 'Sol', lineName: ['Cafè sol', 'Cafès sols'] },
+      { name: 'Tallat', lineName: ['Tallat', 'Tallats'] },
+      { name: 'Amb llet', lineName: ['Cafè amb llet', 'Cafès amb llet'], price: 150 },
+    ],
   },
-  { name: 'Cervesa', category: 'cerveses', price: 250, alcohol: true, art: 'product-cervesa' },
-  { name: 'Clara', category: 'cerveses', price: 200, alcohol: true, art: 'product-clara' },
-  { name: 'Free Damm', category: 'cerveses', price: 250, art: 'product-free-damm' },
-  { name: 'Vi blanc', category: 'cerveses', price: 300, alcohol: true, art: 'product-vi-blanc' },
-  { name: 'Vi negre', category: 'cerveses', price: 300, alcohol: true, art: 'product-vi-blanc' },
+  { name: 'Cervesa', plural: 'Cerveses', category: 'cerveses', price: 250, alcohol: true, art: 'product-cervesa' },
+  { name: 'Clara', plural: 'Clares', category: 'cerveses', price: 200, alcohol: true, art: 'product-clara' },
+  { name: 'Free Damm', plural: 'Free Damms', category: 'cerveses', price: 250, art: 'product-free-damm' },
+  { name: 'Vi blanc', plural: 'Vins blancs', category: 'cerveses', price: 300, alcohol: true, art: 'product-vi-blanc' },
+  { name: 'Vi negre', plural: 'Vins negres', category: 'cerveses', price: 300, alcohol: true, art: 'product-vi-blanc' },
   {
     name: 'Gerra de cervesa',
     category: 'cerveses',
@@ -192,7 +215,7 @@ const ENTRIES: readonly EntrySpec[] = [
     art: 'product-vi-blanc',
     availability: { kind: 'limited', remaining: 4 },
   },
-  { name: 'Sangria', category: 'cerveses', price: 350, alcohol: true },
+  { name: 'Sangria', plural: 'Sangries', category: 'cerveses', price: 350, alcohol: true },
   {
     name: 'Combinat',
     category: 'combinats',
@@ -200,7 +223,12 @@ const ENTRIES: readonly EntrySpec[] = [
     alcohol: true,
     art: 'product-combinat',
     allowNotes: true,
-    variants: [{ name: 'Gin' }, { name: 'Rom' }, { name: 'Vodka' }, { name: 'Whisky' }],
+    variants: [
+      { name: 'Gin', lineName: ['Combinat de gin', 'Combinats de gin'] },
+      { name: 'Rom', lineName: ['Combinat de rom', 'Combinats de rom'] },
+      { name: 'Vodka', lineName: ['Combinat de vodka', 'Combinats de vodka'] },
+      { name: 'Whisky', lineName: ['Combinat de whisky', 'Combinats de whisky'] },
+    ],
     group: {
       name: 'Amb què?',
       min: 1,
@@ -213,14 +241,15 @@ const ENTRIES: readonly EntrySpec[] = [
       ],
     },
     combinations: [
-      { variant: 'Gin', option: 'Tònica', art: 'combination-combinat-gin-tonica', name: 'Gintònic' },
-      { variant: 'Rom', option: 'Coca-Cola', art: 'option-combinat-coca-cola', name: 'Roncola' },
+      { variant: 'Gin', option: 'Tònica', art: 'combination-combinat-gin-tonica', lineName: ['Gintònic', 'Gintònics'] },
+      { variant: 'Rom', option: 'Coca-Cola', art: 'option-combinat-coca-cola', lineName: ['Roncola', 'Roncoles'] },
       { variant: 'Vodka', option: 'Llimona', art: 'option-combinat-llimona' },
       { variant: 'Vodka', option: 'Red Bull', art: 'option-combinat-red-bull' },
     ],
   },
   {
     name: 'Mojito',
+    plural: 'Mojitos',
     category: 'combinats',
     price: 600,
     alcohol: true,
@@ -250,12 +279,12 @@ const ENTRIES: readonly EntrySpec[] = [
       ],
     },
   },
-  { name: 'Xarrup', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
+  { name: 'Xarrup', plural: 'Xarrups', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
   { name: 'Xarrup de préssec', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
   { name: 'Xarrup de poma', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
   { name: 'Xarrup de llimona', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
   { name: 'Xarrup de maduixa', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
-  { name: 'Ratafia', category: 'xarrups', price: 250, alcohol: true },
+  { name: 'Ratafia', plural: 'Ratafies', category: 'xarrups', price: 250, alcohol: true },
   { name: 'Patates xips', category: 'menjar', price: 150, art: 'product-patates-xips' },
   { name: 'Fruits secs', category: 'menjar', price: 100, art: 'product-fruits-secs' },
   {
@@ -276,10 +305,11 @@ const ENTRIES: readonly EntrySpec[] = [
       { name: 'Formatges', art: 'variant-pizza-formatges' },
     ],
   },
-  { name: 'Entrepà de pernil', category: 'menjar', price: 450, allowNotes: true },
-  { name: 'Entrepà vegetal', category: 'menjar', price: 400, allowNotes: true },
+  { name: 'Entrepà de pernil', plural: 'Entrepans de pernil', category: 'menjar', price: 450, allowNotes: true },
+  { name: 'Entrepà vegetal', plural: 'Entrepans vegetals', category: 'menjar', price: 400, allowNotes: true },
   {
     name: 'Frankfurt',
+    plural: 'Frankfurts',
     category: 'menjar',
     price: 350,
     allowNotes: true,
@@ -295,12 +325,26 @@ const ENTRIES: readonly EntrySpec[] = [
   },
   { name: 'Nachos', category: 'menjar', price: 400 },
   { name: 'Galetes', category: 'menjar', price: 150 },
-  { name: 'Xocolatina', category: 'menjar', price: 150 },
+  { name: 'Xocolatina', plural: 'Xocolatines', category: 'menjar', price: 150 },
   { name: 'Gominoles', category: 'menjar', price: 100, availability: { kind: 'limited', remaining: 30 } },
   { name: 'Coca de recapte', category: 'menjar', price: 250, availability: { kind: 'soldOut', cause: 'manual' } },
-  { name: 'Cartró normal', category: 'cartrons', price: 1500, art: 'product-cartro-normal', description: 'Quina 1' },
+  // Its price falls as the Quinas go by, with a label saying why (ADR 0013).
+  {
+    name: 'Cartró normal',
+    plural: 'Cartrons normals',
+    category: 'cartrons',
+    price: 1050,
+    priceLabel: 'Des de la Quina 4',
+    art: 'product-cartro-normal',
+  },
   { name: 'Cartró especial', category: 'cartrons', price: 500, art: 'product-cartro-especial' },
-  { name: 'Cartró infantil', category: 'cartrons', price: 300, art: 'product-cartro-normal' },
+  {
+    name: 'Cartró infantil',
+    category: 'cartrons',
+    price: 300,
+    art: 'product-cartro-normal',
+    description: 'Per als petits',
+  },
   { name: 'Pack 3 cartrons', category: 'cartrons', price: 3000, art: 'product-cartro-normal' },
   {
     name: 'Cartró de la sort',
@@ -367,6 +411,7 @@ function build(): Menu {
       id: fakeId('variant', next()),
       name: variant.name,
       priceCents: cents(variant.price ?? spec.price),
+      ...(variant.lineName === undefined ? {} : { lineName: { one: variant.lineName[0], other: variant.lineName[1] } }),
       ...(variant.art === undefined ? {} : { illustration: art(variant.art) }),
       ...stockLinkOf('stock' in variant ? variant.stock : undefined),
     }));
@@ -400,7 +445,9 @@ function build(): Menu {
           variantId: variant.id,
           optionIds: [option.id],
           illustration: art(combination.art),
-          ...(combination.name === undefined ? {} : { name: combination.name }),
+          ...(combination.lineName === undefined
+            ? {}
+            : { lineName: { one: combination.lineName[0], other: combination.lineName[1] } }),
         },
       ];
     });
@@ -411,6 +458,8 @@ function build(): Menu {
       categoryId,
       stationId: food ? KITCHEN : BAR,
       name: spec.name,
+      ...(spec.plural === undefined ? {} : { lineName: { one: spec.name, other: spec.plural } }),
+      ...(spec.priceLabel === undefined ? {} : { priceLabel: spec.priceLabel }),
       ...(spec.description === undefined ? {} : { description: spec.description }),
       alcohol: spec.alcohol === true,
       vatRate: DEFAULT_VAT_RATE,

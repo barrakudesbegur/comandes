@@ -38,6 +38,12 @@ function seedLocal() {
 }
 
 /** A catalog product by its name, as D1 keeps it (archived ones too). */
+/** A value without its line name, as it was stored before line names (ADR 0011). */
+function withoutLineName<T extends { readonly lineName?: unknown }>(value: T): Omit<T, 'lineName'> {
+  const { lineName: _lineName, ...rest } = value;
+  return rest;
+}
+
 async function productNamed(name: string): Promise<ProductView> {
   const row = await env.DB.prepare('SELECT id FROM products WHERE name = ?').bind(name).first();
   const id = ProductIdSchema.parse(field(row, 'id'));
@@ -117,14 +123,23 @@ describe('the seed', () => {
         { name: 'Amb què?', min: 1, max: 1 },
       ],
     });
-    expect(combinat?.combinations.map((combination) => combination.name)).toEqual([
+    expect(combinat?.combinations.map((combination) => combination.lineName?.one)).toEqual([
       'Gintònic',
       'Roncola',
-      'Vodka llimona',
+      'Vodka amb llimona',
       'Whisky-cola',
-      'Vodka Red Bull',
-      'Jäger Red Bull',
+      'Vodka amb Red Bull',
+      'Jäger amb Red Bull',
     ]);
+    expect(combinat?.optionGroups[0]?.options[1]?.lineName).toEqual({
+      one: 'Combinat de rom',
+      other: 'Combinats de rom',
+    });
+    expect(entries.find((entry) => entry.name === 'Birra')?.variants[0]?.lineName).toEqual({
+      one: 'Estrella',
+      other: 'Estrelles',
+    });
+    expect(cards.map((entry) => entry.lineName?.other)).toEqual(['Cartrons normals', 'Cartrons especials']);
     expect(entries.map((entry) => entry.name)).not.toContain('Tall de pizza');
     // One Nestea count and one Red Bull count, each shared by Refresc's variant and Combinat's mixer.
     expect(field(first.body, 'stock')).toEqual([
@@ -237,7 +252,8 @@ describe('the seed', () => {
           { ...refresc, variants: refresc.variants.map((variant) => ({ ...variant, priceCents: 150 })) },
           { ...crispetes, availability: { kind: 'soldOut', cause: 'manual' } },
           {
-            ...card,
+            // Loaded before line names (ADR 0011): the card entry has none.
+            ...withoutLineName(card),
             stationId: barra.id,
             variants: card.variants.map((variant) => ({ ...variant, priceCents: 1350 })),
           },
@@ -260,13 +276,20 @@ describe('the seed', () => {
     expect(reshaped.optionGroups[0]?.options.map((option) => option.name)).toEqual(spirits);
     expect((await productNamed('Xarrup')).optionGroups[0]?.options.map((option) => option.name)).toEqual(spirits);
     expect(reshaped.optionGroups[1]?.options.find((option) => option.name === 'Fanta Llimona')?.id).toBe(llimona.id);
-    expect(reshaped.combinations.map((combination) => combination.name)).toEqual([
-      'Gintònic',
-      'Roncola',
-      'Vodka llimona',
-      'Whisky-cola',
-      'Vodka Red Bull',
-      'Jäger Red Bull',
+    expect(reshaped.combinations.map((combination) => combination.lineName)).toEqual([
+      { one: 'Gintònic', other: 'Gintònics' },
+      { one: 'Roncola', other: 'Roncoles' },
+      { one: 'Vodka amb llimona', other: 'Vodkes amb llimona' },
+      { one: 'Whisky-cola', other: 'Whisky-coles' },
+      { one: 'Vodka amb Red Bull', other: 'Vodkes amb Red Bull' },
+      { one: 'Jäger amb Red Bull', other: 'Jägers amb Red Bull' },
+    ]);
+    expect(reshaped.optionGroups[0]?.options.map((option) => option.lineName?.one)).toEqual([
+      'Combinat de ginebra',
+      'Combinat de rom',
+      'Combinat de vodka',
+      'Combinat de Jäger',
+      'Combinat de whisky',
     ]);
     expect((await productNamed('Barreja de fruits secs')).id).toBe(nuts.id);
     expect((await productNamed('Tall de pizza')).archived).toBe(true);
@@ -280,6 +303,14 @@ describe('the seed', () => {
     expect(combinatAfter.id).toBe(combinatEntry.id);
     expect(combinatAfter.optionGroups.map((group) => group.name)).toEqual(['Alcohol', 'Amb què?']);
     expect(combinatAfter.combinations).toHaveLength(6);
+    // Made again from the catalog, its line names with it (ADR 0011): the old entry had none.
+    expect(oldEntry).not.toHaveProperty('lineName');
+    expect(combinatAfter.lineName).toEqual({ one: 'Combinat', other: 'Combinats' });
+    expect(combinatAfter.optionGroups[0]?.options[0]?.lineName).toEqual({
+      one: 'Combinat de ginebra',
+      other: 'Combinats de ginebra',
+    });
+    expect(combinatAfter.combinations[0]?.lineName).toEqual({ one: 'Gintònic', other: 'Gintònics' });
     const soldOut = combinatAfter.optionGroups.flatMap((group) => group.options.filter((option) => option.soldOut));
     expect(soldOut.map((option) => option.id)).toEqual([cocaCola.id]);
     expect(after.entry(refresc.productId).variants.map((variant) => variant.priceCents)).toEqual(
@@ -290,6 +321,7 @@ describe('the seed', () => {
       id: card.id,
       stationId: cartrons?.id,
       variants: [{ priceCents: 1350 }],
+      lineName: { one: 'Cartró normal', other: 'Cartrons normals' },
     });
     expect(after.entries.some((entry) => entry.productId === pizzaId)).toBe(false);
 

@@ -16,6 +16,9 @@ import { boxShadow } from '@comandes/theme';
 
 import { newIdempotencyKey } from '@/api';
 import {
+  cartLineDetail,
+  cartLineName,
+  cartLineTitle,
   ChargeSheet,
   MenuGrid,
   needsChoices,
@@ -23,11 +26,12 @@ import {
   ProductSheet,
   quickLine,
   useCart,
+  useCartFollowsMenu,
   usePricedCart,
   type CartLine,
   type Sale,
 } from '@/features/selling';
-import { listItem } from '@/motion';
+import { listItem, useFlash } from '@/motion';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import { Button, Chip, Divider, IconButton, Sticker, Text } from '@/ui';
@@ -70,6 +74,7 @@ export function SalePanel({
   const narrow = useWindowDimensions().width < NARROW_WIDTH;
   const cart = useCart(`bar:${stationId}`);
   const priced = usePricedCart(eventId, cart.lines);
+  useCartFollowsMenu(cart, priced.pricing);
   const [picking, setPicking] = useState<MenuEntry | undefined>(undefined);
   const [handover, setHandover] = useState<SaleHandover>('onTheSpot');
   const [sale, setSale] = useState<Sale | undefined>(undefined);
@@ -271,16 +276,26 @@ function SaleLine({
   readonly totalCents: Cents | undefined;
   readonly onMinus: () => void;
 }): ReactNode {
-  const name = line.kind === 'menuEntry' ? line.name : line.description;
-  const detail = line.kind === 'menuEntry' ? line.detail : '';
+  const name = cartLineName(line);
+  const detail = line.kind === 'menuEntry' ? cartLineDetail(line) : '';
+  const flash = useFlash(line.kind === 'menuEntry' ? `${String(line.unitCents)}|${line.priceLabel ?? ''}` : line.key);
+  const { colors } = useTheme();
   const total =
     totalCents ?? (line.kind === 'menuEntry' ? multiplyCents(line.unitCents, line.quantity) : line.amountCents);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 }}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          { position: 'absolute', top: 0, bottom: 0, left: -6, right: -6, borderRadius: 12 },
+          { backgroundColor: colors.primarySoft },
+          flash,
+        ]}
+      />
       <Sticker source={line.kind === 'menuEntry' ? line.illustration : undefined} size={34} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text variant="bodyStrong" size={16} numberOfLines={1}>
-          {`${String(line.quantity)} × ${name}`}
+          {cartLineTitle(line)}
         </Text>
         {detail === '' ? null : (
           <Text variant="sub" numberOfLines={1}>

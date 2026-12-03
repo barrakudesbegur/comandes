@@ -7,11 +7,13 @@ import {
   type CustomerId,
   type CustomerToken,
   type DomainProblem,
+  latestTaken,
   linesToBring,
   linesToHandOver,
   linkedStockItems,
   type MenuEntryId,
   newToken,
+  orderLineName,
   priceOrder,
   restoreStockItems,
   stationTickets,
@@ -257,6 +259,29 @@ export class MockServer {
     return after;
   }
 
+  /**
+   * quina's cloud reprices an entry, with its price label (ADR 0013): every variant at `priceCents`, the label set, or
+   * taken off for `null`, sent as one `menu.entry_updated` (`__mock.reprice('Cartró normal', 900, 'Des de la Quina 5')`).
+   */
+  reprice(name: string, priceCents: number, priceLabel: string | null): boolean {
+    const found = this.state.menu.entries.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+    if (found === undefined) return false;
+    const { priceLabel: _before, ...rest } = found;
+    const next: MenuEntry = {
+      ...rest,
+      variants: found.variants.map((variant) => ({ ...variant, priceCents: cents(priceCents) })),
+      ...(priceLabel === null ? {} : { priceLabel }),
+      updatedAt: now(),
+    };
+    this.state.menu = {
+      ...this.state.menu,
+      entries: this.state.menu.entries.map((entry) => (entry.id === found.id ? next : entry)),
+    };
+    this.#emitEntry(next);
+    this.#save();
+    return true;
+  }
+
   /** Other customers buy units of a stock item: by default, all that's left (`__mock.sellStock('Nestea')`). */
   sellStock(name: string, units?: number): number | undefined {
     const item = this.#stockItemNamed(name);
@@ -424,7 +449,7 @@ export class MockServer {
       lines: priced.value.lines.flatMap((line) => {
         if (line.kind !== 'menuEntry') return [];
         const { stockItems: _taken, ...rest } = line;
-        return [{ ...rest, options: [...line.options], id: ids('line') }];
+        return [{ ...rest, options: [...line.options], otherPicks: [...line.otherPicks], id: ids('line') }];
       }),
       tickets: [],
       paymentState: 'unpaid',
@@ -571,6 +596,9 @@ export class MockServer {
         name: line.kind === 'menuEntry' ? line.productName : line.description,
         ...(line.kind === 'menuEntry' && line.variantName !== undefined ? { variantName: line.variantName } : {}),
         optionNames: line.kind === 'menuEntry' ? line.options.map((option) => option.name) : [],
+        lineName: orderLineName(line).lineName,
+        otherPicks: [...orderLineName(line).otherPicks],
+        ...(line.kind === 'menuEntry' && line.priceLabel !== undefined ? { priceLabel: line.priceLabel } : {}),
         quantity: line.quantity,
         totalCents: line.totalCents,
         giveAway: line.giveAway !== undefined,
@@ -630,12 +658,15 @@ export class MockServer {
 
   /**
    * Moves an order one step: placed → ready → (on its way) → handed over. An order of several lines goes in parts
-   * (ADR 0010): its first line is ready first, then handed over, and the rest follows.
+   * (ADR 0010): its first line is ready first, then handed over, and the rest follows. A delivery in parts shows
+   * ADR 0012's honest «De camí»: the first line is taken, the rest gets ready while it's on its way (and reads ready,
+   * not on its way), the taken line is brought, then the rest is taken and brought.
    */
   advance(orderId: string): Order | undefined {
     const order = this.order(orderId);
     if (order === undefined) return undefined;
     const at = now();
+    const mark = { memberId: mockId('member', 1), at };
     switch (order.status) {
       case 'awaitingPayment': {
         const paid = this.confirmPayment(`pi_mock_${order.id}_secret_mock`);
@@ -645,6 +676,7 @@ export class MockServer {
         const left = linesToHandOver(order);
         const first = left[0];
         const inParts = left.length > 1 && first !== undefined;
+        const delivery = order.handover.kind === 'delivery';
         if (inParts && !left.some((line) => line.readyAt !== undefined)) {
           // A part is ready while the rest is still prepared.
           return this.#withLines(
@@ -654,8 +686,17 @@ export class MockServer {
             'ready',
           );
         }
-        if (inParts && first.readyAt !== undefined && first.handedOver === undefined) {
-          // That part is collected (or brought): the rest is still to come.
+        if (inParts && delivery && first.readyAt !== undefined && first.taken === undefined) {
+          // A member takes the ready part to the table.
+          return this.#withLines(
+            order,
+            (line) => (line.id === first.id ? { ...line, taken: mark } : line),
+            {},
+            'ready',
+          );
+        }
+        if (inParts && !delivery && first.readyAt !== undefined && first.handedOver === undefined) {
+          // That part is collected: the rest is still to come.
           const by = { memberId: mockId('member', 1), deviceId: mockId('device', 1), at };
           return this.#withLines(
             order,
@@ -675,11 +716,27 @@ export class MockServer {
         if (ready.handover.kind === 'pickup' && ready.number !== undefined) this.#emitBoard('ready', ready.number);
         return ready;
       }
-      case 'ready':
-        if (order.handover.kind === 'delivery' && order.taken === undefined) {
-          return this.#update(order, { taken: { memberId: mockId('member', 1), at } }, 'order.taken');
+      case 'ready': {
+        if (order.handover.kind !== 'delivery') return this.#handOver(order);
+        const toBring = linesToBring(order);
+        const ready = new Set(toBring.map((line) => line.id));
+        const carried = new Set(toBring.filter((line) => line.taken !== undefined).map((line) => line.id));
+        if (carried.size === 0) {
+          // A member takes everything that's ready.
+          return this.#withLines(order, (line) => (ready.has(line.id) ? { ...line, taken: mark } : line), {}, 'ready');
+        }
+        if (carried.size < toBring.length) {
+          // What was carried is brought; what got ready after the member left waits for the next trip.
+          const by = { memberId: mockId('member', 1), deviceId: mockId('device', 1), at };
+          return this.#withLines(
+            order,
+            (line) => (carried.has(line.id) ? { ...line, handedOver: by } : line),
+            {},
+            'ready',
+          );
         }
         return this.#handOver(order);
+      }
       case 'handedOver':
       case 'cancelled':
       case 'expired':
@@ -687,7 +744,10 @@ export class MockServer {
     }
   }
 
-  /** A change to some lines while the order stays open (a part ready, or handed over): `order.updated`. */
+  /**
+   * A change to some lines while the order stays open (a part ready, taken or handed over): `order.updated`. The
+   * order's `taken` follows its lines' (`latestTaken`).
+   */
   #withLines(
     order: Order,
     change: (line: Order['lines'][number]) => Order['lines'][number],
@@ -695,7 +755,16 @@ export class MockServer {
     board: 'preparing' | 'ready',
   ): Order {
     const lines = order.lines.map(change);
-    const updated = this.#update(order, { ...rest, lines, tickets: ticketsOf({ ...order, lines }) }, 'order.updated');
+    const { taken: _was, ...base } = order;
+    const taken = latestTaken({ status: order.status, lines });
+    const next: Order = {
+      ...base,
+      ...rest,
+      ...(taken === undefined ? {} : { taken }),
+      lines,
+      tickets: ticketsOf({ ...order, lines }),
+    };
+    const updated = this.#update(next, {}, 'order.updated');
     if (order.handover.kind === 'pickup' && order.number !== undefined) this.#emitBoard(board, order.number);
     return updated;
   }

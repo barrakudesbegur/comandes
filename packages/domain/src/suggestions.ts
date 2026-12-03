@@ -1,5 +1,6 @@
 import type { OptionId, VariantId } from './ids.ts';
 import { resolveIllustration } from './illustration.ts';
+import type { LineName } from './line-name.ts';
 
 /**
  * Suggested combinations (domain.md › Menu entry › Suggestions): up to 4 whole picks the product sheet offers as
@@ -8,8 +9,8 @@ import { resolveIllustration } from './illustration.ts';
  * 2. then the catalog's combinations that make a whole pick, in their order.
  *
  * Only whole picks are suggested: the variant and every option on sale, every group's min and max met, and at least
- * two choices (a Xarrup's single flavour is already one tap). The label is the matching combination's name, or the
- * picks' names («Ron + Coca-Cola»). Advisory: orders never refer to a suggestion, only to the variant and options it
+ * two choices (a Xarrup's single flavour is already one tap). The label is the matching combination's line name
+ * (its singular, «Gintònic»), or the picks' names («Ron + Coca-Cola»). Advisory: orders never refer to a suggestion, only to the variant and options it
  * picks.
  */
 
@@ -62,7 +63,7 @@ export interface SuggestableEntry<I> {
     readonly variantId?: VariantId;
     readonly optionIds: readonly OptionId[];
     readonly illustration: I;
-    readonly name?: string;
+    readonly lineName?: LineName;
   }[];
 }
 
@@ -125,7 +126,9 @@ function pickLabel(entry: Structure, pick: SuggestionPick): string {
 function toSuggestion<I>(entry: SuggestableEntry<I>, pick: SuggestionPick, key: string): Suggestion<I> {
   const named = entry.combinations.find(
     (combination) =>
-      combination.name !== undefined && combination.name.trim() !== '' && pickKey(entry, combination) === key,
+      combination.lineName !== undefined &&
+      combination.lineName.one.trim() !== '' &&
+      pickKey(entry, combination) === key,
   );
   const resolved = resolveIllustration(entry, {
     ...(pick.variantId === undefined
@@ -137,7 +140,7 @@ function toSuggestion<I>(entry: SuggestableEntry<I>, pick: SuggestionPick, key: 
   });
   return {
     ...pick,
-    label: named?.name?.trim() ?? pickLabel(entry, pick),
+    label: named?.lineName?.one.trim() ?? pickLabel(entry, pick),
     ...(resolved.level === 'placeholder' ? {} : { illustration: resolved.illustration }),
   };
 }

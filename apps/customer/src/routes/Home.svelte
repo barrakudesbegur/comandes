@@ -101,7 +101,7 @@
     <span class="age-badge disp" aria-hidden="true">+18</span>
     <span class="stack">
       <strong>{event?.notices.ageRestriction}</strong>
-      <span class="sub">Quan te'l donem, et podem demanar el DNI.</span>
+      <span class="sub">Ho veuràs marcat al menú.</span>
     </span>
   </section>
 

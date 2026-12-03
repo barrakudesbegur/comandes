@@ -20,6 +20,17 @@ function orderName(number: number | undefined): string {
   return number === undefined ? 'Comanda nova' : `Comanda ${String(number)}`;
 }
 
+/** The most lines a push names: «Llest: Estrella, Clara, Aigua i 2 més». */
+const MAX_NAMED = 3;
+
+/** «Llest: 2 Estrelles, Bikini de pernil», or undefined when nothing is named. */
+function readyNames(names: readonly string[]): string | undefined {
+  if (names.length === 0) return undefined;
+  const shown = names.slice(0, MAX_NAMED).join(', ');
+  const more = names.length - MAX_NAMED;
+  return `Llest: ${more > 0 ? `${shown} i ${String(more)} més` : shown}`;
+}
+
 function destinationText(destination: Destination): string {
   switch (destination.kind) {
     case 'pickup':
@@ -49,16 +60,32 @@ export const memberTexts = {
           ? `Porta-la: ${destination.place}`
           : 'A punt per recollir',
   }),
-  /** Part of a delivery is ready while the rest is still prepared (ADR 0010): the same members. */
-  partReady: (number: number | undefined, destination: Destination): PushText => ({
-    title: number === undefined ? 'Una part llesta' : `Part de la ${String(number)} llesta`,
-    body:
+  /**
+   * Part of a delivery is ready while the rest is still prepared (ADR 0010): the same members, told what it is by its
+   * line names (ADR 0011): «Llest: 2 Estrelles. Porta-ho a 🌵».
+   */
+  partReady: (number: number | undefined, destination: Destination, names: readonly string[] = []): PushText => {
+    const title = number === undefined ? 'Una part llesta' : `Part de la ${String(number)} llesta`;
+    const named = readyNames(names);
+    if (named === undefined) {
+      return {
+        title,
+        body:
+          destination.kind === 'table'
+            ? `Porta-la a ${destination.label}`
+            : destination.kind === 'place'
+              ? `Porta-la: ${destination.place}`
+              : 'A punt per recollir',
+      };
+    }
+    const bring =
       destination.kind === 'table'
-        ? `Porta-la a ${destination.label}`
+        ? `Porta-ho a ${destination.label}`
         : destination.kind === 'place'
-          ? `Porta-la: ${destination.place}`
-          : 'A punt per recollir',
-  }),
+          ? `Porta-ho: ${destination.place}`
+          : 'A punt per recollir';
+    return { title, body: `${named}. ${bring}` };
+  },
   /** To the member who placed an order on the spot and is waiting for it at the bar. */
   onTheSpotReady: (): PushText => ({ title: 'Ja està llesta', body: 'La comanda que esperes és a punt.' }),
   stockLow: (name: string, remaining: number | undefined): PushText => ({
@@ -77,11 +104,18 @@ export const customerTexts = {
     title: `${yourOrder(number)} està llesta`,
     body: pickup ? 'Passa a recollir-la.' : 'Te la portem ara mateix.',
   }),
-  /** Part of it is ready while the rest is still prepared (ADR 0010). */
-  partReady: (number: number | undefined, pickup: boolean): PushText => ({
-    title: `Part de ${yourOrder(number).toLocaleLowerCase('ca')} està llesta`,
-    body: pickup ? 'Passa a recollir-la. La resta, de seguida.' : 'Te la portem ara. La resta, de seguida.',
-  }),
+  /** Part of it is ready while the rest is still prepared (ADR 0010), named by its line names (ADR 0011). */
+  partReady: (number: number | undefined, pickup: boolean, names: readonly string[] = []): PushText => {
+    const title = `Part de ${yourOrder(number).toLocaleLowerCase('ca')} està llesta`;
+    const named = readyNames(names);
+    if (named === undefined) {
+      return {
+        title,
+        body: pickup ? 'Passa a recollir-la. La resta, de seguida.' : 'Te la portem ara. La resta, de seguida.',
+      };
+    }
+    return { title, body: `${named}. ${pickup ? 'Passa a recollir-ho.' : 'T’ho portem ara.'}` };
+  },
   taken: (number: number | undefined): PushText => ({ title: 'De camí', body: `${yourOrder(number)} ja és de camí.` }),
   cancelled: (number: number | undefined, kind: CancellationKind, reason: string | undefined): PushText => ({
     title: `${yourOrder(number)} s’ha cancel·lat`,

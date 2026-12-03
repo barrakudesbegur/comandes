@@ -30,7 +30,7 @@ import {
 } from '@/ui';
 
 import { useRoster, useViewer } from './hooks.ts';
-import { lineDetail, lineName, type OrderLine, type RefundRouteTotal } from './model.ts';
+import { lineDetail, lineTitle, namedLine, type OrderLine, type RefundRouteTotal } from './model.ts';
 import { refundOrder } from './mutations.ts';
 import { TickBox } from './parts.tsx';
 import {
@@ -299,14 +299,20 @@ function LinePick({
         }}
         accessibilityRole="checkbox"
         {...stateProps('checkbox', { checked: picked })}
-        accessibilityLabel={`${String(line.quantity)} × ${lineName(line)}${detail === '' ? '' : `, ${detail}`}, ${formatEur(line.totalCents)}`}
+        accessibilityLabel={`${lineTitle(line)}${detail === '' ? '' : `, ${detail}`}, ${formatEur(line.totalCents)}`}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 }}
       >
         <TickBox on={picked} />
         <Sticker source={line.kind === 'menuEntry' ? stickerSource(line.illustration) : undefined} size={36} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text variant="bodyStrong">{`${String(line.quantity)} × ${lineName(line)}`}</Text>
-          {detail === '' ? null : <Text variant="sub">{detail}</Text>}
+          <Text variant="bodyStrong" numberOfLines={1}>
+            {lineTitle(line)}
+          </Text>
+          {detail === '' ? null : (
+            <Text variant="sub" numberOfLines={2}>
+              {detail}
+            </Text>
+          )}
         </View>
         <Text variant="amount" size={17}>
           {formatEur(line.totalCents)}
@@ -322,7 +328,7 @@ function LinePick({
             min={1}
             max={line.quantity}
             onChange={onChange}
-            accessibilityLabel={s.refund.units(lineName(line))}
+            accessibilityLabel={s.refund.units(namedLine(line).lineName.other)}
           />
         </Animated.View>
       ) : null}

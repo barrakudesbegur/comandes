@@ -79,6 +79,11 @@ interface LineMarks {
   readonly readyAt?: Timestamp;
   /** When it was handed over, and by whom. Absent on lines of orders handed over whole before ADR 0010. */
   readonly handedOver?: LineHandover;
+  /**
+   * «De camí» (ADR 0012): the member carrying it, and since when. Only on a ready line; a line handed over keeps it,
+   * as who brought it.
+   */
+  readonly taken?: Taken;
 }
 
 export type MenuEntryOrderLine = MenuEntryLineSnapshot & LineMarks;
@@ -108,6 +113,7 @@ export interface Cancellation {
   readonly memberId?: MemberId;
 }
 
+/** «M'ho emporto»: a member is bringing it, since `at`. */
 export interface Taken {
   readonly memberId: MemberId;
   readonly at: Timestamp;
@@ -130,6 +136,10 @@ export interface Order {
   readonly paymentChoice?: PaymentChoice;
   readonly lines: readonly OrderLine[];
   readonly tickets: readonly StationTicket[];
+  /**
+   * A copy of the latest line `taken` among the lines still to hand over (ADR 0012), for readers from before lines
+   * carried it. Absent when nobody carries anything of it.
+   */
   readonly taken?: Taken;
   readonly cancellation?: Cancellation;
   readonly createdAt: Timestamp;
@@ -207,6 +217,85 @@ export function linesToPrepare(
     (line): line is MenuEntryOrderLine =>
       line.kind === 'menuEntry' && !isLineReady(line) && (stationId === undefined || line.stationId === stationId),
   );
+}
+
+/** «Per agafar» (ADR 0012): what's ready to bring that nobody carries yet. A take marks these. */
+export function linesToTake(order: Pick<Order, 'status' | 'lines'>): readonly OrderLine[] {
+  return linesToBring(order).filter((line) => line.taken === undefined);
+}
+
+/** What one member carries (ADR 0012): the lines to bring that they took. What they hand over by default. */
+export function linesTakenBy(order: Pick<Order, 'status' | 'lines'>, memberId: MemberId): readonly OrderLine[] {
+  return linesToBring(order).filter((line) => line.taken?.memberId === memberId);
+}
+
+/** Where one line stands, for the apps (ADR 0012). Only what actually left the bar reads «De camí» (`taken`). */
+export type LineStage = 'preparing' | 'ready' | 'taken' | 'handedOver';
+
+/**
+ * Where one line stands: handed over (on its own, or with the whole order), on its way (a member carries it), ready
+ * (waiting at the bar), or still being prepared. Undefined for a removed line, which no longer counts.
+ */
+export function lineStage(order: Pick<Order, 'status'>, line: OrderLine): LineStage | undefined {
+  if (line.removed !== undefined) return undefined;
+  if (isLineHandedOver(order, line)) return 'handedOver';
+  if (!isLineReady(line)) return 'preparing';
+  return line.taken === undefined ? 'ready' : 'taken';
+}
+
+/**
+ * The order's copy of its lines' `taken` (ADR 0012): the latest among the lines still to hand over. Undefined when
+ * nobody carries anything of it.
+ */
+export function latestTaken(order: Pick<Order, 'status' | 'lines'>): Taken | undefined {
+  let last: Taken | undefined;
+  for (const line of linesToHandOver(order)) {
+    if (line.taken !== undefined && (last === undefined || line.taken.at >= last.at)) last = line.taken;
+  }
+  return last;
+}
+
+/**
+ * Lines of orders stored before lines carried `taken` (ADR 0012): the order's taken mark goes on the lines that were
+ * to bring then. Run it after their readiness is settled (`withTicketReadiness`). The same lines back when there's
+ * nothing to do: no order-level mark, or a line already carries its own (the order is in the new shape).
+ */
+export function withTakenLines<L extends OrderLine>(
+  order: Pick<Order, 'status' | 'taken'> & { readonly lines: readonly L[] },
+): readonly L[] {
+  const { taken } = order;
+  if (taken === undefined || order.lines.some((line) => line.taken !== undefined)) return order.lines;
+  return order.lines.map((line) =>
+    line.removed === undefined && !isLineHandedOver(order, line) && isLineReady(line) ? { ...line, taken } : line,
+  );
+}
+
+/** The marks a line gathers after it's placed: what a change to it can move. */
+const LINE_MARKS = ['readyAt', 'handedOver', 'taken', 'removed', 'giveAway'] as const;
+
+/** A mark as text, whatever the order of its fields. Marks are flat: a timestamp, or an object of plain values. */
+function markKey(mark: OrderLine[(typeof LINE_MARKS)[number]]): string {
+  if (mark === undefined) return '';
+  if (typeof mark === 'string') return mark;
+  return JSON.stringify(Object.entries(mark).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/**
+ * The lines a change touched (the `lineIds` of webhooks' and members' `change`): those whose marks differ between
+ * the order before and after (ready, handed over, taken, removed, given away). Every line, for a new order.
+ */
+export function changedLineIds(
+  before: Pick<Order, 'lines'> | undefined,
+  after: Pick<Order, 'lines'>,
+): readonly LineId[] {
+  if (before === undefined) return after.lines.map((line) => line.id);
+  const was = new Map(before.lines.map((line) => [line.id, line]));
+  return after.lines
+    .filter((line) => {
+      const old = was.get(line.id);
+      return old === undefined || LINE_MARKS.some((mark) => markKey(old[mark]) !== markKey(line[mark]));
+    })
+    .map((line) => line.id);
 }
 
 /** The latest of some timestamps, or undefined when there are none. ISO 8601 in UTC sorts as text. */
@@ -295,6 +384,24 @@ export function withTicketReadiness<L extends OrderLine>(
     const ticket = tickets.find((candidate) => candidate.stationId === stationId);
     return ticket?.status === 'ready' ? { ...line, readyAt: ticket.readyAt ?? fallbackAt } : line;
   });
+}
+
+/**
+ * An order's lines as the rules want them, whenever it was stored: readiness from the station tickets for orders from
+ * before lines carried their own marks (ADR 0010), then the order's taken mark on the lines that were to bring, for
+ * orders from before lines carried `taken` (ADR 0012). The same lines back when nothing changes.
+ */
+export function upgradeLines<L extends OrderLine>(
+  order: Pick<Order, 'status' | 'taken' | 'tickets' | 'readyAt' | 'placedAt' | 'createdAt'> & {
+    readonly lines: readonly L[];
+  },
+): readonly L[] {
+  const marked = order.lines.some((line) => line.readyAt !== undefined || line.handedOver !== undefined);
+  const keepReadiness = marked || !order.tickets.some((ticket) => ticket.status === 'ready');
+  const lines = keepReadiness
+    ? order.lines
+    : withTicketReadiness(order.lines, order.tickets, order.readyAt ?? order.placedAt ?? order.createdAt);
+  return withTakenLines({ status: order.status, ...(order.taken === undefined ? {} : { taken: order.taken }), lines });
 }
 
 /** Units of each entry still to prepare at a station, for the bar view's all-day counts («Cervesa ×14»). */

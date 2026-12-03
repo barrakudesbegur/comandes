@@ -4,6 +4,7 @@ import {
   CashBoxId,
   CustomAmountLine,
   DeviceId,
+  LineName,
   MemberId,
   MenuEntryLine,
   NonNegativeCents,
@@ -27,6 +28,7 @@ import {
   latest,
   linesToBring,
   type OrderId,
+  orderLineName,
   orderMoney,
   type OrderMoney,
   type RefundRecord,
@@ -34,7 +36,7 @@ import {
   stationTickets,
   TAP_TO_PAY_SOURCES,
   TICKET_STATUSES,
-  withTicketReadiness,
+  upgradeLines,
 } from '@comandes/domain';
 
 import { docColumn } from '../../room/sql.ts';
@@ -140,18 +142,40 @@ interface OrderIndex {
   readonly byRefund: Map<string, OrderId>;
 }
 
-const Row = z.object({ doc: docColumn(OrderDoc) });
+/**
+ * An order as read from its row: a menu-entry line placed before line names (ADR 0011) has neither `lineName` nor
+ * `otherPicks`; `upgradeOrderDoc` gives it both.
+ */
+const ReadMenuEntryLine = StoredMenuEntryLine.extend({
+  lineName: LineName.exactOptional(),
+  otherPicks: z.array(z.string()).exactOptional(),
+});
+export const StoredOrderDoc = OrderDoc.extend({
+  lines: z.array(z.discriminatedUnion('kind', [ReadMenuEntryLine, CustomAmountLine])).min(1),
+});
+export type StoredOrderDoc = z.output<typeof StoredOrderDoc>;
+
+const Row = z.object({ doc: docColumn(StoredOrderDoc) });
+
+/** A line placed before line names (ADR 0011) gets them from its product, variant and option names. */
+function namedLine(line: StoredOrderDoc['lines'][number]): OrderDoc['lines'][number] {
+  if (line.kind === 'customAmount') return line;
+  const { lineName, otherPicks } = orderLineName(line);
+  return { ...line, lineName, otherPicks: [...otherPicks] };
+}
 
 /**
- * An order stored before lines carried their own marks (ADR 0010) reads with its lines' readiness taken from its
- * station tickets, so views and rules see one model. Nothing is written: the next change to the order stores it so.
- * The same order back when it's already in the new shape.
+ * An order stored in an earlier shape reads in today's, so views and rules see one model. Nothing is written: the
+ * next change to the order stores it so.
+ * - Lines placed before line names (ADR 0011) get theirs from their names (`orderLineName`).
+ * - An order stored before lines carried their own marks (ADR 0010) gets its lines' readiness from its station
+ *   tickets, and one stored before lines carried `taken` (ADR 0012) its taken mark on the lines that were to bring
+ *   then (domain › upgradeLines).
  */
-export function upgradeOrderDoc(doc: OrderDoc): OrderDoc {
-  if (doc.lines.some((line) => line.readyAt !== undefined || line.handedOver !== undefined)) return doc;
-  if (!doc.tickets.some((ticket) => ticket.status === 'ready')) return doc;
-  const fallback = doc.readyAt ?? doc.placedAt ?? doc.createdAt;
-  return { ...doc, lines: [...withTicketReadiness(doc.lines, doc.tickets, fallback)] };
+export function upgradeOrderDoc(stored: StoredOrderDoc): OrderDoc {
+  const doc: OrderDoc = { ...stored, lines: stored.lines.map(namedLine) };
+  const lines = upgradeLines(doc);
+  return lines === doc.lines ? doc : { ...doc, lines: [...lines] };
 }
 
 function indexDoc(index: OrderIndex, doc: OrderDoc): void {

@@ -10,6 +10,7 @@ import { boxShadow } from '@comandes/theme';
 import { useOptimisticMutation, type Order } from '@/api';
 import { clockTime } from '@/features/metrics/format';
 import { ReportLinks } from '@/features/metrics/links';
+import { lineExtras, lineTitle } from '@/features/orders/model';
 import { fade, listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
@@ -241,11 +242,8 @@ function linesLabel(order: Order): string {
   return order.lines
     .filter((line) => line.removed === undefined)
     .map((line) => {
-      if (line.kind === 'customAmount') return line.description;
-      const details = [line.variantName, ...line.options.map((option) => option.name)].filter(
-        (part): part is string => part !== undefined,
-      );
-      return `${String(line.quantity)} × ${line.productName}${details.length === 0 ? '' : ` (${details.join(', ')})`}`;
+      const extras = lineExtras(line);
+      return extras.length === 0 ? lineTitle(line) : `${lineTitle(line)} (${extras.join(', ')})`;
     })
     .join(', ');
 }

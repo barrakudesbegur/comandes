@@ -20,7 +20,7 @@ import { ChargeSheet } from './charge/ChargeSheet.tsx';
 import { newSale, saleOrder, type Sale } from './charge/sale.ts';
 import { INITIAL_CHECKOUT, validateCheckout, type CheckoutState } from './checkout/checkout.ts';
 import { CheckoutView } from './checkout/CheckoutView.tsx';
-import { usePricedCart } from './data/hooks.ts';
+import { useCartFollowsMenu, usePricedCart } from './data/hooks.ts';
 import { sellingOrderQuery } from './data/queries.ts';
 import { CustomAmountSheet } from './menu/CustomAmountSheet.tsx';
 import { useMenuLayout } from './menu/menu-layout-store.ts';
@@ -50,6 +50,7 @@ const NO_ORDER = parseId('order', `ord_${'0'.repeat(26)}`);
 export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; readonly eyebrow?: string }): ReactNode {
   const cart = useCart(`nova:${eventId}`);
   const priced = usePricedCart(eventId, cart.lines);
+  useCartFollowsMenu(cart, priced.pricing);
   const online = useOnline();
   const insets = useSafeAreaInsets();
   const clearance = useBottomClearance();

@@ -46,18 +46,18 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - **Category:** `name`, sort order, an optional `icon`. The starter icons are the hand-drawn drink-token icons in `design/icons/`.
 - **Tokens** (big parties) are ordinary products, e.g. "Fitxa cervesa". Selling them uses the normal order, payment, cash-box and report flow. The swap at the bar isn't recorded in comandes; Barrakudes' Fitxes app keeps tracking the tokens themselves with its NFC scans and counts.
 - **Product:**
-  - `name`, `description`, `categoryId`, `illustration`
+  - `name`, `description`, `categoryId`, `illustration`, `lineName`
   - `alcohol` (boolean), `defaultVatRate` (default 10%), `customerVisible` (default)
   - `archived`
   - purchase-price history: `amount`, `from`, `setBy`. The current purchase price is the latest entry.
-- **Variant:** `name` and `defaultPrice`, at least one per product. A product with only one variant doesn't show it.
-- **Option group:** `name`, `min`, `max` (null means unlimited), plus its **options**, each with a `name` and a `defaultPriceDelta`.
+- **Variant:** `name` and `defaultPrice`, at least one per product, and an optional `lineName`. A product with only one variant doesn't show it.
+- **Option group:** `name`, `min`, `max` (null means unlimited), plus its **options**, each with a `name`, a `defaultPriceDelta` and an optional `lineName`.
 - The catalog holds the default prices. The prices actually charged come from each event's menu entries.
 - **Illustrations** (SVG, PNG or WebP, stored in R2). Each level can carry its own:
   - the product;
   - each variant;
   - each option;
-  - **combination illustrations**: a variant and/or a set of options, plus the illustration and an optional name, e.g. Combinat · Ginebra + Tònica → the gin tonic, «Gintònic». Their order is the default suggestions' order.
+  - **combination illustrations**: a variant and/or a set of options, plus the illustration and an optional line name, e.g. Combinat · Ginebra + Tònica → the gin tonic, «Gintònic» / «Gintònics». Their order is the default suggestions' order.
 - **Which illustration shows:** the most specific match wins:
   1. a combination whose variant and options are all among those picked (the one matching the most picks wins);
   2. then an option picked, in the option groups' order;
@@ -66,6 +66,13 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
   5. then a neutral placeholder.
 
   `packages/domain` has the rule, so every app picks the same one. The product sheet updates the illustration as choices change. Each order line keeps the illustration it showed.
+- **Line names** (ADR 0011): what one of a pick is called on orders, with its plural, as `{ one, other }` (CLDR's plural categories; Catalan counts of 1 to 99 use only these two). «Estrella» / «Estrelles», «Gintònic», «Bikini de pernil». On screen in the editor: «Nom a la comanda».
+  - A product may have one, and so may a variant, an option and a combination. A menu entry copies them from its product, like the illustrations.
+  - **Which name a pick gets:** the most specific one, in the illustrations' order, each looked for on its own: a named combination whose variant and options are all picked (the one matching the most picks wins), then a picked option with a name (in the groups' order), then the variant's, then the product's. A pick with nothing named is called by the product's name, with no plural of its own.
+  - **Other picks:** the variant and the options the name doesn't say, in the menu's order, still show beside it: «Combinat de rom» · «Fanta de taronja».
+  - **Counting:** «Estrella» for one, «2 Estrelles» for more. A name whose `other` equals its `one` has no plural of its own and reads «2 × Patates xips».
+  - No plurals are guessed in data. The editor prefills one with the regular Catalan rules (`suggestPlural`), and the manager checks it.
+  - `packages/domain/src/line-name.ts` has the rule (`resolveLineName`, `orderLineName`, `countedLineName`), so a cart line and its order line always agree.
 
 **API client**
 - `name`, `publishableKey`, `secretKeyHash`, `allowedOrigins[]` (for CORS)
@@ -86,6 +93,9 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 **Menu entry**
 - `productId`, `stationId`, `categoryId` (defaults to the product's), sort order, `customerVisible`
 - `prices`: the price for each variant, and the price change for each option. Copied from the catalog when the entry is created, then edited per event. Every price change records who made it and when.
+- `priceLabel` (optional): a short text set with the price, saying why it costs this now, such as «Des de la Quina 3» (ADR 0013). Trimmed, 1 to 40 characters, plain text with no meaning to comandes. Shown as is next to the price; each line sold at it keeps it. Event-owned, like the prices: a catalog save never touches it.
+  - Set by whoever may change the prices (a secret key with the `prices` scope field, or a manager), with `null` to take it off.
+  - A PATCH with prices, availability and the label is one change, sent as one `menu.entry_updated`, so nobody sees a new price with an old label.
 - `vatRate`: copied from the product, can be changed
 - `alcohol`: copied from the product
 - `availability`: `available` | `soldOut` | `limited` (with `remaining`) | `unavailable` (with an optional short reason such as «Durant la quina»)
@@ -97,9 +107,15 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
   1. the picks ordered most tonight, by units, each in at least 3 placed orders that weren't cancelled;
   2. then the catalog's combinations, in their order.
   - A suggestion is a whole pick: every option on sale, every group's min and max met, and two choices or more (a Xarrup's single flavour isn't one).
-  - Its label is the combination's name, or the picks' names: «Ron + Coca-Cola».
+  - Its label is the combination's line name (its singular), or the picks' names: «Ron + Coca-Cola».
   - The room counts the picks in memory and works the suggestions out when the menu is read. Nothing is stored for them, and a change to them alone is never streamed or sent as a webhook. Orders never refer to them.
 - What an outside app may change (quina's cloud: the price and availability of the card entries) is set by that client's scopes.
+- **What flows from the catalog.** The catalog owns what a product *is*, and the event owns what it does with it. Saving a product brings its entry at every event that isn't closed in line, keeping the entry's id. Each entry that changes goes out as `menu.entry_updated`. The same product saved again changes nothing.
+  - **Flows:** the name, description, illustration and line name. Each variant's and option's name, illustration and line name, by id. Each option group's name and its `min` and `max`. The combinations, with their ids, order, illustrations and line names, less any that name a variant or option the entry hasn't got. Suggestions follow from them.
+  - **Stays the event's:** prices, availability, sold-out options, stock links, station, category, sort order, `customerVisible`, `vatRate`, `alcohol`, `allowNotes` and the price label.
+  - **At a draft event** the structure follows fully, since nobody can order yet. New variants and options join at the catalog's default prices, removed ones leave, and the order is the catalog's.
+  - **At an open event**, where a cart may hold any pick, only what can't break a pick already made follows. New variants and options join at the catalog's default prices, and a new option group joins only if its `min` is 0. A group's `min` and `max` follow only to loosen. A removed variant, option or group, a new group that needs a pick, and a tightened group wait until the entry is added again. Until then they stay on sale as they were, and a manager sells them out if needed.
+  - **A closed event** is left as it was.
 
 **Stock item**
 - One physical thing counted for the event, such as the Nestea cans: `name`, `remaining` (absent: not counted), `initial` (the first count it was given), and a `version` for `If-Match`.
@@ -149,7 +165,7 @@ Handover:
 
 Progress:
 - `status`: see below
-- `takenBy` and `takenAt`: the optional "I'm taking these", which shows the customer it's on its way
+- `taken` (`memberId`, `at`): a copy of its lines' latest `taken` among those still to hand over, for older readers (ADR 0012). Absent when nobody carries anything.
 - `cancelReason` and `rejectReason`: shown to the customer
 - timestamps: `placedAt`, `readyAt` (everything still to hand over is ready), `handedOverAt` (its last part), `closedAt`
 - `autoClosed`: set when the event's closing closed it
@@ -157,7 +173,8 @@ Progress:
 
 **Order line**
 - `menuEntryId` and `quantity`
-- A snapshot taken at placing, which never changes afterwards: product name, variant name, the options picked with their price changes, `unitPrice`, `vatRate`, `alcohol`, `stationId`
+- A snapshot taken at placing, which never changes afterwards: product name, variant name, the options picked with their price changes, the `lineName` and `otherPicks` the pick resolved to, `unitPrice`, `vatRate`, `alcohol`, `stationId`
+- Lines placed before line names get theirs when read: the product's name, with the variant and options as other picks.
 - `note`: optional; only when the entry allows notes
 - `giveAway`: optional, with who gave it and a `reason`, which answers «A qui?»:
   - `collaborator`, with the `collaboratorId` and their name as it was then (`collaboratorName`);
@@ -168,6 +185,7 @@ Progress:
 
   An optional note goes with any of them.
 - `removed`: optional, with a `reason` (`idCheckFailed` | `cancelled` | `other`), who removed it, and when. A removed line counts for nothing and gives its stock back.
+- Its progress (ADR 0010, ADR 0012): `readyAt` (its station marked it ready), `taken` (the member bringing it, and since when: "I'm taking these", which shows the customer it's on its way) and `handedOver` (by whom, on which device, and when). Where a line stands (`lineStage`) is `preparing`, `ready`, `taken` or `handedOver`.
 - A **custom amount** is a line with no menu entry: a `description` and an `amount`, at the event's default VAT rate, and no stock effect.
 - Its progress (ADR 0010):
   - `readyAt`: when its station marked it ready. A station that prepares nothing marks it at placing; a custom amount is always ready.
@@ -232,7 +250,8 @@ stateDiagram-v2
   - A member hands over exactly the lines they carry: by default what's ready, or any line still to hand over (the bar gave it to them straight away).
   - The order stays placed or ready, holding its number, until every line still on it is handed over. Then it's `handedOver`, and `handedOverAt` is the time of its last part.
   - Its status follows from its lines: `ready` once everything still to hand over is ready, `placed` otherwise.
-  - A member can take a delivery («M'ho emporto») as soon as part of it is ready. Handing over a part drops the taken mark: the rest is taken again when it's ready.
+  - A member can take a delivery («M'ho emporto») as soon as part of it is ready. Taking marks the lines that are ready and that nobody carries (ADR 0012). A line that gets ready after the member left isn't on its way until it's taken too: taking again adds it.
+  - Handing over clears the handing member's marks on the lines they didn't hand over: they brought what they carried, and the rest is to bring again. Other members' marks stay.
   - Members can also hand over lines as the order is placed, whatever its handover kind: from the tray at a table. The rest is prepared and handed over later.
 - **Handover per kind:**
   - **On the spot** orders are handed over to the member who took them, with no number and never on the ready board.
@@ -241,9 +260,11 @@ stateDiagram-v2
     - Otherwise the order is `placed` and its other stations' tickets show in their queues as «Ara · Ho espera en <member>». When the last of them is ready, the order is handed over by itself, because the member is waiting at the bar, and their phone gets the ready push.
   - **Pickup:** the station taps "Collected", for the part that's ready there. A pickup can be collected in parts.
   - **Delivery:** the member taps "Delivered" for what they carry.
-    - A payment that settles a taken delivery whose every line left is ready marks it delivered by itself.
-    - It never does after a partial handover, because that dropped the taken mark. The member app hands over what the member carries first, then charges.
-- **Taken** isn't a state. It's an optional mark on a delivery with something ready, for the customer's "on its way" and so other members know someone has it.
+    - A payment that settles a delivery whose every line left is ready and carried by a member marks it delivered by itself.
+    - It never does while a line is carried by nobody: one that got ready after the take, or one the member didn't hand over. The member app hands over what the member carries first, then charges.
+- **Taken** isn't a state. It's an optional mark on each ready line of a delivery (ADR 0012), for the customer's "on its way" and so other members know someone has it.
+  - When everything ready is carried by others, taking moves it to you, so a member who left without the order can't strand it.
+  - Undoing ready clears it from the lines no longer ready.
 - **Cancelling:**
   - The customer can cancel until the order is ready, and only while nothing is handed over yet.
   - Any member can cancel an unpaid order before it's ready.
@@ -278,7 +299,9 @@ stateDiagram-v2
 ### Prices
 - The server always computes the price.
 - A customer app sends the total it showed as `expectedTotal`. If the price changed in the meantime, the order is refused with `priceChanged` and the new total.
-- Lines keep their snapshot, so later price changes never alter an order.
+- A line may also send the price label it showed (`expectedPriceLabel`, `null` for none). If the entry's label is different now, the order is refused with `priceChanged` too, and `lines` gives each such line's label and unit price now. The total alone can't tell: the special card's label can change while its price stays 5 €. A customer app's cart takes the new price and label in place, highlighted for a moment (ADR 0013).
+- Reports group sales by product and price label; the per-line CSV has the label in its last column, «Etiqueta del preu». Live metrics' top entries stay one row per product.
+- Lines keep their snapshot, so later price changes never alter an order. Nor does renaming: each line keeps the line name it was placed with.
 
 ### Customer limits (per event, adjustable)
 - At most **1** open unpaid order per customer, of at most **€30**. Orders paid now don't count.
@@ -375,8 +398,8 @@ stateDiagram-v2
 |---|---|---|---|
 | Order placed | sound in the bar view of its stations | — | `order.placed` |
 | Order ready | delivery: its table's assigned members, or everyone if none | "ready" (pickup: come and collect) | `order.ready` |
-| Taken ("on its way") | other members see it taken | "on its way" | `order.taken` |
-| Part ready (the rest still prepared) | delivery: its table's assigned members | "part ready" (pickup: come and collect) | `order.updated` |
+| Taken ("on its way"), for each part taken | other members see it taken | "on its way" | `order.taken` |
+| Part ready (the rest still prepared) | delivery: its table's assigned members, naming the part by its line names («Llest: 2 Estrelles») | "part ready", named the same (pickup: come and collect) | `order.updated` |
 | Part handed over (the rest still to come) | — | stream | `order.updated` |
 | Handed over (the last part) | — | — | `order.handed_over` |
 | Cancelled or rejected | — | with the reason | `order.cancelled` |

@@ -204,7 +204,8 @@ export const t = {
     alcohol: '+18',
     /** What screen readers say for «+18», which they'd read as "més divuit". */
     alcoholA11y: "només per a majors d'edat",
-    askId: 'Demana el DNI',
+    /** On alcohol: we trust the customer; the member asks only when in doubt. */
+    askId: '+18 · Si dubtes, demana el DNI',
   },
 
   /** Which box the cash goes into or comes out of: «a la teva caixa», «de la caixa de la Barra». */
@@ -346,7 +347,13 @@ export const problemMessages: ProblemMessages = {
       ? "Una opció s'ha esgotat."
       : `${onlyRemaining(remaining)} amb aquesta opció.`,
   unavailable: ({ reason }) => (reason === undefined ? 'Ara no es ven.' : `Ara no es ven · ${reason}`),
-  priceChanged: ({ totalCents }) => `El preu ha canviat: ara són ${formatEur(totalCents)}.`,
+  priceChanged: ({ totalCents, expectedTotalCents, lines }) => {
+    // ADR 0013: a line's price label changed (the price may not have).
+    const label = lines?.find((line) => line.priceLabel !== undefined)?.priceLabel;
+    if (label !== undefined) return `Ara és «${label}»`;
+    if (lines !== undefined && totalCents === expectedTotalCents) return 'El preu ja no porta etiqueta.';
+    return `El preu ha canviat: ara són ${formatEur(totalCents)}.`;
+  },
   invalidSelection: ({ issue, min, max }) =>
     selectionIssues[issue]({ ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }),
   invalidTransition: ({ orderStatus }) =>

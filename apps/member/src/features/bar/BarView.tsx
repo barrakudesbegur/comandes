@@ -78,7 +78,11 @@ const READY_UNDO_MS = 8000;
 /** A first guess of a ticket's height, before it's measured (BarView › the masonry's `est`). */
 function estimateTicket(ticket: StationTicket): number {
   const lines = ticket.lines.reduce(
-    (sum, line) => sum + 54 + (line.options.length > 0 ? 20 : 0) + (line.note === undefined ? 0 : 32),
+    (sum, line) =>
+      sum +
+      54 +
+      (line.otherPicks.length > 0 || line.priceLabel !== undefined ? 20 : 0) +
+      (line.note === undefined ? 0 : 32),
     0,
   );
   return 236 + lines;

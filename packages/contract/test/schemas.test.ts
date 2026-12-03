@@ -14,6 +14,7 @@ import {
   idempotencyKeyValue,
   IfMatch,
   Landmark,
+  LineName,
   MemberSocketMessage,
   MenuEntryPatch,
   Order,
@@ -54,6 +55,8 @@ function order(overrides: Record<string, unknown> = {}): Record<string, unknown>
         productName: 'Cervesa',
         variantId: exampleId('variant'),
         options: [],
+        lineName: { one: 'Cervesa', other: 'Cerveses' },
+        otherPicks: [],
         unitPriceCents: 300,
         quantity: 2,
         totalCents: 600,
@@ -182,6 +185,32 @@ describe('menu', () => {
     });
     expect(patch.prices?.variants?.[0]?.priceCents).toBe(300);
   });
+
+  it('takes a price label trimmed and short, and null to clear it (ADR 0013)', () => {
+    expect(MenuEntryPatch.parse({ priceLabel: '  Des de la Quina 3 ' })).toEqual({ priceLabel: 'Des de la Quina 3' });
+    expect(MenuEntryPatch.parse({ priceLabel: null })).toEqual({ priceLabel: null });
+    expect(MenuEntryPatch.safeParse({ priceLabel: '   ' }).success).toBe(false);
+    expect(MenuEntryPatch.safeParse({ priceLabel: 'x'.repeat(41) }).success).toBe(false);
+    const line = {
+      kind: 'menuEntry',
+      menuEntryId: exampleId('menuEntry'),
+      variantId: exampleId('variant'),
+      optionIds: [],
+      quantity: 1,
+    };
+    const input = (expectedPriceLabel: unknown) =>
+      OrderCreateInput.safeParse({ lines: [{ ...line, expectedPriceLabel }], handover: { kind: 'pickup' } });
+    expect(input('Des de la Quina 3').data?.lines[0]).toMatchObject({ expectedPriceLabel: 'Des de la Quina 3' });
+    expect(input(null).data?.lines[0]).toMatchObject({ expectedPriceLabel: null });
+    expect(input(3).success).toBe(false);
+  });
+
+  it('takes line names trimmed, non-empty and short', () => {
+    expect(LineName.parse({ one: ' Estrella ', other: 'Estrelles' })).toEqual({ one: 'Estrella', other: 'Estrelles' });
+    expect(LineName.safeParse({ one: '  ', other: 'Estrelles' }).success).toBe(false);
+    expect(LineName.safeParse({ one: 'Estrella' }).success).toBe(false);
+    expect(LineName.safeParse({ one: 'E', other: 'x'.repeat(61) }).success).toBe(false);
+  });
 });
 
 describe('venue', () => {
@@ -287,6 +316,15 @@ describe('problems', () => {
       { code: 'unavailable', menuEntryId, reason: 'Durant la quina' },
       { code: 'priceChanged', totalCents: cents(650), expectedTotalCents: cents(600) },
       {
+        code: 'priceChanged',
+        totalCents: cents(450),
+        expectedTotalCents: cents(450),
+        lines: [
+          { lineIndex: 0, menuEntryId, unitPriceCents: cents(450), priceLabel: 'Des de la Quina 3' },
+          { lineIndex: 2, menuEntryId, unitPriceCents: cents(150) },
+        ],
+      },
+      {
         code: 'invalidSelection',
         issue: 'tooFewOptions',
         lineIndex: 0,
@@ -372,9 +410,12 @@ describe('realtime', () => {
           updatedAt: T,
           version: 2,
         },
+        change: { type: 'order.ticket_ready', lineIds: [exampleId('line')] },
       },
     };
     expect(WebhookPayload.parse(body).type).toBe('order.ready');
+    const { change: _change, ...withoutChange } = body.data;
+    expect(WebhookPayload.safeParse({ ...body, data: withoutChange }).success).toBe(false);
     expect(WebhookPayload.safeParse({ ...body, type: 'order.exploded' }).success).toBe(false);
     expect(
       WebhookHeaders.safeParse({

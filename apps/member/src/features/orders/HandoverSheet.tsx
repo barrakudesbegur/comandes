@@ -20,15 +20,18 @@ import {
   destinationOf,
   handoverPlan,
   isLeft,
-  lineName,
+  lineTitle,
   lineProgress,
+  linesICarry,
   linesLeft,
+  otherCarriers,
+  type LineProgress,
   type IdCheckOutcome,
   type OrderLine,
   type RefundRouteTotal,
 } from './model.ts';
 import { failIdCheck, handOver } from './mutations.ts';
-import { lineTag, LineRow, OrderNumber, TickBox } from './parts.tsx';
+import { lineTag, LineRow, OrderNumber, TickBox, type LineRowProps } from './parts.tsx';
 import { s } from './strings.ts';
 
 /**
@@ -47,9 +50,9 @@ export interface HandoverSheetProps {
   readonly onCharge: (order: Order) => void;
 }
 
-/** «Vi blanc», «2 × Cervesa»: how the DNI banner names a line. */
+/** «Vi blanc», «2 Estrelles»: how the banners name a line. */
 function lineText(line: OrderLine): string {
-  return line.quantity > 1 ? `${String(line.quantity)} × ${lineName(line)}` : lineName(line);
+  return lineTitle(line);
 }
 
 /** «Pagada amb Tap to Pay a l’iPhone · 7,50 €», from the latest payment. */
@@ -89,10 +92,7 @@ function IdCheckResult({
   readonly left: readonly OrderLine[];
 }): ReactNode {
   const { colors } = useTheme();
-  const rest =
-    left.length === 0
-      ? s.handover.restNone
-      : s.handover.rest(left.map((line) => `${String(line.quantity)} × ${lineName(line)}`));
+  const rest = left.length === 0 ? s.handover.restNone : s.handover.rest(left.map(lineText));
   if (outcome.refundCents === 0) {
     const notPaid = !outcome.wasPaid;
     return (
@@ -167,24 +167,28 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
   const deliver = useOptimisticMutation(handOver);
   const fail = useOptimisticMutation(failIdCheck);
   const [failed, setFailed] = useState<IdCheckOutcome | undefined>();
-  // What the member ticked; until they touch it, what's ready (it follows the order live while untouched).
+  // What the member ticked; until they touch it, what they carry, or else what's ready and nobody carries (ADR 0012).
+  // It follows the order live while untouched.
   const [ticked, setTicked] = useState<ReadonlySet<LineId> | undefined>();
 
   if (order === undefined) return null;
   const left = linesLeft(order);
-  const picked = (ticked === undefined ? defaultPick(order) : [...ticked]).filter((id) =>
-    left.some((line) => line.id === id),
-  );
+  const startPick = defaultPick(order, viewer.memberId);
+  const picked = (ticked === undefined ? startPick : [...ticked]).filter((id) => left.some((line) => line.id === id));
   const plan = handoverPlan(order, picked);
   const owes = order.money.balanceCents > 0;
   const where = s.where(destinationOf(order));
-  const mine = order.taken !== undefined && order.taken.memberId === viewer.memberId;
-  const takenBy = order.taken === undefined ? undefined : roster.name(order.taken.memberId);
-  const subtitle = mine
-    ? s.handover.yours
-    : takenBy === undefined
-      ? t.orders.status[order.status === 'ready' && order.taken !== undefined ? 'taken' : order.status]
-      : s.handover.takenBy(takenBy);
+  const carried = linesICarry(order, viewer.memberId);
+  const others = otherCarriers(order, viewer.memberId);
+  const takenBy = others[0] === undefined ? undefined : roster.name(others[0]);
+  const subtitle =
+    carried.length > 0
+      ? carried.length < left.length
+        ? s.handover.yoursPart
+        : s.handover.yours
+      : takenBy === undefined
+        ? t.orders.status[order.status === 'ready' && order.taken !== undefined ? 'taken' : order.status]
+        : s.handover.takenBy(takenBy);
   const rest = left.filter((line) => !picked.includes(line.id));
 
   const toggle = (lineId: LineId): void => {
@@ -283,7 +287,6 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
       {plan.askId && failed === undefined ? (
         <Banner
           tone="info"
-          loud
           announce
           glyph="idCard"
           title={s.handover.askId}
@@ -317,7 +320,10 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
               key={line.id}
               line={line}
               on={picked.includes(line.id)}
-              ready={lineProgress(order, line) === 'ready'}
+              stage={stageTag(
+                lineProgress(order, line),
+                line.taken === undefined ? undefined : roster.name(line.taken.memberId),
+              )}
               onToggle={() => {
                 toggle(line.id);
               }}
@@ -355,7 +361,7 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
         </View>
       </View>
       {failed === undefined ? null : <IdCheckResult outcome={failed} ownBox={!viewer.shared} left={left} />}
-      {left.length > 0 && picked.length === 0 && defaultPick(order).length === 0 ? (
+      {left.length > 0 && picked.length === 0 && startPick.length === 0 ? (
         <Text variant="sub" style={{ paddingHorizontal: 6 }}>
           {s.handover.notReady}
         </Text>
@@ -384,16 +390,33 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
   );
 }
 
+/** Where a line still to hand over is: «Es prepara», «Llest», «De camí · Pau» (ADR 0012). */
+function stageTag(stage: LineProgress, carrier: string | undefined): NonNullable<LineRowProps['tag']> {
+  switch (stage) {
+    case 'taken':
+      return {
+        label: carrier === undefined ? s.detail.lineProgress.taken : s.handover.lineTakenBy(carrier),
+        tone: 'warn',
+      };
+    case 'ready':
+      return { label: s.handover.ready, tone: 'ok' };
+    case 'preparing':
+      return { label: s.handover.preparing, tone: 'neutral' };
+    case 'handedOver':
+      return { label: s.handover.already, tone: 'ok' };
+  }
+}
+
 /** A line still to hand over, to tick: what it is, whether it's ready, and the tick popping as it's picked. */
 function PickLine({
   line,
   on,
-  ready,
+  stage,
   onToggle,
 }: {
   readonly line: OrderLine;
   readonly on: boolean;
-  readonly ready: boolean;
+  readonly stage: NonNullable<LineRowProps['tag']>;
   readonly onToggle: () => void;
 }): ReactNode {
   const { colors } = useTheme();
@@ -421,16 +444,7 @@ function PickLine({
         <TickBox on={on} />
       </Animated.View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <LineRow
-          line={line}
-          divider={false}
-          tag={
-            lineTag(line) ?? {
-              label: ready ? s.handover.ready : s.handover.preparing,
-              tone: ready ? 'ok' : 'neutral',
-            }
-          }
-        />
+        <LineRow line={line} divider={false} tag={lineTag(line) ?? stage} />
       </View>
     </Pressable>
   );

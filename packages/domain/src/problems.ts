@@ -88,6 +88,16 @@ export interface ValidationIssue {
   readonly message: string;
 }
 
+/** A line refused with `priceChanged` because its price label changed (ADR 0013): what it costs and says now. */
+export interface PriceChangedLine {
+  readonly lineIndex: number;
+  readonly menuEntryId: MenuEntryId;
+  /** One unit's price now, picks included. */
+  readonly unitPriceCents: Cents;
+  /** The label now. Absent: it has none now. */
+  readonly priceLabel?: string;
+}
+
 /** The problems the domain's rules return. Each carries the extra fields its problem+json body has. */
 export type DomainProblem =
   | { readonly code: 'validation'; readonly issues: readonly ValidationIssue[] }
@@ -110,7 +120,14 @@ export type DomainProblem =
       readonly requested?: number;
     }
   | { readonly code: 'unavailable'; readonly menuEntryId: MenuEntryId; readonly reason?: string }
-  | { readonly code: 'priceChanged'; readonly totalCents: Cents; readonly expectedTotalCents: Cents }
+  | {
+      readonly code: 'priceChanged';
+      readonly totalCents: Cents;
+      /** The total sent, or `totalCents` when none was (only a price label changed). */
+      readonly expectedTotalCents: Cents;
+      /** The lines whose price label isn't the one they showed (`expectedPriceLabel`), with today's values. */
+      readonly lines?: readonly PriceChangedLine[];
+    }
   | {
       readonly code: 'invalidSelection';
       readonly issue: SelectionIssue;

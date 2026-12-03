@@ -8,8 +8,11 @@ import {
   lineProgress,
   lineProgressTag,
   NO_ORDERS,
+  onItsWayCount,
   openUnpaidBalances,
   orderList,
+  lineDetail,
+  lineTitle,
   orderSummary,
   orderView,
   readyCount,
@@ -66,24 +69,29 @@ describe('what the order page says', () => {
     expect(view.payment).toEqual({ label: 'Per pagar', tone: 'warn' });
   });
 
-  it('a ready pickup: come and collect, with the ID reminder for alcohol', () => {
+  it('a ready pickup: come and collect, with no word about ID (the +18 mark on the line says it)', () => {
     const view = orderView(order({ status: 'ready' }));
     expect(view.headline).toBe('Llesta, passa a recollir-la');
-    expect(view.detail).toContain('Porta el DNI');
+    expect(view.detail).toBe('A la barra, digues el número 12. La pagues en rebre-la: 5,00\u00a0€.');
+    expect(view.detail).not.toContain('DNI');
     expect(view.canCancel).toBe(false);
     expect(view.tone).toBe('ok');
   });
 
   it('a delivery taken by a member: on its way to the table', () => {
+    const taken = { memberId: id('member', 1), at };
+    const base = order();
     const view = orderView(
       order({
         status: 'ready',
         handover: { kind: 'delivery', destination: { kind: 'table', tableId: tableId('k7m2q'), tableLabel: '🌵' } },
-        taken: { memberId: id('member', 1), at },
+        lines: base.lines.map((line) => ({ ...line, readyAt: at, taken })),
+        taken,
       }),
     );
     expect(view.headline).toBe('De camí');
     expect(view.detail).toContain('a la taula 🌵');
+    expect(view.detail).not.toContain('DNI');
     expect(view.steps.map((step) => step.state)).toEqual(['done', 'done', 'current', 'todo']);
   });
 
@@ -116,8 +124,36 @@ describe('what the order page says', () => {
     expect(view.steps.every((step) => step.state === 'todo')).toBe(true);
   });
 
-  it('summarises the lines', () => {
-    expect(orderSummary(order())).toBe('2 × Cervesa');
+  it('summarises the lines by their line names, with the plural', () => {
+    expect(orderSummary(order())).toBe('2 Cerveses');
+  });
+
+  it('names a line in one go, with the other picks and the note after it', () => {
+    const [beer] = order().lines;
+    if (beer?.kind !== 'menuEntry') throw new Error('No line');
+    const gintonic = {
+      ...beer,
+      productName: 'Combinat',
+      variantName: 'Gin',
+      options: [
+        { optionId: id('option', 1), optionGroupId: id('optionGroup', 1), name: 'Tònica', priceDeltaCents: cents(0) },
+      ],
+      lineName: { one: 'Gintònic', other: 'Gintònics' },
+      otherPicks: [],
+      quantity: 1,
+      note: 'Poc gel',
+    };
+    expect(lineTitle(gintonic)).toBe('Gintònic');
+    expect(lineDetail(gintonic)).toBe('Poc gel');
+    const rum = {
+      ...gintonic,
+      lineName: { one: 'Combinat de rom', other: 'Combinats de rom' },
+      otherPicks: ['Coca-Cola'],
+    };
+    expect(lineTitle({ ...rum, quantity: 3 })).toBe('3 Combinats de rom');
+    expect(lineDetail(rum)).toBe('Coca-Cola · Poc gel');
+    const chips = { ...beer, lineName: { one: 'Patates xips', other: 'Patates xips' }, quantity: 2 };
+    expect(lineTitle(chips)).toBe('2 × Patates xips');
   });
 });
 
@@ -140,6 +176,7 @@ describe('an order handed over in parts', () => {
   const by = { memberId: id('member', 1), at };
   interface Marks {
     readonly readyAt?: string;
+    readonly taken?: typeof by;
     readonly handedOver?: typeof by;
   }
   const twoLines = (beerMarks: Marks, bikiniMarks: Marks, overrides: Partial<Order> = {}): Order =>
@@ -181,11 +218,43 @@ describe('an order handed over in parts', () => {
   });
 
   it('shows a ready part on its way once a member takes it', () => {
-    const taken = twoLines({ readyAt: at }, {}, { handover: table, taken: { memberId: id('member', 1), at } });
+    const mark = { memberId: id('member', 1), at };
+    const taken = twoLines({ readyAt: at, taken: mark }, {}, { handover: table, taken: mark });
     expect(orderView(taken).headline).toBe('Una part de camí');
-    const [first] = taken.lines;
-    if (first === undefined) throw new Error('No line');
+    expect(orderView(taken).detail).toContain('La resta, de seguida.');
+    const [first, second] = taken.lines;
+    if (first === undefined || second === undefined) throw new Error('No lines');
     expect(lineProgress(taken, first)).toBe('onItsWay');
+    expect(lineProgress(taken, second)).toBe('preparing');
+  });
+
+  it('says «De camí» only of what the member carries: a line ready after they left reads ready', () => {
+    const mark = { memberId: id('member', 1), at };
+    // The beer left with a member; the bikini got ready afterwards and waits at the bar.
+    const split = twoLines(
+      { readyAt: at, taken: mark },
+      { readyAt: at },
+      { status: 'ready', handover: table, taken: mark },
+    );
+    const view = orderView(split);
+    expect(view.headline).toBe('Una part de camí');
+    expect(view.detail).toBe('Arriba ara a la taula 🌵. La resta, de seguida. La pagues en rebre-la: 5,00\u00a0€.');
+    expect(view.steps.map((step) => step.state)).toEqual(['done', 'current', 'todo', 'todo']);
+    expect(view.showLineProgress).toBe(true);
+    const [beerLine, bikiniLine] = split.lines;
+    if (beerLine === undefined || bikiniLine === undefined) throw new Error('No lines');
+    expect(lineProgressTag(split, lineProgress(split, beerLine))).toEqual({ label: 'De camí', tone: 'info' });
+    expect(lineProgressTag(split, lineProgress(split, bikiniLine))).toEqual({ label: 'Llest', tone: 'ok' });
+    expect(onItsWayCount(split)).toBe(1);
+  });
+
+  it('does not read a handed-over line as on its way, though it keeps who brought it', () => {
+    const mark = { memberId: id('member', 1), at };
+    const partly = twoLines({ readyAt: at, taken: mark, handedOver: by }, {}, { handover: table });
+    const [first] = partly.lines;
+    if (first === undefined) throw new Error('No line');
+    expect(lineProgress(partly, first)).toBe('handedOver');
+    expect(orderView(partly).headline).toBe('Rebuda');
   });
 
   it('calls a collected pickup line «Recollit», and keeps whole orders as they were', () => {

@@ -3,7 +3,15 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, scale } from 'svelte/transition';
 
-  import { MAX_LINE_QUANTITY, MAX_NOTE_LENGTH, type OptionId, showsVariants, type VariantId } from '@comandes/domain';
+  import {
+    countedLineName,
+    MAX_LINE_QUANTITY,
+    MAX_NOTE_LENGTH,
+    type OptionId,
+    resolveLineName,
+    showsVariants,
+    type VariantId,
+  } from '@comandes/domain';
 
   import type { Category, MenuEntry, MenuSuggestion } from '../lib/api/index.ts';
   import { entryLeft, entryOnSale, entrySoldOut, nameList, withoutSoldOut } from '../lib/availability.ts';
@@ -16,6 +24,7 @@
   import { applySuggestion, sheetSuggestions, suggestionPicked } from '../lib/suggestions.ts';
   import { announce, toast } from '../lib/toasts.svelte.ts';
   import { entryTone, toneVar } from '../lib/tone.ts';
+  import AgeMark from './AgeMark.svelte';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
   import Sticker from './Sticker.svelte';
@@ -55,6 +64,11 @@
   const optionIds = $derived(Object.values(picks).flat());
   const art = $derived(illustrationUrl(entry, { ...(variantId === undefined ? {} : { variantId }), optionIds }));
   const unit = $derived(unitPrice(entry, variantId, optionIds));
+  // What the current pick is called on the order (ADR 0011): «Afegir 2 Gintònics».
+  const named = $derived(
+    resolveLineName(entry, { ...(variantId === undefined ? {} : { variantId }), optionIds }).lineName,
+  );
+  const adding = $derived(countedLineName(quantity, named));
   const room = $derived(roomForPick(entry, { variantId, optionIds }, cart.lines, (id) => session.entry(id)));
   const onSale = $derived(entryOnSale(entry));
   const left = $derived(onSale ? entryLeft(entry) : undefined);
@@ -148,7 +162,7 @@
       return;
     }
     haptics.success();
-    announce(`Afegit a la cistella: ${quantity > 1 ? `${String(quantity)} × ` : ''}${entry.name}`);
+    announce(`Afegit a la cistella: ${adding}`);
     onclose();
   }
 </script>
@@ -157,7 +171,15 @@
   <div class="head">
     <div class="titles">
       <h2 class="disp">{entry.name}</h2>
-      <span class="unit disp">{eur(unit)}</span>
+      <span class="price-row">
+        <span class="unit disp">{eur(unit)}</span>
+        <!-- Why it costs this now (ADR 0013): a new one, set while the sheet is open, pops in. -->
+        {#if entry.priceLabel !== undefined}
+          {#key entry.priceLabel}
+            <span class="price-label" in:scale={pop}>{entry.priceLabel}</span>
+          {/key}
+        {/if}
+      </span>
     </div>
     <button type="button" class="chip chip-soft chip-icon" aria-label="Tancar" onclick={onclose}>
       <Icon name="close" size={18} />
@@ -166,7 +188,7 @@
 
   <div class="stage" style:background={toneVar(entryTone(entry, category))}>
     <span class="tags">
-      {#if entry.alcohol}<span class="stk stk-bad big">+18</span>{/if}
+      {#if entry.alcohol}<AgeMark size="big" />{/if}
       {#if entrySoldOut(entry)}
         <span class="stk stk-off stk-b big" in:scale={pop}>Esgotat</span>
       {:else if left !== undefined}
@@ -180,9 +202,6 @@
     {/key}
   </div>
 
-  {#if entry.alcohol}
-    <p class="info tone-info">Porta alcohol. Quan te la donem, et podem demanar el DNI.</p>
-  {/if}
   {#if entry.description !== undefined && !showsVariants(entry)}
     <p class="sub">{entry.description}</p>
   {/if}
@@ -307,7 +326,7 @@
     {:else if missing !== undefined}
       Tria: {missing}
     {:else}
-      Afegir a la cistella · {eur(unit * quantity)}
+      Afegir {adding} · {eur(unit * quantity)}
     {/if}
   </button>
 </Sheet>
@@ -322,6 +341,13 @@
 {/snippet}
 
 <style>
+  .price-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
   .head {
     display: flex;
     align-items: flex-start;
@@ -377,15 +403,6 @@
     padding: 5px 11px;
     font-size: 0.8125rem;
     line-height: 1rem;
-  }
-
-  .info {
-    margin: 0;
-    padding: 10px 14px;
-    border-radius: var(--radius-field);
-    font-size: 0.8125rem;
-    font-weight: 700;
-    line-height: 1.38;
   }
 
   p.sub {

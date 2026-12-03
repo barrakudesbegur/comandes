@@ -108,6 +108,7 @@ function lineInputs(input: CreateInput): LineInput[] {
           quantity: line.quantity,
           ...opt('note', line.note),
           ...opt('giveAway', giveAway),
+          ...opt('expectedPriceLabel', line.expectedPriceLabel),
         };
   });
 }

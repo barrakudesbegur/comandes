@@ -329,12 +329,14 @@ export function webhookBody(
   entry: LogEntry,
 ): { readonly type: WebhookEventType; readonly body: string } | undefined {
   if (entry.webhook === undefined) return undefined;
+  const { data } = entry.webhook;
   const parsed = WebhookPayload.safeParse({
     type: entry.webhook.type,
     timestamp: entry.at,
     eventId,
     seq: entry.seq,
-    data: entry.webhook.data,
+    // Order entries logged before `change` (ADR 0012) still go out: their change is the entry, lines unknown.
+    data: 'order' in data && !('change' in data) ? { ...data, change: { type: entry.type, lineIds: [] } } : data,
   });
   if (!parsed.success) {
     console.error('A log entry makes an invalid webhook: not sent', {

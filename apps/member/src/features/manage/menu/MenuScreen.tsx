@@ -127,7 +127,11 @@ function EntryCard({
   const price = priceLabel(entry);
   return (
     <PressableScale
-      accessibilityLabel={m.menu.entryAria(entry.name, price, availabilityWord(entry))}
+      accessibilityLabel={m.menu.entryAria(
+        entry.name,
+        entry.priceLabel === undefined ? price : `${price}, ${entry.priceLabel}`,
+        availabilityWord(entry),
+      )}
       onPress={() => {
         router.push({ pathname: '/[eventId]/manage/menu/[entryId]', params: { eventId, entryId: entry.id } });
       }}
@@ -161,9 +165,16 @@ function EntryCard({
           ))}
         </View>
       </View>
-      <Text variant="amount" size={19} tone={out ? 'secondary' : 'default'}>
-        {price}
-      </Text>
+      <View style={{ alignItems: 'flex-end', gap: 2, maxWidth: '40%' }}>
+        <Text variant="amount" size={19} tone={out ? 'secondary' : 'default'}>
+          {price}
+        </Text>
+        {entry.priceLabel === undefined ? null : (
+          <Text variant="label" size={12} tone="secondary" numberOfLines={1} align="right">
+            {entry.priceLabel}
+          </Text>
+        )}
+      </View>
       <Glyph name="chevronRight" color={colors.text2} size={18} />
     </PressableScale>
   );

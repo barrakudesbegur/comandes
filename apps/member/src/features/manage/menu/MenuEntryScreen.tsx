@@ -35,6 +35,7 @@ import {
   Skeleton,
   Sticker,
   SwitchRow,
+  PriceLabelPill,
   Tag,
   Text,
   toast,
@@ -55,7 +56,7 @@ import { guardChange, useManagerAccess } from '../guard.tsx';
 import { deleteMenuEntry, updateMenuEntry } from '../mutations.ts';
 import { m } from '../strings.ts';
 import { manualSoldOutOptionIds, priceSetByApi, type MenuEntryPatch } from './model.ts';
-import { PriceSheet, type PriceEdit } from './PriceSheet.tsx';
+import { PriceSheet, type PriceEdit, type PriceResult } from './PriceSheet.tsx';
 import { StockLinkSheet, StockLinks, type LinkEdit } from './StockLinks.tsx';
 
 const VAT_RATES = [0, 4, 10, 21] as const;
@@ -163,21 +164,29 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
     setLeft(undefined);
   };
 
-  const continuePrice = async (to: Cents): Promise<void> => {
+  const continuePrice = async ({ to, label }: PriceResult): Promise<void> => {
     const current = edit;
     if (current === undefined) return;
     setEdit(undefined);
     const sign = (amount: Cents) => (current.delta && amount >= 0 ? `+${formatEur(amount)}` : formatEur(amount));
+    const repriced = to !== current.from;
     const title = current.delta
       ? m.menu.deltaAsk(current.what, sign(current.from), sign(to))
-      : current.override
-        ? m.menu.overridePriceAsk(current.what, sign(current.from), sign(to))
-        : m.menu.priceAsk(current.what, sign(current.from), sign(to));
-    const patch: MenuEntryPatch =
+      : !repriced && label !== undefined
+        ? m.menu.labelAsk(current.what, label)
+        : label !== undefined
+          ? m.menu.priceAndLabelAsk(current.what, sign(current.from), sign(to), label)
+          : current.override
+            ? m.menu.overridePriceAsk(current.what, sign(current.from), sign(to))
+            : m.menu.priceAsk(current.what, sign(current.from), sign(to));
+    // The label goes in the same PATCH as the price (ADR 0013): nobody sees a new price with an old label.
+    const prices: MenuEntryPatch['prices'] =
       current.target.kind === 'variant'
-        ? { prices: { variants: [{ variantId: current.target.id, priceCents: to }] } }
-        : { prices: { options: [{ optionId: current.target.id, priceDeltaCents: to }] } };
-    await apply({ title, message: m.menu.priceDetail, yes: m.menu.yesChange }, patch, m.menu.savedPrice(sign(to)));
+        ? { variants: [{ variantId: current.target.id, priceCents: to }] }
+        : { options: [{ optionId: current.target.id, priceDeltaCents: to }] };
+    const patch: MenuEntryPatch = { prices, ...(label === undefined ? {} : { priceLabel: label }) };
+    const done = repriced || label === undefined ? m.menu.savedPrice(sign(to)) : m.menu.savedLabel(label);
+    await apply({ title, message: m.menu.priceDetail, yes: m.menu.yesChange }, patch, done);
   };
 
   // The manual list only: an option out of stock isn't sold out by hand, and sending it would keep it out later.
@@ -223,6 +232,7 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
               {m.menu.quinaBox(formatEur(entry.variants[0]?.priceCents ?? cents(0)))}
             </Text>
           </View>
+          {entry.priceLabel === undefined ? null : <PriceLabelPill label={entry.priceLabel} />}
           <Button
             label={m.menu.override}
             size="sm"
@@ -234,6 +244,7 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
                 from: variant.priceCents,
                 delta: false,
                 override: true,
+                label: { current: entry.priceLabel },
                 target: { kind: 'variant', id: variant.id },
               });
             }}
@@ -241,6 +252,11 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
         </View>
       ) : (
         <Card padding={16} style={{ paddingVertical: 4 }}>
+          {entry.priceLabel === undefined ? null : (
+            <View style={{ paddingTop: 12, alignItems: 'flex-start' }}>
+              <PriceLabelPill label={entry.priceLabel} />
+            </View>
+          )}
           {entry.variants.map((variant, index) => (
             <View key={variant.id}>
               <PriceRow
@@ -254,6 +270,7 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
                     from: variant.priceCents,
                     delta: false,
                     override: byApi,
+                    label: { current: entry.priceLabel },
                     target: { kind: 'variant', id: variant.id },
                   });
                 }}

@@ -6,9 +6,11 @@ import type { Menu } from '../src/api/types.ts';
 import {
   addLine,
   cartCount,
+  cartLineDetail,
   cartToOrderLines,
   customLine,
   decrementLine,
+  followMenu,
   incrementLine,
   menuLineKey,
   priceCart,
@@ -44,7 +46,7 @@ describe('the cart', () => {
     lines = addLine(lines, line(menu, 'Aigua'));
     lines = addLine(lines, line(menu, 'Cervesa', 2));
     expect(
-      lines.map((candidate) => [candidate.kind === 'menuEntry' ? candidate.name : '', candidate.quantity]),
+      lines.map((candidate) => [candidate.kind === 'menuEntry' ? candidate.lineName.one : '', candidate.quantity]),
     ).toStrictEqual([
       ['Cervesa', 3],
       ['Aigua', 1],
@@ -181,10 +183,55 @@ describe('the cart', () => {
         optionIds: [redBull.id],
         quantity: 1,
         note: 'poc gel',
+        expectedPriceLabel: null,
         giveAway: { reason: 'member' },
       },
       { kind: 'customAmount', description: 'Got', amountCents: 100, giveAway: { reason: 'member' } },
     ]);
     expect(picked.price.unitCents).toBe(600);
+  });
+});
+
+describe('price labels in the cart (ADR 0013)', () => {
+  const relabelled = (menu: Menu, name: string, priceCents: number, priceLabel: string | undefined): Menu => ({
+    ...menu,
+    entries: menu.entries.map((candidate) => {
+      if (candidate.name !== name) return candidate;
+      const { priceLabel: _old, ...rest } = candidate;
+      return {
+        ...rest,
+        ...(priceLabel === undefined ? {} : { priceLabel }),
+        variants: candidate.variants.map((variant) => ({ ...variant, priceCents: cents(priceCents) })),
+      };
+    }),
+  });
+
+  it('keeps the label the line showed, and sends it as expectedPriceLabel', () => {
+    const menu = fakeMenu();
+    const card = line(menu, 'Cartró normal');
+    expect(card.kind === 'menuEntry' ? card.priceLabel : undefined).toBe('Des de la Quina 4');
+    const [body] = cartToOrderLines([card, line(menu, 'Aigua')]);
+    expect(body).toMatchObject({ expectedPriceLabel: 'Des de la Quina 4' });
+    expect(cartToOrderLines([line(menu, 'Aigua')])[0]).toMatchObject({ expectedPriceLabel: null });
+  });
+
+  it('takes a new price and label in place when the menu changes, and says which lines changed', () => {
+    const menu = fakeMenu();
+    const lines = [line(menu, 'Cartró normal'), line(menu, 'Aigua')];
+    expect(followMenu(lines, context(menu))).toBeUndefined();
+    const later = relabelled(menu, 'Cartró normal', 750, 'Des de la Quina 5');
+    const followed = followMenu(lines, context(later));
+    expect(followed?.changed).toStrictEqual([lines[0]?.key]);
+    expect(followed?.lines[0]).toMatchObject({ unitCents: 750, priceLabel: 'Des de la Quina 5' });
+    expect(followed?.lines[1]).toBe(lines[1]);
+    const unlabelled = followMenu(followed?.lines ?? [], context(relabelled(menu, 'Cartró normal', 750, undefined)));
+    expect(unlabelled?.lines[0]).not.toHaveProperty('priceLabel');
+  });
+
+  it('puts the label under the line, after its picks', () => {
+    const menu = fakeMenu();
+    const card = line(menu, 'Cartró normal');
+    expect(cartLineDetail(card)).toBe('Des de la Quina 4');
+    expect(cartLineDetail(line(menu, 'Aigua'))).toBe('');
   });
 });

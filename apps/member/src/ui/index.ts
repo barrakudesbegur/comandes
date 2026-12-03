@@ -35,7 +35,7 @@ export { ListRow } from './ListRow.tsx';
 export { LandmarkGlyph, SvgLandmark } from './MapLandmark.tsx';
 export { MasonryList } from './MasonryList.tsx';
 export { moneyEntryCents, nextMoneyEntry } from './money-entry.ts';
-export { Badge, OrderStatusPill, PaymentPill, Pill, Tag, type PillTone, type TagInk } from './Pill.tsx';
+export { Badge, OrderStatusPill, PaymentPill, Pill, PriceLabelPill, Tag, type PillTone, type TagInk } from './Pill.tsx';
 export { PinPad } from './PinPad.tsx';
 export { PressableScale } from './PressableScale.tsx';
 export {

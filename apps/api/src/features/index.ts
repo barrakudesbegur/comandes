@@ -4,6 +4,7 @@ import { CASH_COMMANDS, CASH_QUERIES } from './cash/index.ts';
 import { CLOSE_COMMANDS } from './close/close.ts';
 import { COLLABORATOR_COMMANDS, COLLABORATOR_QUERIES } from './collaborators/collaborators.ts';
 import { MENU_COMMANDS, MENU_QUERIES } from './menu/entries.ts';
+import { FOLLOW_CATALOG_COMMANDS } from './menu/follow-catalog.ts';
 import { REPORT_QUERIES } from './metrics/reports.ts';
 import { ORDER_COMMANDS, ORDER_QUERIES } from './orders/index.ts';
 import { PAYMENT_COMMANDS, PAYMENT_QUERIES } from './payments/index.ts';
@@ -28,6 +29,7 @@ export const FEATURE_COMMANDS = {
   ...CASH_COMMANDS,
   // W2b
   ...MENU_COMMANDS,
+  ...FOLLOW_CATALOG_COMMANDS,
   ...STOCK_COMMANDS,
   ...STATION_COMMANDS,
   ...VENUE_COMMANDS,

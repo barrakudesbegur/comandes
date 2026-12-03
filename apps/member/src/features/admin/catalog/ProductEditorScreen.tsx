@@ -31,6 +31,7 @@ import {
   type ProductDraft,
 } from './draft.ts';
 import { IllustrationsCard } from './IllustrationsCard.tsx';
+import { withProductName } from './line-names.ts';
 
 /** A product of the catalog, edited whole: its basics, variants, option groups, illustrations and purchase price. */
 export function ProductEditorScreen({
@@ -99,6 +100,8 @@ function Editor({
       needOption: a.product.needOption,
       badPrice: a.product.badPrice,
       needArt: a.product.combinationNeedsArt,
+      lineNameNeedsBoth: a.product.lineNameNeedsBoth,
+      lineNameTooLong: a.product.lineNameTooLong,
     });
     if ('errors' in result) {
       setErrors(result.errors);
@@ -232,7 +235,7 @@ function Basics({
         value={draft.name}
         maxLength={60}
         onChangeText={(name) => {
-          change((current) => ({ ...current, name }));
+          change((current) => withProductName(current, name));
         }}
         {...error('name')}
       />

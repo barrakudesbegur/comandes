@@ -14,7 +14,7 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 
 **Errors**
 - Errors use problem+json (RFC 9457), with a stable `code` and the extra fields that code needs:
-  - `soldOut` (with `remaining`) and `priceChanged` (with `totalCents`)
+  - `soldOut` (with `remaining`) and `priceChanged` (with `totalCents`, and `lines` when a line's price label changed: ADR 0013)
   - `orderingPaused`, `unpaidLimitReached`, `eventNotOpen`
   - `approvalRequired`, `forbidden`
   - `versionConflict`, `invalidTransition`, `rateLimited`
@@ -51,7 +51,7 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 | Method and path | What it does |
 |---|---|
 | `GET /events/{eventId}` | The event's public info: name, whether it's open, whether customer ordering is paused, the unpaid-order limits, the seller's identity and notices (consumer law, 18+), and `stripe: { publishableKey }`. A test-mode environment hands out the test key, so clients follow it without separate configuration. |
-| `GET /events/{eventId}/menu` | Categories and customer-visible menu entries, with variants, option groups, prices, availability, sold-out options and variants (by hand, or because their stock item ran out) with «Queden N» (`remaining`) once 5 or fewer are left, the alcohol flag, whether notes are allowed, and the illustrations at every level (product, variant, option, combinations) as URLs. Clients pick which one to show with the rule in [domain.md](domain.md) › Catalog. |
+| `GET /events/{eventId}/menu` | Categories and customer-visible menu entries, with variants, option groups, prices, availability, sold-out options and variants (by hand, or because their stock item ran out) with «Queden N» (`remaining`) once 5 or fewer are left, the alcohol flag, whether notes are allowed, and the illustrations at every level (product, variant, option, combinations) as URLs. Clients pick which one to show with the rule in [domain.md](domain.md) › Catalog. The line names (`lineName`, `{ one, other }`) sit at the same levels, picked by the same kind of rule (`resolveLineName`, domain.md › Catalog › Line names). |
 | `GET /events/{eventId}/tables` | Tables (`id`, `label`, `areaId`) and areas, for pickers and for showing the label of a saved table id, plus `map`: the venue map to draw a picker on (each table's place, size and rotation, the landmarks, the areas; labels stay in `tables`). `version` is the venue map's. |
 | `POST /events/{eventId}/customers` | Creates a customer and returns `{ customerId, token }`. Clients may skip this, because the first order creates one. |
 | `POST /events/{eventId}/orders` | Places a customer order. Body: `lines[]` (`kind: 'menuEntry'`, `menuEntryId`, `variantId`, `optionIds[]`, `quantity`, `note?`), `handover` (`{kind:'pickup'}`, or `{kind:'delivery', destination:{kind:'table', tableId} | {kind:'place', place}}`), `paymentChoice` (`payNow` \| `atHandover`), `customerName?`, `expectedTotalCents`. Returns the order, plus the customer token if a customer was just created. With `payNow` it also returns `payment: { clientSecret, amountCents }` for Stripe.js. |
@@ -80,17 +80,17 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 
 | Method and path | What it does |
 |---|---|
-| `PATCH /events/{eventId}/menu/entries/{entryId}` | Sets `prices` and/or `availability`. Each value is absolute, and sending the same value again is harmless. Only the entries in the client's scopes can be changed. quina's cloud uses this for the card entries. |
+| `PATCH /events/{eventId}/menu/entries/{entryId}` | Sets `prices`, `priceLabel` (`null` clears it) and/or `availability`. Each value is absolute, and sending the same value again is harmless. Only the entries in the client's scopes can be changed; `priceLabel` needs the `prices` field. The whole PATCH is one change and one `menu.entry_updated`, so a new price never goes out with an old label (ADR 0013). quina's cloud uses this for the card entries. |
 | `GET /events/{eventId}/orders/{orderId}` | The full order, as a fallback when a webhook was missed. |
 | `GET /events/{eventId}/orders?updatedSince=…` | Orders changed since a given time, to catch up. |
 
 ### Webhooks
 - Signed with the Standard Webhooks spec. Headers: `webhook-id`, `webhook-timestamp`, `webhook-signature` (HMAC-SHA256 with the endpoint's `whsec_` secret).
 - Delivered at least once, retried with backoff for up to 24 h. Receivers drop duplicates by `webhook-id`.
-- Body: `{ type, timestamp, eventId, seq, data }` (`timestamp` as in Standard Webhooks). For order events, `data.order` is `{ id, number?, status, channel, customerId?, apiClientId?, handover, paymentState, refunded, totalCents, balanceCents, takenAt?, reason?, updatedAt, version }`. The contract (`packages/contract`) is the exact source. It never contains the customer token. Receivers drop any update whose `seq` is older than one they already have.
+- Body: `{ type, timestamp, eventId, seq, data }` (`timestamp` as in Standard Webhooks). For order events, `data` is `{ order, change }`. `order` is `{ id, number?, status, channel, customerId?, apiClientId?, handover, paymentState, refunded, totalCents, balanceCents, takenAt?, reason?, updatedAt, version }`. `change` is `{ type, lineIds }`: the event log entry behind it (say `order.ticket_ready` behind an `order.updated`) and the lines it touched (ADR 0012). The contract (`packages/contract`) is the exact source. It never contains the customer token. Receivers drop any update whose `version` is older than one they already have, and fetch the order before acting on it.
 - Types:
   - `order.placed`, `order.ready`, `order.taken`, `order.handed_over`, `order.cancelled`, `order.expired`, `order.updated`, `order.payment_updated`, `menu.entry_updated`, `event.updated`, `webhook.test` (the exact list and payloads are in `packages/contract` and docs/api/webhooks.md)
-  - An order handed over in parts (ADR 0010) sends `order.updated` when a part is ready or handed over while the rest is still to come. `order.ready` and `order.handed_over` still mean the whole order. The full order (`GET …/orders/{orderId}`) has each line's `readyAt` and `handedOver`.
+  - An order handed over in parts (ADR 0010) sends `order.updated` when a part is ready or handed over while the rest is still to come. `order.ready` (everything still to hand over is ready) and `order.handed_over` (the last part) still mean the whole order. `order.taken` fires for each part a member takes (ADR 0012). The full order (`GET …/orders/{orderId}`) has each line's `readyAt`, `taken` and `handedOver`.
   - `order.payment_updated`
   - `menu.entry_updated`
 
@@ -125,7 +125,7 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 
 ### Catalog (admin)
 - `/categories`
-- `/products`, including variants, option groups and options
+- `/products`, including variants, option groups and options, and the line names (`lineName: { one, other }`) of the product, its variants, options and combinations. A combination's line name replaced its `name`; its `one` labels the suggestion.
 - `/products/{productId}/purchase-prices`: append a new entry, or list the history
 
 Products are archived, never deleted.
@@ -134,7 +134,7 @@ Products are archived, never deleted.
 
 | Method and path | What it does |
 |---|---|
-| `GET` · `POST /events/{eventId}/menu/entries` · `PATCH` · `DELETE …/{entryId}` | Menu entries: prices, availability, `remaining`, sold-out options, stock links, station, visibility, sort order. |
+| `GET` · `POST /events/{eventId}/menu/entries` · `PATCH` · `DELETE …/{entryId}` | Menu entries: prices and their price label, availability, `remaining`, sold-out options, stock links, station, visibility, sort order. |
 | `GET /events/{eventId}/menu/entries/{entryId}/price-history` | Every price change, with who made it and when. |
 | `GET` · `POST /events/{eventId}/stock-items` · `PATCH …/{stockItemId}` · `POST …/{stockItemId}/adjust` | Stock items: list, add, set the count or name (absolute, with `If-Match`), add or take (±, idempotent). Variants and options link to them with `stockLinks` on the entry's PATCH. |
 | `GET` · `POST /events/{eventId}/collaborators` · `PATCH` · `DELETE …/{collaboratorId}` | Collaborators: list (with `used`, what each was given), add (name and kind: everyday work; with an `allowance`: a manager), change (absolute, `If-Match` optional), remove (only one given nothing). |
@@ -148,9 +148,9 @@ Products are archived, never deleted.
 |---|---|
 | `POST /events/{eventId}/orders` | Places a member order. Adds `onTheSpot` to the handover kinds, allows `customAmount` lines (`description`, `amountCents`), `giveAway` on any line, and `handOverNow` on any line: handed over as it's placed, from the member's tray, so it never reaches a station's queue (ADR 0010). |
 | `GET /events/{eventId}/orders?status=&stationId=&tableId=&mine=` | Lists orders, filtered. |
-| `GET /events/{eventId}/orders/{orderId}` | One order, with its lines, payments, refunds and history. |
+| `GET /events/{eventId}/orders/{orderId}` | One order, with its lines (each with the `lineName` and `otherPicks` it was placed with), payments, refunds and history. |
 | `POST …/{orderId}/tickets/{stationId}/ready` · `/unready` | A station marks its ticket ready, or undoes it, from any member's device. An optional `{ lineIds[] }` marks only part of the ticket (ADR 0010). |
-| `POST /events/{eventId}/orders/take` | `{ orderIds[] }`: "I'm taking these". |
+| `POST /events/{eventId}/orders/take` | `{ orderIds[] }`: "I'm taking these". Marks with the member each order's ready lines that nobody carries; taking again adds what got ready since. When everything ready is carried by others, it moves to this member (ADR 0012). |
 | `POST …/{orderId}/hand-over` | Collected, or delivered. An optional `{ lineIds[] }` hands over exactly those lines, ready or not. Left out, everything that's ready goes. The order stays open, keeping its number, until every line is handed over (ADR 0010). |
 | `POST …/{orderId}/cancel` · `/reject` | Cancels, or rejects with a reason. Cancelling a paid or ready order needs a manager. |
 | `POST …/{orderId}/lines/{lineId}/remove` | `{ reason }`. With `idCheckFailed` no approval is needed, and any paid amount is refunded automatically. |
@@ -180,6 +180,7 @@ Products are archived, never deleted.
 ### Live channel for members
 - `GET /events/{eventId}/live` upgrades to a WebSocket.
 - It sends a snapshot, then deltas, each carrying the event log's `seq`. A client that sees a gap in `seq` reconnects for a fresh snapshot.
+- An order's delta carries `change`: the entry's type, who did it, and the lines the command touched (`lineIds`).
 - Changes go through REST. The socket only carries them out.
 
 ## Internal

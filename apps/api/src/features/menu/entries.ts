@@ -12,10 +12,10 @@ import {
 } from '@comandes/contract';
 import {
   type Availability,
-  MENU_ENTRY_SCOPE_FIELDS,
   type MenuEntryScopeField,
   mayChangeMenuEntry,
   normalizeAvailability,
+  scopeFieldOf,
   type StockItemId,
 } from '@comandes/domain';
 
@@ -34,7 +34,10 @@ import './suggestions.ts';
  *
  * - Every value a PATCH sends is absolute, and sending the same value again writes nothing (ADR 0004: quina's cloud
  *   re-sends the card entries' state at every round).
- * - A secret key (`csk_`) may change only the fields its scopes allow, of the catalog products they name.
+ * - A secret key (`csk_`) may change only the fields its scopes allow, of the catalog products they name. The price
+ *   label goes with `prices` (ADR 0013).
+ * - A PATCH is one command, so its prices, price label and availability go out together, as one `menu.entry_updated`:
+ *   nobody sees a new price with an old label.
  * - Every price change is a `price_changes` row, with who made it (a member, or an API client) and when.
  * - Every change is a `menu.entry_updated` log entry: members, the public stream (only entries customers may see; an
  *   entry hidden from them goes out as `menu.entry_removed`), and the `menu.entry_updated` webhook.
@@ -63,6 +66,7 @@ export const CatalogProduct = Product.pick({
   optionGroups: true,
   combinations: true,
   illustration: true,
+  lineName: true,
   createdAt: true,
   updatedAt: true,
 }).extend({ sortOrder: z.int() });
@@ -85,19 +89,17 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function isScopeField(field: string): field is MenuEntryScopeField {
-  return MENU_ENTRY_SCOPE_FIELDS.some((scopeField) => scopeField === field);
-}
-
 /** A secret key may change only the fields its scopes allow, of the products they name. Members are checked by role. */
 function checkScopes(ctx: CommandContext<unknown>, entry: MenuEntryDoc, patch: MenuEntryPatchValue): void {
   if (ctx.caller.kind !== 'secret') return;
   const fields: MenuEntryScopeField[] = [];
   for (const field of Object.keys(patch)) {
-    if (!isScopeField(field)) {
+    // A price label rides on `prices` (ADR 0013): whoever may change the price may say why.
+    const scopeField = scopeFieldOf(field);
+    if (scopeField === undefined) {
       throw new ApiProblem('forbidden', { action: 'menu.edit' }, `A secret key can’t change \`${field}\`.`);
     }
-    fields.push(field);
+    fields.push(scopeField);
   }
   const allowed = mayChangeMenuEntry(
     ctx.caller.scopes,
@@ -281,7 +283,7 @@ export function emitEntry(
   type: 'menu.entry_created' | 'menu.entry_updated',
   before: MenuEntryDoc | undefined,
   entry: MenuEntryDoc,
-  audit: { readonly before?: unknown; readonly after?: unknown } = {},
+  audit: { readonly before?: unknown; readonly after?: unknown; readonly reason?: string } = {},
 ): number {
   // Sent with its suggestions as they are now, so a client that swaps in the entry keeps its chips.
   const view = entryView(ctx.room, entry);
@@ -381,6 +383,7 @@ export const updateEntry = defineCommand({
     const priced = applyPrices(before, patch.prices, patch.soldOutOptionIds);
     let next: MenuEntryDoc = applyStockLinks(ctx, priced.entry, patch.stockLinks);
     if (patch.availability !== undefined) next = { ...next, availability: availabilityFrom(patch.availability) };
+    if (patch.priceLabel !== undefined) next = withPriceLabel(next, patch.priceLabel);
     for (const field of PLAIN_FIELDS) {
       const value = patch[field];
       if (value !== undefined) next = { ...next, [field]: value };
@@ -427,7 +430,13 @@ const PLAIN_FIELDS = [
 ] as const;
 
 /** The fields compared to tell whether a PATCH changed anything. */
-const MENU_FIELDS = [...PLAIN_FIELDS, 'availability', 'variants', 'optionGroups'] as const;
+const MENU_FIELDS = [...PLAIN_FIELDS, 'availability', 'priceLabel', 'variants', 'optionGroups'] as const;
+
+/** The entry with its price label set, or taken off for `null` (ADR 0013). */
+function withPriceLabel(entry: MenuEntryDoc, priceLabel: string | null): MenuEntryDoc {
+  const { priceLabel: _before, ...rest } = entry;
+  return priceLabel === null ? rest : { ...rest, priceLabel };
+}
 
 /** Takes an entry off the menu. Orders keep their snapshot of it; its price history stays. */
 export const deleteEntry = defineCommand({

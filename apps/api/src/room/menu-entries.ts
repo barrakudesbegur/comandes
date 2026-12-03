@@ -5,9 +5,9 @@ import type { ProductView } from '../db/catalog.ts';
 import type { MenuEntryDoc } from './state.ts';
 
 /**
- * Making a menu entry from a catalog product: the product's structure and default prices are copied into the entry,
- * which is then edited per event (prices, availability, stock). Used by the seed, by copying events, and by W2's
- * `createMenuEntry`.
+ * Making a menu entry from a catalog product: the product's structure, illustrations, line names and default prices
+ * are copied into the entry, which is then edited per event (prices, availability, stock). Used by the seed, by
+ * copying events, and by W2's `createMenuEntry`.
  */
 export interface EntryOptions {
   readonly id: MenuEntryId;
@@ -42,6 +42,7 @@ export function entryFromProduct(product: ProductView, options: EntryOptions): M
       name: variant.name,
       priceCents: options.variantPrices?.get(variant.id) ?? variant.defaultPriceCents,
       ...(variant.illustration === undefined ? {} : { illustration: variant.illustration }),
+      ...(variant.lineName === undefined ? {} : { lineName: variant.lineName }),
     })),
     optionGroups: product.optionGroups.map((group) => ({
       id: group.id,
@@ -54,6 +55,7 @@ export function entryFromProduct(product: ProductView, options: EntryOptions): M
         priceDeltaCents: options.optionDeltas?.get(option.id) ?? option.defaultPriceDeltaCents,
         soldOut: false,
         ...(option.illustration === undefined ? {} : { illustration: option.illustration }),
+        ...(option.lineName === undefined ? {} : { lineName: option.lineName }),
       })),
     })),
     combinations: product.combinations.map((combination) => ({
@@ -61,9 +63,10 @@ export function entryFromProduct(product: ProductView, options: EntryOptions): M
       ...(combination.variantId === undefined ? {} : { variantId: combination.variantId }),
       optionIds: [...combination.optionIds],
       illustration: combination.illustration,
-      ...(combination.name === undefined ? {} : { name: combination.name }),
+      ...(combination.lineName === undefined ? {} : { lineName: combination.lineName }),
     })),
     ...(product.illustration === undefined ? {} : { illustration: product.illustration }),
+    ...(product.lineName === undefined ? {} : { lineName: product.lineName }),
     updatedAt: options.now,
   };
   // Parsed, not cast: the catalog's plain numbers become the contract's branded cents and VAT rates.

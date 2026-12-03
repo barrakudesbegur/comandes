@@ -1,8 +1,12 @@
 import {
+  countedLineName,
   isLineReady,
   latest,
+  lineNameFor,
+  orderLineName,
   type Cents,
   type LineId,
+  type LineName,
   type MemberId,
   type MenuEntryId,
   type OrderId,
@@ -32,9 +36,14 @@ export interface TicketLine {
   readonly key: string;
   readonly id: LineId;
   readonly quantity: number;
-  /** The product, with its variant when it has several («Combinat Gin»). */
-  readonly name: string;
-  readonly options: readonly string[];
+  /** What one is called (ADR 0011): «Estrella» / «Estrelles», «Combinat de rom». */
+  readonly lineName: LineName;
+  /** With its count, as the ticket reads it: «Estrella», «2 Estrelles», «2 × Patates xips». */
+  readonly title: string;
+  /** The picks the name doesn't say, for pouring: «Fanta Taronja». */
+  readonly otherPicks: readonly string[];
+  /** The price label it was sold at (ADR 0013): «Des de la Quina 3». */
+  readonly priceLabel: string | undefined;
   readonly note: string | undefined;
   readonly illustration: LineIllustration;
   readonly menuEntryId: MenuEntryId;
@@ -82,8 +91,9 @@ export interface ShelfItem {
 }
 
 export interface CountRow {
-  /** `menuEntryId/variantId`. */
+  /** `menuEntryId/lineName`. */
   readonly key: string;
+  /** The line name for the count: «Estrella» for one, «Estrelles» for more. */
   readonly name: string;
   readonly quantity: number;
   readonly menuEntryId: MenuEntryId;
@@ -121,17 +131,16 @@ function liveStations(order: Pick<Order, 'status' | 'lines'>): ReadonlySet<Stati
   return stations;
 }
 
-function lineName(line: MenuEntryLine): string {
-  return line.variantName === undefined ? line.productName : `${line.productName} ${line.variantName}`;
-}
-
 function ticketLine(orderId: OrderId, line: MenuEntryLine): TicketLine {
+  const named = orderLineName(line);
   return {
     key: `${orderId}:${line.id}`,
     id: line.id,
     quantity: line.quantity,
-    name: lineName(line),
-    options: line.options.map((option) => option.name),
+    lineName: named.lineName,
+    title: countedLineName(line.quantity, named.lineName),
+    otherPicks: named.otherPicks,
+    priceLabel: line.priceLabel,
     note: line.note,
     illustration: line.illustration,
     menuEntryId: line.menuEntryId,
@@ -192,6 +201,12 @@ export function stationQueue(orders: readonly Order[], stationId: StationId): re
   );
 }
 
+/** Who carries a station's ready part (ADR 0012): one member carrying all of it; else nobody yet, it still waits. */
+function carrierOf(ready: readonly MenuEntryLine[]): MemberId | undefined {
+  const first = ready[0]?.taken?.memberId;
+  return first !== undefined && ready.every((line) => line.taken?.memberId === first) ? first : undefined;
+}
+
 /**
  * The ready shelf (screens.md › Sidebar): what this station finished and hasn't been handed over yet, the whole
  * ticket or the part that's ready (ADR 0010). Ready pickups get «Recollida», which hands over this station's ready
@@ -224,7 +239,7 @@ export function readyShelf(orders: readonly Order[], stationId: StationId): read
       lineIds: ready.map((line) => line.id),
       paymentState: order.paymentState,
       owedCents: order.money.balanceCents,
-      takenBy: order.taken?.memberId,
+      takenBy: carrierOf(ready),
       placedBy: order.placedBy?.memberId,
       waitingStations,
       collectable: order.handover.kind === 'pickup',
@@ -240,7 +255,7 @@ export function readyShelf(orders: readonly Order[], stationId: StationId): read
 }
 
 /**
- * The all-day counts (screens.md › Sidebar): units of each entry still to prepare, «Cervesa ×14». Lines already
+ * The all-day counts (screens.md › Sidebar): units of each line name still to prepare, «Estrelles ×14». Lines already
  * struck through on this device count as done.
  */
 export function allDayCounts(
@@ -251,15 +266,16 @@ export function allDayCounts(
   for (const ticket of tickets) {
     for (const line of ticket.lines) {
       if (struck.has(line.key)) continue;
-      const key = `${line.menuEntryId}/${line.variantId}`;
+      const key = `${line.menuEntryId}/${line.lineName.one}`;
       const current = rows.get(key);
+      const quantity = (current?.quantity ?? 0) + line.quantity;
       rows.set(key, {
         key,
-        name: line.name,
-        quantity: (current?.quantity ?? 0) + line.quantity,
+        name: lineNameFor(quantity, line.lineName),
+        quantity,
         menuEntryId: line.menuEntryId,
-        variantId: line.variantId,
-        illustration: current?.illustration ?? (line.options.length === 0 ? line.illustration : undefined),
+        variantId: current?.variantId ?? line.variantId,
+        illustration: current?.illustration ?? (line.otherPicks.length === 0 ? line.illustration : undefined),
       });
     }
   }

@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { flip } from 'svelte/animate';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, slide } from 'svelte/transition';
 
   import { canPayAtHandover, cents, sumCents } from '@comandes/domain';
 
+  import AgeMark from '../components/AgeMark.svelte';
   import Icon from '../components/Icon.svelte';
   import PausedBanner from '../components/PausedBanner.svelte';
   import Payer from '../components/payment/Payer.svelte';
@@ -14,14 +16,14 @@
   import { ApiProblem, newIdempotencyKey, type OrderCreateInput } from '../lib/api/index.ts';
   import { lineProblemText } from '../lib/availability.ts';
   import { cart } from '../lib/cart.svelte.ts';
-  import { linePick, orderLines, priceCart } from '../lib/cart.ts';
+  import { cartLineName, orderLines, priceCart, repricedLines } from '../lib/cart.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
   import { eur, onlyLeft } from '../lib/format.ts';
   import { illustrationUrl, PLACEHOLDER_ILLUSTRATION } from '../lib/illustration.ts';
-  import { openUnpaidBalances, pickDetail } from '../lib/orders.ts';
+  import { openUnpaidBalances, pickExtras } from '../lib/orders.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
   import { readItem, writeItem } from '../lib/storage.ts';
@@ -45,6 +47,28 @@
   let placeInput: HTMLInputElement | undefined = $state();
   let orderButton: HTMLButtonElement | undefined = $state();
   let missingPlace = $state(false);
+
+  /**
+   * Lines whose price or price label changed while in the cart (ADR 0013): they take the new values in place, and are
+   * highlighted for a moment. Then the cart remembers it showed them.
+   */
+  let repriced = $state<ReadonlySet<string>>(new Set());
+  $effect(() => {
+    const now = priced;
+    untrack(() => {
+      const moved = repricedLines(now);
+      cart.acknowledge(now);
+      if (moved.length === 0) return;
+      repriced = new Set([...repriced, ...moved]);
+      const names = now.lines.flatMap((item) =>
+        moved.includes(item.line.key) && item.entry !== undefined ? [cartLineName(item.entry, item.line).one] : [],
+      );
+      announce(`Preu nou: ${names.join(', ')}`);
+      setTimeout(() => {
+        repriced = new Set([...repriced].filter((key) => !moved.includes(key)));
+      }, 1400);
+    });
+  });
 
   // A table chosen in the sheet makes it the destination.
   $effect(() => {
@@ -92,7 +116,7 @@
     const trimmedName = name.trim();
     const tableId = session.tableId;
     return {
-      lines: orderLines(cart.lines),
+      lines: orderLines(priced),
       handover:
         handover === 'pickup'
           ? { kind: 'pickup' }
@@ -213,8 +237,10 @@
   }
 
   function change(key: string, delta: number, menuEntryId: string): void {
-    const last = delta < 0 && cart.lines.find((line) => line.key === key)?.quantity === 1;
-    const result = cart.change(key, delta, session.entry(menuEntryId), (id) => session.entry(id));
+    const line = cart.lines.find((candidate) => candidate.key === key);
+    const entry = session.entry(menuEntryId);
+    const last = delta < 0 && line?.quantity === 1;
+    const result = cart.change(key, delta, entry, (id) => session.entry(id));
     if (!result.ok) {
       haptics.warning();
       toast(`${onlyLeft(result.room)} més`);
@@ -223,7 +249,8 @@
     haptics.tick();
     if (last) {
       // The line and its buttons are gone: say so, and keep the focus on the page.
-      announce(`Tret de la cistella: ${session.entry(menuEntryId)?.name ?? 'un producte'}`);
+      const gone = entry === undefined ? 'un producte' : cartLineName(entry, line).one;
+      announce(`Tret de la cistella: ${gone}`);
       document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
     }
   }
@@ -264,13 +291,15 @@
   {:else}
     <section class="card lines" aria-label="Què demanes">
       {#each priced.lines as item (item.line.key)}
-        {@const detail =
-          item.snapshot !== undefined
-            ? pickDetail(item.snapshot)
-            : item.entry === undefined
-              ? ''
-              : pickDetail(linePick(item.entry, item.line))}
-        <div class="line" animate:flip={{ duration: reduced ? 0 : 200 }} out:slide={{ duration: reduced ? 0 : 180 }}>
+        {@const named = item.entry === undefined ? undefined : cartLineName(item.entry, item.line)}
+        {@const label = named?.name ?? 'Producte retirat'}
+        {@const detail = pickExtras(named?.otherPicks ?? [], item.line.note)}
+        <div
+          class="line"
+          class:repriced={repriced.has(item.line.key)}
+          animate:flip={{ duration: reduced ? 0 : 200 }}
+          out:slide={{ duration: reduced ? 0 : 180 }}
+        >
           <Sticker
             src={item.entry === undefined
               ? PLACEHOLDER_ILLUSTRATION
@@ -279,7 +308,12 @@
             eager
           />
           <div class="what">
-            <span class="name disp">{item.entry?.name ?? 'Producte retirat'}</span>
+            <span class="name disp">
+              {label}{#if item.entry?.alcohol === true}<AgeMark size="inline" />{/if}
+            </span>
+            {#if item.snapshot?.priceLabel !== undefined}
+              <span class="price-label">{item.snapshot.priceLabel}</span>
+            {/if}
             {#if detail !== ''}
               <span class="sub">{detail}</span>
             {/if}
@@ -295,7 +329,7 @@
             <button
               type="button"
               class="chip chip-icon"
-              aria-label="Treure una unitat de {item.entry?.name ?? 'aquest producte'}"
+              aria-label="Treure'n: {named?.one ?? 'aquest producte'}"
               onclick={() => {
                 change(item.line.key, -1, item.line.menuEntryId);
               }}
@@ -306,7 +340,7 @@
             <button
               type="button"
               class="chip chip-icon"
-              aria-label="Afegir una unitat de {item.entry?.name ?? 'aquest producte'}"
+              aria-label="Afegir-ne: {named?.one ?? 'aquest producte'}"
               disabled={item.problem !== undefined}
               onclick={() => {
                 change(item.line.key, 1, item.line.menuEntryId);

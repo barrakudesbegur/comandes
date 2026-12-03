@@ -52,6 +52,8 @@ export const ReportLine = z.object({
   options: z.array(z.string()),
   quantity: z.int().min(1),
   unitPriceCents: z.int(),
+  /** The price label it was sold at (ADR 0013). */
+  priceLabel: z.string().exactOptional(),
   totalCents: z.int(),
   vatRate: VatRate,
   stationId: StationId.exactOptional(),
@@ -197,6 +199,8 @@ export const CSV_COLUMNS = [
   'Treta',
   'Retornat (€)',
   'Cobrat amb',
+  // Last, so the columns before it stay where they were (ADR 0013).
+  'Etiqueta del preu',
 ] as const;
 
 /**
@@ -234,6 +238,7 @@ export function reportCsv(rows: Pick<ReportRows, 'lines'>): string {
       line.removed === undefined ? '' : REMOVAL_LABELS[line.removed.reason],
       { cents: line.refundedCents },
       [...new Set(line.paymentMethods)].map((method) => METHOD_LABELS[method]).join(', '),
+      line.priceLabel ?? '',
     ];
     lines.push(fields.map(csvField).join(';'));
   }

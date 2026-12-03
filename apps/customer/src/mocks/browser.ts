@@ -29,6 +29,9 @@ export async function startMock(): Promise<void> {
       setStock: (name: string, remaining: number) => server.setStock(name, remaining),
       /** Other customers buy a stock item's units, by default all that's left: `sellStock('Nestea')`. */
       sellStock: (name: string, units?: number) => server.sellStock(name, units),
+      /** quina's cloud reprices an entry with a price label: `reprice('Cartró normal', 900, 'Des de la Quina 5')`. */
+      reprice: (name: string, priceCents: number, priceLabel: string | null) =>
+        server.reprice(name, priceCents, priceLabel),
       reset: () => {
         server.reset();
       },

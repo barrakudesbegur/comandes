@@ -110,14 +110,11 @@ export const tb = {
     open: 'Obrir',
     openAria: (label: string) => `Obrir ${label.toLocaleLowerCase('ca')}: cobrar, treure una línia o cancel·lar`,
     note: (note: string) => `Nota: ${note}`,
-    with: (options: readonly string[]) => `amb ${options.join(', ')}`,
+    /** The picks a line's name doesn't say, under it: «Fanta Taronja · Doble». */
+    picks: (picks: readonly string[]) => picks.join(' · '),
     /** A line as a checkbox: its state (ticked or not) is the checkbox's own, so it isn't repeated here. */
-    lineAria: (quantity: number, name: string, options: readonly string[], note: string | undefined) =>
-      [
-        `${count(quantity)} × ${name}`,
-        ...(options.length === 0 ? [] : [`amb ${options.join(', ')}`]),
-        ...(note === undefined ? [] : [`nota: ${note}`]),
-      ].join(', '),
+    lineAria: (title: string, picks: readonly string[], note: string | undefined) =>
+      [title, ...picks, ...(note === undefined ? [] : [`nota: ${note}`])].join(', '),
     lineHint: 'Toca per ratllar-la',
     /** The ticket's header, read as one heading: «Comanda 12, nova, Taula 5, Pau, fa 3 minuts». */
     aria: (label: string, fresh: boolean, kind: string, customer: string | undefined, minutes: number) =>
@@ -158,7 +155,8 @@ export const tb = {
     taken: (name: string) => `De camí · ${name}`,
     takenSomeone: 'De camí',
     waitingStations: (names: string) => `Falta ${names}`,
-    askId: 'DNI',
+    /** A pickup with alcohol: the +18 mark; the member asks for the DNI only when in doubt. */
+    askId: '+18',
   },
 
   picker: {

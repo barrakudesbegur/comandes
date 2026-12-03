@@ -30,6 +30,7 @@ import {
 
 import {
   defineMutation,
+  errorMessage,
   keys,
   newIdempotencyKey,
   queryClient,
@@ -231,23 +232,48 @@ async function patchOrder(client: QueryClient, eventId: EventId, orderId: OrderI
 }
 
 /**
- * An order refused because something ran out: «Ja no queda Nestea», with the warning haptic (sold out isn't a
- * failure), and the menu and stock read again. Anything else is left to the screen (`null`).
+ * An order refused because something ran out («Ja no queda Nestea») or its price changed («Ara és «Des de la Quina
+ * 4»»), with the warning haptic (neither is a failure), and the menu and stock read again. A changed price label goes
+ * into the menu at once, so the cart's lines take it (`useCartFollowsMenu`). Anything else is left to the screen
+ * (`null`).
  */
 function orderProblem(error: ApiError, eventId: EventId): null {
+  const problem = error.problem;
+  if (problem?.code === 'priceChanged' && problem.lines !== undefined) {
+    const relabelled = problem.lines;
+    queryClient.setQueryData<Menu>(keys.event.menu(eventId), (menu) =>
+      menu === undefined ? menu : { ...menu, entries: menu.entries.map((entry) => relabel(entry, relabelled)) },
+    );
+  }
   const menu = queryClient.getQueryData<Menu>(keys.event.menu(eventId));
   const message = saleProblemMessage(error, menu);
   if (message !== undefined) {
     haptics.warning();
-    toast.error(message);
+    if (problem?.code === 'priceChanged') toast.show({ message, tone: 'info' });
+    else toast.error(message);
     void queryClient.invalidateQueries({ queryKey: keys.event.menu(eventId) });
     void queryClient.invalidateQueries({ queryKey: keys.event.stockItems(eventId) });
   }
   return null;
 }
 
-/** «Ja no queda Nestea» for a sold-out refusal, from the menu as it is now; undefined for any other failure. */
+/** An entry with the price label a `priceChanged` refusal says it has now (ADR 0013). */
+function relabel(
+  entry: Menu['entries'][number],
+  lines: readonly { readonly menuEntryId: string; readonly priceLabel?: string | undefined }[],
+): Menu['entries'][number] {
+  const line = lines.find((candidate) => candidate.menuEntryId === entry.id);
+  if (line === undefined) return entry;
+  const { priceLabel: _old, ...rest } = entry;
+  return line.priceLabel === undefined ? rest : { ...rest, priceLabel: line.priceLabel };
+}
+
+/**
+ * «Ja no queda Nestea» for a sold-out refusal, from the menu as it is now, or what a price refusal says now («Ara és
+ * «Des de la Quina 4»»); undefined for any other failure.
+ */
 export function saleProblemMessage(error: ApiError, menu: Menu | undefined): string | undefined {
+  if (error.problem?.code === 'priceChanged') return errorMessage(error);
   return soldOutMessage(error.problem, (id) => menu?.entries.find((entry) => entry.id === id));
 }
 

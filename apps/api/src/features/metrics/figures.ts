@@ -72,20 +72,28 @@ function allOrders(room: RoomState): readonly OrderDoc[] {
 
 interface EntryTally {
   readonly menuEntryId: MenuEntryId;
+  readonly priceLabel?: string;
   name: string;
   quantity: number;
   grossCents: number;
   giveAwayQuantity: number;
 }
 
-/** Units and gross per menu entry, over the orders that count as sales. */
-function tallyEntries(sales: readonly OrderDoc[]): Map<MenuEntryId, EntryTally> {
-  const tally = new Map<MenuEntryId, EntryTally>();
+/**
+ * Units and gross per menu entry, over the orders that count as sales. `byPriceLabel` splits an entry by the price
+ * label its lines were sold at (ADR 0013): the report's «Cartró normal» at each round.
+ */
+function tallyEntries(sales: readonly OrderDoc[], byPriceLabel: boolean): Map<string, EntryTally> {
+  const tally = new Map<string, EntryTally>();
   for (const doc of sales) {
     for (const line of activeLines(doc)) {
       if (line.kind !== 'menuEntry') continue;
-      const row = tally.get(line.menuEntryId) ?? {
+      const priceLabel = byPriceLabel ? line.priceLabel : undefined;
+      // A label is never empty, so `id` alone and `id` + label never collide.
+      const key = priceLabel === undefined ? line.menuEntryId : `${line.menuEntryId}\n${priceLabel}`;
+      const row = tally.get(key) ?? {
         menuEntryId: line.menuEntryId,
+        ...(priceLabel === undefined ? {} : { priceLabel }),
         name: line.productName,
         quantity: 0,
         grossCents: 0,
@@ -97,7 +105,7 @@ function tallyEntries(sales: readonly OrderDoc[]): Map<MenuEntryId, EntryTally> 
       } else {
         row.giveAwayQuantity += line.quantity;
       }
-      tally.set(line.menuEntryId, row);
+      tally.set(key, row);
     }
   }
   return tally;
@@ -214,7 +222,8 @@ export function liveMetrics(room: RoomState, now: string, withMoney: boolean): M
     readySeconds += seconds;
     readyCount += 1;
   }
-  const entries = tallyEntries(sales);
+  // What sells most, whatever the price label: the card shouldn't fill the list once per round.
+  const entries = tallyEntries(sales, false);
   const topEntries = sortedByCount(
     [...entries.values()]
       .filter((row) => row.quantity > 0)
@@ -296,7 +305,7 @@ function needsCount(box: {
 export function eventReport(room: RoomState, now: string): ReportView {
   const all = allOrders(room);
   const sales = all.filter(countsAsSale);
-  const entries = [...tallyEntries(sales).values()].sort((a, b) =>
+  const entries = [...tallyEntries(sales, true).values()].sort((a, b) =>
     thenByName(b.grossCents - a.grossCents, a.name, b.name),
   );
   const money = tallyMoney(all);
@@ -377,6 +386,7 @@ export function eventReport(room: RoomState, now: string): ReportView {
     salesByEntry: entries.map((row) => ({
       menuEntryId: row.menuEntryId,
       name: row.name,
+      ...(row.priceLabel === undefined ? {} : { priceLabel: row.priceLabel }),
       quantity: row.quantity,
       grossCents: cents(row.grossCents),
       giveAwayQuantity: row.giveAwayQuantity,
@@ -479,6 +489,7 @@ function lineRow(doc: OrderDoc, line: Line, room: RoomState, refunded: ReadonlyM
     unitPriceCents: line.unitPriceCents,
     totalCents: line.totalCents,
     vatRate: line.vatRate,
+    ...(line.kind === 'menuEntry' && line.priceLabel !== undefined ? { priceLabel: line.priceLabel } : {}),
     ...(line.giveAway === undefined
       ? {}
       : {

@@ -33,11 +33,15 @@ import {
   deliveryBoard,
   destinationOf,
   lineSummary,
+  linesICarry,
+  linesLeft,
+  linesNobodyCarries,
   linesToBring,
   minutesSince,
-  onlyPartReady,
+  otherCarriers,
   readySince,
   type Group,
+  type OrderLine,
 } from './model.ts';
 import { handOver, takeOrders } from './mutations.ts';
 import { OrderNumber, SectionTitle, Thumbs, TickBox } from './parts.tsx';
@@ -71,11 +75,16 @@ export function DeliverScreen(): ReactNode {
   const [charging, setCharging] = useState<Order | undefined>();
 
   const board = deliveryBoard(orders, viewer.memberId, assignments);
+  // What can be taken: orders with ready lines nobody carries (ADR 0012).
   const pickable = new Set<string>(
     [...board.mine, ...board.others].flatMap((group) =>
-      group.items.filter((order) => order.taken === undefined).map((order) => order.id),
+      group.items.filter((order) => linesNobodyCarries(order).length > 0).map((order) => order.id),
     ),
   );
+  const carriersOf = (order: Order): string =>
+    otherCarriers(order, viewer.memberId)
+      .map((memberId) => roster.name(memberId) ?? '…')
+      .join(', ');
 
   // A push tap opens Per portar with its order picked, once.
   const pushed = params.orderId;
@@ -108,9 +117,11 @@ export function DeliverScreen(): ReactNode {
   };
 
   const act = (order: Order): void => {
-    const part = onlyPartReady(order);
-    // Alcohol asks for ID; a part that still owes is handed over first and charged after, in the sheet.
-    if (linesToBring(order).some((line) => line.alcohol) || (part && order.money.balanceCents > 0)) {
+    // What I carry: the whole order, or my part of it (another member may carry the rest, ADR 0012).
+    const mine = linesICarry(order, viewer.memberId);
+    const part = mine.length < linesLeft(order).length;
+    // Alcohol shows the +18 notice; a part that still owes is handed over first and charged after, in the sheet.
+    if (mine.some((line) => line.alcohol) || (part && order.money.balanceCents > 0)) {
       setHandoverId(order.id);
       return;
     }
@@ -119,8 +130,12 @@ export function DeliverScreen(): ReactNode {
       setCharging(order);
       return;
     }
-    // What's ready is what they carry: the whole order, or its ready part.
-    deliver.mutate({ eventId, orderId: order.id, memberId: viewer.memberId });
+    deliver.mutate({
+      eventId,
+      orderId: order.id,
+      lineIds: part ? mine.map((line) => line.id) : undefined,
+      memberId: viewer.memberId,
+    });
     haptics.success();
     toast.show({ message: part ? s.handover.donePart(order.number) : s.handover.done(order.number) });
   };
@@ -178,6 +193,8 @@ export function DeliverScreen(): ReactNode {
                   <CarriedCard
                     key={order.id}
                     order={order}
+                    lines={linesICarry(order, viewer.memberId)}
+                    carriers={carriersOf(order)}
                     venue={venue}
                     onOpen={() => {
                       setHandoverId(order.id);
@@ -193,7 +210,14 @@ export function DeliverScreen(): ReactNode {
               <>
                 <SectionTitle title={s.deliver.myTables} detail={s.deliver.myTablesDetail(myLabels)} />
                 {board.mine.length === 0 ? <EmptyLine text={s.deliver.myTablesEmpty} /> : null}
-                <Groups groups={board.mine} selected={picked} onToggle={toggle} now={now} roster={roster.name} />
+                <Groups
+                  groups={board.mine}
+                  selected={picked}
+                  onToggle={toggle}
+                  now={now}
+                  memberId={viewer.memberId}
+                  carriersOf={carriersOf}
+                />
               </>
             ) : null}
             <SectionTitle
@@ -201,7 +225,14 @@ export function DeliverScreen(): ReactNode {
               detail={hasTables ? s.deliver.othersDetail : s.deliver.allDetail}
             />
             {board.others.length === 0 ? <EmptyLine text={s.deliver.othersEmpty} /> : null}
-            <Groups groups={board.others} selected={picked} onToggle={toggle} now={now} roster={roster.name} />
+            <Groups
+              groups={board.others}
+              selected={picked}
+              onToggle={toggle}
+              now={now}
+              memberId={viewer.memberId}
+              carriersOf={carriersOf}
+            />
           </View>
         </LayoutAnimationConfig>
       )}
@@ -252,24 +283,30 @@ function Groups({
   selected,
   onToggle,
   now,
-  roster,
+  memberId,
+  carriersOf,
 }: {
   readonly groups: readonly Group<Order>[];
   readonly selected: readonly string[];
   readonly onToggle: (orderId: OrderId) => void;
   readonly now: number;
-  readonly roster: (memberId: MemberId) => string | undefined;
+  readonly memberId: MemberId | undefined;
+  readonly carriersOf: (order: Order) => string;
 }): ReactNode {
   return groups.map((group) => (
     <Animated.View key={group.key} layout={listItem.layout} style={{ gap: 10 }}>
       <Text variant="bodyStrong" size={14} tone="secondary" style={{ paddingHorizontal: 4, paddingTop: 2 }}>
         {s.where(group.destination)}
       </Text>
-      {group.items.map((order) =>
-        order.taken === undefined ? (
+      {group.items.map((order) => {
+        const free = linesNobodyCarries(order);
+        const carriers = carriersOf(order);
+        return free.length > 0 ? (
           <PickRow
             key={order.id}
             order={order}
+            lines={free}
+            carriers={carriers}
             selected={selected.includes(order.id)}
             now={now}
             onToggle={() => {
@@ -277,9 +314,15 @@ function Groups({
             }}
           />
         ) : (
-          <TakenRow key={order.id} order={order} now={now} takenBy={roster(order.taken.memberId) ?? '…'} />
-        ),
-      )}
+          <TakenRow
+            key={order.id}
+            order={order}
+            lines={linesToBring(order).filter((line) => line.taken?.memberId !== memberId)}
+            now={now}
+            takenBy={carriers}
+          />
+        );
+      })}
     </Animated.View>
   ));
 }
@@ -292,11 +335,17 @@ function ago(order: Order, now: number): string {
 /** A ready delivery to pick (`isPick`): the tick box, its number, where, how long ago, what and paid or not. */
 function PickRow({
   order,
+  lines,
+  carriers,
   selected,
   now,
   onToggle,
 }: {
   readonly order: Order;
+  /** The ready lines nobody carries: what taking it takes. */
+  readonly lines: readonly OrderLine[];
+  /** Who carries the rest of what's ready, if anyone («La porta Pau»). */
+  readonly carriers: string;
   readonly selected: boolean;
   readonly now: number;
   readonly onToggle: () => void;
@@ -320,7 +369,13 @@ function PickRow({
       >
         <TickBox on={selected} />
         <OrderNumber number={order.number} size={40} minWidth={48} />
-        <OrderBody order={order} where={where} ago={ago(order, now)} />
+        <OrderBody
+          order={order}
+          lines={lines}
+          where={where}
+          ago={ago(order, now)}
+          {...(carriers === '' ? {} : { alsoTaken: s.deliver.takenBy(carriers) })}
+        />
       </Card>
     </Animated.View>
   );
@@ -328,17 +383,23 @@ function PickRow({
 
 function OrderBody({
   order,
+  lines,
   where,
   ago: readyAgo,
   taken,
+  alsoTaken,
 }: {
   readonly order: Order;
+  /** The lines this row is about: what's to take, or what someone else carries. */
+  readonly lines: readonly OrderLine[];
   readonly where: string;
   readonly ago: string;
+  /** Someone else carries all of it: «La porta Pau». */
   readonly taken?: string;
+  /** Someone else carries another part of it. */
+  readonly alsoTaken?: string;
 }): ReactNode {
-  const lines = linesToBring(order);
-  const part = onlyPartReady(order);
+  const part = lines.length < linesLeft(order).length;
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
@@ -359,6 +420,7 @@ function OrderBody({
             {lines.some((line) => line.alcohol) ? (
               <Pill label={t.orders.alcohol} accessibilityLabel={t.orders.alcoholA11y} tone="info" />
             ) : null}
+            {alsoTaken === undefined ? null : <Pill label={alsoTaken} tone="warn" />}
           </>
         ) : (
           <Pill label={taken} tone="surface" />
@@ -368,8 +430,18 @@ function OrderBody({
   );
 }
 
-/** Somebody else took it (`.pa-other`): dashed, greyed, «La porta Pau». */
-function TakenRow({ order, now, takenBy }: { readonly order: Order; readonly now: number; readonly takenBy: string }) {
+/** Somebody else carries what's ready of it (`.pa-other`): dashed, greyed, «La porta Pau». */
+function TakenRow({
+  order,
+  lines,
+  now,
+  takenBy,
+}: {
+  readonly order: Order;
+  readonly lines: readonly OrderLine[];
+  readonly now: number;
+  readonly takenBy: string;
+}): ReactNode {
   const { colors } = useTheme();
   return (
     <Animated.View
@@ -392,6 +464,7 @@ function TakenRow({ order, now, takenBy }: { readonly order: Order; readonly now
       <OrderNumber number={order.number} size={40} minWidth={48} />
       <OrderBody
         order={order}
+        lines={lines}
         where={s.where(destinationOf(order))}
         ago={ago(order, now)}
         taken={s.deliver.takenBy(takenBy)}
@@ -405,14 +478,20 @@ function areaOf(venue: VenueMap | undefined, tableId: TableId): string | undefin
   return venue?.areas.find((area) => area.id === table?.areaId)?.label;
 }
 
-/** One I'm carrying («Les que portes»): what, where on the map, and «Lliurat» or «Cobrar». */
+/** One I'm carrying («Les que portes»): what I carry, where on the map, and «Lliurat» or «Cobrar». */
 function CarriedCard({
   order,
+  lines,
+  carriers,
   venue,
   onOpen,
   onAct,
 }: {
   readonly order: Order;
+  /** What I carry of it. */
+  readonly lines: readonly OrderLine[];
+  /** Who carries the rest, if anyone. */
+  readonly carriers: string;
   readonly venue: VenueMap | undefined;
   readonly onOpen: () => void;
   readonly onAct: () => void;
@@ -421,8 +500,7 @@ function CarriedCard({
   const destination = destinationOf(order);
   const area = destination.kind === 'table' ? areaOf(venue, destination.tableId) : undefined;
   const where = `${s.where(destination)}${area === undefined ? '' : ` · ${area}`}`;
-  const lines = linesToBring(order);
-  const part = onlyPartReady(order);
+  const part = lines.length < linesLeft(order).length;
   const alcohol = lines.some((line) => line.alcohol);
   const owes = order.money.balanceCents > 0;
   const label =
@@ -452,7 +530,10 @@ function CarriedCard({
               <Thumbs lines={lines} />
               {part ? <Pill label={s.deliver.part} accessibilityLabel={s.deliver.partDetail} tone="info" /> : null}
               <PaymentPill state={order.paymentState} owed={order.money.balanceCents} refunded={order.refunded} />
-              {alcohol ? <Pill label={s.handover.askIdShort} tone="info" /> : null}
+              {alcohol ? (
+                <Pill label={s.handover.askIdShort} accessibilityLabel={t.orders.alcoholA11y} tone="info" />
+              ) : null}
+              {carriers === '' ? null : <Pill label={s.deliver.takenBy(carriers)} tone="warn" />}
             </View>
           </View>
           <View style={{ marginTop: 10 }}>

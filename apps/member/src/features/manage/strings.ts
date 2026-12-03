@@ -205,6 +205,17 @@ export const m = {
     step: (amount: number) => `${amount < 0 ? '−' : '+'}${formatEur(cents(Math.abs(amount)), { symbol: false })}`,
     stepAria: (amount: number) => `${amount < 0 ? 'Treure' : 'Afegir'} ${formatEur(cents(Math.abs(amount)))}`,
     continue: 'Continuar',
+    /** ADR 0013: a short text set with the price, shown next to it and kept on the lines sold at it. */
+    priceLabel: 'Etiqueta del preu',
+    priceLabelHint: 'Opcional. Surt al costat del preu: «Des de la Quina 3».',
+    priceLabelClear: 'Treure l’etiqueta',
+    labelAsk: (what: string, label: string | null) =>
+      label === null ? `Treure l'etiqueta del preu de ${what}?` : `Posar «${label}» al preu de ${what}?`,
+    priceAndLabelAsk: (what: string, from: string, to: string, label: string | null) =>
+      label === null
+        ? `Canviar el preu de ${what} de ${from} a ${to} i treure l'etiqueta?`
+        : `Canviar el preu de ${what} de ${from} a ${to}, amb «${label}»?`,
+    savedLabel: (label: string | null) => (label === null ? 'Etiqueta treta' : `Etiqueta desada: ${label}`),
     // Catalog
     catalogTitle: 'Afegir del catàleg',
     catalogLead:

@@ -106,7 +106,7 @@ describe('amounts by line', () => {
     expect(pickedCents(cashSale, units([beer.id, 1]))).toBe(250);
     expect(pickedCents(cashSale, units([beer.id, 9], [soda.id, 1]))).toBe(700);
     expect(pickedCents(cashSale, amount(120))).toBe(120);
-    expect(pickedSummary(cashSale, units([beer.id, 2], [soda.id, 1]))).toBe('2 × Cervesa · Refresc');
+    expect(pickedSummary(cashSale, units([beer.id, 2], [soda.id, 1]))).toBe('2 Cerveses · Coca-Cola');
   });
 });
 
@@ -142,13 +142,13 @@ describe('the request', () => {
       kind: 'amount',
       amountCents: 250,
       reason: 'other',
-      note: "1 de 2 × Cervesa: s'ha vessat",
+      note: "1 de 2 Cerveses: s'ha vessat",
     });
     expect(refundBody(cashSale, units([beer.id, 1], [soda.id, 1]), 'mistake', '')).toStrictEqual({
       kind: 'amount',
       amountCents: 450,
       reason: 'mistake',
-      note: '1 de 2 × Cervesa, 1 × Refresc',
+      note: '1 de 2 Cerveses, Coca-Cola',
     });
   });
 

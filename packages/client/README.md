@@ -78,7 +78,8 @@ import { isComandesError } from '@comandes/client';
 try {
   await client.orders.create({ params: { eventId }, body });
 } catch (error) {
-  if (isComandesError(error, 'priceChanged')) showTotal(error.problem.totalCents);
+  // `lines`: the lines whose price label changed (sent with `expectedPriceLabel`), with their label and price now.
+  if (isComandesError(error, 'priceChanged')) showTotal(error.problem.totalCents, error.problem.lines ?? []);
   else if (isComandesError(error, 'soldOut')) showLeft(error.problem.remaining);
   else throw error;
 }

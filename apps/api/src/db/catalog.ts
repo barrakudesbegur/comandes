@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   CategoryId as CategoryIdSchema,
   CombinationId as CombinationIdSchema,
+  LineName as LineNameSchema,
   MemberId as MemberIdSchema,
   OptionGroupId as OptionGroupIdSchema,
   OptionId as OptionIdSchema,
@@ -16,6 +17,7 @@ import {
   type CategoryId,
   type CombinationId,
   DEFAULT_VAT_RATE,
+  type LineName,
   type MemberId,
   type OptionGroupId,
   type OptionId,
@@ -32,6 +34,7 @@ import {
   first,
   json,
   nullableInt,
+  nullableJson,
   nullableText,
   orNull,
   placeholders,
@@ -42,7 +45,8 @@ import {
 
 /**
  * The catalog (D1): categories, products, variants, option groups, options, combination illustrations and the
- * purchase-price history. Products, variants and options are archived, never deleted: orders keep snapshots, and
+ * purchase-price history. Products, variants, options and combinations may have a line name (ADR 0011), stored as
+ * JSON `{"one","other"}` in `line_name` (NULL: none). Products, variants and options are archived, never deleted: orders keep snapshots, and
  * a menu entry keeps its copy.
  */
 
@@ -138,6 +142,18 @@ export async function deleteCategory(db: D1Database, id: CategoryId): Promise<'d
 
 // Products ---------------------------------------------------------------------------------------------------
 
+/** A `line_name` column: JSON `{"one","other"}`, NULL for none. */
+const lineNameColumn = nullableJson(LineNameSchema);
+
+/** A line name as its column stores it. */
+function lineNameValue(lineName: LineName | undefined): string | null {
+  return lineName === undefined ? null : JSON.stringify({ one: lineName.one, other: lineName.other });
+}
+
+function withLineName<T extends object>(value: T, lineName: LineName | undefined): T & { lineName?: LineName } {
+  return lineName === undefined ? value : { ...value, lineName };
+}
+
 const ProductRow = z.object({
   id: ProductIdSchema,
   name: z.string(),
@@ -148,6 +164,7 @@ const ProductRow = z.object({
   customer_visible: bool,
   allow_notes: bool,
   illustration_key: nullableText,
+  line_name: lineNameColumn,
   sort_order: z.int(),
   archived: bool,
   created_at: z.string(),
@@ -161,6 +178,7 @@ const VariantRow = z.object({
   default_price_cents: z.int().min(0),
   sort_order: z.int(),
   illustration_key: nullableText,
+  line_name: lineNameColumn,
   archived: bool,
 });
 
@@ -181,6 +199,7 @@ const OptionRow = z.object({
   default_price_delta_cents: z.int(),
   sort_order: z.int(),
   illustration_key: nullableText,
+  line_name: lineNameColumn,
   archived: bool,
 });
 
@@ -190,7 +209,8 @@ const CombinationRow = z.object({
   variant_id: VariantIdSchema.nullable().transform((value) => value ?? undefined),
   option_ids: json(z.array(OptionIdSchema)),
   illustration_key: z.string(),
-  name: nullableText,
+  // `name` (0006) is kept, unused, for a Worker rolled back to before line names (migration 0007).
+  line_name: lineNameColumn,
 });
 
 const PurchasePriceRow = z
@@ -226,6 +246,7 @@ export interface ProductView {
     readonly name: string;
     readonly defaultPriceCents: number;
     readonly illustration?: Illustration;
+    readonly lineName?: LineName;
   }[];
   readonly optionGroups: {
     readonly id: OptionGroupId;
@@ -237,6 +258,7 @@ export interface ProductView {
       readonly name: string;
       readonly defaultPriceDeltaCents: number;
       readonly illustration?: Illustration;
+      readonly lineName?: LineName;
     }[];
   }[];
   readonly combinations: {
@@ -244,9 +266,10 @@ export interface ProductView {
     readonly variantId?: VariantId;
     readonly optionIds: OptionId[];
     readonly illustration: Illustration;
-    readonly name?: string;
+    readonly lineName?: LineName;
   }[];
   readonly illustration?: Illustration;
+  readonly lineName?: LineName;
   readonly purchasePriceCents?: number;
   readonly sortOrder: number;
   readonly createdAt: string;
@@ -319,10 +342,13 @@ async function loadProducts(
       variants: variants
         .filter((variant) => variant.product_id === row.id)
         .map((variant) =>
-          withIllustration(
-            { id: variant.id, name: variant.name, defaultPriceCents: variant.default_price_cents },
-            origin,
-            variant.illustration_key,
+          withLineName(
+            withIllustration(
+              { id: variant.id, name: variant.name, defaultPriceCents: variant.default_price_cents },
+              origin,
+              variant.illustration_key,
+            ),
+            variant.line_name,
           ),
         ),
       optionGroups: groups
@@ -335,10 +361,13 @@ async function loadProducts(
           options: options
             .filter((option) => option.group_id === group.id)
             .map((option) =>
-              withIllustration(
-                { id: option.id, name: option.name, defaultPriceDeltaCents: option.default_price_delta_cents },
-                origin,
-                option.illustration_key,
+              withLineName(
+                withIllustration(
+                  { id: option.id, name: option.name, defaultPriceDeltaCents: option.default_price_delta_cents },
+                  origin,
+                  option.illustration_key,
+                ),
+                option.line_name,
               ),
             ),
         })),
@@ -353,7 +382,7 @@ async function loadProducts(
               ...(combination.variant_id === undefined ? {} : { variantId: combination.variant_id }),
               optionIds: combination.option_ids,
               illustration,
-              ...(combination.name === undefined ? {} : { name: combination.name }),
+              ...(combination.line_name === undefined ? {} : { lineName: combination.line_name }),
             },
           ];
         }),
@@ -361,7 +390,7 @@ async function loadProducts(
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
-    return withIllustration(base, origin, row.illustration_key);
+    return withLineName(withIllustration(base, origin, row.illustration_key), row.line_name);
   });
 }
 
@@ -417,12 +446,14 @@ export interface ProductInput {
   readonly customerVisible?: boolean;
   readonly allowNotes?: boolean;
   readonly illustrationKey?: string;
+  readonly lineName?: LineName;
   readonly sortOrder?: number;
   readonly variants: {
     readonly id?: VariantId;
     readonly name: string;
     readonly defaultPriceCents: number;
     readonly illustrationKey?: string;
+    readonly lineName?: LineName;
   }[];
   readonly optionGroups: {
     readonly id?: OptionGroupId;
@@ -434,6 +465,7 @@ export interface ProductInput {
       readonly name: string;
       readonly defaultPriceDeltaCents: number;
       readonly illustrationKey?: string;
+      readonly lineName?: LineName;
     }[];
   }[];
   readonly combinations: readonly {
@@ -441,7 +473,7 @@ export interface ProductInput {
     readonly variantId?: VariantId;
     readonly optionIds: readonly OptionId[];
     readonly illustrationKey: string;
-    readonly name?: string;
+    readonly lineName?: LineName;
   }[];
 }
 
@@ -467,6 +499,7 @@ export async function saveProduct(
     toBool(input.customerVisible ?? true),
     toBool(input.allowNotes ?? false),
     orNull(input.illustrationKey),
+    lineNameValue(input.lineName),
     input.sortOrder ?? 0,
   ];
   statements.push(
@@ -474,14 +507,14 @@ export async function saveProduct(
       ? statement(
           db,
           `INSERT INTO products (id, name, description, category_id, alcohol, default_vat_rate, customer_visible, allow_notes,
-             illustration_key, illustration_media_type, sort_order, archived, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?)`,
+             illustration_key, line_name, illustration_media_type, sort_order, archived, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?)`,
           [id, ...productValues, now, now],
         )
       : statement(
           db,
           `UPDATE products SET name = ?, description = ?, category_id = ?, alcohol = ?, default_vat_rate = ?, customer_visible = ?,
-             allow_notes = ?, illustration_key = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
+             allow_notes = ?, illustration_key = ?, line_name = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
           [...productValues, now, id],
         ),
   );
@@ -493,11 +526,20 @@ export async function saveProduct(
     statements.push(
       statement(
         db,
-        `INSERT INTO variants (id, product_id, name, default_price_cents, sort_order, illustration_key, archived)
-         VALUES (?, ?, ?, ?, ?, ?, 0)
+        `INSERT INTO variants (id, product_id, name, default_price_cents, sort_order, illustration_key, line_name, archived)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, default_price_cents = excluded.default_price_cents,
-           sort_order = excluded.sort_order, illustration_key = excluded.illustration_key, archived = 0`,
-        [variantId, id, variant.name, variant.defaultPriceCents, index, orNull(variant.illustrationKey)],
+           sort_order = excluded.sort_order, illustration_key = excluded.illustration_key,
+           line_name = excluded.line_name, archived = 0`,
+        [
+          variantId,
+          id,
+          variant.name,
+          variant.defaultPriceCents,
+          index,
+          orNull(variant.illustrationKey),
+          lineNameValue(variant.lineName),
+        ],
       ),
     );
   }
@@ -522,12 +564,20 @@ export async function saveProduct(
       statements.push(
         statement(
           db,
-          `INSERT INTO options (id, group_id, name, default_price_delta_cents, sort_order, illustration_key, archived)
-           VALUES (?, ?, ?, ?, ?, ?, 0)
+          `INSERT INTO options (id, group_id, name, default_price_delta_cents, sort_order, illustration_key, line_name, archived)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0)
            ON CONFLICT (id) DO UPDATE SET group_id = excluded.group_id, name = excluded.name,
              default_price_delta_cents = excluded.default_price_delta_cents, sort_order = excluded.sort_order,
-             illustration_key = excluded.illustration_key, archived = 0`,
-          [optionId, groupId, option.name, option.defaultPriceDeltaCents, optionIndex, orNull(option.illustrationKey)],
+             illustration_key = excluded.illustration_key, line_name = excluded.line_name, archived = 0`,
+          [
+            optionId,
+            groupId,
+            option.name,
+            option.defaultPriceDeltaCents,
+            optionIndex,
+            orNull(option.illustrationKey),
+            lineNameValue(option.lineName),
+          ],
         ),
       );
     }
@@ -564,7 +614,8 @@ export async function saveProduct(
     statements.push(
       statement(
         db,
-        'INSERT INTO combinations (id, product_id, variant_id, option_ids, illustration_key, illustration_media_type, name, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        // `name` (0006) is written too, with the singular, for a Worker rolled back to before line names (0007).
+        'INSERT INTO combinations (id, product_id, variant_id, option_ids, illustration_key, illustration_media_type, name, line_name, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           combination.id ?? newId('combination'),
           id,
@@ -572,7 +623,8 @@ export async function saveProduct(
           JSON.stringify(combination.optionIds),
           combination.illustrationKey,
           'image/svg+xml',
-          orNull(combination.name),
+          orNull(combination.lineName?.one),
+          lineNameValue(combination.lineName),
           index,
         ],
       ),

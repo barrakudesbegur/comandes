@@ -4,7 +4,8 @@ import type { WebhookEventType } from '@comandes/domain';
  * The Quina Musical's menu, as the organizers set it on 30 Nov 2026, and the test data around it. The seed loads it
  * (local and staging), and so does scripts/production-data.ts through the admin API (production). Both find what
  * exists by name (and `formerNames`), update it to match, and add what's missing, so a rerun after a change here
- * updates products, variants, options, prices, combinations and illustrations in the catalog and on the menus.
+ * updates products, variants, options, prices, combinations, illustrations and line names in the catalog and on the
+ * menus.
  * Prices are in cents, VAT included, at the catalog's default rate (10%). Nothing here is real personal data.
  */
 
@@ -26,13 +27,21 @@ interface Named {
   readonly formerNames?: readonly string[];
 }
 
+/** What one of a pick is called on orders (ADR 0011), written out with its plural: no guessed plurals in data. */
+export interface SeedLineName {
+  readonly one: string;
+  readonly other: string;
+}
+
 export interface SeedVariant extends Named {
   readonly illustration?: string;
+  readonly lineName?: SeedLineName;
 }
 
 export interface SeedOption extends Named {
   readonly deltaCents: number;
   readonly illustration?: string;
+  readonly lineName?: SeedLineName;
 }
 
 export interface SeedOptionGroup extends Named {
@@ -41,9 +50,9 @@ export interface SeedOptionGroup extends Named {
   readonly options: readonly SeedOption[];
 }
 
-/** A combination: its options by key, its illustration, and its name on screen (the suggestion's label). */
+/** A combination: its options by key, its illustration, and its line name (whose singular labels the suggestion). */
 export interface SeedCombination {
-  readonly name?: string;
+  readonly lineName?: SeedLineName;
   readonly variant?: string;
   readonly options: readonly string[];
   readonly illustration: string;
@@ -55,6 +64,7 @@ export interface SeedProduct extends Named {
   readonly priceCents: number;
   readonly alcohol?: boolean;
   readonly illustration?: string;
+  readonly lineName?: SeedLineName;
   /** Several priced forms, all at `priceCents`; a product with one form gets one variant named like the product. */
   readonly variants?: readonly SeedVariant[];
   readonly groups?: readonly SeedOptionGroup[];
@@ -74,6 +84,8 @@ export const CATEGORIES: readonly SeedCategory[] = [
 export interface Spirit {
   readonly key: string;
   readonly name: string;
+  /** How it reads inside a line name: «Combinat de ginebra», «Xarrup de Jäger». */
+  readonly inName: string;
   /** Its bottle, for Combinat's «Alcohol». */
   readonly bottle?: string;
   /** Its shot, for Xarrup's «Què?». */
@@ -85,14 +97,42 @@ export interface Spirit {
  * is offered in both (its drawings are optional). A bottle that runs out is marked sold out as an option of each entry.
  */
 export const SPIRITS: readonly Spirit[] = [
-  { key: 'ginebra', name: 'Ginebra', bottle: 'option-combinat-ginebra.svg', shot: 'option-xarrup-ginebra.svg' },
-  { key: 'rom', name: 'Rom', bottle: 'option-combinat-rom.svg', shot: 'option-xarrup-rom.svg' },
-  { key: 'vodka', name: 'Vodka', bottle: 'option-combinat-vodka.svg', shot: 'option-xarrup-vodka.svg' },
-  { key: 'jager', name: 'Jäger', bottle: 'option-combinat-jager.svg', shot: 'option-xarrup-jager.svg' },
-  { key: 'whisky', name: 'Whisky', bottle: 'option-combinat-whisky.svg', shot: 'option-xarrup-whisky.svg' },
+  {
+    key: 'ginebra',
+    name: 'Ginebra',
+    inName: 'ginebra',
+    bottle: 'option-combinat-ginebra.svg',
+    shot: 'option-xarrup-ginebra.svg',
+  },
+  { key: 'rom', name: 'Rom', inName: 'rom', bottle: 'option-combinat-rom.svg', shot: 'option-xarrup-rom.svg' },
+  {
+    key: 'vodka',
+    name: 'Vodka',
+    inName: 'vodka',
+    bottle: 'option-combinat-vodka.svg',
+    shot: 'option-xarrup-vodka.svg',
+  },
+  {
+    key: 'jager',
+    name: 'Jäger',
+    inName: 'Jäger',
+    bottle: 'option-combinat-jager.svg',
+    shot: 'option-xarrup-jager.svg',
+  },
+  {
+    key: 'whisky',
+    name: 'Whisky',
+    inName: 'whisky',
+    bottle: 'option-combinat-whisky.svg',
+    shot: 'option-xarrup-whisky.svg',
+  },
 ];
 
-function spirits(drawing: 'bottle' | 'shot'): SeedOption[] {
+/**
+ * The spirits as one product's options, each with its drawing and a line name made from the product's: a Combinat of
+ * rum is «Combinat de rom» / «Combinats de rom», whatever its mixer (which the order still says).
+ */
+function spirits(drawing: 'bottle' | 'shot', product: SeedLineName): SeedOption[] {
   return SPIRITS.map((spirit) => {
     const illustration = spirit[drawing];
     return {
@@ -100,28 +140,77 @@ function spirits(drawing: 'bottle' | 'shot'): SeedOption[] {
       name: spirit.name,
       deltaCents: 0,
       ...(illustration === undefined ? {} : { illustration }),
+      lineName: { one: `${product.one} de ${spirit.inName}`, other: `${product.other} de ${spirit.inName}` },
     };
   });
 }
 
+/** A name that reads the same for any count: «2 × Crispetes». */
+function same(name: string): SeedLineName {
+  return { one: name, other: name };
+}
+
 export const PRODUCTS: readonly SeedProduct[] = [
   // Begudes.
-  { key: 'aigua', name: 'Aigua', category: 'refrescs', priceCents: 150, illustration: 'product-aigua.svg' },
+  {
+    key: 'aigua',
+    name: 'Aigua',
+    category: 'refrescs',
+    priceCents: 150,
+    illustration: 'product-aigua.svg',
+    lineName: { one: 'Aigua', other: 'Aigües' },
+  },
   {
     key: 'refresc',
     name: 'Refresc',
     category: 'refrescs',
     priceCents: 200,
     illustration: 'product-refresc.svg',
+    lineName: { one: 'Refresc', other: 'Refrescos' },
     variants: [
-      { key: 'fanta-llimona', name: 'Fanta Llimona', illustration: 'variant-refresc-fanta-llimona.svg' },
-      { key: 'fanta-taronja', name: 'Fanta Taronja', illustration: 'variant-refresc-fanta-taronja.svg' },
-      { key: 'coca-cola', name: 'Coca-Cola', illustration: 'variant-refresc-coca-cola.svg' },
-      { key: 'coca-cola-zero', name: 'Coca-Cola Zero', illustration: 'variant-refresc-coca-cola-zero.svg' },
-      { key: 'nestea', name: 'Nestea', illustration: 'variant-refresc-nestea.svg' },
-      { key: 'aquarius', name: 'Aquarius', illustration: 'variant-refresc-aquarius.svg' },
+      {
+        key: 'fanta-llimona',
+        name: 'Fanta Llimona',
+        illustration: 'variant-refresc-fanta-llimona.svg',
+        lineName: { one: 'Fanta de llimona', other: 'Fantes de llimona' },
+      },
+      {
+        key: 'fanta-taronja',
+        name: 'Fanta Taronja',
+        illustration: 'variant-refresc-fanta-taronja.svg',
+        lineName: { one: 'Fanta de taronja', other: 'Fantes de taronja' },
+      },
+      {
+        key: 'coca-cola',
+        name: 'Coca-Cola',
+        illustration: 'variant-refresc-coca-cola.svg',
+        lineName: { one: 'Coca-Cola', other: 'Coca-Coles' },
+      },
+      {
+        key: 'coca-cola-zero',
+        name: 'Coca-Cola Zero',
+        illustration: 'variant-refresc-coca-cola-zero.svg',
+        lineName: { one: 'Coca-Cola Zero', other: 'Coca-Coles Zero' },
+      },
+      {
+        key: 'nestea',
+        name: 'Nestea',
+        illustration: 'variant-refresc-nestea.svg',
+        lineName: { one: 'Nestea', other: 'Nestees' },
+      },
+      {
+        key: 'aquarius',
+        name: 'Aquarius',
+        illustration: 'variant-refresc-aquarius.svg',
+        lineName: same('Aquarius'),
+      },
       // The organizers list it with the soft drinks, at their price.
-      { key: 'red-bull', name: 'Red Bull', illustration: 'variant-refresc-red-bull.svg' },
+      {
+        key: 'red-bull',
+        name: 'Red Bull',
+        illustration: 'variant-refresc-red-bull.svg',
+        lineName: { one: 'Red Bull', other: 'Red Bulls' },
+      },
     ],
   },
   {
@@ -132,6 +221,7 @@ export const PRODUCTS: readonly SeedProduct[] = [
     priceCents: 250,
     alcohol: true,
     illustration: 'product-clara.svg',
+    lineName: { one: 'Clara', other: 'Clares' },
   },
   {
     key: 'birra',
@@ -141,9 +231,20 @@ export const PRODUCTS: readonly SeedProduct[] = [
     priceCents: 250,
     alcohol: true,
     illustration: 'product-cervesa.svg',
+    lineName: { one: 'Birra', other: 'Birres' },
     variants: [
-      { key: 'estrella', name: 'Estrella', illustration: 'variant-birra-estrella.svg' },
-      { key: 'daura', name: 'Daura', illustration: 'variant-birra-daura.svg' },
+      {
+        key: 'estrella',
+        name: 'Estrella',
+        illustration: 'variant-birra-estrella.svg',
+        lineName: { one: 'Estrella', other: 'Estrelles' },
+      },
+      {
+        key: 'daura',
+        name: 'Daura',
+        illustration: 'variant-birra-daura.svg',
+        lineName: { one: 'Daura', other: 'Daures' },
+      },
     ],
   },
   {
@@ -153,9 +254,17 @@ export const PRODUCTS: readonly SeedProduct[] = [
     priceCents: 500,
     alcohol: true,
     illustration: 'product-combinat.svg',
-    // «Alcohol» first, as it's asked. Its bottles then show over the mixer's can; a named combination over both.
+    lineName: { one: 'Combinat', other: 'Combinats' },
+    // «Alcohol» first, as it's asked. Its bottles then show over the mixer's can; a named combination over both. The
+    // same goes for names: «Combinat de rom» (and the mixer below it), or a combination's «Roncola».
     groups: [
-      { key: 'alcohol', name: 'Alcohol', min: 1, max: 1, options: spirits('bottle') },
+      {
+        key: 'alcohol',
+        name: 'Alcohol',
+        min: 1,
+        max: 1,
+        options: spirits('bottle', { one: 'Combinat', other: 'Combinats' }),
+      },
       {
         key: 'amb-que',
         name: 'Amb què?',
@@ -190,25 +299,33 @@ export const PRODUCTS: readonly SeedProduct[] = [
     ],
     // The default suggestions, most ordered first, until the night's own counts take over.
     combinations: [
-      { name: 'Gintònic', options: ['ginebra', 'tonica'], illustration: 'combination-combinat-gin-tonica.svg' },
-      { name: 'Roncola', options: ['rom', 'coca-cola'], illustration: 'combination-combinat-rom-coca-cola.svg' },
       {
-        name: 'Vodka llimona',
+        lineName: { one: 'Gintònic', other: 'Gintònics' },
+        options: ['ginebra', 'tonica'],
+        illustration: 'combination-combinat-gin-tonica.svg',
+      },
+      {
+        lineName: { one: 'Roncola', other: 'Roncoles' },
+        options: ['rom', 'coca-cola'],
+        illustration: 'combination-combinat-rom-coca-cola.svg',
+      },
+      {
+        lineName: { one: 'Vodka amb llimona', other: 'Vodkes amb llimona' },
         options: ['vodka', 'fanta-llimona'],
         illustration: 'combination-combinat-vodka-fanta-llimona.svg',
       },
       {
-        name: 'Whisky-cola',
+        lineName: { one: 'Whisky-cola', other: 'Whisky-coles' },
         options: ['whisky', 'coca-cola'],
         illustration: 'combination-combinat-whisky-coca-cola.svg',
       },
       {
-        name: 'Vodka Red Bull',
+        lineName: { one: 'Vodka amb Red Bull', other: 'Vodkes amb Red Bull' },
         options: ['vodka', 'red-bull'],
         illustration: 'combination-combinat-vodka-red-bull.svg',
       },
       {
-        name: 'Jäger Red Bull',
+        lineName: { one: 'Jäger amb Red Bull', other: 'Jägers amb Red Bull' },
         options: ['jager', 'red-bull'],
         illustration: 'combination-combinat-jager-red-bull.svg',
       },
@@ -221,7 +338,10 @@ export const PRODUCTS: readonly SeedProduct[] = [
     priceCents: 200,
     alcohol: true,
     illustration: 'product-xarrup.svg',
-    groups: [{ key: 'que', name: 'Què?', min: 1, max: 1, options: spirits('shot') }],
+    lineName: { one: 'Xarrup', other: 'Xarrups' },
+    groups: [
+      { key: 'que', name: 'Què?', min: 1, max: 1, options: spirits('shot', { one: 'Xarrup', other: 'Xarrups' }) },
+    ],
   },
   {
     key: 'vi-blanc',
@@ -230,6 +350,7 @@ export const PRODUCTS: readonly SeedProduct[] = [
     priceCents: 300,
     alcohol: true,
     illustration: 'product-vi-blanc.svg',
+    lineName: { one: 'Vi blanc', other: 'Vins blancs' },
   },
   // Menjar.
   {
@@ -238,9 +359,20 @@ export const PRODUCTS: readonly SeedProduct[] = [
     category: 'menjar',
     priceCents: 150,
     illustration: 'product-patates-xips.svg',
+    lineName: same('Patates xips'),
     variants: [
-      { key: 'ruedas', name: 'Ruedas', illustration: 'variant-patates-xips-ruedas.svg' },
-      { key: 'caseras', name: 'Caseras', illustration: 'product-patates-xips.svg' },
+      {
+        key: 'ruedas',
+        name: 'Ruedas',
+        illustration: 'variant-patates-xips-ruedas.svg',
+        lineName: same('Patates Ruedas'),
+      },
+      {
+        key: 'caseras',
+        name: 'Caseras',
+        illustration: 'product-patates-xips.svg',
+        lineName: same('Patates Caseras'),
+      },
     ],
   },
   {
@@ -250,8 +382,16 @@ export const PRODUCTS: readonly SeedProduct[] = [
     category: 'menjar',
     priceCents: 100,
     illustration: 'product-fruits-secs.svg',
+    lineName: { one: 'Barreja de fruits secs', other: 'Barreges de fruits secs' },
   },
-  { key: 'crispetes', name: 'Crispetes', category: 'menjar', priceCents: 100, illustration: 'product-crispetes.svg' },
+  {
+    key: 'crispetes',
+    name: 'Crispetes',
+    category: 'menjar',
+    priceCents: 100,
+    illustration: 'product-crispetes.svg',
+    lineName: same('Crispetes'),
+  },
   {
     key: 'palitos-fuet-formatge',
     name: 'Palitos, fuet i formatge',
@@ -259,6 +399,7 @@ export const PRODUCTS: readonly SeedProduct[] = [
     category: 'menjar',
     priceCents: 400,
     illustration: 'product-palitos-fuet-formatge.svg',
+    lineName: same('Palitos, fuet i formatge'),
   },
   {
     key: 'bikini',
@@ -266,11 +407,32 @@ export const PRODUCTS: readonly SeedProduct[] = [
     category: 'menjar',
     priceCents: 350,
     illustration: 'product-bikini.svg',
+    lineName: { one: 'Bikini', other: 'Bikinis' },
     variants: [
-      { key: 'pernil', name: 'Pernil', illustration: 'variant-bikini-pernil.svg' },
-      { key: 'formatge', name: 'Formatge', illustration: 'variant-bikini-formatge.svg' },
-      { key: 'nutella', name: 'Nutella', illustration: 'variant-bikini-nutella.svg' },
-      { key: 'pernil-i-formatge', name: 'Pernil i formatge', illustration: 'product-bikini.svg' },
+      {
+        key: 'pernil',
+        name: 'Pernil',
+        illustration: 'variant-bikini-pernil.svg',
+        lineName: { one: 'Bikini de pernil', other: 'Bikinis de pernil' },
+      },
+      {
+        key: 'formatge',
+        name: 'Formatge',
+        illustration: 'variant-bikini-formatge.svg',
+        lineName: { one: 'Bikini de formatge', other: 'Bikinis de formatge' },
+      },
+      {
+        key: 'nutella',
+        name: 'Nutella',
+        illustration: 'variant-bikini-nutella.svg',
+        lineName: { one: 'Bikini de Nutella', other: 'Bikinis de Nutella' },
+      },
+      {
+        key: 'pernil-i-formatge',
+        name: 'Pernil i formatge',
+        illustration: 'product-bikini.svg',
+        lineName: { one: 'Bikini de pernil i formatge', other: 'Bikinis de pernil i formatge' },
+      },
     ],
   },
   // quina's card entries: one variant each, customer-visible; quina's cloud sets their price and availability, so a
@@ -282,6 +444,7 @@ export const PRODUCTS: readonly SeedProduct[] = [
     category: 'cartrons',
     priceCents: 1500,
     illustration: 'product-cartro-normal.svg',
+    lineName: { one: 'Cartró normal', other: 'Cartrons normals' },
   },
   {
     key: 'cartro-especial',
@@ -289,6 +452,7 @@ export const PRODUCTS: readonly SeedProduct[] = [
     category: 'cartrons',
     priceCents: 500,
     illustration: 'product-cartro-especial.svg',
+    lineName: { one: 'Cartró especial', other: 'Cartrons especials' },
   },
 ];
 

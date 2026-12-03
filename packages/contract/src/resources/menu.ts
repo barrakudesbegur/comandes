@@ -4,6 +4,7 @@ import {
   CATEGORY_TONES,
   ILLUSTRATION_MEDIA_TYPES,
   LOW_STOCK_THRESHOLD,
+  MAX_PRICE_LABEL_LENGTH,
   MAX_STOCK_LINK_QUANTITY,
   MENU_ENTRY_SCOPE_FIELDS,
   SOLD_OUT_CAUSES,
@@ -44,6 +45,27 @@ export const Illustration = component(
     examples: [
       { url: 'https://comandes.barrakudesbegur.org/illustrations/product-cervesa.svg', mediaType: 'image/svg+xml' },
     ],
+  },
+);
+
+/** The longest a line name's singular or plural may be. */
+export const MAX_LINE_NAME_LENGTH = 60;
+
+export const LineName = component(
+  'LineName',
+  z.object({
+    one: text(MAX_LINE_NAME_LENGTH).meta({ description: 'For one: «Estrella».' }),
+    other: text(MAX_LINE_NAME_LENGTH).meta({
+      description: 'For any other count: «Estrelles». Equal to `one` when it has no plural of its own («2 × …»).',
+    }),
+  }),
+  {
+    description:
+      'What one of a pick is called on orders, in singular and plural (ADR 0011), as CLDR’s plural categories: ' +
+      'Catalan counts of 1 to 99 use only `one` and `other`. The most specific one that matches the picks wins: a ' +
+      'combination, then an option, then the variant, then the product (`resolveLineName` in @comandes/domain); ' +
+      'with none, the product’s name.',
+    examples: [{ one: 'Estrella', other: 'Estrelles' }],
   },
 );
 
@@ -112,6 +134,7 @@ export const MenuVariant = component(
     name: z.string(),
     priceCents: NonNegativeCents,
     illustration: Illustration.exactOptional(),
+    lineName: LineName.exactOptional(),
     stockLink: StockLink.exactOptional(),
     soldOut: z
       .boolean()
@@ -144,6 +167,7 @@ export const MenuOption = component(
           'out, and a cancelled order can bring it back.',
       }),
     illustration: Illustration.exactOptional(),
+    lineName: LineName.exactOptional(),
     stockLink: StockLink.exactOptional(),
     remaining,
   }),
@@ -168,12 +192,14 @@ export const MenuCombination = component(
     variantId: VariantId.exactOptional(),
     optionIds: z.array(OptionId),
     illustration: Illustration,
-    name: z.string().exactOptional().meta({ description: 'E.g. «Gintònic».' }),
+    lineName: LineName.exactOptional().meta({
+      description: 'E.g. «Gintònic» / «Gintònics»: what the pick is called on orders. Its `one` labels the suggestion.',
+    }),
   }),
   {
     description:
-      'An illustration for a specific pick, e.g. Combinat · Ginebra + Tònica. One that makes a whole pick is also a ' +
-      'default suggestion.',
+      'An illustration, and optionally a line name, for a specific pick, e.g. Combinat · Ginebra + Tònica. One that ' +
+      'makes a whole pick is also a default suggestion.',
   },
 );
 
@@ -184,7 +210,9 @@ export const MenuSuggestion = component(
       description: 'Only for an entry with several variants; otherwise pick its only variant.',
     }),
     optionIds: z.array(OptionId).meta({ description: 'Every option to pick, at once.' }),
-    label: z.string().meta({ description: 'The combination’s name, or its picks’ names: «Ron + Coca-Cola».' }),
+    label: z.string().meta({
+      description: 'The combination’s line name (`one`), or its picks’ names: «Ron + Coca-Cola».',
+    }),
     illustration: Illustration.exactOptional().meta({
       description: 'What `resolveIllustration` shows for this pick (left out: the placeholder).',
     }),
@@ -196,6 +224,14 @@ export const MenuSuggestion = component(
     examples: [{ optionIds: [exampleId('option', 1), exampleId('option', 2)], label: 'Gintònic' }],
   },
 );
+
+/** A price label as stored and shown: trimmed, 1–40 characters. */
+export const PriceLabel = component('PriceLabel', z.string().min(1).max(MAX_PRICE_LABEL_LENGTH), {
+  description:
+    'A short text set together with a menu entry’s price, saying why it costs this now: «Des de la Quina 3» ' +
+    '(ADR 0013). Plain text: comandes gives it no meaning. Kept on each line sold at it.',
+  examples: ['Des de la Quina 3'],
+});
 
 export const MenuEntry = component(
   'MenuEntry',
@@ -228,13 +264,19 @@ export const MenuEntry = component(
           'refresh them. Advisory: a client may ignore it (quina’s too), and orders never refer to it.',
       }),
     illustration: Illustration.exactOptional(),
+    lineName: LineName.exactOptional().meta({ description: 'Absent: the product’s name, with no plural of its own.' }),
+    priceLabel: PriceLabel.exactOptional().meta({
+      description:
+        'Why it costs this now (ADR 0013): show it as is, next to the price. Set together with the prices, so a ' +
+        '`menu.entry_updated` never carries a new price with an old label. Absent: no label.',
+    }),
     updatedAt: Timestamp,
   }),
   {
     description:
       'A product as offered on this event’s menu, with its prices here. Pick the illustration to show with the rule ' +
       'in domain.md › Catalog (`resolveIllustration` in @comandes/domain): combination, then option, then variant, ' +
-      'then product, then a placeholder.',
+      'then product, then a placeholder. Name a pick the same way with `resolveLineName`, from the `lineName`s.',
   },
 );
 
@@ -316,6 +358,14 @@ export const MenuEntryPatch = component(
   z.object({
     prices: MenuPricesInput.exactOptional(),
     availability: AvailabilityInput.exactOptional(),
+    priceLabel: text(MAX_PRICE_LABEL_LENGTH)
+      .nullable()
+      .exactOptional()
+      .meta({
+        description:
+          'The price label (ADR 0013), trimmed; `null` takes it off. Allowed to whoever may change `prices` (no scope ' +
+          'of its own). Sent with `prices` and `availability`, all of it is one change and one `menu.entry_updated`.',
+      }),
     soldOutOptionIds: z.array(OptionId).max(200).exactOptional().meta({
       description:
         'The options sold out by hand now (absolute: options left out are on sale, unless their stock item ran out).',
@@ -333,13 +383,19 @@ export const MenuEntryPatch = component(
     strategy: 'input',
     description:
       'Every value is absolute, and sending the same value again is harmless. A secret key may only change the fields ' +
-      `its scopes allow (${MENU_ENTRY_SCOPE_FIELDS.map((f) => `\`${f}\``).join(', ')}), of the products its scopes name.`,
+      `its scopes allow (${MENU_ENTRY_SCOPE_FIELDS.map((f) => `\`${f}\``).join(', ')}), of the products its scopes name; ` +
+      '`priceLabel` goes with `prices`. The whole PATCH is one change: readers see all of it or none.',
     examples: [
       {
         prices: { variants: [{ variantId: exampleId('variant'), priceCents: 300 }] },
         availability: { kind: 'available' },
       },
       { availability: { kind: 'unavailable', reason: 'Durant la quina' } },
+      {
+        prices: { variants: [{ variantId: exampleId('variant'), priceCents: 450 }] },
+        priceLabel: 'Des de la Quina 3',
+        availability: { kind: 'available' },
+      },
     ],
   },
 );

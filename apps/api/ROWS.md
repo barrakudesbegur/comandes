@@ -11,6 +11,7 @@ What each EventRoom command writes to SQLite, counted with the cursors' own `row
 | `menu.updateEntry` with prices | 2 + 1 per price that changed ✓ | quina's PATCH (one card price + availability): 3 ✓ |
 | `menu.updateEntry` with the same values again | 0 ✓ | absolute values: quina re-sending a round's state costs nothing |
 | `menu.deleteEntry` | 2 | entry delete + log; its price history stays |
+| `menu.followCatalog` (a catalog save, per event that isn't closed) | 1 per entry that changed + 1 log row, or 0 when nothing changed | the Worker's; one call per room carries every product saved |
 | `stations.create` | 3 ✓ | station + log + idempotency (required); its cash box gets a row only once used (W2a) |
 | `stations.update` | 2, or 0 when unchanged ✓ | |
 | `stations.delete` | 2 | |
@@ -72,3 +73,7 @@ An order is ONE row with its lines, station tickets, payments and refunds embedd
 | `orders.list`, `orders.get`, `cash.listBoxes`, `payments.getPayLink`, `payments.listUnmatched` (queries) | 0 | from memory (a pay link reads its one token row) |
 
 A night's estimate (400 orders, 300 customers, the member app sending an Idempotency-Key on every mutation): create 3 (+1 for each of ~300 first orders), ready 3, handover 3 (or folded into the payment at the table), ~1.2 payments × 3, ~200 phone payments' webhooks × 3, ~200 «M'ho emporto» × 3. About **6,500 rows**, plus the menu's stock moves on limited entries.
+
+## D1 columns kept for a rollback
+
+- `combinations.name` (0006): replaced by `line_name` (0007, ADR 0011), which the migration filled from it. It stays, unused by reads, so a Worker rolled back to before line names still shows the suggestions' labels. Saving a product keeps writing the line name's singular there. Drop it in a later migration once no rollback past 0007 is wanted.

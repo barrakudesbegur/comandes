@@ -334,6 +334,53 @@ h3 {
   color: var(--text-2);
 }
 
+/* A menu entry's price label (ADR 0013): next to a price, or under a line's name. Shown as is. */
+.price-label {
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--info-bg);
+  color: var(--info-text);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1rem;
+  overflow-wrap: anywhere;
+}
+
+/* A cart line whose price or price label just changed: the tint fades out, and the new values pop in. */
+.repriced {
+  animation: repriced-tint 1.4s ease-out both;
+}
+
+@keyframes repriced-tint {
+  from {
+    background: var(--warn-bg);
+  }
+
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .repriced .price,
+  .repriced .price-label {
+    animation: repriced-pop 260ms var(--ease-spring) both;
+  }
+}
+
+@keyframes repriced-pop {
+  from {
+    transform: scale(1.15);
+  }
+
+  to {
+    transform: scale(1);
+  }
+}
+
 /* Options and fields */
 .opt {
   position: relative;

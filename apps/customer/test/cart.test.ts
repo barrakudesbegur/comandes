@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
+import { cents } from '@comandes/domain';
+
 import {
+  acknowledged,
   addToCart,
   cartLineKey,
+  cartLineName,
   changeQuantity,
   orderLines,
   parseStoredCart,
   priceCart,
+  repricedLines,
   roomFor,
   unitPrice,
 } from '../src/lib/cart.ts';
@@ -17,6 +22,27 @@ const cola = id('option', 1);
 const tonica = id('option', 2);
 
 describe('the cart', () => {
+  it('names a line in one go, for its count, with the picks the name leaves out (ADR 0011)', () => {
+    const entry = combinat();
+    const rom = id('variant', 2);
+    expect(cartLineName(entry, { variantId: gin, optionIds: [tonica], quantity: 2 })).toEqual({
+      name: 'Gintònics',
+      one: 'Gintònic',
+      otherPicks: [],
+    });
+    expect(cartLineName(entry, { variantId: rom, optionIds: [cola], quantity: 1 })).toEqual({
+      name: 'Combinat de rom',
+      one: 'Combinat de rom',
+      otherPicks: ['Coca-Cola'],
+    });
+    // Nothing more specific named: the product's name, with the variant and option after it.
+    expect(cartLineName(entry, { variantId: gin, optionIds: [cola], quantity: 2 })).toEqual({
+      name: 'Combinat',
+      one: 'Combinat',
+      otherPicks: ['Gin', 'Coca-Cola'],
+    });
+  });
+
   it('merges the same pick into one line, whatever the order of its options', () => {
     const entry = combinat();
     const first = addToCart([], entry, { menuEntryId: entry.id, variantId: gin, optionIds: [tonica, cola] }, 1);
@@ -105,26 +131,79 @@ describe('the cart', () => {
     expect(unitPrice(combinat(), undefined, [])).toBe(500);
   });
 
-  it("turns into the order's lines", () => {
+  it("turns into the order's lines, with the price label each one shows (ADR 0013)", () => {
     const entry = combinat();
-    expect(
-      orderLines([
-        { key: 'a', menuEntryId: entry.id, variantId: gin, optionIds: [cola], quantity: 2, note: 'Poc gel' },
-      ]),
-    ).toEqual([
-      { kind: 'menuEntry', menuEntryId: entry.id, variantId: gin, optionIds: [cola], quantity: 2, note: 'Poc gel' },
+    const line = { key: 'a', menuEntryId: entry.id, variantId: gin, optionIds: [cola], quantity: 2, note: 'Poc gel' };
+    const placed = { kind: 'menuEntry', menuEntryId: entry.id, variantId: gin, optionIds: [cola], quantity: 2 };
+    expect(orderLines(priceCart([line], () => entry))).toEqual([
+      { ...placed, note: 'Poc gel', expectedPriceLabel: null },
     ]);
+    const labelled = { ...entry, priceLabel: 'Des de la Quina 3' };
+    expect(orderLines(priceCart([line], () => labelled))).toEqual([
+      { ...placed, note: 'Poc gel', expectedPriceLabel: 'Des de la Quina 3' },
+    ]);
+    // A line that can't be ordered as it is says nothing about its label.
+    expect(orderLines(priceCart([line], () => undefined))[0]).not.toHaveProperty('expectedPriceLabel');
+  });
+
+  it('takes a new price or price label in place, and says which lines moved, once (ADR 0013)', () => {
+    const entry = combinat();
+    const added = addToCart([], entry, { menuEntryId: entry.id, variantId: gin, optionIds: [cola] }, 1);
+    if (!added.ok) throw new Error('added');
+    expect(added.cart[0]?.shown).toEqual({ unitPriceCents: 500 });
+    const key = added.cart[0]?.key ?? '';
+    expect(repricedLines(priceCart(added.cart, () => entry))).toEqual([]);
+
+    // The label changes at the same price: the line takes it, and is the one that moved.
+    const relabelled = { ...entry, priceLabel: 'Des de la Quina 4' };
+    const priced = priceCart(added.cart, () => relabelled);
+    expect(priced.lines[0]?.snapshot).toMatchObject({ unitPriceCents: 500, priceLabel: 'Des de la Quina 4' });
+    expect(repricedLines(priced)).toEqual([key]);
+    const seen = acknowledged(added.cart, priced);
+    expect(seen[0]?.shown).toEqual({ unitPriceCents: 500, priceLabel: 'Des de la Quina 4' });
+    expect(repricedLines(priceCart(seen, () => relabelled))).toEqual([]);
+    expect(
+      acknowledged(
+        seen,
+        priceCart(seen, () => relabelled),
+      ),
+    ).toBe(seen);
+
+    // A new price, the label gone.
+    const cheaper = { ...entry, variants: entry.variants.map((v) => ({ ...v, priceCents: cents(150) })) };
+    expect(repricedLines(priceCart(seen, () => cheaper))).toEqual([key]);
+
+    // Lines kept from before, with nothing shown, aren't highlighted, and keep what they show from then on.
+    const old = [{ key, menuEntryId: entry.id, variantId: gin, optionIds: [cola], quantity: 1 }];
+    expect(repricedLines(priceCart(old, () => relabelled))).toEqual([]);
+    expect(
+      acknowledged(
+        old,
+        priceCart(old, () => relabelled),
+      )[0]?.shown,
+    ).toEqual({
+      unitPriceCents: 500,
+      priceLabel: 'Des de la Quina 4',
+    });
   });
 
   it('reads back only well-formed lines from the phone', () => {
     const entry = combinat();
     const stored = [
-      { key: 'x', menuEntryId: entry.id, variantId: gin, optionIds: [cola], quantity: 1 },
+      {
+        key: 'x',
+        menuEntryId: entry.id,
+        variantId: gin,
+        optionIds: [cola],
+        quantity: 1,
+        shown: { unitPriceCents: 500, priceLabel: 'Des de la Quina 2' },
+      },
       { key: 'y', menuEntryId: 'not-an-id', variantId: gin, optionIds: [], quantity: 1 },
     ];
     const cart = parseStoredCart(stored);
     expect(cart).toHaveLength(1);
     expect(cart[0]?.key).toBe(cartLineKey({ menuEntryId: entry.id, variantId: gin, optionIds: [cola] }));
+    expect(cart[0]?.shown).toEqual({ unitPriceCents: 500, priceLabel: 'Des de la Quina 2' });
     expect(parseStoredCart('nonsense')).toEqual([]);
   });
 });

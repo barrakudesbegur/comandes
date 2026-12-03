@@ -6,12 +6,13 @@ import {
   type DomainProblem,
   isId,
   isOnSale,
+  lineNameFor,
   MAX_LINE_QUANTITY,
   type MenuEntryId,
   type MenuEntryLineSnapshot,
   type OptionId,
   priceMenuEntryLine,
-  showsVariants,
+  resolveLineName,
   sumCents,
   type VariantId,
   type VatRate,
@@ -36,11 +37,21 @@ export interface CartLine {
   readonly optionIds: readonly OptionId[];
   readonly quantity: number;
   readonly note?: string;
+  /**
+   * The unit price and price label the line last showed (ADR 0013). When the menu moves them, the line takes the new
+   * values in place and is highlighted for a moment (`repricedLines`), then shows them from then on (`acknowledged`).
+   */
+  readonly shown?: ShownPrice;
+}
+
+export interface ShownPrice {
+  readonly unitPriceCents: number;
+  readonly priceLabel?: string;
 }
 
 export type Cart = readonly CartLine[];
 
-export type CartPick = Omit<CartLine, 'key' | 'quantity'>;
+export type CartPick = Omit<CartLine, 'key' | 'quantity' | 'shown'>;
 
 export function cartLineKey(pick: CartPick): string {
   const options = [...pick.optionIds].sort().join(',');
@@ -112,12 +123,14 @@ export function addToCart(
   if (quantity > room) return { ok: false, room };
   const clean = normalizedPick(pick);
   const key = cartLineKey(clean);
+  // What the sheet showed as it was added: from then on, a change to it is highlighted.
+  const shown = shownPrice(unitPrice(entry, clean.variantId, clean.optionIds), entry.priceLabel);
   const existing = cart.find((line) => line.key === key);
   if (existing !== undefined) {
     const total = Math.min(MAX_LINE_QUANTITY, existing.quantity + quantity);
-    return { ok: true, cart: cart.map((line) => (line.key === key ? { ...line, quantity: total } : line)) };
+    return { ok: true, cart: cart.map((line) => (line.key === key ? { ...line, quantity: total, shown } : line)) };
   }
-  return { ok: true, cart: [...cart, { ...clean, key, quantity: Math.min(MAX_LINE_QUANTITY, quantity) }] };
+  return { ok: true, cart: [...cart, { ...clean, key, quantity: Math.min(MAX_LINE_QUANTITY, quantity), shown }] };
 }
 
 /** Changes a line's quantity by `delta`; at 0 the line goes. Adding past what's left (entry or stock item) fails. */
@@ -209,33 +222,69 @@ export function unitPrice(entry: MenuEntry, variantId: VariantId | undefined, op
 }
 
 /**
- * A line's pick as the menu names it now (`pickDetail` shows it): for a line that can't be priced any more, such as a
- * Combinat whose Nestea sold out, so it still says which one it is.
+ * What a cart line is called, from the menu as it is now (`resolveLineName`, the rule the API snapshots at placing,
+ * ADR 0011): the name for its count («Estrelles» next to a 2), and the picks the name doesn't say. A line that can't be
+ * priced any more (a Combinat whose Nestea sold out) still says which one it is. `one` is the singular, for «Treure'n».
  */
-export function linePick(
+export function cartLineName(
   entry: MenuEntry,
-  line: CartLine,
-): { readonly variantName?: string; readonly options: readonly { readonly name: string }[]; readonly note?: string } {
-  const variant = showsVariants(entry)
-    ? entry.variants.find((candidate) => candidate.id === line.variantId)
-    : undefined;
-  const picked = new Set<string>(line.optionIds);
-  return {
-    ...(variant === undefined ? {} : { variantName: variant.name }),
-    options: entry.optionGroups.flatMap((group) => group.options.filter((option) => picked.has(option.id))),
-    ...(line.note === undefined ? {} : { note: line.note }),
-  };
+  line: Pick<CartLine, 'variantId' | 'optionIds' | 'quantity'>,
+): { readonly name: string; readonly one: string; readonly otherPicks: readonly string[] } {
+  const named = resolveLineName(entry, { variantId: line.variantId, optionIds: line.optionIds });
+  return { name: lineNameFor(line.quantity, named.lineName), one: named.lineName.one, otherPicks: named.otherPicks };
 }
 
-/** The order's lines, as `POST /orders` takes them. */
-export function orderLines(cart: Cart): OrderCreateInput['lines'] {
-  return cart.map((line) => ({
+function shownPrice(unitPriceCents: number, priceLabel: string | undefined): ShownPrice {
+  return { unitPriceCents, ...(priceLabel === undefined ? {} : { priceLabel }) };
+}
+
+function sameShown(a: ShownPrice, b: ShownPrice): boolean {
+  return a.unitPriceCents === b.unitPriceCents && a.priceLabel === b.priceLabel;
+}
+
+/** What a priced line shows now, when it can still be ordered. */
+function shownNow(priced: PricedCartLine): ShownPrice | undefined {
+  const { snapshot } = priced;
+  return snapshot === undefined ? undefined : shownPrice(snapshot.unitPriceCents, snapshot.priceLabel);
+}
+
+/**
+ * The lines whose price or price label moved since they last showed (ADR 0013): they take the new values in place,
+ * highlighted for a moment, instead of being swapped or greyed out. A line stored before this, with nothing shown,
+ * isn't one.
+ */
+export function repricedLines(priced: PricedCart): readonly string[] {
+  return priced.lines.flatMap((item) => {
+    const now = shownNow(item);
+    const before = item.line.shown;
+    return now === undefined || before === undefined || sameShown(before, now) ? [] : [item.line.key];
+  });
+}
+
+/** The cart with each line's shown price set to what it shows now. The same cart when nothing moved. */
+export function acknowledged(cart: Cart, priced: PricedCart): Cart {
+  const now = new Map(priced.lines.map((item) => [item.line.key, shownNow(item)]));
+  const next = cart.map((line) => {
+    const shown = now.get(line.key);
+    if (shown === undefined || (line.shown !== undefined && sameShown(line.shown, shown))) return line;
+    return { ...line, shown };
+  });
+  return next.some((line, index) => line !== cart[index]) ? next : cart;
+}
+
+/**
+ * The order's lines, as `POST /orders` takes them, with the price label each line shows (`null`: none), so a label
+ * that changed at the same price is caught as `priceChanged` (ADR 0013).
+ */
+export function orderLines(priced: PricedCart): OrderCreateInput['lines'] {
+  return priced.lines.map(({ line, snapshot }) => ({
     kind: 'menuEntry' as const,
     menuEntryId: line.menuEntryId,
     variantId: line.variantId,
     optionIds: [...line.optionIds],
     quantity: line.quantity,
     ...(line.note === undefined ? {} : { note: line.note }),
+    ...(snapshot === undefined ? {} : { expectedPriceLabel: snapshot.priceLabel ?? null }),
   }));
 }
 
@@ -248,6 +297,7 @@ export const StoredCart = z.array(
     optionIds: z.array(z.string()),
     quantity: z.int().min(1).max(MAX_LINE_QUANTITY),
     note: z.string().optional(),
+    shown: z.object({ unitPriceCents: z.int(), priceLabel: z.string().optional() }).optional(),
   }),
 );
 
@@ -267,6 +317,7 @@ export function parseStoredCart(value: unknown): Cart {
       optionIds,
       ...(line.note === undefined ? {} : { note: line.note }),
     };
-    return [{ ...pick, key: cartLineKey(pick), quantity: line.quantity }];
+    const shown = line.shown === undefined ? undefined : shownPrice(line.shown.unitPriceCents, line.shown.priceLabel);
+    return [{ ...pick, key: cartLineKey(pick), quantity: line.quantity, ...(shown === undefined ? {} : { shown }) }];
   });
 }

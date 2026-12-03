@@ -432,9 +432,11 @@ export const takeOrders = operation({
   operationId: 'takeOrders',
   summary: 'Take ready deliveries',
   description:
-    '«M’ho emporto»: they show as taken for everyone else, and the customer sees «De camí». A delivery can be taken ' +
-    'as soon as part of it is ready to bring. Taking one somebody else took moves it to you. All or nothing: if one ' +
-    'can’t be taken (`invalidTransition`), none is.',
+    '«M’ho emporto»: marks with you each order’s ready lines that nobody carries (`taken` on the line). They show as ' +
+    'taken for everyone else, and the customer sees those lines «De camí»; a line that gets ready later isn’t, until ' +
+    'it’s taken too. A delivery can be taken as soon as part of it is ready to bring. Taking again adds what got ' +
+    'ready since. When everything ready is carried by others, taking moves it to you. All or nothing: if one can’t ' +
+    'be taken (`invalidTransition`), none is.',
   tag: 'Orders',
   auth: ['member'],
   access: 'everyday',
@@ -523,7 +525,7 @@ export const createPayment = operation({
     'Cash and external-terminal payments succeed at once; cash returns its change, with which notes and coins to hand ' +
       'back. Tap to Pay creates a `card_present` PaymentIntent for the Stripe Terminal SDK to confirm on the device. ' +
       'Split payments are just several payments; paying more than is owed is refused (`amountTooHigh`), except cash ' +
-      'tendered above the amount. A payment that settles a taken delivery hands it over.',
+      'tendered above the amount. A payment that settles a ready delivery whose lines members all carry hands it over.',
   ),
   successStatus: 201,
   problems: [

@@ -18,7 +18,7 @@ import {
 
 import type { Order } from '@/api';
 
-import { refundRoutes, withMoney, type OrderLine, type Refund, type RefundRouteTotal } from './model.ts';
+import { lineTitle, refundRoutes, withMoney, type OrderLine, type Refund, type RefundRouteTotal } from './model.ts';
 
 /**
  * «Retornar» (domain.md › Refund; SharedDevice › (b) «Retornar 2,50 € · Cervesa · comanda 21»): a manager gives back
@@ -108,22 +108,16 @@ export function checkPick(order: Order, pick: RefundPick): RefundProblem | undef
   return undefined;
 }
 
-/** «2 × Cervesa», or «1 de 2 × Cervesa» for some of a line's units. */
+/** «2 Estrelles», or «1 de 2 Estrelles» for some of a line's units. */
 export function pickedLabel(line: OrderLine, units: number): string {
-  const name = line.kind === 'menuEntry' ? line.productName : line.description;
-  return units >= line.quantity
-    ? `${String(line.quantity)} × ${name}`
-    : `${String(units)} de ${String(line.quantity)} × ${name}`;
+  return units >= line.quantity ? lineTitle(line) : `${String(units)} de ${lineTitle(line)}`;
 }
 
-/** «Cervesa · Patates xips»: what the pick covers, for the confirmation and the success. Empty for an amount. */
+/** «Estrella · 2 × Patates xips»: what the pick covers, for the confirmation and the success. Empty for an amount. */
 export function pickedSummary(order: Order, pick: RefundPick): string {
   if (pick.kind === 'amount') return '';
   return pickedLines(order, pick.units)
-    .map((picked) => {
-      const name = picked.line.kind === 'menuEntry' ? picked.line.productName : picked.line.description;
-      return picked.units > 1 ? `${String(picked.units)} × ${name}` : name;
-    })
+    .map((picked) => lineTitle(picked.line, picked.units))
     .join(' · ');
 }
 

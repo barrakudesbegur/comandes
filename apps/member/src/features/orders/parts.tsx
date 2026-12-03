@@ -7,7 +7,7 @@ import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import { Glyph, Pill, Sticker, stickerSource, Text, type GlyphName, type PillTone } from '@/ui';
 
-import { destinationOf, lineDetail, lineName, type Destination, type OrderLine } from './model.ts';
+import { destinationOf, lineDetail, lineTitle, type Destination, type OrderLine } from './model.ts';
 import { s } from './strings.ts';
 
 /** The pieces the orders screens share: where an order goes, its big number, a line, the stickers of its lines. */
@@ -109,7 +109,10 @@ export interface LineRowProps {
   readonly style?: StyleProp<ViewStyle>;
 }
 
-/** One line (`.pa-line`): sticker, «2 ×» name · variant and options, its pills (its state, removed or given away), its price. */
+/**
+ * One line (`.pa-line`): sticker, its name with its count on one line («2 Estrelles»), the picks the name doesn't say
+ * quieter under it («Fanta Taronja»), its pills (its state, removed or given away), its price.
+ */
 export function LineRow({ line, tag, showAlcohol = true, divider = true, style }: LineRowProps): ReactNode {
   const { colors } = useTheme();
   const removed = line.removed !== undefined;
@@ -136,18 +139,17 @@ export function LineRow({ line, tag, showAlcohol = true, divider = true, style }
         size={40}
         dimmed={removed}
       />
-      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        <Text variant="body" strike={removed} tone={removed ? 'secondary' : 'default'}>
-          <Text variant="bodyStrong" strike={removed} tone={removed ? 'secondary' : 'default'}>
-            {`${String(line.quantity)} × `}
-          </Text>
-          <Text variant="name" size={16} strike={removed} tone={removed ? 'secondary' : 'default'}>
-            {lineName(line)}
-          </Text>
-          {detail === '' ? null : <Text tone="secondary">{` · ${detail}`}</Text>}
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text variant="name" size={16} numberOfLines={1} strike={removed} tone={removed ? 'secondary' : 'default'}>
+          {lineTitle(line)}
         </Text>
+        {detail === '' ? null : (
+          <Text variant="body" size={14} tone="secondary" numberOfLines={2} strike={removed}>
+            {detail}
+          </Text>
+        )}
         {alcohol || tag !== undefined ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 }}>
             {alcohol ? <Pill label={t.orders.alcohol} accessibilityLabel={t.orders.alcoholA11y} tone="info" /> : null}
             {tag === undefined ? null : <Pill label={tag.label} tone={tag.tone} />}
           </View>

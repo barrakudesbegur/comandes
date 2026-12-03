@@ -206,6 +206,14 @@ export const Report = component(
       z.object({
         menuEntryId: MenuEntryId,
         name: z.string(),
+        priceLabel: z
+          .string()
+          .exactOptional()
+          .meta({
+            description:
+              'The price label its lines were sold at (ADR 0013): an entry sold at several has a row for each, and one ' +
+              'without a label.',
+          }),
         quantity: z.int().min(0),
         grossCents: NonNegativeCents,
         giveAwayQuantity: z.int().min(0),

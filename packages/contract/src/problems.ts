@@ -22,6 +22,7 @@ import {
   StockItemId,
   TableId,
   VariantId,
+  exampleId,
 } from './primitives.ts';
 import { component } from './registry.ts';
 
@@ -53,6 +54,26 @@ const ValidationIssue = component(
 );
 
 const opt = <T extends z.ZodType>(schema: T) => schema.exactOptional();
+
+const PriceChangedLine = component(
+  'PriceChangedLine',
+  z.object({
+    lineIndex: z.int().min(0).meta({ description: 'Which of the request’s `lines`.' }),
+    menuEntryId: MenuEntryId,
+    unitPriceCents: NonNegativeCents.meta({ description: 'One unit’s price now, its picks included.' }),
+    priceLabel: z
+      .string()
+      .exactOptional()
+      .meta({ description: 'The entry’s price label now. Absent: it has none now.' }),
+  }),
+  {
+    description:
+      'A line whose price label changed since it was shown (ADR 0013): put these values on it and ask again.',
+    examples: [
+      { lineIndex: 0, menuEntryId: exampleId('menuEntry'), unitPriceCents: 450, priceLabel: 'Des de la Quina 3' },
+    ],
+  },
+);
 
 /** Every problem code: its HTTP status, its title, and its extension members. */
 export const PROBLEMS = {
@@ -145,7 +166,19 @@ export const PROBLEMS = {
     title: 'The price changed',
     extra: {
       totalCents: NonNegativeCents.meta({ description: 'The new total. Show it and ask again.' }),
-      expectedTotalCents: NonNegativeCents,
+      expectedTotalCents: NonNegativeCents.meta({
+        description: 'The total sent, or `totalCents` when none was (only a price label changed).',
+      }),
+      lines: opt(
+        z
+          .array(PriceChangedLine)
+          .min(1)
+          .meta({
+            description:
+              'Sent when one or more lines’ `expectedPriceLabel` isn’t their entry’s price label now (ADR 0013): those ' +
+              'lines, with what they cost and say now. A changed total alone doesn’t list lines.',
+          }),
+      ),
     },
   },
   invalidSelection: {

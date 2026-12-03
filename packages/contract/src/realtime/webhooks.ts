@@ -1,8 +1,13 @@
 import { z } from 'zod';
 
-import { ORDER_WEBHOOK_EVENT_TYPES, WEBHOOK_EVENT_TYPES, WEBHOOK_HEADERS } from '@comandes/domain';
+import {
+  EVENT_LOG_ENTRY_TYPES,
+  ORDER_WEBHOOK_EVENT_TYPES,
+  WEBHOOK_EVENT_TYPES,
+  WEBHOOK_HEADERS,
+} from '@comandes/domain';
 
-import { EventId, exampleId, Seq, Timestamp, WebhookMessageId } from '../primitives.ts';
+import { EventId, exampleId, LineId, Seq, Timestamp, WebhookMessageId } from '../primitives.ts';
 import { component } from '../registry.ts';
 import { MenuEntry } from '../resources/menu.ts';
 import { OrderSummary } from '../resources/order.ts';
@@ -28,18 +33,49 @@ const envelope = {
   seq: Seq,
 };
 
+export const OrderChange = component(
+  'OrderChange',
+  z.object({
+    type: z.enum(EVENT_LOG_ENTRY_TYPES).meta({
+      description:
+        'The event log entry behind the webhook, finer than its `type`: `order.updated` says `order.ticket_ready` ' +
+        'for a part ready, `order.lines_handed_over` for a part handed over, `order.line_removed` for a removal.',
+    }),
+    lineIds: z.array(LineId).meta({
+      description:
+        'The lines the command touched (ready, ready no more, taken, handed over, removed, given away). Every line, ' +
+        'for a new order; none, for a change to its money only.',
+    }),
+  }),
+  { description: 'What changed. A hint to show something at once; fetch the order before acting on it.' },
+);
+
+const exampleOrder = {
+  id: exampleId('order'),
+  number: 12,
+  channel: 'customer',
+  customerId: exampleId('customer'),
+  handover: { kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q', tableLabel: '🌵' } },
+  paymentState: 'paid',
+  refunded: false,
+  totalCents: 600,
+  balanceCents: 0,
+} as const;
+
 export const OrderWebhook = component(
   'OrderWebhook',
   z.object({
     type: z.enum(ORDER_WEBHOOK_EVENT_TYPES),
     ...envelope,
-    data: z.object({ order: OrderSummary }),
+    data: z.object({ order: OrderSummary, change: OrderChange }),
   }),
   {
     description:
-      '`order.placed` (paid now: once its payment succeeded), `order.ready`, `order.taken` (a member is bringing ' +
-      'it), `order.handed_over`, `order.cancelled` (with `reason` for a rejection), `order.payment_updated`, ' +
-      '`order.expired` and `order.updated` (any other change).',
+      '`order.placed` (paid now: once its payment succeeded), `order.ready` (everything still to hand over is ' +
+      'ready), `order.taken` (a member is bringing a part of it), `order.handed_over` (its last part), ' +
+      '`order.cancelled` (with `reason` for a rejection), `order.payment_updated`, `order.expired` and ' +
+      '`order.updated` (anything else, parts included: `change` says what). `order` is a summary as of this change: ' +
+      'fetch the order before acting, and drop any whose `version` is lower than one you have.',
     examples: [
       {
         type: 'order.ready',
@@ -47,20 +83,18 @@ export const OrderWebhook = component(
         eventId: exampleId('event'),
         seq: 1234,
         data: {
-          order: {
-            id: exampleId('order'),
-            number: 12,
-            status: 'ready',
-            channel: 'customer',
-            customerId: exampleId('customer'),
-            handover: { kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q', tableLabel: '🌵' } },
-            paymentState: 'paid',
-            refunded: false,
-            totalCents: 600,
-            balanceCents: 0,
-            updatedAt: '2026-12-27T20:00:00.000Z',
-            version: 3,
-          },
+          order: { ...exampleOrder, status: 'ready', updatedAt: '2026-12-27T20:00:00.000Z', version: 3 },
+          change: { type: 'order.ready', lineIds: [exampleId('line'), exampleId('line', 2)] },
+        },
+      },
+      {
+        type: 'order.updated',
+        timestamp: '2026-12-27T19:55:00.000Z',
+        eventId: exampleId('event'),
+        seq: 1201,
+        data: {
+          order: { ...exampleOrder, status: 'placed', updatedAt: '2026-12-27T19:55:00.000Z', version: 2 },
+          change: { type: 'order.ticket_ready', lineIds: [exampleId('line')] },
         },
       },
     ],

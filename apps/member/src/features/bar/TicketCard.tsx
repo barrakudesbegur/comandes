@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 
-import type { LineId, StationId } from '@comandes/domain';
+import { lineNameFor, type LineId, type StationId } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
 import { haptics } from '@/platform/haptics';
@@ -27,6 +27,11 @@ export interface TicketCardProps {
   readonly onReady: (ticket: StationTicket, lineIds?: readonly LineId[]) => void;
   /** Opens the order: charging, removing a line, cancelling, from any device. */
   readonly onOpen?: (ticket: StationTicket) => void;
+}
+
+/** What goes under a line's name: the other picks, then its price label. */
+function extrasOf(line: StationTicket['lines'][number]): readonly string[] {
+  return line.priceLabel === undefined ? line.otherPicks : [...line.otherPicks, line.priceLabel];
 }
 
 export function handoverPill(
@@ -153,7 +158,7 @@ export function TicketCard({
               <Pressable
                 accessibilityRole="checkbox"
                 {...stateProps('checkbox', { checked: isStruck })}
-                accessibilityLabel={tb.ticket.lineAria(line.quantity, line.name, line.options, line.note)}
+                accessibilityLabel={tb.ticket.lineAria(line.title, extrasOf(line), line.note)}
                 accessibilityHint={tb.ticket.lineHint}
                 onPress={() => {
                   haptics.selection();
@@ -196,21 +201,32 @@ export function TicketCard({
                   <Text
                     variant="lead"
                     size={17}
+                    numberOfLines={1}
                     strike={isStruck}
                     color={isStruck ? colors.text3 : colors.text}
-                    style={{ lineHeight: 22 }}
+                    style={{ lineHeight: 22, alignSelf: 'stretch' }}
                   >
-                    <Text variant="amount" size={20} color={isStruck ? colors.text3 : colors.text} strike={isStruck}>
-                      {String(line.quantity)}
-                    </Text>
-                    <Text variant="bodyStrong" size={16} color={isStruck ? colors.text3 : colors.text}>
-                      {'× '}
-                    </Text>
-                    {line.name}
+                    {line.quantity === 1 ? null : (
+                      <Text variant="amount" size={20} color={isStruck ? colors.text3 : colors.text} strike={isStruck}>
+                        {String(line.quantity)}
+                      </Text>
+                    )}
+                    {line.quantity === 1 ? null : (
+                      <Text variant="bodyStrong" size={16} color={isStruck ? colors.text3 : colors.text}>
+                        {line.lineName.other === line.lineName.one ? ' × ' : ' '}
+                      </Text>
+                    )}
+                    {lineNameFor(line.quantity, line.lineName)}
                   </Text>
-                  {line.options.length === 0 ? null : (
-                    <Text variant="body" size={14} tone={isStruck ? 'tertiary' : 'secondary'} strike={isStruck}>
-                      {tb.ticket.with(line.options)}
+                  {extrasOf(line).length === 0 ? null : (
+                    <Text
+                      variant="body"
+                      size={14}
+                      numberOfLines={2}
+                      tone={isStruck ? 'tertiary' : 'secondary'}
+                      strike={isStruck}
+                    >
+                      {tb.ticket.picks(extrasOf(line))}
                     </Text>
                   )}
                   {line.note === undefined ? null : <Pill label={tb.ticket.note(line.note)} tone="warn" size="md" />}

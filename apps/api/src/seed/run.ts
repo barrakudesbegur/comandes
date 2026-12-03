@@ -29,6 +29,7 @@ import { managerIds } from '../db/members.ts';
 import { getOrganization, putOrganization } from '../db/organization.ts';
 import { all } from '../db/sql.ts';
 import type { Config } from '../env.ts';
+import { catalogToEvents } from '../features/menu/catalog-to-events.ts';
 import { ILLUSTRATION_KEY_PATTERN, ILLUSTRATION_PREFIX, illustrationFor, mediaTypeOf } from '../files/illustrations.ts';
 import { forgetCachedOrigins } from '../http/cors.ts';
 import { entryFromProduct } from '../room/menu-entries.ts';
@@ -56,8 +57,9 @@ import { entryChange, findProduct, isNamed, keyOf, productBody, sameProduct, sto
  * and the illustrations as `{ files: { "product-cervesa.svg": "<svg…" } }` (scripts/seed.ts sends them). It can run
  * again after a deploy or a change to quina.ts:
  * - the catalog and the menus follow quina.ts: what exists (found by name, see sync.ts) is updated in place, keeping
- *   its ids, what's missing is added, and the retired products are archived and taken off the menus. A menu entry
- *   keeps its id, availability and sold-out options; the card entries (quina prices them) only move to «Cartrons»;
+ *   its ids, what's missing is added, and the retired products are archived and taken off the menus. What the catalog
+ *   owns flows into every event's entries as a catalog save does (`catalogToEvents`); a menu entry keeps its id,
+ *   availability and sold-out options; the card entries (quina prices them) otherwise only move to «Cartrons»;
  * - events, quina's client, its keys and its webhook endpoint are kept as they are (by slug, name or URL).
  * It answers what quina needs (event ids, entry ids, keys, its webhook endpoint); each secret (the secret key, the
  * proof key, the webhook signing secret) only when it was just made or rotated. Proof key and signing secret are
@@ -183,9 +185,11 @@ interface MenuCounts {
 }
 
 /**
- * What an event's room needs to match quina.ts: the stations it lacks, the entries to add or put again (same id,
- * availability, VAT, visibility and sold-out options; prices, structure and place from the catalog), and the retired
- * products' entries to remove. The card entries are quina's: only moved to «Cartrons».
+ * What an event's room needs to match quina.ts, once the catalog has flowed into it (`catalogToEvents`): the
+ * stations it lacks, the entries to add or put again, and the retired products' entries to remove. An entry is put
+ * again (same id, availability, VAT, visibility, price label, sold-out options and stock links; prices, structure and
+ * place from the catalog) only for what the flow doesn't do: prices and place, and at an open event a variant, option
+ * or group taken away or tightened. The card entries are quina's: only moved to «Cartrons».
  */
 function menuPlan(
   stations: readonly StationDoc[],
@@ -227,6 +231,8 @@ function menuPlan(
       continue;
     }
     if (cards.includes(product.key)) {
+      // quina's: its id and price stay. What the catalog owns (its line name, ADR 0011) has flowed already; here
+      // only its station.
       if (existing.stationId !== stationId) {
         put.push(MenuEntry.parse({ ...existing, stationId, updatedAt: now }));
         counts.updated += 1;
@@ -258,6 +264,8 @@ function menuPlan(
     });
     put.push({
       ...rebuilt,
+      // The event's own, which the catalog doesn't have.
+      ...(existing.priceLabel === undefined ? {} : { priceLabel: existing.priceLabel }),
       variants: rebuilt.variants.map(linked),
       optionGroups: rebuilt.optionGroups.map((group) => ({
         ...group,
@@ -428,6 +436,9 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
     const view = seededProducts.find((candidate) => candidate.id === productIds.get(product.key));
     if (view !== undefined) productByKey.set(product.key, view);
   }
+  // What the catalog owns reaches every event's entries as a catalog save does, ids kept. All of quina.ts's products,
+  // not only the ones saved now: it costs nothing where they match, and it catches up entries made before the flow.
+  await catalogToEvents(env, [...productByKey.values()], requestId);
   const roomCategories = CATEGORIES.flatMap((category, index) => {
     const id = categoryIds.get(category.key);
     if (id === undefined) return [];

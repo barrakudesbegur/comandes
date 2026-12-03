@@ -27,6 +27,7 @@ import {
   heldStock,
   isLineReady,
   latest,
+  latestTaken,
   type LineHandover,
   lineStation,
   lineStock,
@@ -37,8 +38,9 @@ import {
   PAY_NOW_EXPIRY_MS,
   progressStatus,
   storedTickets,
+  type Taken,
   type Timestamp,
-  withTicketReadiness,
+  upgradeLines,
 } from './order.ts';
 import { chargeableLines, orderMoney, type PaymentRecord, type RefundRecord } from './payment.ts';
 import type { Action } from './permissions.ts';
@@ -351,8 +353,8 @@ export function createOrder(input: NewOrderInput): Result<OrderTransition, Domai
 /**
  * After a change to an open order's lines (ADR 0010): an on-the-spot order whose lines left are all ready is handed
  * over to its member, who waits at the bar; then the status follows the lines (`progressStatus`), with the entry
- * each move makes, and the taken mark goes once there's nothing ready left to bring. `before` is the order as it was
- * before the command, to tell what moved.
+ * each move makes, and the order's taken mark follows its lines' (`latestTaken`, ADR 0012). `before` is the order as
+ * it was before the command, to tell what moved.
  */
 function settle(before: Order, changed: Order, now: Timestamp, effects: readonly OrderEffect[]): OrderTransition {
   if (changed.status !== 'placed' && changed.status !== 'ready') return { order: changed, effects };
@@ -371,7 +373,7 @@ function settle(before: Order, changed: Order, now: Timestamp, effects: readonly
   if (status === 'handedOver') {
     const handedOverAt = latest(activeLines(order).map((line) => line.handedOver?.at)) ?? now;
     next = {
-      ...withoutTaken(order),
+      ...order,
       status: 'handedOver',
       readyAt: order.readyAt ?? handedOverAt,
       handedOverAt,
@@ -387,9 +389,8 @@ function settle(before: Order, changed: Order, now: Timestamp, effects: readonly
     next = order.status === 'placed' ? order : { ...withoutReadyAt(order), status: 'placed' };
     if (order.status === 'ready') added.push(log('order.unready'));
   }
-  if (next.status !== 'handedOver' && next.taken !== undefined && linesToBring(next).length === 0) {
-    next = withoutTaken(next);
-  }
+  const taken = latestTaken(next);
+  next = taken === undefined ? withoutTaken(next) : { ...next, taken };
   return { order: { ...next, tickets: storedTickets(next) }, effects: [...effects, ...added] };
 }
 
@@ -511,8 +512,14 @@ function withoutTaken(order: Order): Order {
   return rest;
 }
 
-function lineWithoutReadyAt(line: OrderLine): OrderLine {
-  const { readyAt: _readyAt, ...rest } = line;
+/** A line ready no more: nobody can be carrying it either (ADR 0012). */
+function unreadyLine(line: OrderLine): OrderLine {
+  const { readyAt: _readyAt, taken: _taken, ...rest } = line;
+  return rest;
+}
+
+function lineWithoutTaken(line: OrderLine): OrderLine {
+  const { taken: _taken, ...rest } = line;
   return rest;
 }
 
@@ -523,14 +530,14 @@ function handedOverLine(line: OrderLine, by: LineHandover): OrderLine {
 }
 
 /**
- * Who hands lines over: the acting member on their device; for a payment's automatic handover (the system, or a
- * customer's own phone), the member bringing it.
+ * Who hands a line over: the acting member on their device; for a payment's automatic handover (the system, or a
+ * customer's own phone), the member carrying the line.
  */
-function handedOverBy(order: Order, actor: OrderActor, now: Timestamp): LineHandover {
+function handedOverBy(line: OrderLine, actor: OrderActor, now: Timestamp): LineHandover {
   if (actor.kind === 'member') {
     return { memberId: actor.memberId, ...(actor.deviceId === undefined ? {} : { deviceId: actor.deviceId }), at: now };
   }
-  return { ...(order.taken === undefined ? {} : { memberId: order.taken.memberId }), at: now };
+  return { ...(line.taken === undefined ? {} : { memberId: line.taken.memberId }), at: now };
 }
 
 /**
@@ -623,7 +630,7 @@ export function applyOrderCommand(
       // Nothing ready here that isn't handed over: nothing to undo. A part handed over stays handed over.
       if (undoing.length === 0) return ok({ order: stored, effects: [] });
       const ids = new Set(undoing.map((line) => line.id));
-      const lines = order.lines.map((line) => (ids.has(line.id) ? lineWithoutReadyAt(line) : line));
+      const lines = order.lines.map((line) => (ids.has(line.id) ? unreadyLine(line) : line));
       const updated: Order = { ...order, lines, version: bump(order) };
       return ok(settle(order, updated, now, [{ kind: 'log', type: 'order.ticket_unready' }]));
     }
@@ -633,12 +640,18 @@ export function applyOrderCommand(
       if (order.handover.kind !== 'delivery' || (order.status !== 'placed' && order.status !== 'ready')) {
         return err(invalid(order, command));
       }
-      if (linesToBring(order).length === 0) return err(invalid(order, command));
-      if (order.taken?.memberId === command.memberId) return ok({ order: stored, effects: [] });
-      return ok({
-        order: { ...order, taken: { memberId: command.memberId, at: now }, version: bump(order) },
-        effects: [{ kind: 'log', type: 'order.taken' }],
-      });
+      const toBring = linesToBring(order);
+      if (toBring.length === 0) return err(invalid(order, command));
+      // The member carries the lines nobody carries (ADR 0012): taking again adds what got ready since. With none
+      // left, the take moves to them what other members carry (the order was stuck); what they carry already stays.
+      const untaken = toBring.filter((line) => line.taken === undefined);
+      const taking = untaken.length > 0 ? untaken : toBring.filter((line) => line.taken?.memberId !== command.memberId);
+      if (taking.length === 0) return ok({ order: stored, effects: [] });
+      const taken: Taken = { memberId: command.memberId, at: now };
+      const ids = new Set(taking.map((line) => line.id));
+      const lines = order.lines.map((line) => (ids.has(line.id) ? { ...line, taken } : line));
+      const updated: Order = { ...order, lines, version: bump(order) };
+      return ok(settle(order, updated, now, [{ kind: 'log', type: 'order.taken' }]));
     }
 
     case 'handOver': {
@@ -647,11 +660,16 @@ export function applyOrderCommand(
       if (named !== undefined && !named.ok) return named;
       const handing = named?.value ?? linesToBring(order);
       if (handing.length === 0) return err(invalid(order, command));
-      const by = handedOverBy(order, context.actor, now);
+      const { actor } = context;
       const ids = new Set(handing.map((line) => line.id));
-      const lines = order.lines.map((line) => (ids.has(line.id) ? handedOverLine(line, by) : line));
-      // The member brought what they carried: what's left is taken again when it's ready.
-      const updated: Order = { ...withoutTaken(order), lines, version: bump(order) };
+      // The member brought what they carried (ADR 0012): what they carried and didn't hand over is to bring again.
+      // What other members carry stays theirs.
+      const lines = order.lines.map((line) => {
+        if (ids.has(line.id)) return handedOverLine(line, handedOverBy(line, actor, now));
+        const carried = actor.kind === 'member' && line.taken?.memberId === actor.memberId;
+        return carried && line.handedOver === undefined ? lineWithoutTaken(line) : line;
+      });
+      const updated: Order = { ...order, lines, version: bump(order) };
       const settled = settle(order, updated, now, []);
       if (settled.order.status === 'handedOver') return ok(settled);
       return ok({ ...settled, effects: [{ kind: 'log', type: 'order.lines_handed_over' }, ...settled.effects] });
@@ -801,31 +819,32 @@ function cancelEmptyOrder(order: Order, context: CommandContext, effects: readon
 }
 
 /**
- * An order as the rules want it: lines of orders stored before lines carried their own marks (ADR 0010) take their
- * readiness from their station's ticket. Returns the same order when nothing changes.
+ * An order as the rules want it, whenever it was stored (`upgradeLines`): lines of orders from before lines carried
+ * their own marks (ADR 0010) take their readiness from their station's ticket, and those from before lines carried
+ * `taken` (ADR 0012) take the order's taken mark on the lines that were to bring. Returns the same order when nothing
+ * changes.
  */
 export function withLineMarks(order: Order): Order {
-  if (order.lines.some((line) => line.readyAt !== undefined || line.handedOver !== undefined)) return order;
-  if (!order.tickets.some((ticket) => ticket.status === 'ready')) return order;
-  const fallback = order.readyAt ?? order.placedAt ?? order.createdAt;
-  return { ...order, lines: withTicketReadiness(order.lines, order.tickets, fallback) };
+  const lines = upgradeLines(order);
+  return lines === order.lines ? order : { ...order, lines };
 }
 
 /**
- * A payment that settles an unpaid delivery at the table marks it delivered by itself: everything left is ready, a
- * member has taken it, and this payment made it paid. Kept for apps that charge before handing over; the member app
- * hands over the lines it carries first and then charges (ADR 0010), and a partial handover drops the taken mark, so
- * a payment taken then never hands over the rest.
+ * A payment that settles an unpaid delivery at the table marks it delivered by itself: everything left is ready,
+ * members carry all of it (ADR 0012), and this payment made it paid. Kept for apps that charge before handing over;
+ * the member app hands over the lines it carries first and then charges (ADR 0010). A partial handover drops what
+ * the member carried and didn't hand over, and a line that got ready after the take is carried by nobody, so a
+ * payment taken then never hands over a part nobody brought.
  */
 export function handsOverOnPayment(
-  order: Pick<Order, 'status' | 'handover' | 'taken'>,
+  order: Pick<Order, 'status' | 'handover' | 'lines'>,
   before: { readonly paymentState: PaymentState },
   after: { readonly paymentState: PaymentState },
 ): boolean {
   return (
     order.status === 'ready' &&
     order.handover.kind === 'delivery' &&
-    order.taken !== undefined &&
+    linesToHandOver(order).every((line) => line.taken !== undefined) &&
     before.paymentState !== 'paid' &&
     after.paymentState === 'paid'
   );

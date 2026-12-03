@@ -51,7 +51,7 @@ To ask for one, open an issue on the repository.
 
 **Secret key scopes** (`ApiClientScope`):
 
-- `{ "kind": "menuEntries", "productIds": [...], "fields": ["prices", "availability", "soldOutOptionIds"], "eventIds"?: [...] }`: change those fields of the menu entries of those catalog products with `PATCH /events/{eventId}/menu/entries/{entryId}`. Scopes name products, not entries, so a key keeps working at the next event. Without `eventIds`, at every event.
+- `{ "kind": "menuEntries", "productIds": [...], "fields": ["prices", "availability", "soldOutOptionIds"], "eventIds"?: [...] }`: change those fields of the menu entries of those catalog products with `PATCH /events/{eventId}/menu/entries/{entryId}`. `prices` also covers `priceLabel` (ADR 0013). Scopes name products, not entries, so a key keeps working at the next event. Without `eventIds`, at every event.
 - `{ "kind": "orders", "eventIds"?: [...] }`: read orders with `GET /events/{eventId}/orders/{orderId}` and `GET /events/{eventId}/orders?updatedSince=…`, to catch up on missed webhooks.
 
 Every value in a menu entry patch is absolute, so sending the same one twice is harmless (ADR 0004):
@@ -61,6 +61,15 @@ curl -X PATCH "$API/events/$EVENT_ID/menu/entries/$ENTRY_ID" \
   -H "Authorization: Bearer $COMANDES_SECRET_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"availability":{"kind":"unavailable","reason":"Durant la quina"}}'
+```
+
+A price can carry a **price label** saying why it costs this now (ADR 0013). Send it with the price: the whole PATCH is one change and one `menu.entry_updated`, so nobody sees the new price with the old label. `null` takes it off.
+
+```sh
+curl -X PATCH "$API/events/$EVENT_ID/menu/entries/$ENTRY_ID" \
+  -H "Authorization: Bearer $COMANDES_SECRET_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"prices":{"variants":[{"variantId":"'$VARIANT_ID'","priceCents":450}]},"priceLabel":"Des de la Quina 3","availability":{"kind":"available"}}'
 ```
 
 ### Which customer is this? Customer proofs
@@ -165,7 +174,7 @@ Errors are `application/problem+json` (RFC 9457). Switch on `code`: several code
 | `soldOut` | 409 | Show how many are left. | `menuEntryId`, `remaining`, `requested` |
 | `optionSoldOut` | 409 | That option is sold out. | `menuEntryId`, `optionId` |
 | `unavailable` | 409 | Not on sale right now. | `menuEntryId`, `reason?` |
-| `priceChanged` | 409 | Show the new total and ask again. | `totalCents`, `expectedTotalCents` |
+| `priceChanged` | 409 | Show the new total, or the lines' new labels, and ask again. | `totalCents`, `expectedTotalCents`, `lines?` (`lineIndex`, `menuEntryId`, `unitPriceCents`, `priceLabel?`) |
 | `invalidSelection` | 422 | A pick doesn't fit the entry. | `issue`, `lineIndex?`, `menuEntryId?`, `optionGroupId?`, `min?`, `max?` |
 | `unknownTable` | 422 | The table isn't at this event. | `tableId` |
 | `amountTooLow` | 422 | Under Stripe's minimum (€0.50): offer paying at handover. | `minimumCents` |

@@ -402,8 +402,23 @@ describe('the receipt (5.10)', () => {
   if (menuLine?.kind !== 'menuEntry' || customLine === undefined) throw new Error('No fixture lines');
   const order: Pick<Order, 'lines'> = {
     lines: [
-      { ...menuLine, productName: 'Gin tònica', variantName: 'Doble', quantity: 2, totalCents: cents(1500) },
-      { ...menuLine, productName: 'Aigua', quantity: 1, totalCents: cents(150) },
+      {
+        ...menuLine,
+        productName: 'Combinat',
+        variantName: 'Doble',
+        lineName: { one: 'Gintònic', other: 'Gintònics' },
+        otherPicks: ['Doble'],
+        quantity: 2,
+        totalCents: cents(1500),
+      },
+      {
+        ...menuLine,
+        productName: 'Aigua',
+        lineName: { one: 'Aigua', other: 'Aigües' },
+        otherPicks: [],
+        quantity: 1,
+        totalCents: cents(150),
+      },
       { ...customLine, totalCents: cents(300) },
       {
         ...menuLine,
@@ -425,9 +440,9 @@ describe('the receipt (5.10)', () => {
     ...overrides,
   });
 
-  it('lists what was ordered, leaving out removed lines', () => {
+  it('lists what was ordered by its line names, leaving out removed lines', () => {
     expect(receiptLinesFromOrder(order)).toStrictEqual([
-      { name: 'Gin tònica (Doble)', quantity: 2, totalCents: 1500 },
+      { name: '2 Gintònics (Doble)', quantity: 2, totalCents: 1500 },
       { name: 'Aigua', quantity: 1, totalCents: 150 },
       { name: 'Prova', quantity: 1, totalCents: 300 },
     ]);
@@ -440,9 +455,9 @@ describe('the receipt (5.10)', () => {
         'Rebut · 27/12/2026 21:43',
         'Comanda 12',
         '',
-        '2 × Gin tònica (Doble)  15,00 €',
-        '1 × Aigua  1,50 €',
-        '1 × Prova  3,00 €',
+        '2 Gintònics (Doble)  15,00 €',
+        'Aigua  1,50 €',
+        'Prova  3,00 €',
         '',
         'Total: 19,50 €',
         'Visa ···· 4242',
@@ -495,7 +510,7 @@ describe('the receipt (5.10)', () => {
         variantId: menuLine.variantId,
         optionIds: [],
         quantity: 2,
-        name: 'Cervesa',
+        lineName: { one: 'Cervesa', other: 'Cerveses' },
         detail: '',
         unitCents: unit,
         alcohol: true,
@@ -503,7 +518,7 @@ describe('the receipt (5.10)', () => {
       { kind: 'customAmount', key: 'b', description: 'Rifa', amountCents: cents(200), quantity: 1 },
     ];
     expect(receiptLinesFromSale(lines)).toStrictEqual([
-      { name: 'Cervesa', quantity: 2, totalCents: 900 },
+      { name: '2 Cerveses', quantity: 2, totalCents: 900 },
       { name: 'Rifa', quantity: 1, totalCents: 200 },
     ]);
   });

@@ -22,9 +22,13 @@ const StoredLine = z.discriminatedUnion('kind', [
     optionIds: z.array(OptionId),
     quantity: z.int().min(1).max(MAX_LINE_QUANTITY),
     note: z.string().exactOptional(),
-    name: z.string(),
+    lineName: z.object({ one: z.string(), other: z.string() }).exactOptional(),
+    /** Carts kept before line names (ADR 0011) have only the product's name. */
+    name: z.string().exactOptional(),
     detail: z.string(),
     unitCents: NonNegativeCents,
+    /** Carts kept before price labels (ADR 0013) have none: the menu gives them theirs (`followMenu`). */
+    priceLabel: z.string().exactOptional(),
     illustration: Illustration.exactOptional(),
     alcohol: z.boolean(),
   }),
@@ -37,7 +41,15 @@ const StoredLine = z.discriminatedUnion('kind', [
   }),
 ]);
 
-const StoredCart = z.array(StoredLine);
+/** A cart line as the app holds it: one kept before line names is called by its product's name until it's ordered. */
+function fromStored(line: z.infer<typeof StoredLine>): CartLine | undefined {
+  if (line.kind === 'customAmount') return line;
+  const { name, lineName, ...rest } = line;
+  const named = lineName ?? (name === undefined ? undefined : { one: name, other: name });
+  return named === undefined ? undefined : { ...rest, lineName: named };
+}
+
+const StoredCart = z.array(StoredLine).transform((lines) => lines.flatMap((line) => fromStored(line) ?? []));
 
 const EMPTY: readonly CartLine[] = [];
 const carts = new Map<string, readonly CartLine[]>();

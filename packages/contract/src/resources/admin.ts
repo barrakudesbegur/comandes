@@ -34,7 +34,7 @@ import {
 import { WebhookEventType } from '../realtime/webhooks.ts';
 import { component } from '../registry.ts';
 import { Identification } from './member.ts';
-import { CategoryTone, Illustration } from './menu.ts';
+import { CategoryTone, Illustration, LineName } from './menu.ts';
 
 // Catalog --------------------------------------------------------------------------------------------------------
 
@@ -67,6 +67,7 @@ export const CatalogVariant = component(
     name: z.string(),
     defaultPriceCents: NonNegativeCents,
     illustration: Illustration.exactOptional(),
+    lineName: LineName.exactOptional(),
   }),
 );
 
@@ -77,6 +78,7 @@ export const CatalogOption = component(
     name: z.string(),
     defaultPriceDeltaCents: Cents,
     illustration: Illustration.exactOptional(),
+    lineName: LineName.exactOptional(),
   }),
 );
 
@@ -98,7 +100,9 @@ export const CatalogCombination = component(
     variantId: VariantId.exactOptional(),
     optionIds: z.array(OptionId),
     illustration: Illustration,
-    name: z.string().exactOptional().meta({ description: 'E.g. «Gintònic»: the suggestion’s label.' }),
+    lineName: LineName.exactOptional().meta({
+      description: 'E.g. «Gintònic» / «Gintònics»: what the pick is called on orders. Its `one` labels the suggestion.',
+    }),
   }),
   {
     description:
@@ -123,6 +127,7 @@ export const Product = component(
     optionGroups: z.array(CatalogOptionGroup),
     combinations: z.array(CatalogCombination),
     illustration: Illustration.exactOptional(),
+    lineName: LineName.exactOptional().meta({ description: 'Absent: the product’s name, with no plural of its own.' }),
     purchasePriceCents: NonNegativeCents.exactOptional().meta({ description: 'The current purchase price.' }),
     createdAt: Timestamp,
     updatedAt: Timestamp,
@@ -141,6 +146,9 @@ export const ProductInput = component(
     customerVisible: z.boolean().exactOptional().meta({ description: 'Default true.' }),
     allowNotes: z.boolean().exactOptional().meta({ description: 'Default false.' }),
     illustrationKey: IllustrationKey.exactOptional(),
+    lineName: LineName.exactOptional().meta({
+      description: 'What one of it is called on orders. Left out: none (the product’s name, with no plural).',
+    }),
     variants: z
       .array(
         z.object({
@@ -148,6 +156,7 @@ export const ProductInput = component(
           name: text(40),
           defaultPriceCents: NonNegativeCents,
           illustrationKey: IllustrationKey.exactOptional(),
+          lineName: LineName.exactOptional(),
         }),
       )
       .min(1)
@@ -166,6 +175,7 @@ export const ProductInput = component(
                 name: text(40),
                 defaultPriceDeltaCents: Cents,
                 illustrationKey: IllustrationKey.exactOptional(),
+                lineName: LineName.exactOptional(),
               }),
             )
             .min(1)
@@ -180,7 +190,7 @@ export const ProductInput = component(
           variantId: VariantId.exactOptional(),
           optionIds: z.array(OptionId).max(10),
           illustrationKey: IllustrationKey,
-          name: text(40).exactOptional().meta({ description: 'E.g. «Gintònic».' }),
+          lineName: LineName.exactOptional().meta({ description: 'E.g. «Gintònic» / «Gintònics».' }),
         }),
       )
       .max(50)
@@ -190,7 +200,7 @@ export const ProductInput = component(
     strategy: 'input',
     description:
       'The whole product. Variants and options keep their ids when sent with them; left-out ones are removed from the ' +
-      'catalog (orders keep their snapshots).',
+      'catalog (orders keep their snapshots). A `lineName` left out removes it.',
   },
 );
 

@@ -12,7 +12,8 @@ import {
 
 import type { Menu } from '@/api';
 
-import { priceCart, type CartLine, type PricedCart } from '../cart/cart.ts';
+import type { Cart } from '../cart/cart-store.ts';
+import { followMenu, priceCart, type CartLine, type PricedCart } from '../cart/cart.ts';
 import { sheetMenuIsOld } from '../menu/product-pick.ts';
 import { sellingEventQuery, sellingMenuQuery, sellingStockItemsQuery } from './queries.ts';
 
@@ -49,6 +50,21 @@ export function usePricedCart(
 ): PricedCart & { readonly pricing: Pricing } {
   const pricing = usePricing(eventId);
   return { ...priceCart(lines, pricing), pricing };
+}
+
+/**
+ * Keeps a cart's lines in step with the menu (ADR 0013): a line whose price or price label changed takes the new ones
+ * in place, and its row flashes (`useFlash` on what it shows). Runs whenever the menu or the cart changes.
+ */
+export function useCartFollowsMenu(cart: Cart, pricing: Pricing): void {
+  const { entryOf, defaultVatRate } = pricing;
+  const { lines, replace } = cart;
+  // `entryOf` and `replace` are new each render, so this runs on every render: it's cheap, and it writes only when a
+  // line actually changed (and then nothing changes on the next run).
+  useEffect(() => {
+    const followed = followMenu(lines, { entryOf, defaultVatRate });
+    if (followed !== undefined) replace(followed.lines);
+  }, [lines, entryOf, defaultVatRate, replace]);
 }
 
 /**

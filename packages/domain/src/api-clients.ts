@@ -10,6 +10,18 @@ import type { EventId, ProductId } from './ids.ts';
 export const MENU_ENTRY_SCOPE_FIELDS = ['prices', 'availability', 'soldOutOptionIds'] as const;
 export type MenuEntryScopeField = (typeof MENU_ENTRY_SCOPE_FIELDS)[number];
 
+/**
+ * The fields of a menu entry PATCH that ride on a scope field rather than having their own: a price label is set
+ * together with the price (ADR 0013), so whoever may change `prices` may set it, with no scope of its own.
+ */
+const SCOPE_OF_PATCH_FIELD: ReadonlyMap<string, MenuEntryScopeField> = new Map([['priceLabel', 'prices']]);
+
+/** The scope field a PATCH field needs, or `undefined` when no secret key may change it (members only). */
+export function scopeFieldOf(patchField: string): MenuEntryScopeField | undefined {
+  const own = MENU_ENTRY_SCOPE_FIELDS.find((field) => field === patchField);
+  return own ?? SCOPE_OF_PATCH_FIELD.get(patchField);
+}
+
 export const API_CLIENT_SCOPE_KINDS = ['menuEntries', 'orders'] as const;
 export type ApiClientScopeKind = (typeof API_CLIENT_SCOPE_KINDS)[number];
 

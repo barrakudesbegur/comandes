@@ -8,6 +8,7 @@ import type {
   PurchasePriceId,
   VariantId,
 } from './ids.ts';
+import type { LineName } from './line-name.ts';
 import type { Illustration } from './menu.ts';
 import type { Cents } from './money.ts';
 import type { Timestamp } from './order.ts';
@@ -24,6 +25,8 @@ export interface CatalogVariant {
   readonly name: string;
   readonly defaultPriceCents: Cents;
   readonly illustration?: Illustration;
+  /** What one of it is called on orders, when it names the pick (line-name.ts): «Estrella» / «Estrelles». */
+  readonly lineName?: LineName;
 }
 
 export interface CatalogOption {
@@ -31,6 +34,8 @@ export interface CatalogOption {
   readonly name: string;
   readonly defaultPriceDeltaCents: Cents;
   readonly illustration?: Illustration;
+  /** What one of a pick with it is called on orders (line-name.ts): «Combinat de rom» / «Combinats de rom». */
+  readonly lineName?: LineName;
 }
 
 export interface CatalogOptionGroup {
@@ -47,8 +52,11 @@ export interface CatalogCombination {
   readonly variantId?: VariantId;
   readonly optionIds: readonly OptionId[];
   readonly illustration: Illustration;
-  /** E.g. «Gintònic»: the suggestion's label. Without one, the label is made from the picks' names. */
-  readonly name?: string;
+  /**
+   * E.g. «Gintònic» / «Gintònics»: what the pick is called on orders (line-name.ts), and its singular is the
+   * suggestion's label. Without one, the label is made from the picks' names.
+   */
+  readonly lineName?: LineName;
 }
 
 export interface PurchasePrice {
@@ -72,6 +80,8 @@ export interface Product {
   readonly optionGroups: readonly CatalogOptionGroup[];
   readonly combinations: readonly CatalogCombination[];
   readonly illustration?: Illustration;
+  /** What one of it is called on orders when nothing more specific names the pick; else its name (line-name.ts). */
+  readonly lineName?: LineName;
 }
 
 /** The current purchase price: the latest entry by `from`. */

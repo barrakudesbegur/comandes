@@ -418,6 +418,33 @@ describe('the webhook outbox', () => {
     expect(webhookBody(eventIdOf('evt_01jfaaaaaaaaaaaaaaaaaaaaaa'), entry)).toBeUndefined();
   });
 
+  it('still sends an order entry logged before `change`, with the entry as its change', () => {
+    const at = new Date().toISOString();
+    const order = {
+      id: 'ord_01jfaaaaaaaaaaaaaaaaaaaaaa',
+      status: 'placed',
+      channel: 'member',
+      handover: { kind: 'pickup' },
+      paymentState: 'unpaid',
+      refunded: false,
+      totalCents: 300,
+      balanceCents: 300,
+      updatedAt: at,
+      version: 2,
+    };
+    const entry = {
+      seq: 6,
+      at,
+      type: 'order.ticket_ready' as const,
+      actor: { kind: 'system' as const },
+      webhook: { type: 'order.updated' as const, data: { order } },
+    };
+    const body = webhookBody(eventIdOf('evt_01jfaaaaaaaaaaaaaaaaaaaaaa'), entry);
+    expect(body?.type).toBe('order.updated');
+    const parsed: unknown = JSON.parse(body?.body ?? '{}');
+    expect(field(parsed, 'data', 'change')).toEqual({ type: 'order.ticket_ready', lineIds: [] });
+  });
+
   it('waits half a second after a change, so a burst goes out in one run', async () => {
     const eventId = await eventWithWebhooks();
     await inRoom(eventId, (host) => {

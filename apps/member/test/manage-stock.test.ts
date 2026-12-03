@@ -20,6 +20,7 @@ import {
   withCount,
   withStockOnEntries,
 } from '../src/features/manage/stock/model.ts';
+import { fakeMenu } from '../src/features/selling/fake/fake-menu.ts';
 
 const eventId = exampleId('event');
 const at = '2026-12-27T21:30:00.000Z';
@@ -307,5 +308,16 @@ describe('stock items in the live cache', () => {
       seq: 4,
       refetch: 'stockItems',
     });
+  });
+});
+
+describe('the price label in a menu patch (ADR 0013)', () => {
+  it('sets it with the price, and null clears it', () => {
+    const [first] = fakeMenu().entries;
+    if (first === undefined) throw new Error('an entry');
+    const labelled = applyEntryPatch(first, { priceLabel: 'Des de la Quina 3' });
+    expect(labelled.priceLabel).toBe('Des de la Quina 3');
+    expect(applyEntryPatch(labelled, {}).priceLabel).toBe('Des de la Quina 3');
+    expect(applyEntryPatch(labelled, { priceLabel: null })).not.toHaveProperty('priceLabel');
   });
 });

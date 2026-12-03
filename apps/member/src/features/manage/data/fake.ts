@@ -17,6 +17,7 @@ import {
   newTableId,
   newToken,
   normalizeTableId,
+  resolveLineName,
   vatRate,
   withStockAvailability,
   type ApiClientId,
@@ -24,6 +25,7 @@ import {
   type CashBoxId,
   type CategoryId,
   type EventId,
+  type LineName,
   type MemberId,
   type OptionId,
   type ProblemCode,
@@ -77,6 +79,14 @@ const ILLUSTRATIONS = 'https://comandes.barrakudesbegur.org/v1/illustrations/';
 const art = (key: string) => ({ url: `${ILLUSTRATIONS}${key}.svg`, mediaType: 'image/svg+xml' as const });
 const now = (): string => new Date().toISOString();
 const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** A line's name as placing snapshots it (ADR 0011). */
+function named(pick: { readonly lineName: LineName; readonly otherPicks: readonly string[] }): {
+  lineName: LineName;
+  otherPicks: string[];
+} {
+  return { lineName: pick.lineName, otherPicks: [...pick.otherPicks] };
+}
 
 function wait(ms = 220): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -617,7 +627,12 @@ function seedRoom(event: Event): Room {
   if (cartro !== undefined) {
     const variant = cartro.variants[0];
     if (variant !== undefined) {
-      entries[entries.indexOf(cartro)] = { ...cartro, variants: [{ ...variant, priceCents: cents(1350) }] };
+      // Its price falls as the Quinas go by, with a label saying why (ADR 0013).
+      entries[entries.indexOf(cartro)] = {
+        ...cartro,
+        priceLabel: 'Des de la Quina 4',
+        variants: [{ ...variant, priceCents: cents(1050) }],
+      };
     }
   }
   const stockItems = draft ? [] : seedStockItems(entries);
@@ -878,6 +893,7 @@ function entryFromProduct(
     categoryId,
     stationId,
     name: product.name,
+    ...(product.lineName === undefined ? {} : { lineName: product.lineName }),
     ...(product.description === undefined ? {} : { description: product.description }),
     alcohol: product.alcohol,
     vatRate: product.defaultVatRate,
@@ -888,6 +904,7 @@ function entryFromProduct(
     variants: product.variants.map((variant) => ({
       id: variant.id,
       name: variant.name,
+      ...(variant.lineName === undefined ? {} : { lineName: variant.lineName }),
       priceCents: variant.defaultPriceCents,
       ...(variant.illustration === undefined ? {} : { illustration: variant.illustration }),
     })),
@@ -899,6 +916,7 @@ function entryFromProduct(
       options: group.options.map((option) => ({
         id: option.id,
         name: option.name,
+        ...(option.lineName === undefined ? {} : { lineName: option.lineName }),
         priceDeltaCents: option.defaultPriceDeltaCents,
         soldOut: false,
         ...(option.illustration === undefined ? {} : { illustration: option.illustration }),
@@ -1000,6 +1018,9 @@ function seedOrders(eventId: EventId, entries: readonly MenuEntry[], stationId: 
           productName: entry.name,
           variantId: variant.id,
           ...(entry.variants.length > 1 ? { variantName: variant.name } : {}),
+          ...named(
+            resolveLineName(entry, { variantId: variant.id, optionIds: option === undefined ? [] : [option.id] }),
+          ),
           options:
             option === undefined || group === undefined
               ? []
@@ -1154,16 +1175,23 @@ function report(target: Room): Report {
     generatedAt: now(),
     final: target.event.status === 'closed' && target.boxes.every((item) => item.count !== undefined),
     unitsSold: 702,
-    salesByEntry: target.entries.map((entry) => {
+    salesByEntry: target.entries.flatMap((entry) => {
       const quantity = units[entry.name] ?? 12;
       const price = entry.variants[0]?.priceCents ?? cents(0);
-      return {
+      const row = {
         menuEntryId: entry.id,
         name: entry.name,
+        ...(entry.priceLabel === undefined ? {} : { priceLabel: entry.priceLabel }),
         quantity,
         grossCents: cents(price * quantity),
         giveAwayQuantity: entry.name === 'Cervesa' ? 4 : 0,
       };
+      // An entry sold at several price labels has a row for each (ADR 0013): the card, earlier in the night.
+      if (entry.priceLabel === undefined) return [row];
+      return [
+        { ...row, priceLabel: 'Des de la Quina 3', quantity: 22, grossCents: cents(1200 * 22), giveAwayQuantity: 0 },
+        row,
+      ];
     }),
     byMethod: (figures.income?.byMethod ?? []).map((row, index) => ({
       method: row.method,
@@ -1229,6 +1257,7 @@ function productFrom(input: ProductInput, previous: Product | undefined): Produc
   const variants = input.variants.map((variant) => ({
     id: variant.id !== undefined && isId('variant', variant.id) ? variant.id : newId('variant'),
     name: variant.name,
+    ...(variant.lineName === undefined ? {} : { lineName: variant.lineName }),
     defaultPriceCents: cents(variant.defaultPriceCents),
     ...keyArt(variant.illustrationKey),
   }));
@@ -1240,6 +1269,7 @@ function productFrom(input: ProductInput, previous: Product | undefined): Produc
     options: group.options.map((option) => ({
       id: option.id !== undefined && isId('option', option.id) ? option.id : newId('option'),
       name: option.name,
+      ...(option.lineName === undefined ? {} : { lineName: option.lineName }),
       defaultPriceDeltaCents: cents(option.defaultPriceDeltaCents),
       ...keyArt(option.illustrationKey),
     })),
@@ -1248,6 +1278,7 @@ function productFrom(input: ProductInput, previous: Product | undefined): Produc
   return {
     id: previous?.id ?? newId('product'),
     name: input.name,
+    ...(input.lineName === undefined ? {} : { lineName: input.lineName }),
     ...(input.description === undefined ? {} : { description: input.description }),
     categoryId,
     alcohol: input.alcohol,
@@ -1267,6 +1298,7 @@ function productFrom(input: ProductInput, previous: Product | undefined): Produc
         url: `${ILLUSTRATIONS}${combination.illustrationKey}`,
         mediaType: mediaTypeOf(combination.illustrationKey),
       },
+      ...(combination.lineName === undefined ? {} : { lineName: combination.lineName }),
     })),
     ...(input.illustrationKey === undefined
       ? previous?.illustration === undefined
@@ -1561,8 +1593,16 @@ export const fakeBackend: Backend = {
         body.stationId !== undefined && isId('station', body.stationId) ? body.stationId : entry.stationId;
       const categoryId =
         body.categoryId !== undefined && isId('category', body.categoryId) ? body.categoryId : entry.categoryId;
+      // ADR 0013: the price label goes with the prices; `null` clears it.
+      const { priceLabel: _label, ...unlabelled } = entry;
+      const labelled =
+        body.priceLabel === undefined
+          ? entry
+          : body.priceLabel === null
+            ? unlabelled
+            : { ...unlabelled, priceLabel: body.priceLabel.trim() };
       const next: MenuEntry = {
-        ...entry,
+        ...labelled,
         variants,
         optionGroups,
         availability,

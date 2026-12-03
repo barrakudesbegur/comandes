@@ -1,7 +1,15 @@
 import type { MenuEntryId } from '@comandes/domain';
 
 import type { MenuEntry } from './api/index.ts';
-import { addToCart, type Cart, type CartPick, changeQuantity, parseStoredCart } from './cart.ts';
+import {
+  acknowledged,
+  addToCart,
+  type Cart,
+  type CartPick,
+  changeQuantity,
+  parseStoredCart,
+  type PricedCart,
+} from './cart.ts';
 import { readJson, writeJson } from './storage.ts';
 
 /** The cart of the open event, kept on the phone so a reload or a closed tab doesn't lose it. */
@@ -44,6 +52,12 @@ class CartStore {
     if (!change.ok) return change;
     this.#set(change.cart);
     return { ok: true };
+  }
+
+  /** The lines show their prices and price labels as they are now (ADR 0013): their highlight has been seen. */
+  acknowledge(priced: PricedCart): void {
+    const next = acknowledged(this.lines, priced);
+    if (next !== this.lines) this.#set(next);
   }
 
   clear(): void {

@@ -21,12 +21,16 @@ async function fillCart(page: Page): Promise<void> {
   await sheet.getByRole('button', { name: 'Tònica' }).click();
   await expect(sheet.locator('img').first()).toHaveAttribute('src', /combination-combinat-gin-tonica/u);
   await sheet.getByRole('button', { name: 'Més' }).click();
-  await sheet.getByRole('button', { name: /Afegir a la cistella · 10,00/u }).click();
+  // The button says what goes in, by its line name (ADR 0011).
+  await sheet.getByRole('button', { name: /^Afegir 2 Gintònics · 10,00/u }).click();
   await expect(sheet).toBeHidden();
 
   await expect(page.getByRole('link', { name: /Veure la cistella/u })).toContainText('2 productes');
   await page.getByRole('link', { name: /Veure la cistella/u }).click();
   await expect(page.getByRole('heading', { name: 'La cistella' })).toBeVisible();
+  const line = page.getByRole('region', { name: 'Què demanes' });
+  await expect(line.getByText('Gintònics')).toBeVisible();
+  await expect(line.getByText('+18')).toBeVisible();
 }
 
 test('orders from the table, pays at handover, and follows it live to the table', async ({ page }) => {
@@ -47,7 +51,11 @@ test('orders from the table, pays at handover, and follows it live to the table'
   await expect(page.getByText('Llesta', { exact: true }).first()).toBeVisible();
   await mock(page, 'advance', orderId);
   await expect(page.getByText('De camí', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/Tingues el DNI a punt/u)).toBeVisible();
+  // No word about ID: the line's +18 mark says it, and a member asks only if they need to.
+  await expect(page.getByText(/DNI/u)).toHaveCount(0);
+  const lines = page.getByRole('region', { name: 'Has demanat' });
+  await expect(lines.getByText('2 Gintònics')).toBeVisible();
+  await expect(lines.getByText('+18')).toBeVisible();
   await mock(page, 'advance', orderId);
   await expect(page.getByText('Lliurada', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Pagada', { exact: true })).toBeVisible();
@@ -85,4 +93,41 @@ test('while the bar is full, the menu shows but nothing can be ordered', async (
   await expect(page.getByRole('button', { name: 'Ara no es pot demanar' })).toHaveAttribute('aria-disabled', 'true');
   await mock(page, 'setPaused', false);
   await expect(page.getByRole('button', { name: /Demanar i pagar 10,00/u })).toBeVisible();
+});
+
+test('reads «De camí» only on the lines a member carries', async ({ page }) => {
+  await page.goto('/quina-2026/t/k7m2q');
+  await page.getByRole('link', { name: /Veure el menú i demanar/u }).click();
+  await page.getByRole('button', { name: /^Cervesa,/u }).click();
+  await page
+    .getByRole('dialog', { name: 'Cervesa' })
+    .getByRole('button', { name: /^Afegir Cervesa/u })
+    .click();
+  await page.getByRole('button', { name: 'Menjar' }).click();
+  await page.getByRole('button', { name: /^Patates xips,/u }).click();
+  await page
+    .getByRole('dialog', { name: 'Patates xips' })
+    .getByRole('button', { name: /^Afegir Patates xips/u })
+    .click();
+  await page.getByRole('link', { name: /Veure la cistella/u }).click();
+  await page.getByText("Pagar quan m'ho portin").click();
+  await page.getByRole('button', { name: /^Demanar i pagar .* després$/u }).click();
+  await expect(page).toHaveURL(/\/comanda\/ord_/u);
+  const orderId = orderIdFrom(page);
+  const lines = page.getByRole('region', { name: 'Has demanat' });
+
+  await mock(page, 'advance', orderId);
+  await expect(page.getByText('Una part llesta', { exact: true })).toBeVisible();
+  await mock(page, 'advance', orderId);
+  await expect(page.getByText('Una part de camí', { exact: true })).toBeVisible();
+  await expect(lines.getByText('De camí', { exact: true })).toHaveCount(1);
+  await expect(lines.getByText('Es prepara', { exact: true })).toHaveCount(1);
+  // The crisps got ready after the member left with the beer: ready, not on their way.
+  await mock(page, 'advance', orderId);
+  await expect(lines.getByText('Llest', { exact: true })).toHaveCount(1);
+  await expect(lines.getByText('De camí', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Una part de camí', { exact: true })).toBeVisible();
+  await mock(page, 'advance', orderId);
+  await expect(lines.getByText('Lliurat', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Llesta', { exact: true }).first()).toBeVisible();
 });

@@ -52,6 +52,30 @@ export function useBump(value: number, amount = 0.14) {
 }
 
 /**
+ * A short highlight when something changed under you, such as a cart line taking a new price or price label (ADR
+ * 0013): the overlay's opacity goes up and back in under 300 ms whenever `key` changes (not on the first render). With
+ * reduced motion on it jumps to the end, so nothing flashes.
+ *
+ *     const flash = useFlash(`${price}|${label}`);
+ *     <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.primarySoft }, flash]} />
+ */
+export function useFlash(key: string) {
+  const opacity = useSharedValue(0);
+  const previousRef = useRef(key);
+  useEffect(() => {
+    if (key === previousRef.current) return;
+    previousRef.current = key;
+    opacity.set(
+      withSequence(
+        withTiming(1, { duration: 120, reduceMotion: ReduceMotion.System }),
+        withTiming(0, { duration: 180, reduceMotion: ReduceMotion.System }),
+      ),
+    );
+  }, [key, opacity]);
+  return useAnimatedStyle(() => ({ opacity: opacity.get() }));
+}
+
+/**
  * A pop when something gets picked for you: the options a suggestion picks at once. Each new non-zero `token` pops
  * it once; 0 rests.
  *

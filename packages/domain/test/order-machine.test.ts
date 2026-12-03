@@ -783,20 +783,16 @@ describe('removing and giving away lines', () => {
 
 describe('handing over on payment, and bar views', () => {
   it('hands over a taken delivery when a payment settles it', () => {
-    const order = {
-      status: 'ready',
+    const cervesa = beer();
+    const delivery = placeOrder([cervesa], [line(cervesa)], {
       handover: { kind: 'delivery', destination: { kind: 'place', place: 'x' } },
-      taken: { memberId: MEMBER, at: NOW },
-    } as const;
+    });
+    const ready = apply(delivery, { kind: 'markTicketReady', stationId: BAR });
+    const order = apply(ready, { kind: 'take', memberId: MEMBER });
     expect(handsOverOnPayment(order, { paymentState: 'unpaid' }, { paymentState: 'paid' })).toBe(true);
     expect(handsOverOnPayment(order, { paymentState: 'unpaid' }, { paymentState: 'partlyPaid' })).toBe(false);
-    expect(
-      handsOverOnPayment(
-        { status: order.status, handover: order.handover },
-        { paymentState: 'unpaid' },
-        { paymentState: 'paid' },
-      ),
-    ).toBe(false);
+    // Nobody carries it.
+    expect(handsOverOnPayment(ready, { paymentState: 'unpaid' }, { paymentState: 'paid' })).toBe(false);
     expect(
       handsOverOnPayment(
         { ...order, handover: { kind: 'pickup' } },

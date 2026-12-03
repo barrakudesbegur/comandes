@@ -13,6 +13,7 @@ import {
 } from '@comandes/contract';
 import {
   CANCELLATION_KINDS,
+  countedLineName,
   type CustomerId as CustomerIdType,
   type DeviceId as DeviceIdType,
   type EventId,
@@ -36,7 +37,7 @@ import { customerTexts, type Destination, memberTexts, type PushText } from './t
  * - `order.ready`, for a delivery → the members assigned to its table, or everyone on the floor when nobody is;
  *   on the spot → the member who placed it, who is waiting at the bar (it's handed over by itself);
  * - `order.ticket_ready` that leaves a delivery still placed (a part ready while the rest is prepared, ADR 0010) → the
- *   same members as `order.ready`, with the delivery to bring;
+ *   same members as `order.ready`, with the delivery to bring, named by its lines' line names (ADR 0011);
  * - `order.taken` → the same members, but the one who took it, as a silent push so the app clears its notice;
  * - stock down to 5, or sold out → the event's managers.
  * Customers (Web Push, the customer app's service worker): ready (the whole order, or a part while the rest is
@@ -80,8 +81,31 @@ const PushOrder = z.object({
   placedBy: z.object({ memberId: MemberId, deviceId: DeviceId }).optional(),
   taken: z.object({ memberId: MemberId }).optional(),
   cancellation: z.object({ kind: z.enum(CANCELLATION_KINDS), reason: z.string().optional() }).optional(),
+  /** Only what a part-ready push names (ADR 0011): custom amounts have no line name, and are never prepared. */
+  lines: z
+    .array(
+      z.object({
+        quantity: z.int().min(1),
+        lineName: z.object({ one: z.string(), other: z.string() }).optional(),
+        readyAt: z.string().optional(),
+        removed: z.unknown().optional(),
+      }),
+    )
+    .default([]),
 });
 type PushOrder = z.output<typeof PushOrder>;
+
+/**
+ * What a part that just got ready is called: its lines marked ready by this entry (in the same command, so at its
+ * time), as «2 Estrelles, Bikini de pernil». Empty when nothing is named.
+ */
+function readyPart(order: PushOrder, at: string): string[] {
+  return order.lines.flatMap((line) =>
+    line.readyAt === at && line.removed === undefined && line.lineName !== undefined
+      ? [countedLineName(line.quantity, line.lineName)]
+      : [],
+  );
+}
 
 const MembersOrderMessage = z.object({ type: z.literal('order.upserted'), order: PushOrder });
 const CustomerOrderMessage = z.object({ order: PushOrder });
@@ -160,7 +184,7 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
           kind: 'member',
           target: deliveryTarget(order, context),
           data: { kind: 'order.ready', ...base },
-          text: memberTexts.partReady(order.number, destinationOf(order)),
+          text: memberTexts.partReady(order.number, destinationOf(order), readyPart(order, entry.at)),
         },
       ];
     case 'order.taken':
@@ -197,7 +221,9 @@ function customerJobs(entry: LogEntry, order: PushOrder, customerId: CustomerIdT
         jobs.push({
           kind: 'customer',
           customerId,
-          payload: payload(customerTexts.partReady(order.number, order.handover.kind === 'pickup')),
+          payload: payload(
+            customerTexts.partReady(order.number, order.handover.kind === 'pickup', readyPart(order, entry.at)),
+          ),
         });
       }
       break;

@@ -21,18 +21,26 @@ import {
   changeRule,
   clockTime,
   compareLabels,
+  defaultPick,
   deliveryBoard,
   destinationOf,
   filterOrders,
   groupByDestination,
   handoverPlan,
   idCheckOutcome,
+  lineDetail,
+  lineProgress,
+  linesICarry,
+  linesNobodyCarries,
   lineSummary,
+  lineTitle,
   listedOrders,
   needsPin,
   optimisticCancel,
+  optimisticHandOver,
   optimisticRemoveLine,
   optimisticTake,
+  otherCarriers,
   refundRoutes,
   type Viewer,
 } from '../src/features/orders/model.ts';
@@ -119,7 +127,7 @@ describe('Comandes: the list', () => {
   });
 
   it('sums up the lines', () => {
-    expect(lineSummary(byNumber(19))).toBe('2 × Cervesa · Patates xips · Fruits secs');
+    expect(lineSummary(byNumber(19))).toBe('2 Cerveses · Patates xips · Fruits secs');
   });
 });
 
@@ -171,6 +179,89 @@ describe('Per portar: the board', () => {
     const ids = [...board.carrying, ...board.mine.flatMap((g) => g.items), ...board.others.flatMap((g) => g.items)];
     expect(ids.every((order) => order.status === 'ready' && order.handover.kind === 'delivery')).toBe(true);
     expect(destinationOf(byNumber(27)).kind).toBe('pickup');
+  });
+});
+
+describe('Per portar: parts carried by different members (ADR 0012)', () => {
+  const at = '2026-12-27T20:14:00.000Z';
+  // A delivery with two ready lines nobody carries: Pau takes the first, and the rest is still to take.
+  const base = open.find(
+    (order) =>
+      order.handover.kind === 'delivery' &&
+      order.lines.filter((candidate) => candidate.readyAt !== undefined && candidate.taken === undefined).length >= 2,
+  );
+  if (base === undefined) throw new Error('No ready delivery with two lines');
+  const [first, second] = base.lines;
+  if (first === undefined || second === undefined) throw new Error('two lines');
+  const pauTook: Order = {
+    ...base,
+    taken: { memberId: PAU, at },
+    lines: base.lines.map((candidate) =>
+      candidate.id === first.id ? { ...candidate, taken: { memberId: PAU, at } } : candidate,
+    ),
+  };
+
+  it('lists the lines nobody carries to take, and what I carry apart', () => {
+    expect(linesNobodyCarries(pauTook).map((candidate) => candidate.id)).not.toContain(first.id);
+    expect(linesNobodyCarries(pauTook).map((candidate) => candidate.id)).toContain(second.id);
+    expect(linesICarry(pauTook, PAU).map((candidate) => candidate.id)).toStrictEqual([first.id]);
+    expect(otherCarriers(pauTook, LAIA)).toStrictEqual([PAU]);
+  });
+
+  it('«M’ho emporto» takes only what nobody carries, so two members carry different parts', () => {
+    const both = optimisticTake(pauTook, LAIA, at);
+    expect(both.lines.find((candidate) => candidate.id === first.id)?.taken?.memberId).toBe(PAU);
+    expect(both.lines.find((candidate) => candidate.id === second.id)?.taken?.memberId).toBe(LAIA);
+    const board = deliveryBoard([both], LAIA, assigned);
+    expect(board.carrying.map((order) => order.id)).toStrictEqual([both.id]);
+    // Pau's part still shows, as his, among the rest; nothing is left to announce.
+    expect(board.mine.concat(board.others).flatMap((group) => group.items)).toHaveLength(1);
+    expect(board.announced).toBe(0);
+  });
+
+  it('shows an order I carry part of in both places while some of it is still to take', () => {
+    const board = deliveryBoard([pauTook], PAU, assigned);
+    expect(board.carrying).toHaveLength(1);
+    expect(board.mine.concat(board.others).flatMap((group) => group.items)).toHaveLength(1);
+  });
+
+  it('starts the handover with what I carry', () => {
+    expect(defaultPick(pauTook, PAU)).toStrictEqual([first.id]);
+    expect(defaultPick(pauTook, LAIA)).not.toContain(first.id);
+  });
+
+  it('a handover clears the handing member’s other marks, and keeps the others’', () => {
+    const laiaToo = optimisticTake(pauTook, LAIA, at);
+    const handed = optimisticHandOver(laiaToo, at, [first.id], PAU);
+    expect(handed.lines.find((candidate) => candidate.id === first.id)?.handedOver).toBeDefined();
+    expect(handed.lines.find((candidate) => candidate.id === second.id)?.taken?.memberId).toBe(LAIA);
+    const { taken: _taken, ...nobody } = base;
+    const pauAll = optimisticTake(nobody, PAU, at);
+    const partial = optimisticHandOver(pauAll, at, [first.id], PAU);
+    expect(partial.lines.find((candidate) => candidate.id === second.id)?.taken).toBeUndefined();
+  });
+
+  it('reads «De camí» per line', () => {
+    expect(lineProgress(pauTook, second)).toBe('ready');
+    const marked = pauTook.lines.find((candidate) => candidate.id === first.id);
+    if (marked === undefined) throw new Error('line');
+    expect(lineProgress(pauTook, marked)).toBe('taken');
+  });
+});
+
+describe('line names (ADR 0011)', () => {
+  it('reads a line by its name and count, with what the name doesn’t say under it', () => {
+    const beer = line(byNumber(19), 'Cervesa');
+    if (beer.kind !== 'menuEntry') throw new Error('a menu line');
+    expect(lineTitle({ ...beer, quantity: 2 })).toBe('2 Cerveses');
+    expect(lineTitle({ ...beer, quantity: 1 })).toBe('Cervesa');
+    expect(lineDetail(beer)).toBe('');
+    const named = { ...beer, lineName: { one: 'Combinat de rom', other: 'Combinats de rom' }, otherPicks: ['Fanta'] };
+    expect(lineTitle({ ...named, quantity: 3 })).toBe('3 Combinats de rom');
+    expect(lineDetail(named)).toBe('Fanta');
+    expect(lineTitle({ ...beer, lineName: { one: 'Patates xips', other: 'Patates xips' }, quantity: 2 })).toBe(
+      '2 × Patates xips',
+    );
   });
 });
 
@@ -312,8 +403,11 @@ describe('optimistic changes', () => {
     expect(next.cancellation).toStrictEqual({ kind: 'cancelled', by: 'member', memberId: LAIA, reason: 'repetida' });
   });
 
-  it('taking marks who brings it', () => {
-    expect(optimisticTake(byNumber(23), LAIA, at).taken).toStrictEqual({ memberId: LAIA, at });
+  it('taking marks who brings it, on its ready lines', () => {
+    const next = optimisticTake(byNumber(23), LAIA, at);
+    expect(next.taken).toStrictEqual({ memberId: LAIA, at });
+    expect(next.lines.every((candidate) => candidate.taken?.memberId === LAIA)).toBe(true);
+    expect(next.version).toBe(byNumber(23).version + 1);
   });
 
   it('keeps every other line as it was', () => {
@@ -356,5 +450,14 @@ describe('texts and times', () => {
   it('the cactus table is a table', () => {
     expect(destinationOf(byNumber(31))).toStrictEqual({ kind: 'table', tableId: CACTUS, label: '🌵' });
     expect(fixtureId('order', 1) satisfies OrderId).toBe(byNumber(12).id);
+  });
+});
+
+describe('price labels on order lines (ADR 0013)', () => {
+  it('shows the label it was sold at after the other picks', () => {
+    const beer = line(byNumber(19), 'Cervesa');
+    if (beer.kind !== 'menuEntry') throw new Error('a menu line');
+    expect(lineDetail({ ...beer, otherPicks: ['Doble'], priceLabel: 'Happy hour' })).toBe('Doble · Happy hour');
+    expect(lineDetail({ ...beer, priceLabel: 'Happy hour' })).toBe('Happy hour');
   });
 });

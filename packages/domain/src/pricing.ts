@@ -11,9 +11,10 @@ import type {
   VariantId,
 } from './ids.ts';
 import { resolveIllustration } from './illustration.ts';
+import { type LineName, resolveLineName } from './line-name.ts';
 import { type Illustration, isOnSale, type MenuEntry, showsVariants } from './menu.ts';
 import { type Cents, cents, multiplyCents, sumCents } from './money.ts';
-import type { DomainProblem } from './problems.ts';
+import type { DomainProblem, PriceChangedLine } from './problems.ts';
 import { err, ok, type Result } from './result.ts';
 import {
   claimedQuantities,
@@ -29,7 +30,8 @@ import type { VatRate } from './vat.ts';
 
 /**
  * Prices (domain.md › Prices): the server always computes them. Each line keeps a snapshot taken at placing (names,
- * picks, unit price, VAT rate, alcohol flag, station, illustration), so later menu changes never alter an order.
+ * line name, picks, unit price, VAT rate, alcohol flag, station, illustration), so later menu changes never alter an
+ * order.
  */
 
 export const MAX_LINES_PER_ORDER = 50;
@@ -56,6 +58,11 @@ export interface MenuEntryLineInput {
   readonly note?: string;
   /** Members only. */
   readonly giveAway?: GiveAwayInput;
+  /**
+   * The price label the line showed (ADR 0013), `null` for none. Given and different from the entry's label now, the
+   * order fails with `priceChanged`. Left out, the label isn't checked.
+   */
+  readonly expectedPriceLabel?: string | null;
 }
 
 /** A charge for any amount a member types in, with what it's for. Members only. */
@@ -85,7 +92,13 @@ export interface MenuEntryLineSnapshot {
   /** Only when the product has several variants; a single variant isn't shown. */
   readonly variantName?: string;
   readonly options: readonly PickedOption[];
+  /** What one of it is called, resolved at placing (`resolveLineName`, ADR 0011): «Estrella» / «Estrelles». */
+  readonly lineName: LineName;
+  /** The picks the line name doesn't say, in the menu's order: «Combinat de rom» + [«Fanta de taronja»]. */
+  readonly otherPicks: readonly string[];
   readonly unitPriceCents: Cents;
+  /** The entry's price label when it was placed (ADR 0013): «Des de la Quina 3». */
+  readonly priceLabel?: string;
   readonly quantity: number;
   readonly totalCents: Cents;
   readonly vatRate: VatRate;
@@ -231,7 +244,9 @@ export function priceMenuEntryLine(
   const unitPriceCents = cents(variant.priceCents + sumCents(picked.map((option) => option.priceDeltaCents)));
   if (unitPriceCents < 0) return err(selectionProblem('negativePrice', lineIndex, { menuEntryId }));
 
-  const resolved = resolveIllustration(entry, { variantId: variant.id, optionIds: picked.map((o) => o.optionId) });
+  const pick = { variantId: variant.id, optionIds: picked.map((o) => o.optionId) };
+  const resolved = resolveIllustration(entry, pick);
+  const named = resolveLineName(entry, pick);
   return ok({
     kind: 'menuEntry',
     menuEntryId,
@@ -240,7 +255,10 @@ export function priceMenuEntryLine(
     variantId: variant.id,
     ...(showsVariants(entry) ? { variantName: variant.name } : {}),
     options: picked,
+    lineName: named.lineName,
+    otherPicks: named.otherPicks,
     unitPriceCents,
+    ...(entry.priceLabel === undefined ? {} : { priceLabel: entry.priceLabel }),
     quantity: input.quantity,
     totalCents: multiplyCents(unitPriceCents, input.quantity),
     vatRate: entry.vatRate,
@@ -290,7 +308,10 @@ export interface PricedOrder {
 }
 
 export interface PriceOrderOptions extends PricingContext {
-  /** The total the customer app showed. A different total fails with `priceChanged` and the new total. */
+  /**
+   * The total the customer app showed. A different total fails with `priceChanged` and the new total, as does a line
+   * whose `expectedPriceLabel` isn't its entry's label now.
+   */
   readonly expectedTotalCents?: Cents;
   /** The event's stock items. Without it, links to stock items limit nothing. */
   readonly stockItemOf?: StockItemLookup;
@@ -346,8 +367,38 @@ export function priceOrder(
 
   const itemsCents = sumCents(taken.map((line) => line.totalCents));
   const totalCents = cents(itemsCents - giveAwayCents);
-  if (options.expectedTotalCents !== undefined && options.expectedTotalCents !== totalCents) {
-    return err({ code: 'priceChanged', totalCents, expectedTotalCents: options.expectedTotalCents });
+  const relabelled = relabelledLines(inputs, taken);
+  const totalChanged = options.expectedTotalCents !== undefined && options.expectedTotalCents !== totalCents;
+  if (totalChanged || relabelled.length > 0) {
+    return err({
+      code: 'priceChanged',
+      totalCents,
+      expectedTotalCents: options.expectedTotalCents ?? totalCents,
+      ...(relabelled.length === 0 ? {} : { lines: relabelled }),
+    });
   }
   return ok({ lines: taken, itemsCents, totalCents, stock: stock.value, stockItems: stockItems.value });
+}
+
+/**
+ * The lines whose price label isn't the one they showed (ADR 0013): for the special card the label can change while the
+ * price stays the same, so the total alone can't tell. Only lines that sent `expectedPriceLabel` are checked.
+ */
+export function relabelledLines(
+  inputs: readonly LineInput[],
+  lines: readonly LineSnapshot[],
+): readonly PriceChangedLine[] {
+  const result: PriceChangedLine[] = [];
+  for (const [lineIndex, input] of inputs.entries()) {
+    const line = lines[lineIndex];
+    if (input.kind !== 'menuEntry' || input.expectedPriceLabel === undefined || line?.kind !== 'menuEntry') continue;
+    if ((input.expectedPriceLabel ?? undefined) === line.priceLabel) continue;
+    result.push({
+      lineIndex,
+      menuEntryId: line.menuEntryId,
+      unitPriceCents: line.unitPriceCents,
+      ...(line.priceLabel === undefined ? {} : { priceLabel: line.priceLabel }),
+    });
+  }
+  return result;
 }

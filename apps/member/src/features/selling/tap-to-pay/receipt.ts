@@ -1,9 +1,9 @@
-import { cents, formatEur, type Cents } from '@comandes/domain';
+import { cents, countedLineName, formatEur, orderLineName, type Cents } from '@comandes/domain';
 
 import type { Order } from '@/api';
 
 import { madridOffsetMinutes } from '../../orders/model.ts';
-import type { CartLine } from '../cart/cart.ts';
+import { cartLineDetail, type CartLine } from '../cart/cart.ts';
 import { s } from '../strings.ts';
 import type { TapCard } from './context.ts';
 
@@ -16,6 +16,7 @@ import type { TapCard } from './context.ts';
 export type ReceiptResult = 'approved' | 'declined' | 'timedOut' | 'failed';
 
 export interface ReceiptLine {
+  /** As the line reads, with its count and the picks its name doesn't say: «2 Gintònics (Doble)», «Aigua». */
   readonly name: string;
   readonly quantity: number;
   readonly totalCents: Cents;
@@ -74,19 +75,25 @@ function last4(card: TapCard | undefined): string | undefined {
   return digits !== undefined && /^\d{4}$/u.test(digits) ? digits : undefined;
 }
 
+function withPicks(title: string, picks: readonly string[]): string {
+  return picks.length === 0 ? title : `${title} (${picks.join(', ')})`;
+}
+
 export function receiptLinesFromOrder(order: Pick<Order, 'lines'>): readonly ReceiptLine[] {
   return order.lines
     .filter((line) => line.removed === undefined)
-    .map((line) => ({
-      name:
-        line.kind === 'customAmount'
-          ? line.description
-          : line.variantName === undefined
-            ? line.productName
-            : `${line.productName} (${line.variantName})`,
-      quantity: line.quantity,
-      totalCents: line.totalCents,
-    }));
+    .map((line) => {
+      const { lineName, otherPicks } = orderLineName(line);
+      const label = line.kind === 'menuEntry' ? line.priceLabel : undefined;
+      return {
+        name: withPicks(countedLineName(line.quantity, lineName), [
+          ...otherPicks,
+          ...(label === undefined ? [] : [label]),
+        ]),
+        quantity: line.quantity,
+        totalCents: line.totalCents,
+      };
+    });
 }
 
 export function receiptLinesFromSale(lines: readonly CartLine[]): readonly ReceiptLine[] {
@@ -94,7 +101,10 @@ export function receiptLinesFromSale(lines: readonly CartLine[]): readonly Recei
     line.kind === 'customAmount'
       ? { name: line.description, quantity: 1, totalCents: line.amountCents }
       : {
-          name: line.detail === '' ? line.name : `${line.name} (${line.detail})`,
+          name: withPicks(
+            countedLineName(line.quantity, line.lineName),
+            cartLineDetail(line) === '' ? [] : [cartLineDetail(line)],
+          ),
           quantity: line.quantity,
           totalCents: cents(line.unitCents * line.quantity),
         },
@@ -109,7 +119,7 @@ export function receiptText(receipt: Receipt): string {
     `${s.receipt.heading} · ${receiptDate(receipt.at)}`,
     ...(receipt.orderNumber === undefined ? [] : [s.receipt.order(receipt.orderNumber)]),
     '',
-    ...shown.map((line) => `${String(line.quantity)} × ${line.name}  ${formatEur(line.totalCents)}`),
+    ...shown.map((line) => `${line.name}  ${formatEur(line.totalCents)}`),
     ...(receipt.lines.length > shown.length ? ['…'] : []),
     '',
     `${s.receipt.total}: ${formatEur(receipt.amountCents)}`,

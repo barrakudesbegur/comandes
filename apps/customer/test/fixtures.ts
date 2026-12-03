@@ -47,7 +47,13 @@ export function combinat(overrides: Partial<MenuEntry> = {}): MenuEntry {
     availability: { kind: 'available' },
     variants: [
       { id: id('variant', 1), name: 'Gin', priceCents: cents(500) },
-      { id: id('variant', 2), name: 'Rom', priceCents: cents(500), illustration: url('variant-rom') },
+      {
+        id: id('variant', 2),
+        name: 'Rom',
+        priceCents: cents(500),
+        illustration: url('variant-rom'),
+        lineName: { one: 'Combinat de rom', other: 'Combinats de rom' },
+      },
     ],
     optionGroups: [
       {
@@ -86,6 +92,7 @@ export function combinat(overrides: Partial<MenuEntry> = {}): MenuEntry {
         variantId: id('variant', 1),
         optionIds: [id('option', 2)],
         illustration: url('combo-gin-tonica'),
+        lineName: { one: 'Gintònic', other: 'Gintònics' },
       },
     ],
     illustration: url('product-combinat'),
@@ -130,6 +137,8 @@ export function order(overrides: Partial<Order> = {}): Order {
         productName: 'Cervesa',
         variantId: id('variant', 9),
         options: [],
+        lineName: { one: 'Cervesa', other: 'Cerveses' },
+        otherPicks: [],
         unitPriceCents: cents(250),
         quantity: 2,
         totalCents: cents(500),

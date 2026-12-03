@@ -51,6 +51,8 @@ function order(n: number, status: Order['status'], seq: number): Order {
         productName: 'Cervesa',
         variantId: exampleId('variant'),
         options: [],
+        lineName: { one: 'Cervesa', other: 'Cerveses' },
+        otherPicks: [],
         unitPriceCents: lineAmount,
         quantity: 1,
         totalCents: lineAmount,

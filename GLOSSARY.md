@@ -76,6 +76,10 @@ _Avoid_: Modifier, extra, add-on
 The drawing that shows a product in the apps. A variant, an option or a specific combination of them can have its own, and the most specific one that matches what was picked is shown.
 _Avoid_: Photo, image, picture, icon
 
+**Line name**:
+What one of a pick is called on orders, with its plural, so a line reads in one go: «Estrella» and «2 Estrelles», «Gintònic», «Bikini de pernil». Managers set one on a product, and optionally on a variant, an option or a combination; the most specific one that matches what was picked wins, as for illustrations. What the name doesn't say (the variant, the other options) still shows beside it. Each order line keeps the one it was placed with.
+_Avoid_: Item name, display name, short name
+
 **Station**:
 A place at an event where orders are prepared, such as the bar. Each product goes to one station.
 _Avoid_: Kitchen, prep area, partida
@@ -91,6 +95,10 @@ _Avoid_: Carta, price list, offer
 **Menu entry**:
 A product as offered on one event's menu, with its sale price, availability and place in the list there. Its sale price can change at any moment, even during the event.
 _Avoid_: Menu item, listing
+
+**Price label**:
+A short text set together with a menu entry's price, saying why it costs this now: «Des de la Quina 3». It's shown as is, next to the price, and each order line sold at it keeps it. Whoever may set the price may set it, in the same change, so nobody sees a new price with an old label. comandes gives it no meaning (ADR 0013).
+_Avoid_: Price tier, price level, round, price note
 
 **Stock item**:
 One physical thing counted at an event, such as the Nestea cans. Every variant and option linked to it takes from its one count, so a can sold as a Refresc or in a Combinat counts the same. In the apps: «Estoc».
@@ -229,10 +237,12 @@ The terms above are English, for code and docs. The apps speak Catalan, and each
 | Variant | variant (the pick asks "Quin?") | |
 | Option group | opcions (the pick asks, for example, "Amb què?") | |
 | Illustration | dibuix | |
+| Line name | nom a la comanda | The editor's label, with its singular and plural side by side. On orders it's simply the line: «2 Estrelles». |
 | Station | estació (the bar: "barra") | |
 | Token | fitxa | Already noted. |
 | Menu | menú | |
 | Menu entry | producte | Not "entrada", which reads as an admission ticket. |
+| Price label | etiqueta del preu | The manager's field. Elsewhere it's shown as is, next to the price: «Des de la Quina 3». |
 | Station ticket | comanda | Proposed new entry (`docs/spec/domain.md:145`). Never "tiquet"; a receipt is "rebut". |
 | Order | comanda | Already noted. |
 | Order number | "Comanda 46"; "número" only as a label | |

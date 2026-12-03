@@ -112,7 +112,16 @@ const PROBLEM_MESSAGES: ProblemMessages = {
     return `${names(menuEntryId) ?? 'Un producte'}: una opció s'ha esgotat`;
   },
   unavailable: ({ menuEntryId }, names) => `${names(menuEntryId) ?? 'Un producte'} ara no es ven`,
-  priceChanged: ({ totalCents }) => `El preu ha canviat: ara són ${eur(totalCents)}`,
+  priceChanged: ({ totalCents, expectedTotalCents, lines }) => {
+    // Only a price label moved (ADR 0013): the total is the same, so say what the line says now.
+    if (totalCents === expectedTotalCents && lines !== undefined) {
+      const [only] = lines;
+      return lines.length === 1 && only?.priceLabel !== undefined
+        ? `Ara és «${only.priceLabel}». Mira la cistella.`
+        : 'El preu ha canviat. Mira la cistella.';
+    }
+    return `El preu ha canviat: ara són ${eur(totalCents)}`;
+  },
   invalidSelection: ({ issue }) => SELECTION[issue],
   invalidTransition: () => 'Ara ja no es pot fer.',
   cancelNeedsBar: () => "Ja n'has pagat una part a la barra: per cancel·lar-la, demana-ho allà.",

@@ -81,6 +81,11 @@ function orderLabel(number: number | undefined, orderId: string): string {
   return number === undefined ? orderId : String(number);
 }
 
+/** An entry's row name: with the price label it was sold at, if any (ADR 0013): «Cartró normal · Des de la Quina 3». */
+function entryName(row: { readonly name: string; readonly priceLabel?: string }): string {
+  return row.priceLabel === undefined ? row.name : `${row.name} · ${row.priceLabel}`;
+}
+
 export function buildSheetTabs(input: SheetInput): readonly SheetTab[] {
   const { report } = input;
   const names = input.memberNames ?? new Map<string, string>();
@@ -114,14 +119,14 @@ export function buildSheetTabs(input: SheetInput): readonly SheetTab[] {
   const byEntry: SheetTab = {
     title: SHEET_TABS.byEntry,
     header: ['Producte', 'Unitats', 'Import (€)', 'Unitats invitades'],
-    rows: report.salesByEntry.map((row) => [row.name, row.quantity, euros(row.grossCents), row.giveAwayQuantity]),
+    rows: report.salesByEntry.map((row) => [entryName(row), row.quantity, euros(row.grossCents), row.giveAwayQuantity]),
   };
 
   const units: SheetTab = {
     title: SHEET_TABS.units,
     header: ['Producte', 'Venudes', 'Invitades', 'Total'],
     rows: report.salesByEntry.map((row) => [
-      row.name,
+      entryName(row),
       row.quantity,
       row.giveAwayQuantity,
       row.quantity + row.giveAwayQuantity,

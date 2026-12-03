@@ -53,7 +53,7 @@ function menuLine(of: MenuEntry, variantName: string, optionNames: readonly stri
     variantId,
     optionIds,
     quantity,
-    name: of.name,
+    lineName: { one: of.name, other: of.name },
     detail: '',
     unitCents: variant(of, variantName).priceCents,
     alcohol: of.alcohol,

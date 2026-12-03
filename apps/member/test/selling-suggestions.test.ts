@@ -57,7 +57,7 @@ describe('the product sheet’s «Suggeriments»', () => {
   it('picks the whole suggestion in one tap, keeping the quantity and the note', () => {
     const entry = combinat();
     const start = setNote(setQuantity(initialPick(entry), 3), 'Sense gel');
-    expect(pickDetail(entry, start)).toBe('Gin · Coca-Cola · «Sense gel»');
+    expect(pickDetail(entry, start)).toBe('Coca-Cola · «Sense gel»');
     const gintonic = suggestion(entry, 'Gintònic');
     expect(isPickedSuggestion(entry, start, gintonic)).toBe(false);
 
@@ -75,7 +75,8 @@ describe('the product sheet’s «Suggeriments»', () => {
     expect(pickIllustration(entry, applied.pick)?.url).toContain('combination-combinat-gin-tonica');
 
     const roncola = applySuggestion(entry, applied.pick, suggestion(entry, 'Roncola'));
-    expect(pickDetail(entry, roncola.pick)).toBe('Rom · Coca-Cola · «Sense gel»');
+    // «Roncola» says the rum and the Coca-Cola: only the note is left.
+    expect(pickDetail(entry, roncola.pick)).toBe('«Sense gel»');
     expect(new Set(roncola.newlyPicked)).toStrictEqual(
       new Set([variant(entry, 'Rom').id, option(entry, 'Coca-Cola').id]),
     );

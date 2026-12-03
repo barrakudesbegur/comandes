@@ -65,7 +65,10 @@ function matches(doc: OrderDoc, input: ListInput, me: string | undefined): boole
     if (handover.kind !== 'delivery' || handover.destination.kind !== 'table') return false;
     if (handover.destination.tableId !== input.tableId) return false;
   }
-  if (input.mine === true && doc.placedBy?.memberId !== me && doc.taken?.memberId !== me) return false;
+  // Mine: placed by me, or I carry some of it (ADR 0012).
+  const carrying =
+    me !== undefined && doc.lines.some((line) => line.handedOver === undefined && line.taken?.memberId === me);
+  if (input.mine === true && doc.placedBy?.memberId !== me && !carrying) return false;
   if (input.updatedSince !== undefined && doc.updatedAt <= input.updatedSince) return false;
   return true;
 }

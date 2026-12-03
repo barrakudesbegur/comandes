@@ -55,6 +55,8 @@ function line(
     productName: name,
     variantId: item.variantId,
     options: [],
+    lineName: { one: name, other: name },
+    otherPicks: [],
     unitPriceCents,
     quantity,
     totalCents: unitPriceCents * quantity,

@@ -18,6 +18,7 @@ import {
   initialPick,
   missingGroups,
   pickDetail,
+  pickLineName,
   pickIllustration,
   setNote,
   setQuantity,
@@ -79,7 +80,7 @@ describe('the menu grid', () => {
     const cervesa = entryCard(entry(menu, 'Cervesa'), menu.categories);
     expect(cervesa.tags[0]).toMatchObject({ label: '+18', ink: 'bad' });
     expect(cervesa.accessibilityLabel).toBe("Cervesa, 2,50\u00a0€, amb alcohol, només per a majors d'edat");
-    expect(entryCard(entry(menu, 'Cartró normal'), menu.categories).tags[0]?.label).toBe('Quina 1');
+    expect(entryCard(entry(menu, 'Cartró infantil'), menu.categories).tags[0]?.label).toBe('Per als petits');
   });
 
   it('opens the sheet only for entries with something to pick', () => {
@@ -97,7 +98,9 @@ describe('the product sheet', () => {
     expect(pick.variantId).toBe(combinat.variants[0]?.id);
     expect(pick.optionIds).toStrictEqual([combinat.optionGroups[0]?.options[0]?.id]);
     expect(missingGroups(combinat, pick)).toStrictEqual([]);
-    expect(pickDetail(combinat, pick)).toBe('Gin · Coca-Cola');
+    // The gin names the line («Combinat de gin»), so only the mixer is left to say.
+    expect(pickLineName(combinat, pick)).toStrictEqual({ one: 'Combinat de gin', other: 'Combinats de gin' });
+    expect(pickDetail(combinat, pick)).toBe('Coca-Cola');
   });
 
   it("replaces the pick in a «tria'n 1» group and refuses past a group’s max", () => {
@@ -173,7 +176,10 @@ describe('the product sheet', () => {
     expect(checkPick(cervesa, setNote(initialPick(cervesa), 'ben freda'), DEFAULT_VAT_RATE).ok).toBe(false);
     const cafe = entry(menu, 'Cafè');
     const checked = checkPick(cafe, setNote(initialPick(cafe), ' curt '), DEFAULT_VAT_RATE);
-    expect(checked).toMatchObject({ ok: true, line: { note: 'curt', detail: 'Sol · «curt»' } });
+    expect(checked).toMatchObject({
+      ok: true,
+      line: { note: 'curt', lineName: { one: 'Cafè sol', other: 'Cafès sols' }, detail: '«curt»' },
+    });
     expect(setNote(initialPick(cafe), 'x'.repeat(500)).note).toHaveLength(140);
   });
 

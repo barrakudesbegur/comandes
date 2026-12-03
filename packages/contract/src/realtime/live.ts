@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { EVENT_LOG_ENTRY_TYPES } from '@comandes/domain';
 
-import { CollaboratorId, EventId, MemberId, MenuEntryId, OrderId, Seq, Timestamp } from '../primitives.ts';
+import { CollaboratorId, EventId, LineId, MemberId, MenuEntryId, OrderId, Seq, Timestamp } from '../primitives.ts';
 import { component } from '../registry.ts';
 import { Collaborator } from '../resources/collaborator.ts';
 import { Event } from '../resources/event.ts';
@@ -28,6 +28,14 @@ export const LiveChange = component(
     type: z.enum(EVENT_LOG_ENTRY_TYPES).meta({ description: 'What happened, e.g. `order.ready`.' }),
     memberId: MemberId.exactOptional().meta({ description: 'Who did it, when a member did.' }),
     identification: Identification.exactOptional(),
+    lineIds: z
+      .array(LineId)
+      .exactOptional()
+      .meta({
+        description:
+          'On order messages: the lines the command touched (ready, ready no more, taken, handed over, removed, ' +
+          'given away). Every line, for a new order; none, for a change to its money only.',
+      }),
   }),
   { description: 'The event log entry behind a message.' },
 );

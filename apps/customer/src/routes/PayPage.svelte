@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
 
-  import { sumCents } from '@comandes/domain';
+  import { countedLineName, sumCents } from '@comandes/domain';
 
   import Icon from '../components/Icon.svelte';
   import Payer from '../components/payment/Payer.svelte';
@@ -14,6 +14,7 @@
   import { haptics } from '../lib/feedback.ts';
   import { eur } from '../lib/format.ts';
   import { PLACEHOLDER_ILLUSTRATION } from '../lib/illustration.ts';
+  import { pickExtras } from '../lib/orders.ts';
   import { paths } from '../lib/routes.ts';
   import { toast } from '../lib/toasts.svelte.ts';
 
@@ -112,11 +113,10 @@
         <div class="line">
           <Sticker src={line.illustration?.url ?? PLACEHOLDER_ILLUSTRATION} size={44} />
           <div class="what">
-            <span class="qty-name">{line.quantity} × <span class="disp">{line.name}</span></span>
-            {#if line.variantName !== undefined || line.optionNames.length > 0}
-              <span class="sub">
-                {[line.variantName, ...line.optionNames].filter((part) => part !== undefined).join(' · ')}
-              </span>
+            <span class="qty-name disp">{countedLineName(line.quantity, line.lineName)}</span>
+            {#if line.priceLabel !== undefined}<span class="price-label">{line.priceLabel}</span>{/if}
+            {#if line.otherPicks.length > 0}
+              <span class="sub">{pickExtras(line.otherPicks)}</span>
             {/if}
           </div>
           <span class="disp">{line.giveAway ? 'Invitació' : eur(line.totalCents)}</span>

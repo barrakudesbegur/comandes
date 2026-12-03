@@ -122,6 +122,7 @@ curl "$API/events/$EVENT_ID/menu" -H "Comandes-Client: $CPK"
         "url": "https://comandes.barrakudesbegur.org/v1/illustrations/product-cervesa.svg",
         "mediaType": "image/svg+xml"
       },
+      "lineName": { "one": "Cervesa", "other": "Cerveses" },
       "updatedAt": "2026-12-27T20:00:00.000Z"
     },
     {
@@ -171,6 +172,7 @@ curl "$API/events/$EVENT_ID/menu" -H "Comandes-Client: $CPK"
         }
       ],
       "combinations": [],
+      "lineName": { "one": "Combinat", "other": "Combinats" },
       "updatedAt": "2026-12-27T20:00:00.000Z"
     }
   ],
@@ -187,6 +189,7 @@ const menu = await client.menu.get({ params: { eventId } });
 - A product with one variant still has it in `variants`. Show its name only when there are several.
 - An option group asks for `min` to `max` picks (no `max`: no limit). Options with `soldOut: true` can't be picked.
 - Pick the illustration to show with the most specific match: a combination of what was picked, then the option, the variant, the product, and a placeholder. `resolveIllustration()` in `@comandes/client/contract` does it.
+- Name a pick the same way, from the `lineName`s (`{ one, other }`, singular and plural) on the entry, its variants, options and combinations: `resolveLineName()` gives the name and the picks it doesn't say («Combinat» · «Gin», «Tònica»), and `countedLineName()` writes «2 Cerveses». With no line name, a pick is called by the product's name. Each order line comes back with the `lineName` and `otherPicks` it was placed with.
 - Prices and availability change during the night. Keep the menu current with the public stream ([streams.md](streams.md)).
 
 ## 3. Read the tables
@@ -284,6 +287,7 @@ Each line names a menu entry, a variant (always, even when there's only one) and
 ```
 
 - **The total:** each line is (the variant's `priceCents` + the picked options' `priceDeltaCents`) × `quantity`, and the order adds up its lines. Here 2 × 250 + 1 × (500 + 0) = 1000. Send it as `expectedTotalCents`: the server prices the order itself, and refuses it with `priceChanged` if the totals differ. `priceOrder()` in `@comandes/client/contract` is the server's own rule.
+- **The price label:** an entry may carry a `priceLabel` («Des de la Quina 3»), set with its price (ADR 0013). Show it as is, next to the price. Send each line's `expectedPriceLabel` too (`null` when it showed none): the label can change while the price stays the same, and the server then refuses the order with `priceChanged` and the lines' labels now. Each placed line keeps its `priceLabel`.
 - **Limits:** 1–50 lines, a quantity of 1–99, a `note` of up to 140 characters and only on entries with `allowNotes`, and each option group's `min` and `max`.
 - **Handover:** `{ "kind": "pickup" }` (the customer collects it at the bar when its number is called), or `delivery` to a table (`{ "kind": "table", "tableId": "k7m2q" }`) or to a place the customer describes (`{ "kind": "place", "place": "Al costat de l'escenari" }`, up to 80 characters).
 - **Paying:** `payNow` pays on the phone before it's prepared, and needs a total of €0.50 or more (Stripe's minimum; less gets `amountTooLow`). `atHandover` pays a member at handover, within the event's `unpaidOrderLimits` (orders paid now don't count). Offer it only within them, or you get `unpaidLimitReached`.
@@ -324,6 +328,8 @@ curl -X POST "$API/events/$EVENT_ID/orders" \
         "productName": "Cervesa",
         "variantId": "var_01mawhdag10w00000000000001",
         "options": [],
+        "lineName": { "one": "Cervesa", "other": "Cerveses" },
+        "otherPicks": [],
         "unitPriceCents": 250,
         "quantity": 2,
         "totalCents": 500,
@@ -351,6 +357,8 @@ curl -X POST "$API/events/$EVENT_ID/orders" \
             "priceDeltaCents": 0
           }
         ],
+        "lineName": { "one": "Combinat", "other": "Combinats" },
+        "otherPicks": ["Gin", "Tònica"],
         "unitPriceCents": 500,
         "quantity": 1,
         "totalCents": 500,
@@ -593,6 +601,17 @@ Placing an order can be refused for reasons the customer should see. Each is a p
 }
 ```
 
+When a line sent `expectedPriceLabel` and its entry's label is different now, `lines` lists those lines with what they cost and say now. If only labels changed, `totalCents` equals `expectedTotalCents`:
+
+```json
+{
+  "code": "priceChanged",
+  "totalCents": 1000,
+  "expectedTotalCents": 1000,
+  "lines": [{ "lineIndex": 1, "menuEntryId": "ent_01mawhdag10000000000000004", "unitPriceCents": 500, "priceLabel": "Des de la Quina 4" }]
+}
+```
+
 ```ts
 function showRefusal(error: unknown): void {
   if (isComandesError(error, 'priceChanged')) askAgain(error.problem.totalCents);
@@ -607,7 +626,7 @@ function showRefusal(error: unknown): void {
 
 | `code` | Show |
 |---|---|
-| `priceChanged` | The new total (`totalCents`): ask again. Refresh the menu. |
+| `priceChanged` | The new total (`totalCents`), and each listed line's label now (`lines[].priceLabel`): ask again. Refresh the menu. |
 | `soldOut` | How many are left (`remaining`) of `menuEntryId`. |
 | `optionSoldOut` | That option (`optionId`) is sold out. |
 | `unavailable` | The entry isn't on sale now (`reason`, if any). |

@@ -9,6 +9,7 @@ import type {
   StationId,
   VariantId,
 } from './ids.ts';
+import type { LineName } from './line-name.ts';
 import { type Cents, cents } from './money.ts';
 import type { StockLink } from './stock-items.ts';
 import type { Suggestion } from './suggestions.ts';
@@ -37,6 +38,8 @@ export interface MenuVariant {
   readonly name: string;
   readonly priceCents: Cents;
   readonly illustration?: Illustration;
+  /** Copied from the catalog: what one of a pick it names is called on orders (line-name.ts). */
+  readonly lineName?: LineName;
   /** Each one ordered takes stock from this item (`stock-items.ts`). */
   readonly stockLink?: StockLink;
   /** Shown only, worked out from its stock item (`withStockAvailability`): true when it ran out. */
@@ -54,6 +57,8 @@ export interface MenuOption {
   /** Shown only, when sold out: `manual` (by hand, wins) or `stock` (its stock item ran out). */
   readonly soldOutCause?: SoldOutCause;
   readonly illustration?: Illustration;
+  /** Copied from the catalog: what one of a pick it names is called on orders (line-name.ts). */
+  readonly lineName?: LineName;
   /** Each one ordered takes stock from this item (`stock-items.ts`). */
   readonly stockLink?: StockLink;
   /** Shown only: how many more can be ordered, once `LOW_STOCK_THRESHOLD` or fewer are left («Queden N»). */
@@ -71,15 +76,15 @@ export interface MenuOptionGroup {
 
 /**
  * A combination: its illustration shows when its variant (if any) and all its options are among the picks. One that
- * makes a whole pick is also a default suggestion (see `suggestCombinations`), shown with its `name` if it has one.
+ * makes a whole pick is also a default suggestion (see `suggestCombinations`), labelled with its line name if it has one.
  */
 export interface MenuCombination {
   readonly id: CombinationId;
   readonly variantId?: VariantId;
   readonly optionIds: readonly OptionId[];
   readonly illustration: Illustration;
-  /** E.g. «Gintònic». */
-  readonly name?: string;
+  /** E.g. «Gintònic» / «Gintònics»: what the pick is called on orders (line-name.ts) and the suggestion's label. */
+  readonly lineName?: LineName;
 }
 
 /** A product as offered on one event's menu, with its prices there. The shape the API's menu returns. */
@@ -102,7 +107,17 @@ export interface MenuEntry {
   /** Up to 4 whole picks to offer in one tap, best first (`suggestCombinations`). Advisory. */
   readonly suggestions?: readonly Suggestion<Illustration>[];
   readonly illustration?: Illustration;
+  /** Copied from the catalog: what one of it is called when nothing more specific names the pick (line-name.ts). */
+  readonly lineName?: LineName;
+  /**
+   * Why it costs this now, set together with the price (ADR 0013): «Des de la Quina 3». Plain text, shown as is next to
+   * the price, and kept on each line sold at it. Event-owned, like the prices: a catalog change never touches it.
+   */
+  readonly priceLabel?: string;
 }
+
+/** The longest a price label may be, after trimming. */
+export const MAX_PRICE_LABEL_LENGTH = 40;
 
 /** How many entries left triggers the "last ones" push to managers. */
 export const LOW_STOCK_THRESHOLD = 5;

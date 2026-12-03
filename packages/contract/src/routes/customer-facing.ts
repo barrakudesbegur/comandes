@@ -159,7 +159,9 @@ export const createOrder = operation({
       'handed over by itself.',
     '',
     'The server always computes the price. If it differs from `expectedTotalCents` the order is refused with ' +
-      '`priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left.',
+      '`priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left. A line ' +
+      'that sends `expectedPriceLabel` is refused the same way when its entry’s price label is different now, with ' +
+      'the label and unit price now in the problem’s `lines` (ADR 0013).',
   ].join('\n'),
   tag: 'Orders',
   auth: ['customer', 'client', 'member'],
@@ -343,7 +345,9 @@ export const updateMenuEntry = operation({
   description:
     'Sets prices, availability, sold-out options and the rest. Each value is absolute, and sending the same value ' +
     'again is harmless (ADR 0004). A secret key may only change the fields its scopes allow, for the products they ' +
-    'name: quina’s cloud sets the card entries’ price and availability this way. Every price change is recorded.',
+    'name: quina’s cloud sets the card entries’ price, price label and availability this way. The price label goes ' +
+    'with `prices` (ADR 0013). The whole PATCH is one change, sent as one `menu.entry_updated`. Every price change is ' +
+    'recorded.',
   tag: 'Menu',
   auth: ['secret', 'member'],
   access: 'manager',

@@ -35,6 +35,7 @@ import {
   recordPinAttempt,
   redactSecrets,
   replaceAssignments,
+  scopeFieldOf,
   tableLink,
   validateProduct,
   validateVenueMap,
@@ -578,6 +579,19 @@ describe('API clients and webhooks', () => {
     expect(mayChangeMenuEntry(limited, { eventId: id('event'), productId: cards }, ['prices'])).toBe(false);
     expect(mayReadOrders(scopes, EVENT)).toBe(true);
     expect(mayReadOrders(scopes, id('event'))).toBe(false);
+  });
+
+  it('let whoever may change prices set the price label, with no scope of its own (ADR 0013)', () => {
+    expect(scopeFieldOf('prices')).toBe('prices');
+    expect(scopeFieldOf('availability')).toBe('availability');
+    expect(scopeFieldOf('priceLabel')).toBe('prices');
+    expect(scopeFieldOf('stockLinks')).toBeUndefined();
+    expect(scopeFieldOf('toString')).toBeUndefined();
+    const label = scopeFieldOf('priceLabel');
+    if (label === undefined) throw new Error('priceLabel rides on prices');
+    expect(mayChangeMenuEntry(scopes, { eventId: EVENT, productId: cards }, [label])).toBe(true);
+    const availabilityOnly = [{ kind: 'menuEntries', productIds: [cards], fields: ['availability'] }] as const;
+    expect(mayChangeMenuEntry(availabilityOnly, { eventId: EVENT, productId: cards }, [label])).toBe(false);
   });
 
   it('retry webhooks with backoff for about 24 h', () => {

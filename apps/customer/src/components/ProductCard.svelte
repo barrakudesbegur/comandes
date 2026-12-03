@@ -10,6 +10,7 @@
   import { eur, left as leftText, leftTitle } from '../lib/format.ts';
   import { illustrationUrl } from '../lib/illustration.ts';
   import { entryTone, toneVar } from '../lib/tone.ts';
+  import AgeMark from './AgeMark.svelte';
   import Icon from './Icon.svelte';
   import Sticker from './Sticker.svelte';
 
@@ -39,11 +40,13 @@
     new Set(entry.variants.map((variant) => variant.priceCents)).size > 1 ||
       entry.optionGroups.some((group) => group.options.some((option) => option.priceDeltaCents !== 0) && group.min > 0),
   );
-  const priceLabel = $derived(`${varies ? 'des de ' : ''}${eur(price)}`);
+  const priceText = $derived(`${varies ? 'des de ' : ''}${eur(price)}`);
   const aria = $derived(
     [
       entry.name,
-      priceLabel,
+      priceText,
+      // Why it costs this now (ADR 0013), as is.
+      entry.priceLabel,
       // "+18" is read out as "plus eighteen".
       entry.alcohol ? "amb alcohol, només per a majors d'edat" : undefined,
       soldOut ? 'esgotat' : undefined,
@@ -69,7 +72,7 @@
   <Sticker src={illustrationUrl(entry)} size={104} {eager} dim={!onSale} class="pcard-art" />
   {#if entry.alcohol || !onSale || left !== undefined}
     <span class="tags">
-      {#if entry.alcohol}<span class="stk stk-bad">+18</span>{/if}
+      {#if entry.alcohol}<AgeMark />{/if}
       {#if soldOut}
         <span class="stk stk-off stk-b" in:scale={pop}>Esgotat</span>
       {:else if unavailableReason !== undefined}
@@ -81,8 +84,9 @@
   {/if}
   <span class="name" class:muted={!onSale}>{entry.name}</span>
   {#if entry.description !== undefined}<span class="desc">{entry.description}</span>{/if}
+  {#if entry.priceLabel !== undefined}<span class="price-label">{entry.priceLabel}</span>{/if}
   <span class="row">
-    <span class="price" class:struck={!onSale}>{priceLabel}</span>
+    <span class="price" class:struck={!onSale}>{priceText}</span>
     {#if onSale}
       <span class="plus" aria-hidden="true"><Icon name="plus" size={18} stroke={3} /></span>
     {/if}
@@ -123,6 +127,10 @@
     right: 8px;
     width: 104px;
     height: 104px;
+  }
+
+  .pcard .price-label {
+    margin-top: 2px;
   }
 
   .tags {

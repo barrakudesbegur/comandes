@@ -7,6 +7,7 @@ import { boxShadow } from '@comandes/theme';
 
 import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
+import { t } from '@/strings';
 import { fontFamily, useTheme } from '@/theme';
 import { Button, Divider, Pill, readAs, Sticker, Text, type StickerSource } from '@/ui';
 
@@ -240,7 +241,9 @@ function ShelfRow({
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
             {pickup && unpaid ? <Pill label={tb.ticket.unpaid(item.owedCents)} tone="bad" /> : null}
-            {item.alcohol && pickup ? <Pill label={tb.sidebar.askId} tone="warn" glyph="idCard" /> : null}
+            {item.alcohol && pickup ? (
+              <Pill label={tb.sidebar.askId} accessibilityLabel={t.orders.alcoholA11y} tone="info" />
+            ) : null}
             {item.collectable && item.waitingStations.length > 0 ? (
               <Pill
                 label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))}

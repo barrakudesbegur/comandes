@@ -42,6 +42,7 @@ import {
   optimisticHandOver,
   optimisticTicketReady,
   optimisticTicketUnready,
+  isMine,
   isReadyDelivery,
   optimisticRemoveLine,
   optimisticTake,
@@ -542,7 +543,7 @@ function listOrders(url: URL): Response {
     (order) =>
       (statuses.length === 0 || statuses.includes(order.status)) &&
       (paymentStates.length === 0 || paymentStates.includes(order.paymentState)) &&
-      (!mine || order.placedBy?.memberId === LAIA || order.taken?.memberId === LAIA),
+      (!mine || isMine(order, LAIA)),
   );
   return json({ items });
 }

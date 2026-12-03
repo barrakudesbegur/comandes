@@ -8,7 +8,15 @@ import {
   RosterMember as RosterMemberSchema,
   Station as StationSchema,
 } from '@comandes/contract';
-import { DEFAULT_TABLE_LINK_TEMPLATE, type EventId, type MemberId, type StationId } from '@comandes/domain';
+import {
+  DEFAULT_TABLE_LINK_TEMPLATE,
+  resolveLineName,
+  type EventId,
+  type LineName,
+  type MemberId,
+  type NamedEntry,
+  type StationId,
+} from '@comandes/domain';
 
 import type { Event, Menu, Order } from '@/api';
 
@@ -188,6 +196,69 @@ const PRODUCTS: readonly ProductSpec[] = [
 const variantN = (product: ProductSpec, index: number): number => product.n * 10 + index;
 const optionN = (product: ProductSpec, index: number): number => product.n * 10 + index;
 
+/** Line names (ADR 0011), written out as a manager would: the products' plurals, and variants that name a line. */
+const PLURALS: Readonly<Record<string, string>> = {
+  Cervesa: 'Cerveses',
+  Clara: 'Clares',
+  'Vi blanc': 'Vins blancs',
+  Aigua: 'Aigües',
+};
+const VARIANT_NAMES: Readonly<Record<string, LineName>> = {
+  'Coca-Cola': { one: 'Coca-Cola', other: 'Coca-Coles' },
+  'Coca-Cola Zero': { one: 'Coca-Cola Zero', other: 'Coca-Coles Zero' },
+  'Fanta taronja': { one: 'Fanta de taronja', other: 'Fantes de taronja' },
+  'Fanta llimona': { one: 'Fanta de llimona', other: 'Fantes de llimona' },
+  Nestea: { one: 'Nestea', other: 'Nesteas' },
+  Gin: { one: 'Combinat de gin', other: 'Combinats de gin' },
+  Rom: { one: 'Combinat de rom', other: 'Combinats de rom' },
+  Vodka: { one: 'Combinat de vodka', other: 'Combinats de vodka' },
+  Whisky: { one: 'Combinat de whisky', other: 'Combinats de whisky' },
+  'Pernil i formatge': { one: 'Pizza de pernil', other: 'Pizzes de pernil' },
+  Formatges: { one: 'Pizza de formatges', other: 'Pizzes de formatges' },
+};
+const GIN_TONIC: LineName = { one: 'Gintònic', other: 'Gintònics' };
+
+function productLineName(product: ProductSpec): { lineName?: LineName } {
+  const other = PLURALS[product.name];
+  return other === undefined ? {} : { lineName: { one: product.name, other } };
+}
+
+function variantLineName(product: ProductSpec, name: string): { lineName?: LineName } {
+  const lineName = product.variants === undefined ? undefined : VARIANT_NAMES[name];
+  return lineName === undefined ? {} : { lineName };
+}
+
+/** The parts of a product the line name rule reads, with the menu's ids. */
+function namedEntry(product: ProductSpec): NamedEntry {
+  return {
+    name: product.name,
+    ...productLineName(product),
+    variants: (product.variants ?? [[product.name]]).map(([name], index) => ({
+      id: exampleId('variant', variantN(product, index)),
+      name,
+      ...variantLineName(product, name),
+    })),
+    optionGroups: [
+      {
+        options: (product.options ?? []).map(([name], index) => ({
+          id: exampleId('option', optionN(product, index)),
+          name,
+        })),
+      },
+    ],
+    combinations:
+      product.name === 'Combinat'
+        ? [
+            {
+              variantId: exampleId('variant', variantN(product, 0)),
+              optionIds: [exampleId('option', optionN(product, 1))],
+              lineName: GIN_TONIC,
+            },
+          ]
+        : [],
+  };
+}
+
 function productSpec(name: string): ProductSpec {
   const product = PRODUCTS.find((candidate) => candidate.name === name);
   if (product === undefined) throw new Error(`No demo product ${name}`);
@@ -208,6 +279,7 @@ export function demoMenu(now: number): Menu {
       categoryId: exampleId('category', product.category),
       stationId: product.station,
       name: product.name,
+      ...productLineName(product),
       alcohol: product.alcohol === true,
       vatRate: 10,
       allowNotes: product.allowNotes === true,
@@ -217,6 +289,7 @@ export function demoMenu(now: number): Menu {
       variants: (product.variants ?? [[product.name]]).map(([name, art], index) => ({
         id: exampleId('variant', variantN(product, index)),
         name,
+        ...variantLineName(product, name),
         priceCents: product.price,
         ...(art === undefined ? {} : { illustration: illustration(art) }),
       })),
@@ -246,6 +319,7 @@ export function demoMenu(now: number): Menu {
                 variantId: exampleId('variant', variantN(product, 0)),
                 optionIds: [exampleId('option', optionN(product, 1))],
                 illustration: illustration('combination-combinat-gin-tonica'),
+                lineName: GIN_TONIC,
               },
             ]
           : [],
@@ -312,6 +386,11 @@ export function demoOrder(spec: DemoOrder, now: number, seq: number): Order {
     const optionIndex = product.options?.findIndex(([name]) => name === line.option);
     const option = optionIndex === undefined || optionIndex < 0 ? undefined : product.options?.[optionIndex];
     const unit = product.price + (option?.[1] ?? 0);
+    const named = resolveLineName(namedEntry(product), {
+      variantId: exampleId('variant', variantN(product, variantIndex)),
+      optionIds:
+        option === undefined || optionIndex === undefined ? [] : [exampleId('option', optionN(product, optionIndex))],
+    });
     return {
       id: exampleId('line', spec.n * 20 + index),
       kind: 'menuEntry' as const,
@@ -331,6 +410,8 @@ export function demoOrder(spec: DemoOrder, now: number, seq: number): Order {
                 priceDeltaCents: option[1],
               },
             ],
+      lineName: named.lineName,
+      otherPicks: [...named.otherPicks],
       unitPriceCents: unit,
       quantity: line.quantity,
       totalCents: unit * line.quantity,
@@ -357,8 +438,12 @@ export function demoOrder(spec: DemoOrder, now: number, seq: number): Order {
   const readyStations = new Set(
     tickets.filter((ticket) => ticket.status === 'ready').map((ticket) => ticket.stationId),
   );
+  // A member carrying it carries its ready lines (ADR 0012).
+  const taken = spec.takenBy === undefined ? undefined : { memberId: demoMember(spec.takenBy), at: iso(now - 30_000) };
   const markedLines = lines.map((line) =>
-    readyAt !== undefined && readyStations.has(line.stationId) ? { ...line, readyAt: iso(readyAt) } : line,
+    readyAt !== undefined && readyStations.has(line.stationId)
+      ? { ...line, readyAt: iso(readyAt), ...(taken === undefined ? {} : { taken }) }
+      : line,
   );
   const handover =
     spec.handover.kind === 'pickup'
@@ -391,7 +476,7 @@ export function demoOrder(spec: DemoOrder, now: number, seq: number): Order {
       ...ticket,
       lineIds: lines.filter((line) => line.stationId === ticket.stationId).map((line) => line.id),
     })),
-    ...(spec.takenBy === undefined ? {} : { taken: { memberId: demoMember(spec.takenBy), at: iso(now - 30_000) } }),
+    ...(taken === undefined ? {} : { taken }),
     paymentState: spec.paid ? 'paid' : 'unpaid',
     refunded: false,
     money: {

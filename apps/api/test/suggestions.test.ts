@@ -97,14 +97,18 @@ async function combinatNight() {
         },
       ],
       combinations: [
-        { optionIds: [ginebra, tonica], illustrationKey: 'combination-combinat-gin-tonica.svg', name: 'Gintònic' },
+        {
+          optionIds: [ginebra, tonica],
+          illustrationKey: 'combination-combinat-gin-tonica.svg',
+          lineName: { one: 'Gintònic', other: 'Gintònics' },
+        },
         { optionIds: [ron, cola], illustrationKey: 'option-combinat-coca-cola.svg' },
       ],
     },
   });
   expectStatus(replaced, 200);
   expect(field(replaced.body, 'combinations')).toMatchObject([
-    { optionIds: [ginebra, tonica], name: 'Gintònic' },
+    { optionIds: [ginebra, tonica], lineName: { one: 'Gintònic', other: 'Gintònics' } },
     { optionIds: [ron, cola] },
   ]);
   const entry = await addEntry(owner, event.id, { productId: product.id, stationId });
@@ -159,7 +163,7 @@ describe('suggested combinations', () => {
   it('start with the catalog’s combinations, named or named after their picks', async () => {
     const night = await combinatNight();
     const { ginebra, tonica } = night.options;
-    expect(field(night.entry, 'combinations', 0, 'name')).toBe('Gintònic');
+    expect(field(night.entry, 'combinations', 0, 'lineName', 'one')).toBe('Gintònic');
     expect(field(night.entry, 'suggestions')).toEqual([
       {
         optionIds: [ginebra, tonica],

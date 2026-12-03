@@ -118,7 +118,9 @@ export const s = {
     undoReadyAria: (station: string) => `${station}: tornar a preparació`,
     readyToast: (station: string) => `${station}: llesta`,
     unreadyToast: (station: string) => `${station}: torna a preparació`,
-    lineProgress: { preparing: 'Es prepara', ready: 'Llest', handedOver: 'Lliurat' },
+    lineProgress: { preparing: 'Es prepara', ready: 'Llest', taken: 'De camí', handedOver: 'Lliurat' },
+    /** A line a member carries (ADR 0012). */
+    takenBy: (name: string) => `De camí · ${name}`,
     handedOverAt: (time: string) => `Lliurat ${time}`,
     reject: 'Rebutjar',
     payments: 'Pagaments',
@@ -209,11 +211,12 @@ export const s = {
   handover: {
     title: (n: number | undefined) => `Lliurar ${theOrder(n)}`,
     yours: 'Te la portes tu',
+    yoursPart: 'En portes una part',
     takenBy: (name: string) => `La porta ${name}`,
-    askId: 'Demana el DNI',
-    askIdDetail: (lines: readonly string[]) =>
-      `Porta alcohol: ${joinCa(lines)}. Si no en té 18, no li donis l'alcohol.`,
-    askIdShort: '+18 · Demana el DNI',
+    /** We trust the customer: the +18 mark, and the DNI only when the member doubts. */
+    askId: '+18 · Si dubtes, demana el DNI',
+    askIdDetail: (lines: readonly string[]) => `Porta alcohol: ${joinCa(lines)}.`,
+    askIdShort: '+18',
     delivered: 'Lliurat',
     failedId: 'No ha passat el DNI',
     nothingLeft: 'Fet, no queda res per lliurar',
@@ -239,6 +242,7 @@ export const s = {
     already: 'Ja ho té',
     preparing: 'Es prepara',
     ready: 'Llest',
+    lineTakenBy: (name: string) => `De camí · ${name}`,
     pickAria: (line: string, on: boolean) => `${line}: ${on ? 'li dones ara' : 'no ara'}`,
     deliverSome: (n: number) => `Lliurar (${String(n)})`,
     deliverAndCharge: (amount: Cents) => `Lliurar i cobrar ${eur(amount)}`,

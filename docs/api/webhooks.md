@@ -22,9 +22,9 @@ Content-Type: application/json
 User-Agent: comandes-webhooks/1
 webhook-id: msg_01mawhdag12m00000000000001
 webhook-timestamp: 1798401601
-webhook-signature: v1,TeWHD6bDWhyAB+jl9uRlOs5Xj+6WQqUOUMUroERoVWw=
+webhook-signature: v1,FoY2fm5R14Ctq8NbqiERaboJJ0ZtYJHcOAv7WYypnEs=
 
-{"type":"order.ready","timestamp":"2026-12-27T20:00:00.000Z","eventId":"evt_01mawhdag10000000000000001","seq":1234,"data":{"order":{"id":"ord_01mawhdag10400000000000001","number":12,"status":"ready","channel":"customer","customerId":"cus_01mawhdag12000000000000001","handover":{"kind":"delivery","destination":{"kind":"table","tableId":"k7m2q","tableLabel":"🌵"}},"paymentState":"paid","refunded":false,"totalCents":600,"balanceCents":0,"updatedAt":"2026-12-27T20:00:00.000Z","version":3}}}
+{"type":"order.ready","timestamp":"2026-12-27T20:00:00.000Z","eventId":"evt_01mawhdag10000000000000001","seq":1234,"data":{"order":{"id":"ord_01mawhdag10400000000000001","number":12,"status":"ready","channel":"customer","customerId":"cus_01mawhdag12000000000000001","handover":{"kind":"delivery","destination":{"kind":"table","tableId":"k7m2q","tableLabel":"🌵"}},"paymentState":"paid","refunded":false,"totalCents":600,"balanceCents":0,"updatedAt":"2026-12-27T20:00:00.000Z","version":3},"change":{"type":"order.ready","lineIds":["lin_01mawhdag10800000000000001","lin_01mawhdag20800000000000002"]}}}
 ```
 
 That signature is real: it's this body signed with the made-up secret `whsec_Y29tYW5kZXMtZG9jcy1leGFtcGxlLWtleS0zMmJ5dGU=`, so you can test your verifier with it (at that timestamp).
@@ -68,7 +68,10 @@ export default {
     if (await alreadyHandled(id)) return new Response(null, { status: 204 });
     switch (payload.type) {
       case 'order.ready':
-        await notifyCustomer(payload.eventId, payload.data.order); // after the seq check below
+      case 'order.taken':
+      case 'order.updated':
+        // Drop it if you've seen a higher version; then fetch the order and act on that (see "Ordering").
+        await queueOrderRefresh(payload.eventId, payload.data.order.id, payload.data.order.version, payload.data.change);
         break;
       case 'menu.entry_updated':
         await refreshMenuCache(payload.eventId, payload.data.entry);
@@ -112,8 +115,9 @@ async function verify(secret: string, id: string, timestamp: string, signatures:
 
 **Ordering.** Messages normally arrive in `seq` order, but a retried one can arrive after newer ones. So:
 
-- for an order, keep the `seq` (or `data.order.version`) of the last update you applied, and **drop any update with a lower one**;
-- treat each message as the current state of that order or entry, not as a step to replay.
+- for an order, keep the `data.order.version` (or `seq`) of the last update you applied, and **drop any update with a lower one**;
+- treat an order message as a notice that the order changed, not as a step to replay. **Fetch the order before acting on it** (`GET /events/{eventId}/orders/{orderId}` with your secret key) and act on what it says now. `data.order` is a summary as of that change, and `data.change` a hint of what moved, good for showing something at once. This is the pattern Stripe recommends for its own thin events ([event destinations](https://docs.stripe.com/event-destinations)): a burst of parts, or a retry that arrives late, then never makes you act on a state that's already gone;
+- a menu entry or event message carries the whole thing as it is now: apply it if its `seq` is the newest you've seen.
 
 **Duplicates.** The same message can arrive more than once. Drop it by `webhook-id`, kept for at least a day. Applying an update twice is harmless if you also do the `seq` check.
 
@@ -125,15 +129,15 @@ async function verify(secret: string, id: string, timestamp: string, signatures:
 
 | `type` | When | `data` |
 |---|---|---|
-| `order.placed` | An order is placed: at once when it's paid at handover or a member placed it, and once its payment succeeded when it's paid now. From then on it has its `number` (on-the-spot orders never have one). | `{ order }` |
-| `order.ready` | Every station has prepared it. | `{ order }` |
-| `order.taken` | A member is bringing a ready delivery («De camí»). | `{ order }` |
-| `order.handed_over` | Collected, delivered or handed over on the spot. | `{ order }` |
-| `order.cancelled` | Cancelled by the customer or a member, or rejected by the bar (with `reason`). | `{ order }` |
-| `order.payment_updated` | What it owes or has paid changed: a payment or a refund. | `{ order }` |
-| `order.expired` | Paid now, but not paid within 15 minutes. | `{ order }` |
-| `order.updated` | Any other change a customer may see: ready undone, a line removed or given away. | `{ order }` |
-| `menu.entry_updated` | A menu entry was added or changed: prices, availability, sold-out options. | `{ entry }` |
+| `order.placed` | An order is placed: at once when it's paid at handover or a member placed it, and once its payment succeeded when it's paid now. From then on it has its `number` (on-the-spot orders never have one). | `{ order, change }` |
+| `order.ready` | Everything still to hand over is ready: the whole order, or the rest after a part was handed over. A part ready while the rest is prepared is an `order.updated`. | `{ order, change }` |
+| `order.taken` | A member is bringing some of a delivery («De camí»). It fires for each part taken: the lines that got ready after the member left are taken, and fire it, later. `change.lineIds` are the lines on their way now. | `{ order, change }` |
+| `order.handed_over` | Its last part was collected, delivered or handed over on the spot. Earlier parts are `order.updated`. | `{ order, change }` |
+| `order.cancelled` | Cancelled by the customer or a member, or rejected by the bar (with `reason`). | `{ order, change }` |
+| `order.payment_updated` | What it owes or has paid changed: a payment or a refund. | `{ order, change }` |
+| `order.expired` | Paid now, but not paid within 15 minutes. | `{ order, change }` |
+| `order.updated` | Any other change a customer may see, parts included. `change.type` says which: a part ready, ready undone, a part handed over, a line removed or given away (see `data.change`). | `{ order, change }` |
+| `menu.entry_updated` | A menu entry was added or changed: prices and their label, availability, sold-out options. One PATCH sends one. | `{ entry }` |
 | `event.updated` | The event opened, closed or reopened, or customer ordering was paused or resumed. | `{ event }` |
 | `webhook.test` | An admin pressed «Enviar prova». | `{ message }` |
 
@@ -156,9 +160,22 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
 | `refunded` | Whether any money went back, or is going back. |
 | `totalCents` | What it costs. |
 | `balanceCents` | What's still to pay. |
-| `takenAt?` | When a member took it to deliver. |
+| `takenAt?` | While a member is bringing some of it: when the latest part was taken. Which lines are on their way is on the order's lines (`taken`), in the full order. |
 | `reason?` | The cancellation or rejection reason, for the customer. |
 | `updatedAt`, `version` | Its last change. `version` goes up by one on each. |
+
+### `data.change`
+
+Every order message also says what changed: the event log entry behind it, finer than the webhook's `type`, and the lines that change touched.
+
+| Field | What |
+|---|---|
+| `type` | The entry. The same as the webhook's `type` for most, but `order.updated` has one of: `order.ticket_ready` (a part ready while the rest is prepared), `order.ticket_unready` or `order.unready` (ready undone), `order.lines_handed_over` (a part handed over, with more still to come), `order.line_removed` or `order.line_given_away`. |
+| `lineIds` | The lines whose marks the change moved: ready, ready no more, taken, handed over, removed or given away. Every line, for an order placed as it's created; none, for a change to its money or status only (`order.payment_updated`, a cancellation, and the `order.placed` of an order paid now, which only comes once it's paid). |
+
+Orders are handed over in parts ([ADR 0010](../adr/0010-orders-are-handed-over-line-by-line.md)), and members take lines, not orders ([ADR 0012](../adr/0012-members-take-lines-not-orders.md)): the drinks can be on their way while the bikini is still at the grill. `change` lets you tell the customer the right thing at once («Les begudes són de camí»). When one change moves the whole order, as when the last part gets ready, only the whole-order message goes out (`order.ready`, not `order.updated` as well), and its `lineIds` are the lines that got ready. Fetch the order for the full picture: each line has `readyAt`, `taken` and `handedOver`, and its `lineName` to say what it is («2 Estrelles», with `countedLineName`; [ADR 0011](../adr/0011-every-pick-has-a-line-name.md)).
+
+Messages logged before `change` existed (only retries still in flight when it was added) carry their entry's type and an empty `lineIds`.
 
 ### Examples
 
@@ -184,7 +201,8 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
       "balanceCents": 0,
       "updatedAt": "2026-12-27T20:00:00.000Z",
       "version": 3
-    }
+    },
+    "change": { "type": "order.ready", "lineIds": ["lin_01mawhdag10800000000000001", "lin_01mawhdag20800000000000002"] }
   }
 }
 ```
@@ -212,12 +230,13 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
       "balanceCents": 0,
       "updatedAt": "2026-12-27T19:54:10.000Z",
       "version": 2
-    }
+    },
+    "change": { "type": "order.placed", "lineIds": [] }
   }
 }
 ```
 
-`order.taken`:
+`order.taken`, the drinks on their way while the bikini is still at the grill:
 
 ```json
 {
@@ -229,7 +248,7 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
     "order": {
       "id": "ord_01mawhdag10400000000000001",
       "number": 12,
-      "status": "ready",
+      "status": "placed",
       "channel": "customer",
       "customerId": "cus_01mawhdag12000000000000001",
       "handover": { "kind": "delivery", "destination": { "kind": "table", "tableId": "k7m2q", "tableLabel": "🌵" } },
@@ -240,12 +259,13 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
       "takenAt": "2026-12-27T20:01:30.000Z",
       "updatedAt": "2026-12-27T20:01:30.000Z",
       "version": 4
-    }
+    },
+    "change": { "type": "order.taken", "lineIds": ["lin_01mawhdag10800000000000001"] }
   }
 }
 ```
 
-`order.handed_over`:
+`order.handed_over`, the bikini, the last part:
 
 ```json
 {
@@ -265,10 +285,10 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
       "refunded": false,
       "totalCents": 600,
       "balanceCents": 0,
-      "takenAt": "2026-12-27T20:01:30.000Z",
       "updatedAt": "2026-12-27T20:03:05.000Z",
-      "version": 5
-    }
+      "version": 7
+    },
+    "change": { "type": "order.handed_over", "lineIds": ["lin_01mawhdag20800000000000002"] }
   }
 }
 ```
@@ -296,7 +316,8 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
       "reason": "Se’ns ha acabat la tònica",
       "updatedAt": "2026-12-27T19:58:00.000Z",
       "version": 3
-    }
+    },
+    "change": { "type": "order.cancelled", "lineIds": [] }
   }
 }
 ```
@@ -323,7 +344,8 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
       "balanceCents": 700,
       "updatedAt": "2026-12-27T19:55:00.000Z",
       "version": 2
-    }
+    },
+    "change": { "type": "order.payment_updated", "lineIds": [] }
   }
 }
 ```
@@ -349,19 +371,20 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
       "balanceCents": 0,
       "updatedAt": "2026-12-27T20:15:00.000Z",
       "version": 2
-    }
+    },
+    "change": { "type": "order.expired", "lineIds": [] }
   }
 }
 ```
 
-`order.updated`, a station undid «ready»:
+`order.updated`, a part ready: the drinks, while the bikini is still at the grill. A part handed over, ready undone or a line removed look the same, with their own `change.type`:
 
 ```json
 {
   "type": "order.updated",
-  "timestamp": "2026-12-27T20:02:00.000Z",
+  "timestamp": "2026-12-27T20:00:40.000Z",
   "eventId": "evt_01mawhdag10000000000000001",
-  "seq": 1246,
+  "seq": 1236,
   "data": {
     "order": {
       "id": "ord_01mawhdag10400000000000001",
@@ -374,9 +397,10 @@ Order types carry an `OrderSummary`, the order as it is after the change. Fields
       "refunded": false,
       "totalCents": 600,
       "balanceCents": 0,
-      "updatedAt": "2026-12-27T20:02:00.000Z",
-      "version": 4
-    }
+      "updatedAt": "2026-12-27T20:00:40.000Z",
+      "version": 3
+    },
+    "change": { "type": "order.ticket_ready", "lineIds": ["lin_01mawhdag10800000000000001"] }
   }
 }
 ```

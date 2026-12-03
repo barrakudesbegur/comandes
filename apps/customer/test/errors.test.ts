@@ -127,6 +127,16 @@ describe('the words for a problem', () => {
     expect(errorMessage(refusal('unpaidLimitReached'))).toBe('Ja tens 2 comandes per pagar. Aquesta, paga-la ara.');
     expect(errorMessage(refusal('paymentFailed'))).toBe('No hi ha prou saldo a la targeta.');
     expect(errorMessage(refusal('eventNotOpen', { eventStatus: 'draft' }))).toBe("Encara no s'accepten comandes.");
+    expect(errorMessage(refusal('priceChanged'))).toBe('El preu ha canviat: ara són 9,50\u00a0€');
+    // Only a price label moved (ADR 0013): the line's new label, or a short nudge for several.
+    const line = { lineIndex: 0, menuEntryId: refresc, unitPriceCents: cents(450) };
+    const relabelled = { totalCents: cents(450), expectedTotalCents: cents(450) };
+    expect(
+      errorMessage(refusal('priceChanged', { ...relabelled, lines: [{ ...line, priceLabel: 'Des de la Quina 4' }] })),
+    ).toBe('Ara és «Des de la Quina 4». Mira la cistella.');
+    expect(errorMessage(refusal('priceChanged', { ...relabelled, lines: [line, { ...line, lineIndex: 1 }] }))).toBe(
+      'El preu ha canviat. Mira la cistella.',
+    );
   });
 });
 

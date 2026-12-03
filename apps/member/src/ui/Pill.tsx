@@ -97,6 +97,20 @@ export function Pill({ label, tone = 'neutral', glyph, size = 'sm', style, acces
   );
 }
 
+/**
+ * A price's label (ADR 0013), quiet, next to the price: «Des de la Quina 3». Shown as it was set; it shrinks and
+ * ellipsises rather than push the price away.
+ */
+export function PriceLabelPill({
+  label,
+  style,
+}: {
+  readonly label: string;
+  readonly style?: StyleProp<ViewStyle>;
+}): ReactNode {
+  return <Pill label={label} tone="surface" style={[{ flexShrink: 1, maxWidth: '100%' }, style]} />;
+}
+
 const statusTone: Readonly<Record<OrderStatus, PillTone>> = {
   awaitingPayment: 'warn',
   placed: 'info',

@@ -165,8 +165,16 @@ export function applyEntryPatch(entry: MenuEntry, patch: MenuEntryPatch, itemOf?
               ? { kind: 'unavailable' }
               : { kind: 'unavailable', reason: input.reason }
             : { kind: 'available' };
+  // ADR 0013: `null` clears the price label; a text sets it.
+  const { priceLabel: _label, ...unlabelled } = entry;
+  const labelled =
+    patch.priceLabel === undefined
+      ? entry
+      : patch.priceLabel === null
+        ? unlabelled
+        : { ...unlabelled, priceLabel: patch.priceLabel };
   const patched: MenuEntry = {
-    ...entry,
+    ...labelled,
     variants,
     optionGroups,
     availability,

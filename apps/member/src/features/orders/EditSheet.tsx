@@ -16,7 +16,7 @@ import {
   approvers,
   changeRule,
   lineDetail,
-  lineName,
+  lineTitle,
   needsPin,
   refundPlan,
   type ManagedChange,
@@ -54,14 +54,14 @@ function removalReason(choice: RemovalChoice): LineRemovalReason {
   return choice === 'mistake' ? 'other' : choice;
 }
 
-/** «2 × Cervesa · Gin · Tònica», on the line chips. */
+/** «2 Combinats de rom · Fanta Taronja», on the line chips. */
 function lineChip(line: OrderLine): string {
   const detail = lineDetail(line);
-  return `${String(line.quantity)} × ${lineName(line)}${detail === '' ? '' : ` · ${detail}`}`;
+  return `${lineTitle(line)}${detail === '' ? '' : ` · ${detail}`}`;
 }
 
 function lineShort(line: OrderLine): string {
-  return `${String(line.quantity)} × ${lineName(line)}`;
+  return lineTitle(line);
 }
 
 export interface EditSheetProps {

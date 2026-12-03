@@ -48,6 +48,7 @@ import {
   stillInvited,
   updateMember,
 } from '../../db/members.ts';
+import { catalogToEvents } from '../../features/menu/catalog-to-events.ts';
 import { forgetCachedOrigins } from '../../http/cors.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { accessList } from '../../integrations/access-sync.ts';
@@ -415,6 +416,8 @@ async function writeProduct(
         },
         nowIso(ctx),
       );
+      // What the catalog owns flows into the product's entries at every event that isn't closed (a new product has none).
+      if (productId !== undefined) await catalogToEvents(ctx.env, [product], ctx.requestId);
       return product;
     },
     { required: productId === undefined },

@@ -4,11 +4,14 @@ import {
   ID_PREFIXES,
   isId,
   isTableId,
+  resolveLineName,
   vatRate,
+  withTakenLines,
   type Cents,
   type GiveAwayReason,
   type Id,
   type IdKind,
+  type LineName,
   type LineRemovalReason,
   type MemberId,
   type OrderStatus,
@@ -211,6 +214,30 @@ export function stockItems(): StockItem[] {
   return [{ id: COCA_COLA, name: 'Coca-Cola', remaining: 4, initial: 48, version: 45, updatedAt: at(-5) }];
 }
 
+/** Line names (ADR 0011), written out as a manager would: products' plurals, and the picks that name a line. */
+const PLURALS: Readonly<Record<string, string>> = {
+  Cervesa: 'Cerveses',
+  Clara: 'Clares',
+  'Vi blanc': 'Vins blancs',
+  Aigua: 'Aigües',
+  'Tall de pizza': 'Talls de pizza',
+};
+const PICK_NAMES: Readonly<Record<string, LineName>> = {
+  Gin: { one: 'Combinat de gin', other: 'Combinats de gin' },
+  Rom: { one: 'Combinat de rom', other: 'Combinats de rom' },
+  Vodka: { one: 'Combinat de vodka', other: 'Combinats de vodka' },
+  'Coca-Cola': { one: 'Coca-Cola', other: 'Coca-Coles' },
+  'Fanta taronja': { one: 'Fanta de taronja', other: 'Fantes de taronja' },
+};
+const productName = (name: string) => {
+  const other = PLURALS[name];
+  return other === undefined ? {} : { lineName: { one: name, other } };
+};
+const pickName = (name: string) => {
+  const lineName = PICK_NAMES[name];
+  return lineName === undefined ? {} : { lineName };
+};
+
 const linkedTo = (name: string) => (name === 'Coca-Cola' ? { stockLink: { stockItemId: COCA_COLA, quantity: 1 } } : {});
 
 function entry(spec: EntrySpec): MenuEntry {
@@ -221,6 +248,7 @@ function entry(spec: EntrySpec): MenuEntry {
     categoryId: CATEGORIES[spec.category],
     stationId: BAR,
     name: spec.name,
+    ...productName(spec.name),
     alcohol: spec.alcohol === true,
     vatRate: vatRate(10),
     allowNotes: false,
@@ -231,7 +259,7 @@ function entry(spec: EntrySpec): MenuEntry {
       id: fixtureId('variant', spec.n * 10 + index),
       name,
       priceCents: cents(spec.price),
-      ...(spec.variants === undefined ? {} : { illustration: art(key) }),
+      ...(spec.variants === undefined ? {} : { illustration: art(key), ...pickName(name) }),
       ...linkedTo(name),
     })),
     optionGroups:
@@ -249,11 +277,22 @@ function entry(spec: EntrySpec): MenuEntry {
                 priceDeltaCents: cents(delta),
                 soldOut: false,
                 ...(key === undefined ? {} : { illustration: art(key) }),
+                ...(spec.n === 4 ? pickName(name) : {}),
                 ...linkedTo(name),
               })),
             },
           ],
-    combinations: [],
+    combinations:
+      spec.n === 4
+        ? [
+            {
+              id: fixtureId('combination', 41),
+              optionIds: [fixtureId('option', 40), fixtureId('option', 43)],
+              illustration: art('combination-combinat-gin-tonica'),
+              lineName: { one: 'Gintònic', other: 'Gintònics' },
+            },
+          ]
+        : [],
     illustration: art(spec.art),
     updatedAt: at(-60),
   };
@@ -405,6 +444,7 @@ function line(orderN: number, index: number, spec: LineSpec, minutes: number): O
     if (group === undefined || option === undefined) throw new Error(`No option ${name} of ${spec.entry}`);
     return { optionId: option.id, optionGroupId: group.id, name, priceDeltaCents: option.priceDeltaCents };
   });
+  const named = resolveLineName(menuEntry, { variantId: variant.id, optionIds: options.map((o) => o.optionId) });
   const quantity = spec.qty ?? 1;
   const unit = cents(variant.priceCents + options.reduce((sum, option) => sum + option.priceDeltaCents, 0));
   const pictured = options.map((option) => group?.options.find((o) => o.id === option.optionId)?.illustration);
@@ -419,6 +459,8 @@ function line(orderN: number, index: number, spec: LineSpec, minutes: number): O
     variantId: variant.id,
     ...(menuEntry.variants.length > 1 ? { variantName: variant.name } : {}),
     options,
+    lineName: named.lineName,
+    otherPicks: [...named.otherPicks],
     unitPriceCents: unit,
     quantity,
     totalCents: cents(unit * quantity),
@@ -569,7 +611,8 @@ export function makeOrder(spec: OrderSpec): Order {
     seq,
     version: history.length,
   };
-  return withMoney(order);
+  // A member carrying it carries its ready lines (ADR 0012).
+  return withMoney({ ...order, lines: [...withTakenLines(order)] });
 }
 
 const at12 = { table: table(12), label: '12' };

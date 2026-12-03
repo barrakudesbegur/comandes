@@ -226,7 +226,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
                   lineTag(line) ??
                   (refunded.has(line.id)
                     ? { label: t.orders.payment.refunded, tone: 'bad' as const }
-                    : progressTag(order, line, live))
+                    : progressTag(order, line, live, roster.name))
                 }
                 showAlcohol={live && line.handedOver === undefined}
               />
@@ -324,10 +324,19 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
   );
 }
 
-/** Where a line is, while the order is in parts: «Es prepara», «Llest», «Lliurat 21:14». */
-function progressTag(order: Order, line: OrderLine, live: boolean): LineRowProps['tag'] {
+/** Where a line is, while the order is in parts: «Es prepara», «Llest», «De camí · Pau», «Lliurat 21:14». */
+function progressTag(
+  order: Order,
+  line: OrderLine,
+  live: boolean,
+  nameOf: (memberId: MemberId) => string | undefined,
+): LineRowProps['tag'] {
   if (!live || line.removed !== undefined) return undefined;
   const progress = lineProgress(order, line);
+  if (progress === 'taken' && line.taken !== undefined) {
+    const name = nameOf(line.taken.memberId);
+    return { label: name === undefined ? s.detail.lineProgress.taken : s.detail.takenBy(name), tone: 'warn' };
+  }
   if (progress === 'handedOver') {
     return {
       label:

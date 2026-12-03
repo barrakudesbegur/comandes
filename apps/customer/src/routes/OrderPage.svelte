@@ -5,6 +5,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, scale, slide } from 'svelte/transition';
 
+  import AgeMark from '../components/AgeMark.svelte';
   import Icon from '../components/Icon.svelte';
   import Steps from '../components/Steps.svelte';
   import Sticker from '../components/Sticker.svelte';
@@ -16,7 +17,15 @@
   import { audioUnlocked, chime, haptics, keepScreenOn, unlockAudio } from '../lib/feedback.ts';
   import { eur } from '../lib/format.ts';
   import { lineIllustrationUrl } from '../lib/illustration.ts';
-  import { lineDetail, lineProgress, lineProgressTag, orderView, readyCount } from '../lib/orders.ts';
+  import {
+    lineDetail,
+    lineProgress,
+    lineProgressTag,
+    lineTitle,
+    onItsWayCount,
+    orderView,
+    readyCount,
+  } from '../lib/orders.ts';
   import { isStandalone, pushSupport, subscribeToPush } from '../lib/push.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
@@ -70,7 +79,7 @@
   let lastStatus: string | undefined;
   let lastReady = 0;
   $effect(() => {
-    const status = order === undefined ? undefined : `${order.status}${order.taken === undefined ? '' : ':taken'}`;
+    const status = order === undefined ? undefined : `${order.status}${onItsWayCount(order) > 0 ? ':taken' : ''}`;
     const ready = order === undefined ? 0 : readyCount(order);
     untrack(() => {
       const wholeReady = status === 'ready' || status === 'ready:taken';
@@ -286,9 +295,13 @@
           <div class="what">
             <span class="qty-name">
               {#if line.removed !== undefined}<span class="visually-hidden">Retirada:</span>{/if}
-              {line.quantity} ×
-              <span class="disp">{line.kind === 'menuEntry' ? line.productName : line.description}</span>
+              <span class="disp">{lineTitle(line)}</span>{#if line.alcohol && line.removed === undefined}<AgeMark
+                  size="inline"
+                />{/if}
             </span>
+            {#if line.kind === 'menuEntry' && line.priceLabel !== undefined}
+              <span class="price-label">{line.priceLabel}</span>
+            {/if}
             {#if lineDetail(line) !== ''}<span class="sub">{lineDetail(line)}</span>{/if}
             {#if tag !== undefined}
               {#key progress}

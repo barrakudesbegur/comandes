@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
 import type { OrderHistoryEntry } from '@comandes/contract';
-import { ENTRY_AUDIENCES, type EventLogEntryType } from '@comandes/domain';
+import { changedLineIds, ENTRY_AUDIENCES, type EventLogEntryType } from '@comandes/domain';
 
 import type { CommandContext } from '../../room/framework.ts';
 import type { NewLogEntry } from '../../room/types.ts';
@@ -12,11 +12,12 @@ import { opt } from './util.ts';
 /**
  * Committing a change to an order: one row (the whole aggregate), and one log entry per thing that happened, each
  * rendered for its audiences (domain › ENTRY_AUDIENCES):
- * - members: `order.upserted` with the order as it is now and the `change` (bar sounds and pushes key off its type);
+ * - members: `order.upserted` with the order as it is now and the `change` (bar sounds and pushes key off its type),
+ *   with the lines the command touched (`lineIds`);
  * - the order's customer: their stream's event (the webhook names, plus `order.created`), also kept for an order
  *   with no customer, for a pay token's stream of that one order;
  * - the public stream: the ready board, for pickups with a number, when the number moves on it;
- * - webhooks: `{ type, data: { order: OrderSummary } }`;
+ * - webhooks: `{ type, data: { order: OrderSummary, change: { type, lineIds } } }`, `change` being this entry;
  * - the audit log: on the first entry, the action, the target and a minimal before and after.
  * Every entry also goes into the order's own history, with who did it.
  */
@@ -117,6 +118,8 @@ export function commitOrder(ctx: CommandContext<unknown>, change: OrderChange): 
   const onBoard = boardPlace(doc);
   const boardIndex = wasOnBoard === onBoard ? -1 : types.findIndex((type) => ENTRY_AUDIENCES[type].public);
   const wholeOrderMoved = types.some((type) => STATUS_TYPES.has(type));
+  // The lines whose marks moved (ADR 0012), the same on every entry of the command.
+  const lineIds = [...changedLineIds(before, doc)];
   for (const [index, type] of types.entries()) {
     const partOnly = PART_TYPES.has(type) && wholeOrderMoved;
     const audience = partOnly
@@ -126,7 +129,7 @@ export function commitOrder(ctx: CommandContext<unknown>, change: OrderChange): 
     const entry: NewLogEntry = {
       type,
       ...(audience.members && memberOrder !== undefined
-        ? { members: { type: 'order.upserted', order: memberOrder, change: ctx.change(type) } }
+        ? { members: { type: 'order.upserted', order: memberOrder, change: { ...ctx.change(type), lineIds } } }
         : {}),
       ...(audience.customer && customerType !== undefined
         ? {
@@ -146,7 +149,9 @@ export function commitOrder(ctx: CommandContext<unknown>, change: OrderChange): 
             },
           }
         : {}),
-      ...(audience.webhook === undefined ? {} : { webhook: { type: audience.webhook, data: { order: summary } } }),
+      ...(audience.webhook === undefined
+        ? {}
+        : { webhook: { type: audience.webhook, data: { order: summary, change: { type, lineIds } } } }),
       ...(index === 0
         ? {
             audit: {

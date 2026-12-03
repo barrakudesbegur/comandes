@@ -365,7 +365,7 @@ function Column(): ReactNode {
       </Section>
 
       <Section title="Banner">
-        <Banner tone="info" glyph="idCard" loud title={t.orders.askId} detail="Té una Cervesa i un Combinat." />
+        <Banner tone="info" glyph="idCard" title={t.orders.askId} detail="Porta alcohol: 2 Estrelles i un Gintònic." />
         <Banner tone="warn" glyph="offline" title={t.connection.offlineBanner} detail={t.connection.pending(3)} />
         <Banner tone="warn" glyph="lock" title={t.errors.approvalRequired} />
         <Banner tone="bad" glyph="warning" title={t.errors.signIn} detail={t.errors.network} />

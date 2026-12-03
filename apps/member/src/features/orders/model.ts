@@ -3,11 +3,14 @@ import {
   allowedAuthorities,
   applyOrderCommand,
   cents,
+  countedLineName,
   isLineHandedOver,
   isLineReady,
   latest,
+  lineStage,
   stationTickets,
   maxCents,
+  orderLineName,
   orderMoney,
   planIdCheckFailure,
   planRefund,
@@ -18,6 +21,8 @@ import {
   type Cents,
   type GiveAwayReason,
   type LineId,
+  type LineName,
+  type LineStage,
   type LineRemovalReason,
   type MemberId,
   type Order as DomainOrder,
@@ -90,31 +95,70 @@ export function onlyPartReady(order: Pick<Order, 'status' | 'lines'>): boolean {
   return ready > 0 && ready < linesLeft(order).length;
 }
 
-/** Where one line is: handed over, ready, or being prepared. Removed lines are none of these. */
-export type LineProgress = 'handedOver' | 'ready' | 'preparing';
+/** Where one line is: handed over, on its way with a member («De camí», ADR 0012), ready, or being prepared. */
+export type LineProgress = LineStage;
 
+/** A removed line counts as where it was left: the screens tag it as removed anyway. */
 export function lineProgress(order: Pick<Order, 'status'>, line: OrderLine): LineProgress {
-  if (isLineHandedOver(order, line)) return 'handedOver';
-  return isLineReady(line) ? 'ready' : 'preparing';
+  return lineStage(order, line) ?? (isLineReady(line) ? 'ready' : 'preparing');
 }
 
-/** What a line is called on a list: «Cervesa», «Combinat», or a custom amount's description. */
+/** Ready, not handed over, and nobody carries it: what «M'ho emporto» takes (ADR 0012, the domain's `linesToTake`). */
+export function linesNobodyCarries(order: Pick<Order, 'status' | 'lines'>): readonly OrderLine[] {
+  return linesToBring(order).filter((line) => line.taken === undefined);
+}
+
+/** What this member carries of it: ready, not handed over, taken by them (the domain's `linesTakenBy`). */
+export function linesICarry(
+  order: Pick<Order, 'status' | 'lines'>,
+  memberId: MemberId | undefined,
+): readonly OrderLine[] {
+  if (memberId === undefined) return [];
+  return linesToBring(order).filter((line) => line.taken?.memberId === memberId);
+}
+
+/** Who else carries part of it, each once, in the order they took it. */
+export function otherCarriers(order: Pick<Order, 'status' | 'lines'>, memberId: MemberId | undefined): MemberId[] {
+  const carriers: MemberId[] = [];
+  const taken = linesToBring(order)
+    .flatMap((line) => (line.taken === undefined || line.taken.memberId === memberId ? [] : [line.taken]))
+    .sort((a, b) => a.at.localeCompare(b.at));
+  for (const mark of taken) if (!carriers.includes(mark.memberId)) carriers.push(mark.memberId);
+  return carriers;
+}
+
+/** What a line is called (ADR 0011): its line name, and the picks the name doesn't say («Fanta Taronja»). */
+export function namedLine(line: OrderLine): { readonly lineName: LineName; readonly otherPicks: readonly string[] } {
+  return orderLineName(line);
+}
+
+/** One of it: «Estrella», «Combinat de rom», or a custom amount's description. */
 export function lineName(line: OrderLine): string {
-  return line.kind === 'menuEntry' ? line.productName : line.description;
+  return namedLine(line).lineName.one;
 }
 
-/** Its variant and options, «Gin · Tònica». Empty when there are none. */
+/** With its count, the way a line reads: «Estrella», «2 Estrelles», «2 × Patates xips». */
+export function lineTitle(line: OrderLine, quantity: number = line.quantity): string {
+  return countedLineName(quantity, namedLine(line).lineName);
+}
+
+/**
+ * What goes under its name: the picks the name doesn't say, then the price label it was sold at (ADR 0013), «Fanta
+ * Taronja · Des de la Quina 3». Empty when there's neither.
+ */
 export function lineDetail(line: OrderLine): string {
-  if (line.kind === 'customAmount') return '';
-  const parts = [...(line.variantName === undefined ? [] : [line.variantName]), ...line.options.map((o) => o.name)];
-  return parts.join(' · ');
+  return lineExtras(line).join(' · ');
 }
 
-/** «2 × Cervesa · Aigua»: some lines (the active ones by default), one after another. */
+/** The other picks and the price label, in that order. */
+export function lineExtras(line: OrderLine): readonly string[] {
+  const label = line.kind === 'menuEntry' ? line.priceLabel : undefined;
+  return [...namedLine(line).otherPicks, ...(label === undefined ? [] : [label])];
+}
+
+/** «2 Estrelles · Aigua»: some lines (the active ones by default), one after another. */
 export function lineSummary(order: Pick<Order, 'lines'>, lines: readonly OrderLine[] = activeLines(order)): string {
-  return lines
-    .map((line) => (line.quantity > 1 ? `${String(line.quantity)} × ${lineName(line)}` : lineName(line)))
-    .join(' · ');
+  return lines.map((line) => lineTitle(line)).join(' · ');
 }
 
 // Where it goes -------------------------------------------------------------------------------------------------------
@@ -199,10 +243,10 @@ export function isClosed(order: Pick<Order, 'status'>): boolean {
   return order.status === 'handedOver' || order.status === 'cancelled' || order.status === 'expired';
 }
 
-/** «Meves»: orders I placed or I'm bringing. */
-export function isMine(order: Pick<Order, 'placedBy' | 'taken'>, memberId: MemberId | undefined): boolean {
+/** «Meves»: orders I placed or I'm bringing part of. */
+export function isMine(order: Pick<Order, 'placedBy' | 'status' | 'lines'>, memberId: MemberId | undefined): boolean {
   if (memberId === undefined) return false;
-  return order.placedBy?.memberId === memberId || order.taken?.memberId === memberId;
+  return order.placedBy?.memberId === memberId || linesICarry(order, memberId).length > 0;
 }
 
 /** Something still to charge. */
@@ -258,15 +302,18 @@ export interface Assignment {
 }
 
 export interface DeliveryBoard {
-  /** The ones I took («Les que portes»), oldest ready first. */
+  /** The ones I carry some of («Les que portes»), oldest ready first. */
   readonly carrying: readonly Order[];
-  /** Ready deliveries to my assigned tables, by table. Empty when I have none. */
+  /**
+   * Ready deliveries to my assigned tables, by table, with what's ready that I don't carry: lines nobody carries (to
+   * take), or else what other members carry («La porta Pau»). Empty when I have none.
+   */
   readonly mine: readonly Group<Order>[];
-  /** Everything else that's ready to take, by destination. Those somebody else took have `taken`. */
+  /** Everything else that's ready, by destination, the same way. */
   readonly others: readonly Group<Order>[];
   /** My assigned tables, by label (for «Tens assignades la 10, 11 i 🌵»). */
   readonly myTables: readonly TableId[];
-  /** Untaken ready deliveries announced to me: my tables, plus tables nobody has and places. */
+  /** Deliveries with ready lines nobody carries, announced to me: my tables, plus tables nobody has and places. */
   readonly announced: number;
 }
 
@@ -276,8 +323,9 @@ function readyTime(order: Pick<Order, 'readyAt' | 'placedAt' | 'createdAt' | 'st
 }
 
 /**
- * Per portar (screens.md › Per portar): ready deliveries grouped by table, my assigned tables first and then the
- * others; the ones I took on top.
+ * Per portar (screens.md › Per portar; ADR 0012): ready deliveries grouped by table, my assigned tables first and then
+ * the others; what I carry on top. Two members can carry different parts of one order, so an order I carry part of
+ * also shows below while some of it is ready and nobody carries it.
  */
 export function deliveryBoard(
   orders: readonly Order[],
@@ -287,8 +335,9 @@ export function deliveryBoard(
   const ready = orders.filter(isReadyDelivery).sort((a, b) => readyTime(a).localeCompare(readyTime(b)));
   const mineTables = new Set(assignments.find((entry) => entry.memberId === memberId)?.tableIds ?? []);
   const assignedToAnyone = new Set(assignments.flatMap((entry) => entry.tableIds));
-  const carrying = ready.filter((order) => memberId !== undefined && order.taken?.memberId === memberId);
-  const rest = ready.filter((order) => !carrying.includes(order));
+  const carrying = ready.filter((order) => linesICarry(order, memberId).length > 0);
+  // What's ready and not mine: to take, or carried by someone else.
+  const rest = ready.filter((order) => linesToBring(order).length > linesICarry(order, memberId).length);
   const atMyTables = (order: Order): boolean => {
     const destination = destinationOf(order);
     return destination.kind === 'table' && mineTables.has(destination.tableId);
@@ -311,7 +360,7 @@ export function deliveryBoard(
       (order) => order,
     ),
     myTables: [...mineTables],
-    announced: rest.filter((order) => order.taken === undefined && announcedToMe(order)).length,
+    announced: rest.filter((order) => linesNobodyCarries(order).length > 0 && announcedToMe(order)).length,
   };
 }
 
@@ -410,12 +459,18 @@ export interface HandoverPlan {
   readonly partial: boolean;
 }
 
-/** The lines a handover starts with picked (ADR 0010): what's ready and not handed over yet. */
-export function defaultPick(order: Pick<Order, 'status' | 'lines'>): readonly LineId[] {
-  return linesToBring(order).map((line) => line.id);
+/**
+ * The lines a handover starts with picked (ADR 0010, 0012): what I carry; when I carry nothing, what's ready and nobody
+ * carries; when others carry all of it, everything ready (the bar handing it over itself, say).
+ */
+export function defaultPick(order: Pick<Order, 'status' | 'lines'>, memberId?: MemberId): readonly LineId[] {
+  const mine = linesICarry(order, memberId);
+  if (mine.length > 0) return mine.map((line) => line.id);
+  const free = linesNobodyCarries(order);
+  return (free.length > 0 ? free : linesToBring(order)).map((line) => line.id);
 }
 
-/** The handover of `picked` (the lines the member carries): «Demana el DNI» when they hold alcohol. */
+/** The handover of `picked` (the lines the member carries): the +18 notice when they hold alcohol. */
 export function handoverPlan(order: Order, picked: readonly LineId[] = defaultPick(order)): HandoverPlan {
   const left = linesLeft(order);
   const chosen = new Set(picked);
@@ -523,18 +578,19 @@ function bumped<T extends Pick<Order, 'version' | 'updatedAt'>>(order: T, now: T
   return { ...order, version: order.version + 1, updatedAt: now };
 }
 
-/** A line with the marks the domain gave it (ready, handed over), and nothing else changed. */
+/** A line with the marks the domain gave it (ready, handed over, taken), and nothing else changed. */
 function withMarks(line: OrderLine, next: DomainOrder['lines'][number] | undefined): OrderLine {
   if (next === undefined) return line;
   const marks = {
     ...(next.readyAt === undefined ? {} : { readyAt: next.readyAt }),
     ...(next.handedOver === undefined ? {} : { handedOver: next.handedOver }),
+    ...(next.taken === undefined ? {} : { taken: next.taken }),
   };
   if (line.kind === 'menuEntry') {
-    const { readyAt: _readyAt, handedOver: _handedOver, ...base } = line;
+    const { readyAt: _readyAt, handedOver: _handedOver, taken: _taken, ...base } = line;
     return { ...base, ...marks };
   }
-  const { readyAt: _readyAt, handedOver: _handedOver, ...base } = line;
+  const { readyAt: _readyAt, handedOver: _handedOver, taken: _taken, ...base } = line;
   return { ...base, ...marks };
 }
 
@@ -606,8 +662,12 @@ export function optimisticTicketUnready(order: Order, stationId: StationId, now:
   return optimisticCommand(order, { kind: 'undoTicketReady', stationId }, undefined, now);
 }
 
+/**
+ * «M'ho emporto» (ADR 0012), by the domain's rule: the ready lines nobody carries become mine; with none, what others
+ * carry moves to me. The order's `taken` follows its lines.
+ */
 export function optimisticTake(order: Order, memberId: MemberId, now: Timestamp): Order {
-  return { ...bumped(order, now), taken: { memberId, at: now } };
+  return optimisticCommand(order, { kind: 'take', memberId }, memberId, now);
 }
 
 export function optimisticRemoveLine(

@@ -38,6 +38,8 @@ export const order = Order.parse({
       productName: 'Cervesa',
       variantId: exampleId('variant'),
       options: [],
+      lineName: { one: 'Cervesa', other: 'Cerveses' },
+      otherPicks: [],
       unitPriceCents: 300,
       quantity: 2,
       totalCents: 600,

@@ -23,7 +23,7 @@ export interface ProductCardProps {
 
 /**
  * A menu entry's card (`.pa-pc`): its category's colour, the sticker top right, the tags top left, the name and the
- * price at the bottom. Sold out or unavailable: grey, faded sticker, struck price, and a tap plays the warning haptic
+ * price at the bottom, with its label when it has one (ADR 0013). Sold out or unavailable: grey, faded sticker, struck price, and a tap plays the warning haptic
  * instead of adding.
  */
 export function ProductCard({
@@ -81,9 +81,16 @@ export function ProductCard({
       <Text variant="name" numberOfLines={1} {...(off ? { tone: 'secondary' as const } : {})}>
         {card.name}
       </Text>
-      <Text variant="amount" size={20} strike={off} {...(off ? { color: colors.text2 } : {})}>
-        {card.priceLabel}
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+        <Text variant="amount" size={20} strike={off} {...(off ? { color: colors.text2 } : {})}>
+          {card.priceText}
+        </Text>
+        {card.priceLabel === undefined ? null : (
+          <Text variant="label" size={12} tone="secondary" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {card.priceLabel}
+          </Text>
+        )}
+      </View>
     </Card>
   );
 }

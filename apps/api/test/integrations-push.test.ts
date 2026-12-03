@@ -257,6 +257,35 @@ describe('which pushes an entry makes', () => {
     });
   });
 
+  it('names the part that got ready by its lines’ line names (ADR 0011)', () => {
+    const at = '2026-12-27T21:00:00.000Z';
+    const lines = [
+      { quantity: 2, lineName: { one: 'Estrella', other: 'Estrelles' }, readyAt: at },
+      { quantity: 1, lineName: { one: 'Bikini de pernil', other: 'Bikinis de pernil' }, readyAt: at },
+      { quantity: 1, lineName: { one: 'Clara', other: 'Clares' } },
+      { quantity: 1, lineName: { one: 'Aigua', other: 'Aigües' }, readyAt: '2026-12-27T20:50:00.000Z' },
+    ];
+    const jobs = planPushes({ ...entry('order.ticket_ready', { status: 'placed', lines }), at }, context);
+    expect(memberJobs(jobs)[0]).toMatchObject({
+      text: { title: 'Part de la 12 llesta', body: 'Llest: 2 Estrelles, Bikini de pernil. Porta-ho a 🌵' },
+    });
+    expect(customerJobs(jobs)[0]).toMatchObject({
+      payload: { body: 'Llest: 2 Estrelles, Bikini de pernil. T’ho portem ara.' },
+    });
+    const many = Array.from({ length: 5 }, () => ({
+      quantity: 1,
+      lineName: { one: 'Clara', other: 'Clares' },
+      readyAt: at,
+    }));
+    const pickup = planPushes(
+      { ...entry('order.ticket_ready', { status: 'placed', handover: { kind: 'pickup' }, lines: many }), at },
+      context,
+    );
+    expect(customerJobs(pickup)[0]).toMatchObject({
+      payload: { body: 'Llest: Clara, Clara, Clara i 2 més. Passa a recollir-ho.' },
+    });
+  });
+
   it('taken: «De camí» for the customer, a silent push for the others', () => {
     const jobs = planPushes(
       entry('order.taken', { status: 'ready', taken: { memberId: RUNNER, at: '2026-12-27T21:00:00.000Z' } }),

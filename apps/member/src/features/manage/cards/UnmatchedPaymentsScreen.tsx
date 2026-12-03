@@ -6,6 +6,7 @@ import Animated from 'react-native-reanimated';
 import { formatEur, type EventId } from '@comandes/domain';
 
 import { useOptimisticMutation, type Order } from '@/api';
+import { lineSummary } from '@/features/orders/model';
 import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
@@ -179,11 +180,7 @@ function AttachSheet({
                 <ListRow
                   key={order.id}
                   title={m.cards.orderLine(order.number, formatEur(order.money.balanceCents))}
-                  subtitle={order.lines
-                    .map((line) =>
-                      line.kind === 'menuEntry' ? `${String(line.quantity)} × ${line.productName}` : line.description,
-                    )
-                    .join(', ')}
+                  subtitle={lineSummary(order, order.lines)}
                   divider={index < candidates.length - 1}
                   onPress={() => {
                     void pick(order);

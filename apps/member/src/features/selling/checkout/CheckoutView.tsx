@@ -4,14 +4,14 @@ import Animated from 'react-native-reanimated';
 
 import { formatEur, type EventId } from '@comandes/domain';
 
-import { listItem, usePop } from '@/motion';
+import { listItem, useFlash, usePop } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import { Button, Card, Chip, Glyph, IconButton, PressableScale, stateProps, Sticker, Text, TextField } from '@/ui';
 
 import type { Cart } from '../cart/cart-store.ts';
-import type { CartLine, LineIssue, PricedCart } from '../cart/cart.ts';
+import { cartLineDetail, cartLineTitle, type CartLine, type LineIssue, type PricedCart } from '../cart/cart.ts';
 import { s } from '../strings.ts';
 import {
   destinationLabel,
@@ -310,8 +310,7 @@ function TrayRow({
   const { colors } = useTheme();
   const [pops, setPops] = useState(0);
   const pop = usePop(pops, 0.18);
-  const name = line.kind === 'menuEntry' ? line.name : s.menu.customAmount;
-  const label = `${String(line.quantity)} × ${name}`;
+  const label = line.kind === 'menuEntry' ? cartLineTitle(line) : s.menu.customAmount;
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -350,7 +349,7 @@ function TrayRow({
         {on ? <Glyph name="check" color={colors.onPrimary} size={18} /> : null}
       </Animated.View>
       <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'placeholder'} size={32} />
-      <Text variant="bodyStrong" style={{ flex: 1 }} numberOfLines={2}>
+      <Text variant="bodyStrong" style={{ flex: 1 }} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -383,8 +382,11 @@ function LineRow({
   readonly onRemove: () => void;
 }): ReactNode {
   const { colors } = useTheme();
-  const name = line.kind === 'menuEntry' ? line.name : s.menu.customAmount;
-  const detail = line.kind === 'menuEntry' ? line.detail : line.description;
+  const name = line.kind === 'menuEntry' ? line.lineName.one : s.menu.customAmount;
+  const title = line.kind === 'menuEntry' ? cartLineTitle(line) : s.menu.customAmount;
+  const detail = cartLineDetail(line);
+  // A new price or price label from the menu lands in place, with a short highlight (ADR 0013).
+  const flash = useFlash(line.kind === 'menuEntry' ? `${String(line.unitCents)}|${line.priceLabel ?? ''}` : line.key);
   return (
     <View
       style={{
@@ -395,21 +397,26 @@ function LineRow({
         gap: 10,
       }}
     >
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          { position: 'absolute', top: 2, bottom: 2, left: -8, right: -8, borderRadius: 14 },
+          { backgroundColor: colors.primarySoft },
+          flash,
+        ]}
+      />
       <PressableScale
         onPress={onToggle}
         haptic="selection"
-        accessibilityLabel={`${String(line.quantity)} × ${name}, ${totalLabel}`}
+        accessibilityLabel={`${title}, ${totalLabel}`}
         accessibilityHint={s.checkout.change}
         accessibilityState={{ expanded: editing }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
           <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'placeholder'} size={40} />
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-            <Text numberOfLines={2}>
-              <Text variant="bodyStrong">{`${String(line.quantity)} × `}</Text>
-              <Text variant="name" size={16}>
-                {name}
-              </Text>
+            <Text variant="name" size={16} numberOfLines={1}>
+              {title}
             </Text>
             {detail === '' ? null : (
               <Text variant="sub" numberOfLines={2}>

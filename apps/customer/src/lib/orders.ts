@@ -1,4 +1,4 @@
-import { isLineHandedOver, isLineReady, linesToBring, linesToHandOver } from '@comandes/domain';
+import { countedLineName, lineStage, linesToBring, linesToHandOver, orderLineName } from '@comandes/domain';
 
 import type { CustomerStreamEvent, Order } from './api/index.ts';
 import { eur } from './format.ts';
@@ -88,11 +88,29 @@ type OrderLine = Order['lines'][number];
 /** Where one line is: still prepared, ready, on its way to the table, already handed over, or taken off the order. */
 export type LineProgress = 'preparing' | 'ready' | 'onItsWay' | 'handedOver' | 'removed';
 
+/**
+ * Each line on its own (ADR 0012): only what a member actually carries is «De camí». A line that got ready after the
+ * member left reads ready, so the bikini isn't promised when only the beer is coming.
+ */
 export function lineProgress(order: Order, line: OrderLine): LineProgress {
-  if (line.removed !== undefined) return 'removed';
-  if (isLineHandedOver(order, line)) return 'handedOver';
-  if (!isLineReady(line)) return 'preparing';
-  return order.handover.kind === 'delivery' && order.taken !== undefined ? 'onItsWay' : 'ready';
+  switch (lineStage(order, line)) {
+    case undefined:
+      return 'removed';
+    case 'handedOver':
+      return 'handedOver';
+    case 'preparing':
+      return 'preparing';
+    case 'ready':
+      return 'ready';
+    case 'taken':
+      return 'onItsWay';
+  }
+}
+
+/** How many lines a member is bringing right now. */
+export function onItsWayCount(order: Order): number {
+  if (order.handover.kind !== 'delivery') return 0;
+  return order.lines.filter((line) => lineStage(order, line) === 'taken').length;
 }
 
 /** A line's progress in words, and its colour. Empty for a removed line (it's struck through instead). */
@@ -126,6 +144,12 @@ function partReady(order: Order): boolean {
   return order.status === 'placed' && linesToBring(order).length > 0;
 }
 
+/** Everything still to hand over is in a member's hands. */
+function allOnItsWay(order: Order): boolean {
+  const carried = onItsWayCount(order);
+  return carried > 0 && carried === linesToHandOver(order).length;
+}
+
 /**
  * Something that says the order's lines aren't all at the same point: handed over in parts, or a part ready while
  * the rest is prepared. Then each line shows where it is.
@@ -147,10 +171,6 @@ function where(order: Order): string {
   if (order.handover.kind !== 'delivery') return 'a la barra';
   const { destination } = order.handover;
   return destination.kind === 'table' ? `a la taula ${destination.tableLabel}` : `a: ${destination.place}`;
-}
-
-function hasAlcohol(order: Order): boolean {
-  return order.lines.some((line) => line.alcohol && line.removed === undefined);
 }
 
 function paymentTag(order: Order): OrderView['payment'] {
@@ -186,7 +206,7 @@ function stepIndex(order: Order, labels: readonly string[]): number {
     case 'placed':
       return 0;
     case 'ready':
-      return order.handover.kind === 'delivery' && order.taken !== undefined ? 2 : 1;
+      return allOnItsWay(order) ? 2 : 1;
     case 'handedOver':
       return labels.length - 1;
   }
@@ -206,8 +226,8 @@ export function orderView(order: Order): OrderView {
   const index = stepIndex(order, labels);
   const last = labels.length - 1;
   const number = order.number === undefined ? '' : String(order.number);
-  const alcohol = hasAlcohol(order);
   const delivery = order.handover.kind === 'delivery';
+  const carried = onItsWayCount(order) > 0;
   let headline: string;
   let detail: string;
   let tone: Tone = 'neutral';
@@ -219,7 +239,7 @@ export function orderView(order: Order): OrderView {
       tone = 'info';
       break;
     case 'placed':
-      if (partReady(order) && delivery && order.taken !== undefined) {
+      if (partReady(order) && carried) {
         headline = 'Una part de camí';
         detail = `Arriba ara ${where(order)}. La resta, de seguida.`;
         tone = 'info';
@@ -239,9 +259,14 @@ export function orderView(order: Order): OrderView {
       }
       break;
     case 'ready':
-      if (delivery && order.taken !== undefined) {
+      if (allOnItsWay(order)) {
         headline = 'De camí';
-        detail = `Arriba ara ${where(order)}.${alcohol ? ' Tingues el DNI a punt.' : ''}`;
+        detail = `Arriba ara ${where(order)}.`;
+        tone = 'info';
+      } else if (carried) {
+        // Some of it left with a member; the rest got ready after: it comes next.
+        headline = 'Una part de camí';
+        detail = `Arriba ara ${where(order)}. La resta, de seguida.`;
         tone = 'info';
       } else if (delivery) {
         headline = 'Llesta';
@@ -249,7 +274,7 @@ export function orderView(order: Order): OrderView {
         tone = 'ok';
       } else {
         headline = 'Llesta, passa a recollir-la';
-        detail = `A la barra, digues el número ${number}.${alcohol ? ' Porta el DNI.' : ''}`;
+        detail = `A la barra, digues el número ${number}.`;
         tone = 'ok';
       }
       break;
@@ -302,31 +327,25 @@ export function orderView(order: Order): OrderView {
   };
 }
 
-/** `2 × Cervesa · Patates xips`, for lists. */
+/** `2 Cerveses · Patates xips`, for lists: each line's name with its count (ADR 0011). */
 export function orderSummary(order: Order): string {
   return order.lines
     .filter((line) => line.removed === undefined)
-    .map((line) => {
-      const name = line.kind === 'menuEntry' ? line.productName : line.description;
-      return line.quantity > 1 ? `${String(line.quantity)} × ${name}` : name;
-    })
+    .map((line) => countedLineName(line.quantity, orderLineName(line).lineName))
     .join(' · ');
 }
 
-export interface PickDetail {
-  readonly variantName?: string | undefined;
-  readonly options: readonly { readonly name: string }[];
-  readonly note?: string | undefined;
+/** What a line is called, with its count: «2 Estrelles», «Bikini de pernil», «2 × Patates xips». */
+export function lineTitle(line: OrderLine): string {
+  return countedLineName(line.quantity, orderLineName(line).lineName);
 }
 
-/** `Gin · Tònica · Poc gel`: the variant, options and note of a pick. */
-export function pickDetail(pick: PickDetail): string {
-  return [pick.variantName, ...pick.options.map((option) => option.name), pick.note]
-    .filter((part) => part !== undefined && part !== '')
-    .join(' · ');
+/** `Fanta taronja · Poc gel`: the picks a line's name doesn't say, then its note. Quieter text after the name. */
+export function pickExtras(otherPicks: readonly string[], note?: string): string {
+  return [...otherPicks, note].filter((part) => part !== undefined && part !== '').join(' · ');
 }
 
 /** The same, for an order line. */
-export function lineDetail(line: Order['lines'][number]): string {
-  return line.kind === 'menuEntry' ? pickDetail(line) : '';
+export function lineDetail(line: OrderLine): string {
+  return line.kind === 'menuEntry' ? pickExtras(orderLineName(line).otherPicks, line.note) : '';
 }

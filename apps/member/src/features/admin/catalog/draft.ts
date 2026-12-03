@@ -16,6 +16,15 @@ import type { Product, ProductInput } from '@/features/manage/data/types';
 
 import { keyOfUrl } from '../format.ts';
 import { moneyText, readMoney } from '../parts.tsx';
+import {
+  lineNameDraftOf,
+  NO_LINE_NAME,
+  productLineNameOf,
+  readLineName,
+  type LineNameDraft,
+  type LineNameProblem,
+  type ProductLineNameDraft,
+} from './line-names.ts';
 
 /**
  * The product editor's draft: the whole product as the admin edits it, then saved whole (`replaceProduct`). New rows
@@ -35,6 +44,8 @@ export interface VariantDraft {
   readonly name: string;
   readonly price: string;
   readonly art: ArtDraft;
+  /** «Bikini de pernil»: names the pick instead of the product. Empty: none. */
+  readonly lineName: LineNameDraft;
 }
 
 export interface OptionDraft {
@@ -43,6 +54,8 @@ export interface OptionDraft {
   readonly name: string;
   readonly delta: string;
   readonly art: ArtDraft;
+  /** «Combinat de rom»: names the pick instead of the variant and the product. Empty: none. */
+  readonly lineName: LineNameDraft;
 }
 
 export interface GroupDraft {
@@ -57,8 +70,8 @@ export interface GroupDraft {
 export interface ComboDraft {
   readonly id: CombinationId;
   readonly saved: boolean;
-  /** E.g. «Gintònic»: the menu's suggestion label. Empty: none (the picks' names show). */
-  readonly name: string;
+  /** «Gintònic»: names the pick, and its singular labels the menu's suggestion. Empty: none (the picks' names show). */
+  readonly lineName: LineNameDraft;
   readonly variantId: VariantId | undefined;
   readonly optionIds: readonly OptionId[];
   readonly art: ArtDraft;
@@ -73,6 +86,8 @@ export interface ProductDraft {
   readonly customerVisible: boolean;
   readonly allowNotes: boolean;
   readonly art: ArtDraft;
+  /** What one of it is called on orders: prefilled from `name`, and following it until it's changed. */
+  readonly lineName: ProductLineNameDraft;
   readonly variants: readonly VariantDraft[];
   readonly groups: readonly GroupDraft[];
   readonly combos: readonly ComboDraft[];
@@ -85,11 +100,11 @@ function artOf(illustration: { readonly url: string } | undefined): ArtDraft {
 }
 
 export function newVariant(name = ''): VariantDraft {
-  return { id: newId('variant'), saved: false, name, price: '', art: {} };
+  return { id: newId('variant'), saved: false, name, price: '', art: {}, lineName: NO_LINE_NAME };
 }
 
 export function newOption(): OptionDraft {
-  return { id: newId('option'), saved: false, name: '', delta: '0', art: {} };
+  return { id: newId('option'), saved: false, name: '', delta: '0', art: {}, lineName: NO_LINE_NAME };
 }
 
 export function newGroup(): GroupDraft {
@@ -97,7 +112,14 @@ export function newGroup(): GroupDraft {
 }
 
 export function newCombo(): ComboDraft {
-  return { id: newId('combination'), saved: false, name: '', variantId: undefined, optionIds: [], art: {} };
+  return {
+    id: newId('combination'),
+    saved: false,
+    lineName: NO_LINE_NAME,
+    variantId: undefined,
+    optionIds: [],
+    art: {},
+  };
 }
 
 export function draftOf(product: Product | undefined, categoryId?: CategoryId): ProductDraft {
@@ -111,6 +133,7 @@ export function draftOf(product: Product | undefined, categoryId?: CategoryId): 
       customerVisible: true,
       allowNotes: false,
       art: {},
+      lineName: productLineNameOf('', undefined),
       variants: [newVariant()],
       groups: [],
       combos: [],
@@ -125,12 +148,14 @@ export function draftOf(product: Product | undefined, categoryId?: CategoryId): 
     customerVisible: product.customerVisible,
     allowNotes: product.allowNotes,
     art: artOf(product.illustration),
+    lineName: productLineNameOf(product.name, product.lineName),
     variants: product.variants.map((variant) => ({
       id: variant.id,
       saved: true,
       name: variant.name,
       price: moneyText(variant.defaultPriceCents),
       art: artOf(variant.illustration),
+      lineName: lineNameDraftOf(variant.lineName),
     })),
     groups: product.optionGroups.map((group) => ({
       id: group.id,
@@ -144,12 +169,13 @@ export function draftOf(product: Product | undefined, categoryId?: CategoryId): 
         name: option.name,
         delta: moneyText(option.defaultPriceDeltaCents),
         art: artOf(option.illustration),
+        lineName: lineNameDraftOf(option.lineName),
       })),
     })),
     combos: product.combinations.map((combination) => ({
       id: combination.id,
       saved: true,
-      name: combination.name ?? '',
+      lineName: lineNameDraftOf(combination.lineName),
       variantId: combination.variantId,
       optionIds: combination.optionIds,
       art: artOf(combination.illustration),
@@ -165,6 +191,9 @@ export interface DraftMessages {
   readonly needOption: string;
   readonly badPrice: string;
   readonly needArt: string;
+  /** A line name with only one of its singular and plural. */
+  readonly lineNameNeedsBoth: string;
+  readonly lineNameTooLong: string;
 }
 
 function readVat(text: string): number | undefined {
@@ -172,12 +201,30 @@ function readVat(text: string): number | undefined {
   return Number.isFinite(value) && value >= 0 && value <= 100 ? Math.round(value * 100) / 100 : undefined;
 }
 
-/** The draft as `ProductInput`, or the errors by field (`name`, `variant.<id>.price`…). */
+/** The error key of a line name's fields: `lineName.product`, or `lineName.<id>` for a variant, option or combination. */
+export function lineNameKey(id: string | undefined): string {
+  return `lineName.${id ?? 'product'}`;
+}
+
+/** The draft as `ProductInput`, or the errors by field (`name`, `variant.<id>.price`, `lineName.<id>`…). */
 export function toInput(
   draft: ProductDraft,
   messages: DraftMessages,
 ): { readonly input: ProductInput } | { readonly errors: DraftErrors } {
   const errors: DraftErrors = {};
+  const problems: Record<LineNameProblem, string> = {
+    needBoth: messages.lineNameNeedsBoth,
+    tooLong: messages.lineNameTooLong,
+  };
+  /** The `lineName` key to spread into a row: left out when it has none (saving removes it). */
+  const lineNameOf = (name: LineNameDraft, id?: string): { readonly lineName?: { one: string; other: string } } => {
+    const read = readLineName(name);
+    if ('problem' in read) {
+      errors[lineNameKey(id)] = problems[read.problem];
+      return {};
+    }
+    return read.lineName === undefined ? {} : { lineName: { ...read.lineName } };
+  };
   if (draft.name.trim() === '') errors['name'] = messages.needName;
   if (draft.categoryId === undefined) errors['category'] = messages.needName;
   if (draft.variants.length === 0) errors['variants'] = messages.needVariant;
@@ -192,6 +239,7 @@ export function toInput(
       name: variant.name.trim(),
       defaultPriceCents: price ?? 0,
       ...(variant.art.key === undefined ? {} : { illustrationKey: variant.art.key }),
+      ...lineNameOf(variant.lineName, variant.id),
     };
   });
   const optionGroups = draft.groups.map((group) => {
@@ -220,11 +268,13 @@ export function toInput(
           name: option.name.trim(),
           defaultPriceDeltaCents: delta ?? 0,
           ...(option.art.key === undefined ? {} : { illustrationKey: option.art.key }),
+          ...lineNameOf(option.lineName, option.id),
         };
       }),
     };
   });
   const combinations = draft.combos.flatMap((combo) => {
+    const lineName = lineNameOf(combo.lineName, combo.id);
     if (combo.art.key === undefined) {
       errors[`combo.${combo.id}`] = messages.needArt;
       return [];
@@ -235,10 +285,11 @@ export function toInput(
         ...(combo.variantId === undefined ? {} : { variantId: combo.variantId }),
         optionIds: [...combo.optionIds],
         illustrationKey: combo.art.key,
-        ...(combo.name.trim() === '' ? {} : { name: combo.name.trim() }),
+        ...lineName,
       },
     ];
   });
+  const productLineName = lineNameOf(draft.lineName);
   if (Object.keys(errors).length > 0 || draft.categoryId === undefined || vat === undefined) return { errors };
   return {
     input: {
@@ -250,6 +301,7 @@ export function toInput(
       customerVisible: draft.customerVisible,
       allowNotes: draft.allowNotes,
       ...(draft.art.key === undefined ? {} : { illustrationKey: draft.art.key }),
+      ...productLineName,
       variants,
       optionGroups,
       combinations,

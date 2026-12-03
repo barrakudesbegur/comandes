@@ -13,6 +13,11 @@ import {
 } from '../src/index.ts';
 import { id } from './fixtures.ts';
 
+/** A line name with no plural of its own: enough for labels, which use the singular. */
+function same(one: string) {
+  return { one, other: one };
+}
+
 // The Quina's Combinat: one variant, «Alcohol» (1 of 5) and «Amb què?» (1 of 6).
 const variant = id('variant');
 const ginebra = id('option');
@@ -72,12 +77,12 @@ function combinat(
       },
     ],
     combinations: [
-      { optionIds: [ginebra, tonica], illustration: 'gintonic.svg', name: 'Gintònic' },
-      { optionIds: [ron, cola], illustration: 'roncola.svg', name: 'Roncola' },
-      { optionIds: [vodka, llimona], illustration: 'llimona.svg', name: 'Vodka llimona' },
-      { optionIds: [whisky, cola], illustration: 'cola.svg', name: 'Whisky-cola' },
-      { optionIds: [vodka, redBull], illustration: 'red-bull.svg', name: 'Vodka Red Bull' },
-      { optionIds: [jager, redBull], illustration: 'red-bull.svg', name: 'Jäger Red Bull' },
+      { optionIds: [ginebra, tonica], illustration: 'gintonic.svg', lineName: same('Gintònic') },
+      { optionIds: [ron, cola], illustration: 'roncola.svg', lineName: same('Roncola') },
+      { optionIds: [vodka, llimona], illustration: 'llimona.svg', lineName: same('Vodka llimona') },
+      { optionIds: [whisky, cola], illustration: 'cola.svg', lineName: same('Whisky-cola') },
+      { optionIds: [vodka, redBull], illustration: 'red-bull.svg', lineName: same('Vodka Red Bull') },
+      { optionIds: [jager, redBull], illustration: 'red-bull.svg', lineName: same('Jäger Red Bull') },
     ],
     ...overrides,
   };
@@ -95,6 +100,19 @@ describe('suggestCombinations', () => {
     expect(MAX_SUGGESTIONS).toBe(4);
     expect(labels(suggestions)).toEqual(['Gintònic', 'Roncola', 'Vodka llimona', 'Whisky-cola']);
     expect(suggestions[0]).toEqual({ optionIds: [ginebra, tonica], label: 'Gintònic', illustration: 'gintonic.svg' });
+  });
+
+  it('labels a named combination with its line name’s singular', () => {
+    const entry = combinat(new Set(), {
+      combinations: [
+        {
+          optionIds: [ginebra, tonica],
+          illustration: 'gintonic.svg',
+          lineName: { one: 'Gintònic', other: 'Gintònics' },
+        },
+      ],
+    });
+    expect(labels(suggestCombinations(entry, []))).toEqual(['Gintònic']);
   });
 
   it('ranks tonight’s picks by units first, and fills the rest from the defaults', () => {
@@ -165,7 +183,7 @@ describe('suggestCombinations', () => {
     const xarrup: SuggestableEntry<string> = {
       variants: [{ id: variant, name: 'Xarrup' }],
       optionGroups: [{ name: 'Gust', min: 1, max: 1, options: options([llimona, taronja], new Set(), new Map()) }],
-      combinations: [{ optionIds: [llimona], illustration: 'llimona.svg', name: 'Llimona' }],
+      combinations: [{ optionIds: [llimona], illustration: 'llimona.svg', lineName: same('Llimona') }],
     };
     expect(suggestCombinations(xarrup, [count([llimona], 20)])).toEqual([]);
     expect(suggestCombinations({ ...xarrup, optionGroups: [], combinations: [] }, [])).toEqual([]);
@@ -179,8 +197,13 @@ describe('suggestCombinations', () => {
         { id: doble, name: 'Doble', illustration: 'doble.svg' },
       ],
       combinations: [
-        { optionIds: [ginebra, tonica], illustration: 'gintonic.svg', name: 'Gintònic' },
-        { variantId: doble, optionIds: [ginebra, tonica], illustration: 'gintonic.svg', name: 'Gintònic doble' },
+        { optionIds: [ginebra, tonica], illustration: 'gintonic.svg', lineName: same('Gintònic') },
+        {
+          variantId: doble,
+          optionIds: [ginebra, tonica],
+          illustration: 'gintonic.svg',
+          lineName: same('Gintònic doble'),
+        },
       ],
     });
     const suggestions = suggestCombinations(entry, [

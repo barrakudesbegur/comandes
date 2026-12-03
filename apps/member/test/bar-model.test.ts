@@ -43,12 +43,12 @@ describe('the station queue', () => {
     expect(queue.every((ticket) => ticket.stationId === DEMO_BARRA)).toBe(true);
   });
 
-  it('shows only this station’s lines, with variants, options and notes', () => {
+  it('shows only this station’s lines, by their line names, with the other picks and notes', () => {
     const [ticket] = stationQueue(demoOrders(NOW), DEMO_BARRA);
-    expect(ticket?.lines.map((line) => [line.quantity, line.name, line.options, line.note])).toEqual([
-      [3, 'Cervesa', [], undefined],
-      [1, 'Combinat Gin', ['Tònica'], undefined],
-      [1, 'Refresc Fanta taronja', [], 'Sense gel'],
+    expect(ticket?.lines.map((line) => [line.quantity, line.title, line.otherPicks, line.note])).toEqual([
+      [3, '3 Cerveses', [], undefined],
+      [1, 'Gintònic', [], undefined],
+      [1, 'Fanta de taronja', [], 'Sense gel'],
     ]);
     // The pizza is the kitchen's: «També a Cuina».
     expect(ticket?.otherStations).toEqual([DEMO_CUINA]);
@@ -75,7 +75,7 @@ describe('the station queue', () => {
     const [beer, water] = base.lines;
     if (beer === undefined || water === undefined) throw new Error('two lines');
     const oneRemoved = { ...base, lines: [{ ...beer, removed: removal }, water] };
-    expect(stationQueue([oneRemoved], DEMO_BARRA)[0]?.lines.map((line) => line.name)).toEqual(['Aigua']);
+    expect(stationQueue([oneRemoved], DEMO_BARRA)[0]?.lines.map((line) => line.title)).toEqual(['Aigua']);
     const allRemoved = {
       ...base,
       lines: [
@@ -193,16 +193,15 @@ describe('the ready shelf', () => {
 });
 
 describe('all-day counts', () => {
-  it('adds up what’s left to prepare by entry and variant, without struck lines', () => {
+  it('adds up what’s left to prepare by line name, without struck lines', () => {
     const queue = stationQueue(demoOrders(NOW), DEMO_BARRA);
     const counts = allDayCounts(queue);
-    expect(counts[0]).toMatchObject({ name: 'Cervesa', quantity: 14 });
-    expect(counts.find((row) => row.name === 'Combinat Gin')?.quantity).toBe(3);
-    expect(counts.find((row) => row.name === 'Combinat Rom')?.quantity).toBe(2);
+    expect(counts[0]).toMatchObject({ name: 'Cerveses', quantity: 14 });
+    expect(counts.map((row) => [row.name, row.quantity])).toEqual(expect.arrayContaining([['Combinats de rom', 2]]));
     const firstBeer = queue[0]?.lines[0];
     if (firstBeer === undefined) throw new Error('a line');
     const struck = new Set([firstBeer.key]);
-    expect(allDayCounts(queue, struck)[0]).toMatchObject({ name: 'Cervesa', quantity: 11 });
+    expect(allDayCounts(queue, struck)[0]).toMatchObject({ name: 'Cerveses', quantity: 11 });
   });
 });
 

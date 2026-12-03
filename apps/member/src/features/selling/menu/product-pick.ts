@@ -7,10 +7,11 @@ import {
   priceMenuEntryLine,
   isSuggestionPicked,
   resolveIllustration,
-  showsVariants,
+  resolveLineName,
   wholePick,
   type Cents,
   type Illustration,
+  type LineName,
   type MenuEntry,
   type MenuOptionGroup,
   type OptionGroupId,
@@ -204,17 +205,16 @@ export function pickIllustration(
   return resolved.level === 'placeholder' ? undefined : resolved.illustration;
 }
 
-/** «Gin · Tònica · Red Bull»: the variant (when the product shows variants) and the options, in the groups' order. */
+/** What one of these picks is called on the order (ADR 0011): the domain's rule, the same the API runs at placing. */
+export function pickLineName(entry: MenuEntry, pick: Pick<ProductPick, 'variantId' | 'optionIds'>): LineName {
+  return resolveLineName(entry, { variantId: pick.variantId, optionIds: pick.optionIds }).lineName;
+}
+
+/** «Fanta Taronja · «sense gel»»: the picks the line name doesn't say, in the menu's order, and the note. */
 export function pickDetail(entry: MenuEntry, pick: Pick<ProductPick, 'variantId' | 'optionIds' | 'note'>): string {
-  const picked = new Set(pick.optionIds);
-  const variant = showsVariants(entry)
-    ? entry.variants.find((candidate) => candidate.id === pick.variantId)?.name
-    : undefined;
-  const options = entry.optionGroups.flatMap((group) =>
-    group.options.filter((option) => picked.has(option.id)).map((option) => option.name),
-  );
+  const { otherPicks } = resolveLineName(entry, { variantId: pick.variantId, optionIds: pick.optionIds });
   const note = pick.note.trim();
-  return [variant, ...options, note === '' ? undefined : `«${note}»`].filter((part) => part !== undefined).join(' · ');
+  return [...otherPicks, ...(note === '' ? [] : [`«${note}»`])].join(' · ');
 }
 
 /**
@@ -263,9 +263,10 @@ export function checkPick(entry: MenuEntry, pick: ProductPick, defaultVatRate: V
     optionIds: [...pick.optionIds],
     quantity: pick.quantity,
     ...(note === '' ? {} : { note }),
-    name: entry.name,
+    lineName: pickLineName(entry, pick),
     detail: pickDetail(entry, pick),
     unitCents: snapshot.unitPriceCents,
+    ...(entry.priceLabel === undefined ? {} : { priceLabel: entry.priceLabel }),
     ...(illustration === undefined ? {} : { illustration }),
     alcohol: entry.alcohol,
   };

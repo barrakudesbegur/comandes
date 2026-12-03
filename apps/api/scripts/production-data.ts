@@ -22,9 +22,14 @@
 // - products, variants, option groups and options are found by name (or a `formerNames` one) and keep their ids;
 //   what differs (names, prices, options, combinations, illustrations) is updated, what's missing added, and the
 //   retired products archived and taken off the menus;
-// - a menu entry whose prices or place differ is patched (its price history records it); one whose product changed
-//   shape is taken off and added again (a new id, the same availability; orders keep their snapshots);
-// - the card entries are quina's: only moved to «Cartrons», never repriced.
+// - saving a product makes what the catalog owns (names, descriptions, drawings, line names, variants, options,
+//   combinations) flow into its entry at every event that isn't closed, keeping the entry's id (domain.md › Menu
+//   entry). An entry that still differs from its product in those is caught up by saving the product again, as it
+//   is;
+// - a menu entry whose prices or place differ is patched (its price history records it). Only what the flow leaves
+//   for an open event (a variant, option or group taken away or tightened) is taken off and added again (a new id,
+//   the same availability; orders keep their snapshots);
+// - the card entries are quina's: their ids and prices stay; they're moved to «Cartrons» and take what flows.
 // So a rerun also undoes price changes made in the app to anything but the cards. Each secret (`csk_`, `cpr_`,
 // `whsec_`) comes back only when made or rotated: a rerun keeps the file's while they belong to the same client and
 // endpoint, and rotates the ones the file lacks.
@@ -476,6 +481,8 @@ type SavedProduct = z.output<typeof Product>;
 async function products(categoryIds: Map<string, string>, counts: Counts) {
   const existing = [...(await all(Product, '/products')), ...(await all(Product, '/products?archived=true'))];
   const saved = new Map<string, SavedProduct>();
+  /** The products saved over an existing one: what they own has flowed into the menus already. */
+  const flowed = new Set<string>();
   for (const product of PRODUCTS) {
     const categoryId = categoryIds.get(product.category);
     if (categoryId === undefined) throw new Error(`No category ${product.category}`);
@@ -489,6 +496,7 @@ async function products(categoryIds: Map<string, string>, counts: Counts) {
       const { body } = productBody(product, categoryId, current);
       if (found.archived || !sameProduct(body, current)) {
         current = await call(Product, 'PUT', `/products/${current.id}`, body);
+        flowed.add(current.id);
         counts.updated += 1;
       }
     }
@@ -497,6 +505,7 @@ async function products(categoryIds: Map<string, string>, counts: Counts) {
     if (!second.ready) throw new Error(`${product.name}: a combination names something the product lacks`);
     if (!sameProduct(second.body, current)) {
       current = await call(Product, 'PUT', `/products/${current.id}`, second.body);
+      flowed.add(current.id);
     }
     saved.set(product.key, current);
   }
@@ -510,7 +519,7 @@ async function products(categoryIds: Map<string, string>, counts: Counts) {
       counts.archived += 1;
     }
   }
-  return { saved, retired };
+  return { saved, retired, flowed };
 }
 
 /** An entry's availability, as the API takes it back. */
@@ -529,14 +538,21 @@ function availabilityInput(availability: z.output<typeof MenuEntry>['availabilit
 }
 
 /**
- * An event: made if missing, its stations, and its menu in line with quina.ts. An entry whose prices or place differ
- * is patched; one whose product changed shape (variants, options, combinations, names, illustrations) is taken off
- * and added again from the catalog, keeping its availability (a new id; orders keep their snapshots); the retired
- * products' entries are taken off. The card entries are quina's: only moved to «Cartrons», never repriced.
+ * An event: made if missing, its stations, and its menu in line with quina.ts. An entry that differs from its product
+ * in what the catalog owns gets it by the product being saved again (once a run, for every event; ids kept). Then an
+ * entry whose prices or place differ is patched, and one the flow left behind (at an open event, a variant, option or
+ * group taken away or tightened) is taken off and added again from the catalog, keeping its availability (a new id;
+ * orders keep their snapshots). The retired products' entries are taken off. The card entries are quina's: only moved
+ * to «Cartrons», never repriced nor added again.
  */
 async function event(
   seed: (typeof EVENTS)[number],
-  catalog: { readonly saved: Map<string, SavedProduct>; readonly retired: Set<string> },
+  catalog: {
+    readonly saved: Map<string, SavedProduct>;
+    readonly retired: Set<string>;
+    readonly flowed: Set<string>;
+  },
+  categoryIds: Map<string, string>,
 ) {
   const existing = (await all(Event, '/events')).find((candidate) => candidate.slug === seed.slug);
   const created =
@@ -559,8 +575,26 @@ async function event(
     stationIds.set(station.key, id);
   }
   const entriesPath = `/events/${created.id}/menu/entries`;
-  const entries = (await call(Page(MenuEntry), 'GET', entriesPath)).items;
-  const counts = { added: 0, updated: 0, replaced: 0, removed: 0, stockItemsAdded: 0, linked: 0 };
+  let entries = (await call(Page(MenuEntry), 'GET', entriesPath)).items;
+  const counts = { added: 0, updated: 0, replaced: 0, removed: 0, stockItemsAdded: 0, linked: 0, resaved: 0 };
+  // Entries behind their product in what the catalog owns (made before the flow, or when a room missed a save):
+  // saving the product again, as it is, catches them up at every event.
+  for (const [index, product] of PRODUCTS.entries()) {
+    const saved = catalog.saved.get(product.key);
+    const stationId = stationIds.get(stationOf(product));
+    const categoryId = categoryIds.get(product.category);
+    const entry = entries.find((candidate) => candidate.productId === saved?.id);
+    if (saved === undefined || stationId === undefined || categoryId === undefined || entry === undefined) continue;
+    if (catalog.flowed.has(saved.id)) continue;
+    if (entryChange(entry, saved, { stationId, sortOrder: index, categoryId: saved.categoryId }).kind !== 'replace') {
+      continue;
+    }
+    const { body } = productBody(product, categoryId, saved);
+    catalog.saved.set(product.key, await call(Product, 'PUT', `/products/${saved.id}`, body));
+    catalog.flowed.add(saved.id);
+    counts.resaved += 1;
+  }
+  if (counts.resaved > 0) entries = (await call(Page(MenuEntry), 'GET', entriesPath)).items;
   const cards: readonly string[] = CARD_PRODUCTS;
   const kept: z.output<typeof MenuEntry>[] = [];
   for (const [index, product] of PRODUCTS.entries()) {
@@ -581,6 +615,7 @@ async function event(
       continue;
     }
     if (cards.includes(product.key)) {
+      // Only moved: quina keeps their ids and prices. Their line names (ADR 0011) came with the catalog's flow.
       kept.push(
         entry.stationId === stationId
           ? entry
@@ -760,12 +795,12 @@ try {
   );
   const events = [];
   for (const seed of EVENTS) {
-    const { counts, ...done } = await event(seed, catalog);
+    const { counts, ...done } = await event(seed, catalog, categoryIds);
     events.push(done);
     say(
       `Event ${done.name} (${done.slug}, ${done.id}): ${done.status}, ${String(done.entries.length)} menu entries ` +
         `(${String(counts.added)} added, ${String(counts.updated)} updated, ${String(counts.replaced)} made again, ` +
-        `${String(counts.removed)} removed); stock items: ${String(counts.stockItemsAdded)} added, ` +
+        `${String(counts.removed)} removed; ${String(counts.resaved)} products saved again to catch up); stock items: ${String(counts.stockItemsAdded)} added, ` +
         `${String(counts.linked)} entries linked.`,
     );
   }

@@ -12,6 +12,7 @@ import {
   MAX_LINE_QUANTITY,
   MAX_LINES_PER_ORDER,
   MAX_NOTE_LENGTH,
+  MAX_PRICE_LABEL_LENGTH,
   ORDER_CHANNELS,
   ORDER_STATUSES,
   PAYMENT_CHOICES,
@@ -48,7 +49,7 @@ import {
 } from '../primitives.ts';
 import { component } from '../registry.ts';
 import { CustomerProof } from './customer.ts';
-import { Illustration } from './menu.ts';
+import { Illustration, LineName, PriceLabel } from './menu.ts';
 import { OnlinePayment, OrderMoney, Payment, PaymentState, Refund } from './payment.ts';
 
 export const OrderStatus = component('OrderStatus', z.enum(ORDER_STATUSES), {
@@ -207,6 +208,12 @@ export const LineHandover = component(
   },
 );
 
+export const Taken = component('Taken', z.object({ memberId: MemberId, at: Timestamp }), {
+  description:
+    '“I’m taking these”: a member is bringing these ready lines of a delivery (the customer’s “on its way”), since ' +
+    '`at`.',
+});
+
 const lineMarks = {
   id: LineId,
   giveAway: GiveAway.exactOptional(),
@@ -215,6 +222,11 @@ const lineMarks = {
     description: 'When its station marked it ready. A custom amount is always ready: nobody prepares it.',
   }),
   handedOver: LineHandover.exactOptional(),
+  taken: Taken.exactOptional().meta({
+    description:
+      'The member bringing it («De camí»), on a ready line only: what left the bar, not what got ready after. A line ' +
+      'handed over keeps it, as who brought it.',
+  }),
 };
 
 export const MenuEntryLine = component(
@@ -228,7 +240,18 @@ export const MenuEntryLine = component(
     variantId: VariantId,
     variantName: z.string().exactOptional().meta({ description: 'Only when the product has several variants.' }),
     options: z.array(PickedOption),
+    lineName: LineName.meta({
+      description:
+        'What one of it is called, kept from placing (ADR 0011): show «Estrella», «2 Estrelles» (`countedLineName` ' +
+        'in @comandes/domain). Lines placed before line names get the product’s name.',
+    }),
+    otherPicks: z.array(z.string()).meta({
+      description: 'The variant and options the line name doesn’t say, in the menu’s order: «Fanta de taronja».',
+    }),
     unitPriceCents: NonNegativeCents,
+    priceLabel: PriceLabel.exactOptional().meta({
+      description: 'The entry’s price label when it was placed (ADR 0013): show it under the line name, as is.',
+    }),
     quantity: z.int().min(1).max(MAX_LINE_QUANTITY),
     totalCents: NonNegativeCents,
     vatRate: VatRate,
@@ -267,6 +290,14 @@ export const OrderLineInput = component(
       optionIds: z.array(OptionId).max(30).meta({ description: 'The options picked, in any order. `[]` for none.' }),
       quantity: z.int().min(1).max(MAX_LINE_QUANTITY),
       note: text(MAX_NOTE_LENGTH).exactOptional().meta({ description: 'Only for entries with `allowNotes`.' }),
+      expectedPriceLabel: text(MAX_PRICE_LABEL_LENGTH)
+        .nullable()
+        .exactOptional()
+        .meta({
+          description:
+            'The price label the line showed (ADR 0013), `null` for none. If the entry’s label is different now, the ' +
+            'order is refused with `priceChanged`, whose `lines` carry the label now. Left out: not checked.',
+        }),
       giveAway: GiveAwayInput.exactOptional(),
       handOverNow: z
         .boolean()
@@ -343,10 +374,6 @@ export const LinesInput = component(
   { strategy: 'input', description: 'Which of the order’s lines a command is about.' },
 );
 
-export const Taken = component('Taken', z.object({ memberId: MemberId, at: Timestamp }), {
-  description: '“I’m taking these”: a member is bringing this ready delivery (the customer’s “on its way”).',
-});
-
 export const Cancellation = component(
   'Cancellation',
   z.object({
@@ -391,7 +418,11 @@ export const Order = component(
     paymentChoice: PaymentChoice.exactOptional().meta({ description: 'Customer orders only.' }),
     lines: z.array(OrderLine).min(1),
     tickets: z.array(StationTicket),
-    taken: Taken.exactOptional(),
+    taken: Taken.exactOptional().meta({
+      description:
+        'The latest line `taken` among the lines still to hand over; absent when nobody carries any. Each line has its ' +
+        'own: read those.',
+    }),
     cancellation: Cancellation.exactOptional(),
     paymentState: PaymentState,
     refunded: z.boolean().meta({ description: 'Whether any money went back (or is going back).' }),
@@ -435,7 +466,8 @@ export const OrderCreateInput = component(
     expectedTotalCents: NonNegativeCents.exactOptional().meta({
       description:
         'The total the app showed (after give-aways). Required for customer orders: if the price changed, the order ' +
-        'is refused with `priceChanged` and the new total.',
+        'is refused with `priceChanged` and the new total. Send each line’s `expectedPriceLabel` too, so a label ' +
+        'that changed at the same price is caught.',
     }),
     atStationId: StationId.exactOptional().meta({
       description:
@@ -516,6 +548,11 @@ export const OrderLineSummary = component(
     name: z.string().meta({ description: 'The product, or the custom amount’s description.' }),
     variantName: z.string().exactOptional(),
     optionNames: z.array(z.string()),
+    lineName: LineName.meta({
+      description: 'What one of it is called (ADR 0011); a custom amount’s is its description, in both.',
+    }),
+    otherPicks: z.array(z.string()).meta({ description: 'The picks the line name doesn’t say.' }),
+    priceLabel: PriceLabel.exactOptional().meta({ description: 'Its price label when it was placed (ADR 0013).' }),
     quantity: z.int().min(1),
     totalCents: NonNegativeCents,
     giveAway: z.boolean(),
@@ -556,7 +593,9 @@ export const OrderSummary = component(
     refunded: z.boolean(),
     totalCents: NonNegativeCents.meta({ description: 'What it costs (`money.dueCents`).' }),
     balanceCents: NonNegativeCents,
-    takenAt: Timestamp.exactOptional(),
+    takenAt: Timestamp.exactOptional().meta({
+      description: 'While a member is bringing some of it: when the latest part was taken (`order.taken`).',
+    }),
     reason: z.string().exactOptional().meta({ description: 'The cancellation or rejection reason, for the customer.' }),
     updatedAt: Timestamp,
     version: Version,

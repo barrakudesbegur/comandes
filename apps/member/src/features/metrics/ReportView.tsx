@@ -84,8 +84,9 @@ function ReportBody({ report }: { readonly report: Report }): ReactNode {
         ) : (
           <BarList
             rows={entries.map((row) => ({
-              key: row.menuEntryId,
-              label: row.name,
+              // An entry sold at several price labels has a row for each (ADR 0013).
+              key: `${row.menuEntryId}|${row.priceLabel ?? ''}`,
+              label: row.priceLabel === undefined ? row.name : `${row.name} · ${row.priceLabel}`,
               value: row.grossCents,
               valueLabel: formatEur(row.grossCents),
               aside: ms.report.entryLine(row.quantity, row.giveAwayQuantity),

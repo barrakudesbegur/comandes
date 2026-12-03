@@ -245,6 +245,85 @@ describe('priceOrder', () => {
     );
   });
 
+  describe('price labels (ADR 0013)', () => {
+    const card = (priceLabel?: string): MenuEntry => ({
+      ...beer({ name: 'Cartró normal', alcohol: false }),
+      ...(priceLabel === undefined ? {} : { priceLabel }),
+    });
+
+    it('keeps the entry’s label on each line sold at it', () => {
+      const labelled = card('Des de la Quina 3');
+      const result = priceOrder(menuOf(labelled), [line(labelled, 2)], customer);
+      expect(result.ok && result.value.lines[0]).toMatchObject({
+        priceLabel: 'Des de la Quina 3',
+        unitPriceCents: 300,
+      });
+      const plain = card();
+      const unlabelled = priceOrder(menuOf(plain), [line(plain)], customer);
+      expect(unlabelled.ok && unlabelled.value.lines[0]).not.toHaveProperty('priceLabel');
+    });
+
+    it('refuses with priceChanged and the label now when the label moved, even at the same price', () => {
+      const labelled = card('Des de la Quina 4');
+      const result = priceOrder(menuOf(labelled), [line(labelled, 2, { expectedPriceLabel: 'Des de la Quina 3' })], {
+        ...customer,
+        expectedTotalCents: cents(600),
+      });
+      expect(result).toEqual({
+        ok: false,
+        error: {
+          code: 'priceChanged',
+          totalCents: 600,
+          expectedTotalCents: 600,
+          lines: [{ lineIndex: 0, menuEntryId: labelled.id, unitPriceCents: 300, priceLabel: 'Des de la Quina 4' }],
+        },
+      });
+    });
+
+    it('treats null as no label, and leaves the label unchecked when it isn’t sent', () => {
+      const plain = card();
+      const labelled = card('Des de la Quina 2');
+      expect(priceOrder(menuOf(plain), [line(plain, 1, { expectedPriceLabel: null })], customer).ok).toBe(true);
+      expect(priceOrder(menuOf(labelled), [line(labelled)], customer).ok).toBe(true);
+      expect(
+        priceOrder(menuOf(labelled), [line(labelled, 1, { expectedPriceLabel: 'Des de la Quina 2' })], customer).ok,
+      ).toBe(true);
+      // The label went away: the line says it has none now.
+      expect(priceOrder(menuOf(plain), [line(plain, 1, { expectedPriceLabel: 'Des de la Quina 9' })], member)).toEqual({
+        ok: false,
+        error: {
+          code: 'priceChanged',
+          totalCents: 300,
+          expectedTotalCents: 300,
+          lines: [{ lineIndex: 0, menuEntryId: plain.id, unitPriceCents: 300 }],
+        },
+      });
+    });
+
+    it('lists only the lines whose label moved, next to a moved total', () => {
+      const labelled = card('Des de la Quina 5');
+      const cervesa = beer();
+      const result = priceOrder(
+        menuOf(cervesa, labelled),
+        [
+          line(cervesa, 1, { expectedPriceLabel: null }),
+          { kind: 'customAmount', description: 'Entrada', amountCents: cents(500) },
+          line(labelled, 1, { expectedPriceLabel: null }),
+        ],
+        { ...member, expectedTotalCents: cents(700) },
+      );
+      expect(result).toEqual({
+        ok: false,
+        error: {
+          code: 'priceChanged',
+          totalCents: 1100,
+          expectedTotalCents: 700,
+          lines: [{ lineIndex: 2, menuEntryId: labelled.id, unitPriceCents: 300, priceLabel: 'Des de la Quina 5' }],
+        },
+      });
+    });
+  });
+
   it('refuses entries that are unavailable, unknown, or sold out (mid-order)', () => {
     const card = withAvailability(beer({ name: 'Cartró normal', alcohol: false }), {
       kind: 'unavailable',
@@ -305,6 +384,79 @@ describe('priceOrder', () => {
     };
     const result = priceOrder(menuOf(withCombination), [input], member);
     expect(result.ok && result.value.lines[0]).toMatchObject({ illustration: ginTonic });
+  });
+
+  it('snapshots the line name and the picks it doesn’t say (ADR 0011)', () => {
+    const cervesa = beer({ lineName: { one: 'Cervesa', other: 'Cerveses' } });
+    const plain = priceOrder(menuOf(cervesa), [line(cervesa, 2)], member);
+    expect(plain.ok && plain.value.lines[0]).toMatchObject({
+      lineName: { one: 'Cervesa', other: 'Cerveses' },
+      otherPicks: [],
+    });
+
+    const drink = combinat();
+    const { mixer, extras } = options(drink);
+    const rom = drink.variants[1];
+    if (rom === undefined) throw new Error('two variants');
+    const named: MenuEntry = {
+      ...drink,
+      variants: drink.variants.map((variant) =>
+        variant.id === rom.id
+          ? { ...variant, lineName: { one: 'Combinat de rom', other: 'Combinats de rom' } }
+          : variant,
+      ),
+      combinations: [
+        {
+          id: id('combination'),
+          variantId: rom.id,
+          optionIds: [optionId(mixer, 1)],
+          illustration: { url: 'https://example.org/rom-red-bull.svg', mediaType: 'image/svg+xml' },
+          lineName: { one: 'Rom amb Red Bull', other: 'Roms amb Red Bull' },
+        },
+      ],
+    };
+    const variantNamed = priceOrder(
+      menuOf(named),
+      [{ kind: 'menuEntry', menuEntryId: drink.id, variantId: rom.id, optionIds: [optionId(mixer, 0)], quantity: 1 }],
+      member,
+    );
+    expect(variantNamed.ok && variantNamed.value.lines[0]).toMatchObject({
+      lineName: { one: 'Combinat de rom', other: 'Combinats de rom' },
+      otherPicks: ['Tònica'],
+    });
+    const combinationNamed = priceOrder(
+      menuOf(named),
+      [
+        {
+          kind: 'menuEntry',
+          menuEntryId: drink.id,
+          variantId: rom.id,
+          optionIds: [optionId(extras, 0), optionId(mixer, 1)],
+          quantity: 2,
+        },
+      ],
+      member,
+    );
+    expect(combinationNamed.ok && combinationNamed.value.lines[0]).toMatchObject({
+      lineName: { one: 'Rom amb Red Bull', other: 'Roms amb Red Bull' },
+      otherPicks: ['Llimona'],
+    });
+  });
+
+  it('names a line by its product, with the variant among the other picks, when nothing is named', () => {
+    const drink = combinat();
+    const { mixer } = options(drink);
+    const gin = drink.variants[0];
+    if (gin === undefined) throw new Error('variant');
+    const result = priceOrder(
+      menuOf(drink),
+      [{ kind: 'menuEntry', menuEntryId: drink.id, variantId: gin.id, optionIds: [optionId(mixer, 0)], quantity: 1 }],
+      member,
+    );
+    expect(result.ok && result.value.lines[0]).toMatchObject({
+      lineName: { one: 'Combinat', other: 'Combinat' },
+      otherPicks: ['Gin', 'Tònica'],
+    });
   });
 
   it('refuses a pick whose price would be negative', () => {
