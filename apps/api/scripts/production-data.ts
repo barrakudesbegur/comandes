@@ -543,7 +543,7 @@ function availabilityInput(availability: z.output<typeof MenuEntry>['availabilit
  * entry whose prices or place differ is patched, and one the flow left behind (at an open event, a variant, option or
  * group taken away or tightened) is taken off and added again from the catalog, keeping its availability (a new id;
  * orders keep their snapshots). The retired products' entries are taken off. The card entries are quina's: only moved
- * to «Cartrons», never repriced nor added again.
+ * to «Cartrons», never repriced nor added again. A closed event is left as it is.
  */
 async function event(
   seed: (typeof EVENTS)[number],
@@ -565,18 +565,28 @@ async function event(
     }));
   const stationsPath = `/events/${created.id}/stations`;
   const stations = (await call(Page(Station), 'GET', stationsPath)).items;
+  // A closed event is history: its stations, menu and stock stay as the night left them (on 3 Dec a run remade
+  // 12 entries of the closed «Assaig» before this check).
+  const closed = created.status === 'closed';
   const stationIds = new Map<string, string>();
   for (const [index, station] of STATIONS.entries()) {
     const found = stations.find((candidate) => candidate.name === station.name);
-    const id =
-      found?.id ??
-      (await call(Station, 'POST', stationsPath, { name: station.name, sortOrder: index, prepares: station.prepares }))
-        .id;
-    stationIds.set(station.key, id);
+    const id = closed
+      ? found?.id
+      : (found?.id ??
+        (
+          await call(Station, 'POST', stationsPath, {
+            name: station.name,
+            sortOrder: index,
+            prepares: station.prepares,
+          })
+        ).id);
+    if (id !== undefined) stationIds.set(station.key, id);
   }
   const entriesPath = `/events/${created.id}/menu/entries`;
   let entries = (await call(Page(MenuEntry), 'GET', entriesPath)).items;
   const counts = { added: 0, updated: 0, replaced: 0, removed: 0, stockItemsAdded: 0, linked: 0, resaved: 0 };
+  if (closed) return eventResult(seed, created, stationIds, catalog.saved, entries, counts);
   // Entries behind their product in what the catalog owns (made before the flow, or when a room missed a save):
   // saving the product again, as it is, catches them up at every event.
   for (const [index, product] of PRODUCTS.entries()) {
@@ -667,9 +677,20 @@ async function event(
     kept[index] = await call(MenuEntry, 'PATCH', `${entriesPath}/${entry.id}`, { stockLinks });
     counts.linked += 1;
   }
-  const productIdOf = (key: string) => catalog.saved.get(key)?.id;
+  return eventResult(seed, created, stationIds, catalog.saved, kept, counts);
+}
+
+/** What the handoff file keeps about an event: its ids, its stations, quina's card entries and the run's counts. */
+function eventResult<C>(
+  seed: (typeof EVENTS)[number],
+  created: z.output<typeof Event>,
+  stationIds: ReadonlyMap<string, string>,
+  saved: ReadonlyMap<string, SavedProduct>,
+  kept: readonly z.output<typeof MenuEntry>[],
+  counts: C,
+) {
   const entryOf = (key: string) => {
-    const productId = productIdOf(key);
+    const productId = saved.get(key)?.id;
     const entry = kept.find((candidate) => candidate.productId === productId);
     const variant = entry?.variants[0];
     return entry === undefined || variant === undefined
