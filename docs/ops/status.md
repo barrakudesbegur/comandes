@@ -29,10 +29,12 @@ Asked by the user through quina's session (`quina-musical-3d`), and quina's thre
 - **Catalog edits reach open events:** saving a product updates its entries at every event that isn't closed, ids kept (`menu.followCatalog`).
 - **No DNI wording for customers:** the +18 mark only; members read «+18 · Si dubtes, demana el DNI».
 
-Released: staging API + customer (`f516a636`, migration 0007 applied, seed rerun: line names live), staging member web (`a398b078`), the `preview` EAS Update. quina's session has the openapi diff. **Production is waiting on the user**; the auto-mode classifier refuses Claude's production deploys:
-1. `npm run deploy:production -- --allow-dirty && npm run deploy:member-web:production -- --allow-dirty` (it applies migration 0007 before the Worker).
-2. `node apps/api/scripts/production-data.ts` (Access sign-in in the browser): writes the line names into production's catalog, and through it into the open events' menus, card entry ids kept.
-3. Once Apple passes `0.1.0 (5)` (still `WAITING_FOR_BETA_REVIEW` on 3 Dec evening): `npm run update:production -- --message "…"`.
+Released:
+- staging API + customer (`f516a636`, migration 0007 applied, seed rerun: line names live), staging member web (`a398b078`), the `preview` EAS Update;
+- production API + customer (`fbe313f2`, migration 0007 applied) and member web (`9b5de773`), deployed by Claude once the user allowed it;
+- `production-data.ts` run with the user's sign-in: «Quina Musical» (draft) has the line names with every id kept, card ids included. It also remade 12 entries of the closed «Assaig» (new ids; orders and reports read their snapshots); the loader now leaves closed events alone (986354e).
+
+quina's session has the openapi diff and is adopting 6aebd48; it checked that the quina live today parses the new menus. **Still to do:** once Apple passes `0.1.0 (5)` (still `WAITING_FOR_BETA_REVIEW` on 3 Dec evening), `npm run update:production -- --message "…"`.
 
 ## Done on 3 Dec
 
