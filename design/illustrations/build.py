@@ -671,21 +671,97 @@ def glass_vi_blanc():
     return pic
 
 
-# ---------------------------------------------------------------- shot glass
-def glass_xarrup():
-    pic = Pic(T(0, -8))
-    sil = ("M54 56 C60 100 66 150 72 194 C74 210 98 214 120 214 C142 214 166 210 168 194 "
-           "C174 150 180 100 186 56 C152 48 88 48 54 56 Z")
-    pic.shape(sil, WHITE)
-    pic.shape("M69.1 172 C90 180 150 180 170.9 172 L168 194 C166 210 142 214 120 214 C98 214 74 210 72 194 Z", LCYAN)
-    pic.shape("M58.1 87 L69.1 172 C90 180 150 180 170.9 172 L181.9 87 C150 96 90 96 58.1 87 Z", PINK)
-    pic.path("M58.1 87 C90 96 150 96 181.9 87")
-    pic.path("M69.1 172 C90 180 150 180 170.9 172")
-    pic.path("M54.5 58.5 C90 67 150 67 185.5 58.5")
-    bubble(pic, 152, 154, 4)
-    pic.path(sil, sw=MAIN)
+# ---------------------------------------------------------------- shot glass (xarrup)
+# The classic shot glass the user picked on 4 Dec (concept (a), drawn by quina's session): squat and wider than it is
+# tall, with the thick solid base a shot glass is known by; the drink sits in a cavity with a rounded bottom. The
+# product is pink (the palette's «shot»); each spirit is its drink's colour plus one detail, as the set does:
+#   ginebra: pale cyan with a lemon-peel twist (the gin tonic's peel)   rom: brown with a lime wedge on the rim
+#   vodka: white, the glass frosted                                     whisky: amber with an ice cube
+#   jager: near-black, in Jäger's green glass (the Jägerbomb's shot)
+XARRUP_SPIRITS = {
+    "product": dict(liquid=PINK),
+    "ginebra": dict(liquid=LCYAN, peel=True, bubbles=True),
+    "jager": dict(liquid=DARK, glass=GREEN),
+    "rom": dict(liquid=BROWN, lime=True),
+    "vodka": dict(liquid=WHITE, frost=True),
+    "whisky": dict(liquid=ORANGE, ice=True),
+}
+
+CL_SIL = ("M40 64 C46 110 52 150 58 188 C60 204 90 210 120 210 C150 210 180 204 182 188 "
+          "C188 150 194 110 200 64 C160 56 80 56 40 64 Z")
+# The opening, the hole in the glass (the thick walls and base round it stay light cyan), and the drink in it.
+CL_TOP = "M40 64 C80 56 160 56 200 64 L199.5 66.5 C160 75 80 75 40.5 66.5 Z"
+CL_HOLE = ("M54 69.5 C90 77 150 77 186 69.5 C183 96 180 120 178 140 C174 162 150 172 120 172 "
+           "C90 172 66 162 62 140 C60 120 57 96 54 69.5 Z")
+CL_DRINK = ("M56.5 92 C88 101 152 101 183.5 92 C181 112 179.5 128 178 140 C174 162 150 172 120 172 "
+            "C90 172 66 162 62 140 C60.5 128 59 112 56.5 92 Z")
+CL_SURF = "M56.5 92 C88 101 152 101 183.5 92"
+# The hole's wall and rounded bottom: the thick glass round the drink is what reads as a shot glass.
+CL_CAVITY = "M54 69.5 C57 96 60 120 62 140 C66 162 90 172 120 172 C150 172 174 162 178 140 C180 120 183 96 186 69.5"
+CL_RIM = "M40.5 66.5 C80 75 160 75 199.5 66.5"
+CL_SHINE = "M68 172 C71 182 76 189 84 193"
+CL_FROST = ("M40 64 C80 56 160 56 200 64 L197.5 82 C186 90 178 78 166 88 C154 98 146 82 132 92 "
+            "C118 102 110 86 96 94 C82 102 74 88 62 96 C54 100 48 94 42.5 84 Z")
+CL_FROST_EDGE = ("M42.5 84 C48 94 54 100 62 96 C74 88 82 102 96 94 C110 86 118 102 132 92 C146 82 154 98 166 88 "
+                 "C178 78 186 90 197.5 82")
+
+
+def peel(pic, pts, m):
+    """A lemon-peel twist: an ink stroke with gold inside (the gin tonic's peel)."""
+    p = [("M", [pts[0]]), ("C", [pts[1], pts[2], pts[3]])]
+    pic.path(p, sw=19, m=m)
+    pic.path(p, sw=9, m=m, color=GOLD)
+
+
+def bubble_m(pic, cx, cy, r, m):
+    pic.path(blob(cx, cy, r, r * 0.95, rot=20), fill=WHITE, sw=4, m=m)
+
+
+def lime_on_rim(pic, cx, cy, r, rot, m):
+    """The lime wedge, sitting astride the rim (its frame mapped through m)."""
+    sub = Pic(chain(R(rot), T(cx, cy), m))
+    lime_wedge(sub, 0, 0, r, 0)
+    pic.els.extend(sub.els)
+    if hasattr(sub, "bbox"):
+        if not hasattr(pic, "bbox"):
+            pic.bbox = list(sub.bbox)
+        else:
+            b, s_ = pic.bbox, sub.bbox
+            pic.bbox = [min(b[0], s_[0]), min(b[1], s_[1]), max(b[2], s_[2]), max(b[3], s_[3])]
+
+
+def classic_shot(pic, spirit, m=I, lime_at=(186, 58, 18)):
+    sp = XARRUP_SPIRITS[spirit]
+    pic.shape(CL_SIL, sp.get("glass", LCYAN), m=m)
+    pic.shape(CL_TOP, WHITE, m=m)
+    pic.shape(CL_HOLE, WHITE, m=m)
+    pic.shape(CL_DRINK, sp["liquid"], m=m)
+    pic.path(CL_SURF, m=m)
+    pic.path(CL_CAVITY, m=m)
+    pic.path(CL_SHINE, sw=6, m=m, color=WHITE)
+    if sp.get("bubbles"):
+        bubble_m(pic, 154, 156, 4, m)
+        bubble_m(pic, 86, 154, 3.5, m)
+    if sp.get("ice"):
+        pic.path(cube(152, 104, 28, 14), fill=WHITE, m=m)
+    if sp.get("frost"):
+        pic.shape(CL_FROST, LCYAN, m=m)
+        pic.path(CL_FROST_EDGE, sw=5, m=m)
+    pic.path(CL_RIM, m=m)
+    pic.path(CL_SIL, sw=MAIN, m=m)
+    if sp.get("peel"):
+        peel(pic, ((168, 132), (174, 100), (188, 64), (204, 48)), m)
+    if sp.get("lime"):
+        lime_on_rim(pic, lime_at[0], lime_at[1], 30, lime_at[2], m)
     eyes(pic, 120, 130)
-    return pic
+
+
+def shot(spirit):
+    def draw():
+        pic = Pic(T(0, -6))
+        classic_shot(pic, spirit)
+        return pic
+    return draw
 
 
 # ---------------------------------------------------------------- highball
@@ -797,10 +873,14 @@ SHOT_SIL = ("M54 56 C60 100 66 150 72 194 C74 210 98 214 120 214 C142 214 166 21
 
 
 def jager_shot_inside(pic, mg):
-    """The Jägerbomb's shot glass, dropped in: small, green, tilted."""
-    ms = chain(T(-120, -132), S(0.3), R(-14), T(100, 160), mg)
-    pic.path(SHOT_SIL, fill=GREEN, sw=6, m=ms)
-    pic.path("M54.5 58.5 C90 67 150 67 185.5 58.5", sw=5, m=ms)
+    """
+    The Jägerbomb's shot, dropped in: the xarrups' squat glass, small and tilted, all green (Jäger's glass, under the
+    drink), with the cavity line for its thick base. The Jäger xarrup's dark drink here read as a dark blob at card size.
+    """
+    ms = chain(T(-120, -137), S(0.3), R(-14), T(100, 160), mg)
+    pic.path(CL_SIL, fill=GREEN, sw=6, m=ms)
+    pic.path(CL_CAVITY, sw=4, m=ms)
+    pic.path(CL_RIM, sw=5, m=ms)
 
 
 def combination_jager_red_bull():
@@ -884,30 +964,6 @@ def bottle_whisky():
     label = rpoly([(78, 140), (162, 140), (162, 198), (78, 198)], r=8, bow=1.2)
     bottle(pic, body, ORANGE, cap, BROWN, label, PALE, eye_at=(120, 168))
     return pic
-
-
-# ---------------------------------------------------------------- shots per spirit
-def shot(liquid, frost=False, bubbles=((152, 154, 4),)):
-    def draw():
-        pic = Pic(T(0, -8))
-        pic.shape(SHOT_SIL, WHITE)
-        pic.shape("M69.1 172 C90 180 150 180 170.9 172 L168 194 C166 210 142 214 120 214 C98 214 74 210 72 194 Z",
-                  LCYAN)
-        pic.shape("M58.1 87 L69.1 172 C90 180 150 180 170.9 172 L181.9 87 C150 96 90 96 58.1 87 Z", liquid)
-        if frost:
-            pic.shape("M54.3 57 C88 50 152 50 185.7 57 L183 78 C170 86 162 72 150 82 C138 92 128 76 116 84 "
-                      "C104 92 96 76 84 84 C72 92 62 80 56.8 76 Z", LCYAN)
-            pic.path("M56.8 76 C62 80 72 92 84 84 C96 76 104 92 116 84 C128 76 138 92 150 82 C162 72 170 86 183 78",
-                     sw=5)
-        pic.path("M58.1 87 C90 96 150 96 181.9 87")
-        pic.path("M69.1 172 C90 180 150 180 170.9 172")
-        pic.path("M54.5 58.5 C90 67 150 67 185.5 58.5")
-        for x, y, r in bubbles:
-            bubble(pic, x, y, r)
-        pic.path(SHOT_SIL, sw=MAIN)
-        eyes(pic, 120, 130)
-        return pic
-    return draw
 
 
 def combinat_tonica():
@@ -1294,7 +1350,7 @@ FILES = {
     "variant-birra-estrella": can_estrella,
     "variant-birra-daura": can_daura,
     "product-vi-blanc": glass_vi_blanc,
-    "product-xarrup": glass_xarrup,
+    "product-xarrup": shot("product"),
     "product-combinat": combinat,
     "option-combinat-coca-cola": combinat_cola,
     "option-combinat-tonica": can_tonica,
@@ -1311,11 +1367,11 @@ FILES = {
     "option-combinat-vodka": bottle_vodka,
     "option-combinat-jager": bottle_jager,
     "option-combinat-whisky": bottle_whisky,
-    "option-xarrup-ginebra": shot(LCYAN, bubbles=((150, 150, 4), (92, 158, 3.5))),
-    "option-xarrup-rom": shot(BROWN),
-    "option-xarrup-vodka": shot(WHITE, frost=True, bubbles=((150, 150, 4), (100, 160, 3.5))),
-    "option-xarrup-jager": shot(DARK),
-    "option-xarrup-whisky": shot(ORANGE),
+    "option-xarrup-ginebra": shot("ginebra"),
+    "option-xarrup-rom": shot("rom"),
+    "option-xarrup-vodka": shot("vodka"),
+    "option-xarrup-jager": shot("jager"),
+    "option-xarrup-whisky": shot("whisky"),
     "product-patates-xips": bag_patates,
     "variant-patates-xips-ruedas": bag_ruedas,
     "product-fruits-secs": bowl_fruits_secs,
