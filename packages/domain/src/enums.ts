@@ -135,6 +135,14 @@ export type CancelledBy = (typeof CANCELLED_BY)[number];
 export const PAYMENT_METHODS = ['customerPhone', 'tapToPay', 'externalTerminal', 'cash'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+/**
+ * Who takes a payment on the customer's own phone (ADR 0015): Stripe (Stripe.js, in the app's page) or PAYCOMET
+ * (Banco Sabadell's TPV Virtual, on its own page). Each event has one for its customer apps; Stripe stays on for API
+ * clients and as the fallback.
+ */
+export const PAYMENT_PROVIDERS = ['stripe', 'paycomet'] as const;
+export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
+
 export const PAYMENT_STATUSES = ['pending', 'succeeded', 'failed', 'cancelled'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
@@ -162,8 +170,10 @@ export const REFUND_REASONS = [
 ] as const;
 export type RefundReason = (typeof REFUND_REASONS)[number];
 
-/** How a refund goes back: through Stripe, from a cash box, or by hand on the external card terminal. */
-export const REFUND_ROUTES = ['stripe', 'cashBox', 'externalTerminal'] as const;
+/**
+ * How a refund goes back: through Stripe, through PAYCOMET, from a cash box, or by hand on the external card terminal.
+ */
+export const REFUND_ROUTES = ['stripe', 'paycomet', 'cashBox', 'externalTerminal'] as const;
 export type RefundRoute = (typeof REFUND_ROUTES)[number];
 
 /** What an order owes, from its lines and its payments. `refunded` is a separate flag. */

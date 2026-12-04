@@ -64,11 +64,12 @@ export const updateEvent = operation({
   description:
     'Name, dates, the venue address (for Stripe Terminal), VAT, the unpaid-order limits, rate limits, notices. ' +
     'Changing the venue address or the name also updates the event’s Stripe Terminal Location, once it has one: an ' +
-    'address Stripe can’t take gets `validation` on `venueAddress`, and nothing is saved while Stripe can’t be reached.',
+    'address Stripe can’t take gets `validation` on `venueAddress`, and nothing is saved while Stripe can’t be reached. ' +
+    '`onlinePaymentProvider` switches who customers pay with on their phone, at once (ADR 0015).',
   tag: 'Events',
   auth: ['member'],
   access: 'manager',
-  problems: ['approvalRequired', 'conflict', 'paymentProviderUnavailable'],
+  problems: ['approvalRequired', 'conflict', 'paymentProviderUnavailable', 'featureDisabled'],
 })
   .input(z.object({ params: eventParams, headers, body: EventPatch }))
   .output(Event);

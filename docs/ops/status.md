@@ -19,6 +19,10 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
+## In progress: Paycomet for online payments (from 5 Dec)
+
+The user approved Paycomet (through Banco Sabadell) as a second online provider, chosen per event, with Stripe kept. The plan, owner and milestones: `docs/plan-paycomet.md`; the research: `docs/research/2026-12-04-stripe-vs-sumup-fees.md`. Waiting on Sabadell for a sandbox and a production terminal.
+
 ## Done on 4 Dec, afternoon (ca85eca)
 
 Four asks from the user through quina's session (`quina-musical-19`), decided by comandes (plan.md › Decisions log, 4 Dec, tags `legal`, `customer, member`, `illustrations`, `names`):

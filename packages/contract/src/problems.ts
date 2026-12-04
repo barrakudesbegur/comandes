@@ -4,6 +4,7 @@ import {
   type DomainProblem,
   EVENT_STATUSES,
   ORDER_STATUSES,
+  PAYMENT_PROVIDERS,
   PROBLEM_CODES,
   type ProblemCode,
   SELECTION_ISSUES,
@@ -227,8 +228,20 @@ export const PROBLEMS = {
   },
   paymentProviderUnavailable: {
     status: 503,
-    title: 'Stripe can’t be reached right now',
+    title: 'The payment provider can’t be reached right now',
     extra: { retryAfterSeconds: opt(z.int().min(1).meta({ description: 'Also sent as `Retry-After`.' })) },
+  },
+  paymentProviderChanged: {
+    status: 409,
+    title: 'Pay with the other provider',
+    extra: {
+      provider: z.enum(PAYMENT_PROVIDERS).meta({ description: 'Pay with this one instead. Always `stripe` for now.' }),
+      reason: z.enum(['switched', 'unavailable']).meta({
+        description:
+          '`switched`: a manager changed the event’s provider (read the event again). `unavailable`: PAYCOMET can’t ' +
+          'start payments right now. Nothing was created either way.',
+      }),
+    },
   },
   pinIncorrect: { status: 403, title: 'Wrong PIN', extra: { attemptsLeft: z.int().min(0) } },
   pinLocked: {

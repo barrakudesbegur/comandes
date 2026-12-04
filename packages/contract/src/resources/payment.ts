@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   PAYMENT_METHODS,
+  PAYMENT_PROVIDERS,
   PAYMENT_STATES,
   PAYMENT_STATUSES,
   REFUND_REASONS,
@@ -29,8 +30,15 @@ import { component } from '../registry.ts';
 
 export const PaymentMethod = component('PaymentMethod', z.enum(PAYMENT_METHODS), {
   description:
-    '`customerPhone`: the customer pays on their own phone (Stripe.js). `tapToPay`: on a member’s phone. ' +
-    '`externalTerminal`: a card terminal comandes doesn’t control, recorded by hand. `cash`.',
+    '`customerPhone`: the customer pays on their own phone (Stripe.js, or PAYCOMET’s page). `tapToPay`: on a ' +
+    'member’s phone. `externalTerminal`: a card terminal comandes doesn’t control, recorded by hand. `cash`.',
+});
+
+export const PaymentProvider = component('PaymentProvider', z.enum(PAYMENT_PROVIDERS), {
+  description:
+    'Who takes a payment on the customer’s phone. `stripe`: Stripe.js in the app’s own page (`OnlinePayment`). ' +
+    '`paycomet`: PAYCOMET (Banco Sabadell’s TPV Virtual), on its own page (`PaymentRedirect`), with card, Apple Pay, ' +
+    'Google Pay and Bizum.',
 });
 
 export const PaymentStatus = component('PaymentStatus', z.enum(PAYMENT_STATUSES));
@@ -62,7 +70,12 @@ export const Payment = component(
     z.object({
       ...paymentBase,
       method: z.literal('customerPhone'),
+      provider: PaymentProvider.exactOptional().meta({ description: 'Who took it. Absent means `stripe`.' }),
       stripePaymentIntentId: z.string().exactOptional(),
+      paycometOrder: z
+        .string()
+        .exactOptional()
+        .meta({ description: 'PAYCOMET’s reference for it (`order`), to find it in PAYCOMET’s panel.' }),
     }),
     z.object({
       ...paymentBase,
@@ -97,8 +110,8 @@ export const Refund = component(
     method: PaymentMethod,
     route: z.enum(REFUND_ROUTES).meta({
       description:
-        '`stripe`: refunded through Stripe. `cashBox`: cash out of `cashBoxId`. `externalTerminal`: refunded by hand on ' +
-        'the terminal, and recorded here.',
+        '`stripe`: refunded through Stripe. `paycomet`: refunded through PAYCOMET. `cashBox`: cash out of `cashBoxId`. ' +
+        '`externalTerminal`: refunded by hand on the terminal, and recorded here.',
     }),
     amountCents: PositiveCents,
     status: RefundStatus,
@@ -152,6 +165,52 @@ export const OnlinePayment = component(
       'the Express Checkout Element in `payment` mode with the amount it shows, place the order in the element’s ' +
       '`confirm` event, and call `confirmPayment` with this `clientSecret`.',
   },
+);
+
+export const ReturnUrl = z
+  .url({ protocol: /^https?$/u })
+  .max(2000)
+  .meta({
+    description:
+      'Where PAYCOMET’s page sends the customer back, in your own app: on one of your API client’s ' +
+      '`allowedOrigins`, or it’s refused with `validation`. comandes adds `payment=ok` or `payment=ko` and ' +
+      '`orderId` to its query. Left out, the customer lands on the order in comandes’ customer app, so a client ' +
+      'with its own app always sends it.',
+    examples: ['https://quina.barrakudesbegur.org/comanda'],
+  });
+
+export const PaymentRedirect = component(
+  'PaymentRedirect',
+  z.object({
+    provider: PaymentProvider.meta({ description: 'Always `paycomet` for now.' }),
+    paymentId: PaymentId,
+    url: z.url({ protocol: /^https$/u }).meta({
+      description:
+        'PAYCOMET’s payment page. Send the customer there in the same tab (`location.assign`), not in a frame: ' +
+        'Apple Pay and Google Pay show only there.',
+    }),
+    amountCents: PositiveCents,
+    currency: Currency,
+    expiresAt: Timestamp.meta({
+      description: 'After this the page may refuse to pay: ask for another (`POST …/payment-redirect`).',
+    }),
+  }),
+  {
+    description: [
+      'A payment on PAYCOMET’s page, for what the order still owes. Send the customer to `url`. They pay there by ' +
+        'card, Apple Pay, Google Pay or Bizum, and come back to `returnUrl` with `payment=ok` or `payment=ko`.',
+      '',
+      '`payment=ok` only says they finished on the page: the order is paid when its payment succeeds ' +
+        '(`order.payment_updated` on the customer’s stream, `paymentState` `paid`). Show «Confirmant el pagament…» ' +
+        'until then. With `payment=ko`, offer another try: `POST …/payment-redirect` again.',
+    ].join('\n'),
+  },
+);
+
+export const PaymentRedirectInput = component(
+  'PaymentRedirectInput',
+  z.object({ returnUrl: ReturnUrl.exactOptional() }),
+  { strategy: 'input' },
 );
 
 export const CashPaymentInput = z.object({

@@ -18,7 +18,7 @@ import {
   OrderStatus,
   PayLink,
 } from '../resources/order.ts';
-import { OnlinePayment, PaymentState } from '../resources/payment.ts';
+import { OnlinePayment, PaymentRedirect, PaymentRedirectInput, PaymentState } from '../resources/payment.ts';
 import { Tables } from '../resources/venue.ts';
 import { entryParams, eventParams, orderParams } from './params.ts';
 
@@ -58,7 +58,8 @@ export const getEvent = operation({
   summary: 'Get an event’s public info',
   description:
     'Name, whether it’s open, whether customer ordering is paused, the unpaid-order limits, the seller and the ' +
-    'notices to show, and the Stripe publishable key to load Stripe.js with.',
+    'notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` while customers pay on ' +
+    'PAYCOMET’s page.',
   tag: 'Events',
   auth: ['client', 'member', 'secret'],
   quina: true,
@@ -168,9 +169,10 @@ export const createOrder = operation({
     '',
     '- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, ' +
       'the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm ' +
-      '`payment.clientSecret` with Stripe.js. It gets its number once the payment succeeds, and expires after 15 ' +
-      'minutes without one. A `payNow` total under Stripe’s minimum (0,50 €) is refused with `amountTooLow`: offer ' +
-      '`atHandover` instead. With `atHandover` it must fit the event’s unpaid limits.',
+      '`payment.clientSecret` with Stripe.js, or, with `paymentProvider: "paycomet"`, send the customer to ' +
+      '`redirect.url` (ADR 0015). It gets its number once the payment succeeds, and expires after 15 minutes without ' +
+      'one. A `payNow` total under the online minimum (0,50 €) is refused with `amountTooLow`: offer `atHandover` ' +
+      'instead. With `atHandover` it must fit the event’s unpaid limits.',
     '- **Members:** also `onTheSpot`, custom amounts and give-aways. An on-the-spot order is created handed over when ' +
       'everything on it is done at once (the placing device’s own station prepares it, or there’s nothing to ' +
       'prepare). Otherwise it’s `placed`, with no number, until the other stations’ tickets are ready, and is then ' +
@@ -202,6 +204,7 @@ export const createOrder = operation({
     'idempotencyKeyReused',
     'idempotencyKeyInUse',
     'paymentProviderUnavailable',
+    'paymentProviderChanged',
   ],
 })
   .input(
@@ -320,6 +323,38 @@ export const createOnlinePayment = operation({
 })
   .input(z.object({ params: orderParams, headers: z.object(idempotencyHeaders) }))
   .output(OnlinePayment);
+
+const redirectProblems = [
+  'invalidTransition',
+  'amountTooLow',
+  'eventNotOpen',
+  'idempotencyKeyMissing',
+  'idempotencyKeyReused',
+  'idempotencyKeyInUse',
+  'paymentProviderChanged',
+  'featureDisabled',
+] as const;
+
+export const createPaymentRedirect = operation({
+  method: 'POST',
+  path: '/events/{eventId}/orders/{orderId}/payment-redirect',
+  operationId: 'createPaymentRedirect',
+  summary: 'Pay on PAYCOMET’s page',
+  description:
+    'Creates, or reuses, a payment on PAYCOMET’s page for what the order still owes, for the order’s own customer: ' +
+    'another try after `payment=ko`, or paying now an order placed to pay at handover. Only while the event has ' +
+    '`paycomet`; otherwise `paymentProviderChanged`, and the order pays with Stripe (`POST …/online-payment`). A ' +
+    'try still open on the page is superseded: if it’s paid anyway, that money is refunded (`overpaid`). ' +
+    'A member’s pay QR uses `POST /events/{eventId}/pay/{payToken}/payment-redirect`.',
+  tag: 'Payments',
+  auth: ['customer'],
+  quina: true,
+  problems: [...redirectProblems],
+})
+  .input(
+    z.object({ params: orderParams, headers: z.object(idempotencyHeaders), body: PaymentRedirectInput.optional() }),
+  )
+  .output(PaymentRedirect);
 
 export const streamEvent = operation({
   method: 'GET',
@@ -451,6 +486,21 @@ export const createPayLinkPayment = operation({
 })
   .input(z.object({ params: payParams, headers: z.object(idempotencyHeaders) }))
   .output(OnlinePayment);
+
+export const createPayLinkRedirect = operation({
+  method: 'POST',
+  path: '/events/{eventId}/pay/{payToken}/payment-redirect',
+  operationId: 'createPayLinkRedirect',
+  summary: 'Pay a pay link on PAYCOMET’s page',
+  description:
+    'As `POST …/orders/{orderId}/payment-redirect`, for a member’s pay QR. The customer comes back to the pay page ' +
+    'in comandes’ customer app.',
+  tag: 'Payments',
+  auth: ['public'],
+  problems: [...redirectProblems],
+})
+  .input(z.object({ params: payParams, headers: z.object(idempotencyHeaders) }))
+  .output(PaymentRedirect);
 
 export const createPushSubscription = operation({
   method: 'POST',

@@ -2048,7 +2048,11 @@
           },
           "stripe": {
             "$ref": "#/components/schemas/StripePublic",
-            "description": "Left out while card payments are off: then offer only paying at handover."
+            "description": "Present while Stripe is set up. Pay with Stripe.js when `paycomet` is absent, and as the fallback when the API answers `paymentProviderChanged`. With neither, offer only paying at handover."
+          },
+          "paycomet": {
+            "$ref": "#/components/schemas/PaycometPublic",
+            "description": "Present while this event’s customers pay on PAYCOMET’s page. It comes and goes when a manager switches provider (`event.updated`): read it at each «Pagar ara»."
           },
           "webPush": {
             "type": "object",
@@ -2081,6 +2085,9 @@
             "items": {
               "$ref": "#/components/schemas/MemberId"
             }
+          },
+          "onlinePayments": {
+            "$ref": "#/components/schemas/OnlinePayments"
           },
           "sheetUrl": {
             "type": "string",
@@ -2117,6 +2124,7 @@
           "tableLinkTemplate",
           "customerRateLimits",
           "managerIds",
+          "onlinePayments",
           "createdAt",
           "updatedAt"
         ],
@@ -2296,6 +2304,10 @@
           },
           "notices": {
             "$ref": "#/components/schemas/EventNotices"
+          },
+          "onlinePaymentProvider": {
+            "$ref": "#/components/schemas/PaymentProvider",
+            "description": "Who customers pay with on their phone from now on: the next «Pagar ara» uses it, with no reload. One not set up in this environment gets `featureDisabled`. Tap to Pay stays on Stripe."
           }
         },
         "description": "Send only the fields that change; `null` clears an optional one."
@@ -4929,6 +4941,24 @@
         "required": ["paymentId", "clientSecret", "amountCents", "currency"],
         "description": "A PaymentIntent for what the order still owes, in the fixed shape of Stripe’s deferred-intent flow: this amount in EUR, automatic payment methods, automatic capture, and no `setup_future_usage`. So a client can mount the Express Checkout Element in `payment` mode with the amount it shows, place the order in the element’s `confirm` event, and call `confirmPayment` with this `clientSecret`."
       },
+      "OnlinePayments": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/PaymentProvider",
+            "description": "Who the customer apps pay with now. Default `stripe`."
+          },
+          "available": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentProvider"
+            },
+            "description": "The providers set up in this environment. A manager can choose among them."
+          }
+        },
+        "required": ["provider", "available"],
+        "description": "Who takes payments on customers’ phones at this event (ADR 0015)."
+      },
       "OptionGroupId": {
         "type": "string",
         "pattern": "^grp_[0-7][0-9a-hjkmnp-tv-z]{25}$",
@@ -5229,7 +5259,11 @@
           },
           "payment": {
             "$ref": "#/components/schemas/OnlinePayment",
-            "description": "With `payNow`: confirm it with Stripe.js."
+            "description": "With `payNow` on Stripe: confirm it with Stripe.js."
+          },
+          "redirect": {
+            "$ref": "#/components/schemas/PaymentRedirect",
+            "description": "With `payNow` on PAYCOMET: send the customer to `redirect.url`."
           }
         },
         "required": ["order"]
@@ -5264,6 +5298,16 @@
           "atStationId": {
             "$ref": "#/components/schemas/StationId",
             "description": "On the spot, from a member working at a station’s bar view on their own phone or tablet: that station’s lines are done as the order is placed, as on its shared device. A shared device always uses its own station."
+          },
+          "paymentProvider": {
+            "$ref": "#/components/schemas/PaymentProvider",
+            "description": "With `payNow`: who takes the payment. Default `stripe` (`payment` in the response). `paycomet` while the event has `paycomet` (`redirect` in the response); if it’s switched off meanwhile, or PAYCOMET can’t start it, the order is refused with `paymentProviderChanged`: pay with Stripe instead."
+          },
+          "returnUrl": {
+            "type": "string",
+            "maxLength": 2000,
+            "format": "uri",
+            "description": "With `paymentProvider: \"paycomet\"`: where the customer comes back to (`PaymentRedirect`)."
           }
         },
         "required": ["lines", "handover"],
@@ -5905,6 +5949,17 @@
         },
         "required": ["name", "taxId", "address", "email"]
       },
+      "PaycometPublic": {
+        "type": "object",
+        "properties": {
+          "livemode": {
+            "type": "boolean",
+            "description": "False on a test terminal: no real money moves."
+          }
+        },
+        "required": ["livemode"],
+        "description": "Present while this event’s customers pay on PAYCOMET’s page: then «Pagar ara» places the order with `paymentProvider: \"paycomet\"` and sends the customer to `redirect.url` (ADR 0015)."
+      },
       "PayLink": {
         "type": "object",
         "properties": {
@@ -5990,8 +6045,16 @@
               "method": {
                 "const": "customerPhone"
               },
+              "provider": {
+                "$ref": "#/components/schemas/PaymentProvider",
+                "description": "Who took it. Absent means `stripe`."
+              },
               "stripePaymentIntentId": {
                 "type": "string"
+              },
+              "paycometOrder": {
+                "type": "string",
+                "description": "PAYCOMET’s reference for it (`order`), to find it in PAYCOMET’s panel."
               }
             },
             "required": ["id", "orderId", "amountCents", "status", "createdAt", "method"]
@@ -6270,7 +6333,51 @@
       "PaymentMethod": {
         "enum": ["customerPhone", "tapToPay", "externalTerminal", "cash"],
         "type": "string",
-        "description": "`customerPhone`: the customer pays on their own phone (Stripe.js). `tapToPay`: on a member’s phone. `externalTerminal`: a card terminal comandes doesn’t control, recorded by hand. `cash`."
+        "description": "`customerPhone`: the customer pays on their own phone (Stripe.js, or PAYCOMET’s page). `tapToPay`: on a member’s phone. `externalTerminal`: a card terminal comandes doesn’t control, recorded by hand. `cash`."
+      },
+      "PaymentProvider": {
+        "enum": ["stripe", "paycomet"],
+        "type": "string",
+        "description": "Who takes a payment on the customer’s phone. `stripe`: Stripe.js in the app’s own page (`OnlinePayment`). `paycomet`: PAYCOMET (Banco Sabadell’s TPV Virtual), on its own page (`PaymentRedirect`), with card, Apple Pay, Google Pay and Bizum."
+      },
+      "PaymentProviderChangedProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "const": "https://comandes.barrakudesbegur.org/problems/payment-provider-changed"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "const": 409
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "description": "The request path."
+          },
+          "requestId": {
+            "$ref": "#/components/schemas/RequestId"
+          },
+          "code": {
+            "const": "paymentProviderChanged"
+          },
+          "provider": {
+            "enum": ["stripe", "paycomet"],
+            "type": "string",
+            "description": "Pay with this one instead. Always `stripe` for now."
+          },
+          "reason": {
+            "enum": ["switched", "unavailable"],
+            "type": "string",
+            "description": "`switched`: a manager changed the event’s provider (read the event again). `unavailable`: PAYCOMET can’t start payments right now. Nothing was created either way."
+          }
+        },
+        "required": ["type", "title", "status", "code", "provider", "reason"],
+        "description": "Pay with the other provider. `type` is https://comandes.barrakudesbegur.org/problems/payment-provider-changed."
       },
       "PaymentProviderUnavailableProblem": {
         "type": "object",
@@ -6305,7 +6412,49 @@
           }
         },
         "required": ["type", "title", "status", "code"],
-        "description": "Stripe can’t be reached right now. `type` is https://comandes.barrakudesbegur.org/problems/payment-provider-unavailable."
+        "description": "The payment provider can’t be reached right now. `type` is https://comandes.barrakudesbegur.org/problems/payment-provider-unavailable."
+      },
+      "PaymentRedirect": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/PaymentProvider",
+            "description": "Always `paycomet` for now."
+          },
+          "paymentId": {
+            "$ref": "#/components/schemas/PaymentId"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "PAYCOMET’s payment page. Send the customer there in the same tab (`location.assign`), not in a frame: Apple Pay and Google Pay show only there."
+          },
+          "amountCents": {
+            "$ref": "#/components/schemas/PositiveCents"
+          },
+          "currency": {
+            "const": "eur",
+            "description": "Always `eur`."
+          },
+          "expiresAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "After this the page may refuse to pay: ask for another (`POST …/payment-redirect`)."
+          }
+        },
+        "required": ["provider", "paymentId", "url", "amountCents", "currency", "expiresAt"],
+        "description": "A payment on PAYCOMET’s page, for what the order still owes. Send the customer to `url`. They pay there by card, Apple Pay, Google Pay or Bizum, and come back to `returnUrl` with `payment=ok` or `payment=ko`.\n\n`payment=ok` only says they finished on the page: the order is paid when its payment succeeds (`order.payment_updated` on the customer’s stream, `paymentState` `paid`). Show «Confirmant el pagament…» until then. With `payment=ko`, offer another try: `POST …/payment-redirect` again."
+      },
+      "PaymentRedirectInput": {
+        "type": "object",
+        "properties": {
+          "returnUrl": {
+            "type": "string",
+            "maxLength": 2000,
+            "format": "uri",
+            "description": "Where PAYCOMET’s page sends the customer back, in your own app: on one of your API client’s `allowedOrigins`, or it’s refused with `validation`. comandes adds `payment=ok` or `payment=ko` and `orderId` to its query. Left out, the customer lands on the order in comandes’ customer app, so a client with its own app always sends it.",
+            "examples": ["https://quina.barrakudesbegur.org/comanda"]
+          }
+        }
       },
       "PaymentResult": {
         "type": "object",
@@ -6774,6 +6923,9 @@
             "$ref": "#/components/schemas/PaymentProviderUnavailableProblem"
           },
           {
+            "$ref": "#/components/schemas/PaymentProviderChangedProblem"
+          },
+          {
             "$ref": "#/components/schemas/PinIncorrectProblem"
           },
           {
@@ -7122,7 +7274,11 @@
           },
           "stripe": {
             "$ref": "#/components/schemas/StripePublic",
-            "description": "Left out while card payments are off: then offer only paying at handover."
+            "description": "Present while Stripe is set up. Pay with Stripe.js when `paycomet` is absent, and as the fallback when the API answers `paymentProviderChanged`. With neither, offer only paying at handover."
+          },
+          "paycomet": {
+            "$ref": "#/components/schemas/PaycometPublic",
+            "description": "Present while this event’s customers pay on PAYCOMET’s page. It comes and goes when a manager switches provider (`event.updated`): read it at each «Pagar ara»."
           },
           "webPush": {
             "type": "object",
@@ -7562,9 +7718,9 @@
             "$ref": "#/components/schemas/PaymentMethod"
           },
           "route": {
-            "enum": ["stripe", "cashBox", "externalTerminal"],
+            "enum": ["stripe", "paycomet", "cashBox", "externalTerminal"],
             "type": "string",
-            "description": "`stripe`: refunded through Stripe. `cashBox`: cash out of `cashBoxId`. `externalTerminal`: refunded by hand on the terminal, and recorded here."
+            "description": "`stripe`: refunded through Stripe. `paycomet`: refunded through PAYCOMET. `cashBox`: cash out of `cashBoxId`. `externalTerminal`: refunded by hand on the terminal, and recorded here."
           },
           "amountCents": {
             "$ref": "#/components/schemas/PositiveCents"
@@ -11736,7 +11892,7 @@
       "get": {
         "operationId": "getEvent",
         "summary": "Get an event’s public info",
-        "description": "Name, whether it’s open, whether customer ordering is paused, the unpaid-order limits, the seller and the notices to show, and the Stripe publishable key to load Stripe.js with.\n\n**Auth:** a client key, or a member session, or a secret key.",
+        "description": "Name, whether it’s open, whether customer ordering is paused, the unpaid-order limits, the seller and the notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` while customers pay on PAYCOMET’s page.\n\n**Auth:** a client key, or a member session, or a secret key.",
         "tags": ["Events"],
         "parameters": [
           {
@@ -11848,7 +12004,7 @@
       "patch": {
         "operationId": "updateEvent",
         "summary": "Change an event’s settings",
-        "description": "Name, dates, the venue address (for Stripe Terminal), VAT, the unpaid-order limits, rate limits, notices. Changing the venue address or the name also updates the event’s Stripe Terminal Location, once it has one: an address Stripe can’t take gets `validation` on `venueAddress`, and nothing is saved while Stripe can’t be reached.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "description": "Name, dates, the venue address (for Stripe Terminal), VAT, the unpaid-order limits, rate limits, notices. Changing the venue address or the name also updates the event’s Stripe Terminal Location, once it has one: an address Stripe can’t take gets `validation` on `venueAddress`, and nothing is saved while Stripe can’t be reached. `onlinePaymentProvider` switches who customers pay with on their phone, at once (ADR 0015).\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
         "tags": ["Events"],
         "parameters": [
           {
@@ -12004,11 +12160,21 @@
             }
           },
           "503": {
-            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now",
+            "description": "`paymentProviderUnavailable`: The payment provider can’t be reached right now. `featureDisabled`: That feature is switched off",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PaymentProviderUnavailableProblem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PaymentProviderUnavailableProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FeatureDisabledProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
                 }
               }
             },
@@ -18948,7 +19114,7 @@
       "post": {
         "operationId": "createOrder",
         "summary": "Place an order",
-        "description": "A customer order (client key, plus the customer token if the phone has one) or a member order (member session).\n\n- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm `payment.clientSecret` with Stripe.js. It gets its number once the payment succeeds, and expires after 15 minutes without one. A `payNow` total under Stripe’s minimum (0,50 €) is refused with `amountTooLow`: offer `atHandover` instead. With `atHandover` it must fit the event’s unpaid limits.\n- **Members:** also `onTheSpot`, custom amounts and give-aways. An on-the-spot order is created handed over when everything on it is done at once (the placing device’s own station prepares it, or there’s nothing to prepare). Otherwise it’s `placed`, with no number, until the other stations’ tickets are ready, and is then handed over by itself.\n\nThe server always computes the price. If it differs from `expectedTotalCents` the order is refused with `priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left. A line that sends `expectedPriceLabel` is refused the same way when its entry’s price label is different now, with the label and unit price now in the problem’s `lines` (ADR 0013).\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a client key and a customer token, or a client key, or a member session.",
+        "description": "A customer order (client key, plus the customer token if the phone has one) or a member order (member session).\n\n- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm `payment.clientSecret` with Stripe.js, or, with `paymentProvider: \"paycomet\"`, send the customer to `redirect.url` (ADR 0015). It gets its number once the payment succeeds, and expires after 15 minutes without one. A `payNow` total under the online minimum (0,50 €) is refused with `amountTooLow`: offer `atHandover` instead. With `atHandover` it must fit the event’s unpaid limits.\n- **Members:** also `onTheSpot`, custom amounts and give-aways. An on-the-spot order is created handed over when everything on it is done at once (the placing device’s own station prepares it, or there’s nothing to prepare). Otherwise it’s `placed`, with no number, until the other stations’ tickets are ready, and is then handed over by itself.\n\nThe server always computes the price. If it differs from `expectedTotalCents` the order is refused with `priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left. A line that sends `expectedPriceLabel` is refused the same way when its entry’s price label is different now, with the label and unit price now in the problem’s `lines` (ADR 0013).\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a client key and a customer token, or a client key, or a member session.",
         "tags": ["Orders"],
         "parameters": [
           {
@@ -19077,7 +19243,7 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `orderingPaused`: Customer ordering is paused. `unpaidLimitReached`: Too much left to pay at handover. `soldOut`: Sold out. `optionSoldOut`: An option is sold out. `unavailable`: Not on sale right now. `priceChanged`: The price changed",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `orderingPaused`: Customer ordering is paused. `unpaidLimitReached`: Too much left to pay at handover. `soldOut`: Sold out. `optionSoldOut`: An option is sold out. `unavailable`: Not on sale right now. `priceChanged`: The price changed. `paymentProviderChanged`: Pay with the other provider",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19105,6 +19271,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PaymentProviderChangedProblem"
                     }
                   ],
                   "discriminator": {
@@ -19179,7 +19348,7 @@
             }
           },
           "503": {
-            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now",
+            "description": "`paymentProviderUnavailable`: The payment provider can’t be reached right now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21878,7 +22047,7 @@
             }
           },
           "503": {
-            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now",
+            "description": "`paymentProviderUnavailable`: The payment provider can’t be reached right now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21892,6 +22061,213 @@
                 "schema": {
                   "type": "integer",
                   "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "clientKey": [],
+            "customerToken": []
+          }
+        ],
+        "x-comandes-quina": true
+      }
+    },
+    "/events/{eventId}/orders/{orderId}/payment-redirect": {
+      "post": {
+        "operationId": "createPaymentRedirect",
+        "summary": "Pay on PAYCOMET’s page",
+        "description": "Creates, or reuses, a payment on PAYCOMET’s page for what the order still owes, for the order’s own customer: another try after `payment=ko`, or paying now an order placed to pay at handover. Only while the event has `paycomet`; otherwise `paymentProviderChanged`, and the order pays with Stripe (`POST …/online-payment`). A try still open on the page is superseded: if it’s paid anyway, that money is refunded (`overpaid`). A member’s pay QR uses `POST /events/{eventId}/pay/{payToken}/payment-redirect`.\n\n**Auth:** a client key and a customer token.",
+        "tags": ["Payments"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OrderId"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentRedirectInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRedirect"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventNotOpenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PaymentProviderChangedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request. `amountTooLow`: Below the minimum for card payments",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AmountTooLowProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`featureDisabled`: That feature is switched off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureDisabledProblem"
                 }
               }
             }
@@ -22189,7 +22565,7 @@
             }
           },
           "503": {
-            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now",
+            "description": "`paymentProviderUnavailable`: The payment provider can’t be reached right now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22203,6 +22579,197 @@
                 "schema": {
                   "type": "integer",
                   "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [{}]
+      }
+    },
+    "/events/{eventId}/pay/{payToken}/payment-redirect": {
+      "post": {
+        "operationId": "createPayLinkRedirect",
+        "summary": "Pay a pay link on PAYCOMET’s page",
+        "description": "As `POST …/orders/{orderId}/payment-redirect`, for a member’s pay QR. The customer comes back to the pay page in comandes’ customer app.\n\n**Auth:** no credentials.",
+        "tags": ["Payments"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "payToken",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PayToken"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRedirect"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventNotOpenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PaymentProviderChangedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request. `amountTooLow`: Below the minimum for card payments",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AmountTooLowProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`featureDisabled`: That feature is switched off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureDisabledProblem"
                 }
               }
             }
@@ -22439,7 +23006,7 @@
             }
           },
           "503": {
-            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now. `featureDisabled`: That feature is switched off",
+            "description": "`paymentProviderUnavailable`: The payment provider can’t be reached right now. `featureDisabled`: That feature is switched off",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22635,7 +23202,7 @@
             }
           },
           "503": {
-            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now",
+            "description": "`paymentProviderUnavailable`: The payment provider can’t be reached right now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22914,7 +23481,7 @@
             }
           },
           "503": {
-            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now",
+            "description": "`paymentProviderUnavailable`: The payment provider can’t be reached right now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -23082,7 +23649,7 @@
             }
           },
           "503": {
-            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now. `featureDisabled`: That feature is switched off",
+            "description": "`paymentProviderUnavailable`: The payment provider can’t be reached right now. `featureDisabled`: That feature is switched off",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -23771,7 +24338,7 @@
             }
           },
           "503": {
-            "description": "`paymentProviderUnavailable`: Stripe can’t be reached right now. `featureDisabled`: That feature is switched off",
+            "description": "`paymentProviderUnavailable`: The payment provider can’t be reached right now. `featureDisabled`: That feature is switched off",
             "content": {
               "application/problem+json": {
                 "schema": {

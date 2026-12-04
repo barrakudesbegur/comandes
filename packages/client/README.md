@@ -89,6 +89,26 @@ try {
 - **`ComandesNetworkError`** means the API couldn't be reached. `timedOut` says whether it was a timeout.
 - **`ComandesResponseError`** means the response can't be read (it isn't JSON), or, with `validation: 'strict'`, it doesn't match the contract.
 
+### Paying on PAYCOMET's page
+
+While the event has `paycomet` (ADR 0015), «Pagar ara» places the order with `paymentProvider: 'paycomet'` and a `returnUrl` on one of your client's `allowedOrigins`, then sends the customer to PAYCOMET's page. They come back with `payment=ok` or `payment=ko` (and `orderId`) in the query; the order is paid when its stream says so.
+
+```ts
+try {
+  const created = await client.orders.create({
+    params: { eventId },
+    body: { ...body, paymentChoice: 'payNow', paymentProvider: 'paycomet', returnUrl: `${location.origin}/comanda` },
+  });
+  if (created.redirect !== undefined) location.assign(created.redirect.url);
+} catch (error) {
+  // Switched to Stripe, or PAYCOMET can't start payments now: nothing was created. Pay with Stripe.js instead.
+  if (isComandesError(error, 'paymentProviderChanged')) payWithStripe();
+  else throw error;
+}
+```
+
+Another try, after `payment=ko`: `client.payments.createRedirect({ params: { eventId, orderId }, body: { returnUrl } })`. A member's pay QR: `client.payments.createPayLinkRedirect(…)`.
+
 ## When the API is newer than the app
 
 Within `/v1` comandes adds enum values, union members and fields. An app on someone's phone may be months older than the API, so by default the client is **lenient**:

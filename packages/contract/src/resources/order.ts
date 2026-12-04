@@ -50,7 +50,16 @@ import {
 import { component } from '../registry.ts';
 import { CustomerProof } from './customer.ts';
 import { Illustration, LineName, PriceLabel } from './menu.ts';
-import { OnlinePayment, OrderMoney, Payment, PaymentState, Refund } from './payment.ts';
+import {
+  OnlinePayment,
+  OrderMoney,
+  Payment,
+  PaymentProvider,
+  PaymentRedirect,
+  PaymentState,
+  Refund,
+  ReturnUrl,
+} from './payment.ts';
 
 export const OrderStatus = component('OrderStatus', z.enum(ORDER_STATUSES), {
   description:
@@ -505,6 +514,15 @@ export const OrderCreateInput = component(
         'On the spot, from a member working at a station’s bar view on their own phone or tablet: that station’s ' +
         'lines are done as the order is placed, as on its shared device. A shared device always uses its own station.',
     }),
+    paymentProvider: PaymentProvider.exactOptional().meta({
+      description:
+        'With `payNow`: who takes the payment. Default `stripe` (`payment` in the response). `paycomet` while the ' +
+        'event has `paycomet` (`redirect` in the response); if it’s switched off meanwhile, or PAYCOMET can’t start ' +
+        'it, the order is refused with `paymentProviderChanged`: pay with Stripe instead.',
+    }),
+    returnUrl: ReturnUrl.exactOptional().meta({
+      description: 'With `paymentProvider: "paycomet"`: where the customer comes back to (`PaymentRedirect`).',
+    }),
   }),
   {
     strategy: 'input',
@@ -543,7 +561,10 @@ export const OrderCreated = component(
   z.object({
     order: Order,
     customer: IssuedCustomer.exactOptional().meta({ description: 'When this order created the customer.' }),
-    payment: OnlinePayment.exactOptional().meta({ description: 'With `payNow`: confirm it with Stripe.js.' }),
+    payment: OnlinePayment.exactOptional().meta({ description: 'With `payNow` on Stripe: confirm it with Stripe.js.' }),
+    redirect: PaymentRedirect.exactOptional().meta({
+      description: 'With `payNow` on PAYCOMET: send the customer to `redirect.url`.',
+    }),
   }),
 );
 

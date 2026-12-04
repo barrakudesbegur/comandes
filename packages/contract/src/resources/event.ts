@@ -24,6 +24,7 @@ import {
   VatRate,
 } from '../primitives.ts';
 import { component } from '../registry.ts';
+import { PaymentProvider } from './payment.ts';
 
 export const EventStatus = component('EventStatus', z.enum(EVENT_STATUSES), {
   description:
@@ -117,6 +118,29 @@ export const StripePublic = component(
   }),
 );
 
+export const PaycometPublic = component(
+  'PaycometPublic',
+  z.object({
+    livemode: z.boolean().meta({ description: 'False on a test terminal: no real money moves.' }),
+  }),
+  {
+    description:
+      'Present while this event’s customers pay on PAYCOMET’s page: then «Pagar ara» places the order with ' +
+      '`paymentProvider: "paycomet"` and sends the customer to `redirect.url` (ADR 0015).',
+  },
+);
+
+export const OnlinePayments = component(
+  'OnlinePayments',
+  z.object({
+    provider: PaymentProvider.meta({ description: 'Who the customer apps pay with now. Default `stripe`.' }),
+    available: z
+      .array(PaymentProvider)
+      .meta({ description: 'The providers set up in this environment. A manager can choose among them.' }),
+  }),
+  { description: 'Who takes payments on customers’ phones at this event (ADR 0015).' },
+);
+
 const publicEventShape = {
   id: EventId,
   slug: Slug,
@@ -135,7 +159,14 @@ const publicEventShape = {
   }),
   notices: EventNotices,
   stripe: StripePublic.exactOptional().meta({
-    description: 'Left out while card payments are off: then offer only paying at handover.',
+    description:
+      'Present while Stripe is set up. Pay with Stripe.js when `paycomet` is absent, and as the fallback when the API ' +
+      'answers `paymentProviderChanged`. With neither, offer only paying at handover.',
+  }),
+  paycomet: PaycometPublic.exactOptional().meta({
+    description:
+      'Present while this event’s customers pay on PAYCOMET’s page. It comes and goes when a manager switches ' +
+      'provider (`event.updated`): read it at each «Pagar ara».',
   }),
   webPush: z
     .object({
@@ -228,6 +259,7 @@ export const Event = component(
     tableLinkTemplate: TableLinkTemplate,
     customerRateLimits: CustomerRateLimits,
     managerIds: z.array(MemberId),
+    onlinePayments: OnlinePayments,
     sheetUrl: Url.exactOptional().meta({ description: 'The event’s Google Sheet.' }),
     copiedFromEventId: EventId.exactOptional(),
     openedAt: Timestamp.exactOptional(),
@@ -275,6 +307,11 @@ export const EventPatch = component(
     unpaidOrderLimits: UnpaidOrderLimits.exactOptional(),
     customerRateLimits: CustomerRateLimits.exactOptional(),
     notices: EventNotices.exactOptional(),
+    onlinePaymentProvider: PaymentProvider.exactOptional().meta({
+      description:
+        'Who customers pay with on their phone from now on: the next «Pagar ara» uses it, with no reload. One not set ' +
+        'up in this environment gets `featureDisabled`. Tap to Pay stays on Stripe.',
+    }),
   }),
   { strategy: 'input', description: 'Send only the fields that change; `null` clears an optional one.' },
 );

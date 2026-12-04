@@ -10,6 +10,7 @@ import {
   countCash,
   EURO_DENOMINATIONS,
   expectedCash,
+  ONLINE_MINIMUM_CENTS,
   orderMoney,
   overpaidCents,
   paymentStateOf,
@@ -156,6 +157,18 @@ describe('what an order owes', () => {
     });
   });
 
+  it('sends a phone payment back through the provider that took it', () => {
+    const stripe = payment(300, 'customerPhone', { createdAt: '2026-12-27T20:00:00.000Z' });
+    const paycomet = payment(300, 'customerPhone', { provider: 'paycomet', createdAt: '2026-12-27T20:01:00.000Z' });
+    expect(planRefund([stripe, paycomet], [], cents(400))).toEqual({
+      ok: true,
+      value: [
+        { paymentId: paycomet.id, method: 'customerPhone', route: 'paycomet', amountCents: 300 },
+        { paymentId: stripe.id, method: 'customerPhone', route: 'stripe', amountCents: 100 },
+      ],
+    });
+  });
+
   it('takes a refund of an amount off what is due, so the order stays paid', () => {
     const order = placeOrder([cervesa], [line(cervesa, 2)]);
     const cash = payment(600);
@@ -232,6 +245,18 @@ describe('what an order owes', () => {
     expect(checkNewPayment(cents(750), { method: 'cash', amountCents: cents(0) })).toMatchObject({ ok: false });
   });
 
+  it('holds the customer’s phone to the online minimum, whichever provider takes it', () => {
+    expect(ONLINE_MINIMUM_CENTS).toBe(50);
+    expect(checkNewPayment(cents(750), { method: 'customerPhone', amountCents: cents(49) })).toEqual({
+      ok: false,
+      error: { code: 'amountTooLow', minimumCents: ONLINE_MINIMUM_CENTS },
+    });
+    expect(checkNewPayment(cents(750), { method: 'customerPhone', amountCents: ONLINE_MINIMUM_CENTS })).toEqual({
+      ok: true,
+      value: { amountCents: 50 },
+    });
+  });
+
   it('refunds whatever two racing payments paid beyond what was due', () => {
     expect(overpaidCents({ dueCents: cents(600), paidCents: cents(900) })).toBe(300);
     expect(overpaidCents({ dueCents: cents(600), paidCents: cents(600) })).toBe(0);
@@ -256,6 +281,9 @@ describe('what an order owes', () => {
 
   it('refunds by the method it was paid with', () => {
     expect(refundRouteFor('customerPhone')).toBe('stripe');
+    expect(refundRouteFor('customerPhone', 'stripe')).toBe('stripe');
+    expect(refundRouteFor('customerPhone', 'paycomet')).toBe('paycomet');
+    expect(refundRouteFor('tapToPay', 'paycomet')).toBe('stripe');
     expect(refundRouteFor('tapToPay')).toBe('stripe');
     expect(refundRouteFor('cash')).toBe('cashBox');
     expect(refundRouteFor('externalTerminal')).toBe('externalTerminal');

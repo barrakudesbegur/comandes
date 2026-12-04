@@ -50,6 +50,7 @@ export const PROBLEM_CODES = [
   'refundTooHigh',
   'paymentFailed',
   'paymentProviderUnavailable',
+  'paymentProviderChanged',
   // PINs and approvals
   'pinIncorrect',
   'pinLocked',

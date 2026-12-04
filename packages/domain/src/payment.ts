@@ -1,4 +1,12 @@
-import type { PaymentMethod, PaymentState, PaymentStatus, RefundReason, RefundRoute, RefundStatus } from './enums.ts';
+import type {
+  PaymentMethod,
+  PaymentProvider,
+  PaymentState,
+  PaymentStatus,
+  RefundReason,
+  RefundRoute,
+  RefundStatus,
+} from './enums.ts';
 import type { LineId, PaymentId, RefundId } from './ids.ts';
 import { type Cents, cents, maxCents, minCents, sumCents, ZERO_CENTS } from './money.ts';
 import type { Order, OrderLine, Timestamp } from './order.ts';
@@ -14,6 +22,12 @@ import { type VatBreakdownRow, vatBreakdown } from './vat.ts';
 /** Stripe's minimum charge in EUR, for card payments (online and Tap to Pay). */
 export const STRIPE_MINIMUM_CENTS = cents(50);
 
+/**
+ * The least a customer pays on their own phone, with either provider (ADR 0015): Stripe's minimum, which PAYCOMET's
+ * page also takes. Below it, offer paying at handover.
+ */
+export const ONLINE_MINIMUM_CENTS = STRIPE_MINIMUM_CENTS;
+
 /** The fields of a payment the money rules read. */
 export interface PaymentRecord {
   readonly id: PaymentId;
@@ -21,6 +35,8 @@ export interface PaymentRecord {
   readonly amountCents: Cents;
   readonly status: PaymentStatus;
   readonly createdAt: Timestamp;
+  /** On the customer's phone: who took it. Absent means Stripe. */
+  readonly provider?: PaymentProvider;
 }
 
 /** The fields of a refund the money rules read. A refund of lines lists them; a refund of an amount lists none. */
@@ -162,7 +178,8 @@ export interface CheckedPayment {
 
 /**
  * Checks a new payment against what the order still owes. Paying more than is due is refused, except for cash
- * tendered above the price, which comes back as change. Card payments need Stripe's €0.50 minimum.
+ * tendered above the price, which comes back as change. Card payments need the €0.50 minimum: Stripe's for Tap to
+ * Pay, `ONLINE_MINIMUM_CENTS` on the customer's phone.
  */
 export function checkNewPayment(balanceCents: Cents, payment: NewPayment): Result<CheckedPayment, DomainProblem> {
   const { amountCents, method } = payment;
@@ -170,7 +187,10 @@ export function checkNewPayment(balanceCents: Cents, payment: NewPayment): Resul
     return err({ code: 'validation', issues: [{ path: ['amountCents'], message: 'Must be more than 0' }] });
   }
   if (amountCents > balanceCents) return err({ code: 'amountTooHigh', balanceCents });
-  if ((method === 'customerPhone' || method === 'tapToPay') && amountCents < STRIPE_MINIMUM_CENTS) {
+  if (method === 'customerPhone' && amountCents < ONLINE_MINIMUM_CENTS) {
+    return err({ code: 'amountTooLow', minimumCents: ONLINE_MINIMUM_CENTS });
+  }
+  if (method === 'tapToPay' && amountCents < STRIPE_MINIMUM_CENTS) {
     return err({ code: 'amountTooLow', minimumCents: STRIPE_MINIMUM_CENTS });
   }
   if (method !== 'cash') {
@@ -194,9 +214,11 @@ export function overpaidCents(money: Pick<OrderMoney, 'dueCents' | 'paidCents'>)
   return maxCents(ZERO_CENTS, cents(money.paidCents - money.dueCents));
 }
 
-export function refundRouteFor(method: PaymentMethod): RefundRoute {
+/** A payment goes back the way it came: a customer's phone payment through its provider (absent means Stripe). */
+export function refundRouteFor(method: PaymentMethod, provider?: PaymentProvider): RefundRoute {
   switch (method) {
     case 'customerPhone':
+      return provider ?? 'stripe';
     case 'tapToPay':
       return 'stripe';
     case 'cash':
@@ -256,7 +278,7 @@ export function planRefund(
     allocations.push({
       paymentId: payment.id,
       method: payment.method,
-      route: refundRouteFor(payment.method),
+      route: refundRouteFor(payment.method, payment.provider),
       amountCents: take,
     });
     left = cents(left - take);
