@@ -109,10 +109,10 @@ describe('the catalog sync', () => {
     expect(second.body.combinations.map((combination) => combination.lineName)).toEqual([
       { one: 'Gintònic', other: 'Gintònics' },
       { one: 'Roncola', other: 'Roncoles' },
-      { one: 'Vodka amb llimona', other: 'Vodkes amb llimona' },
+      { one: 'Vodka llimona', other: 'Vodkes llimona' },
       { one: 'Whisky-cola', other: 'Whisky-coles' },
-      { one: 'Vodka amb Red Bull', other: 'Vodkes amb Red Bull' },
-      { one: 'Jäger amb Red Bull', other: 'Jägers amb Red Bull' },
+      { one: 'Vodka Red Bull', other: 'Vodkes Red Bull' },
+      { one: 'Jäger Red Bull', other: 'Jägers Red Bull' },
     ]);
     const gintonic = second.body.combinations[0];
     const options = created.optionGroups.flatMap((group) => group.options);

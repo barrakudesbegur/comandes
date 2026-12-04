@@ -341,7 +341,7 @@ export const PRODUCTS: readonly SeedProduct[] = [
         illustration: 'combination-combinat-rom-coca-cola.svg',
       },
       {
-        lineName: { one: 'Vodka amb llimona', other: 'Vodkes amb llimona' },
+        lineName: { one: 'Vodka llimona', other: 'Vodkes llimona' },
         options: ['vodka', 'fanta-llimona'],
         illustration: 'combination-combinat-vodka-fanta-llimona.svg',
       },
@@ -351,12 +351,12 @@ export const PRODUCTS: readonly SeedProduct[] = [
         illustration: 'combination-combinat-whisky-coca-cola.svg',
       },
       {
-        lineName: { one: 'Vodka amb Red Bull', other: 'Vodkes amb Red Bull' },
+        lineName: { one: 'Vodka Red Bull', other: 'Vodkes Red Bull' },
         options: ['vodka', 'red-bull'],
         illustration: 'combination-combinat-vodka-red-bull.svg',
       },
       {
-        lineName: { one: 'Jäger amb Red Bull', other: 'Jägers amb Red Bull' },
+        lineName: { one: 'Jäger Red Bull', other: 'Jägers Red Bull' },
         options: ['jager', 'red-bull'],
         illustration: 'combination-combinat-jager-red-bull.svg',
       },

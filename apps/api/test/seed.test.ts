@@ -133,10 +133,10 @@ describe('the seed', () => {
     expect(combinat?.combinations.map((combination) => combination.lineName?.one)).toEqual([
       'Gintònic',
       'Roncola',
-      'Vodka amb llimona',
+      'Vodka llimona',
       'Whisky-cola',
-      'Vodka amb Red Bull',
-      'Jäger amb Red Bull',
+      'Vodka Red Bull',
+      'Jäger Red Bull',
     ]);
     expect(combinat?.optionGroups[0]?.options[1]?.lineName).toEqual({
       one: 'Combinat de rom',
@@ -286,10 +286,10 @@ describe('the seed', () => {
     expect(reshaped.combinations.map((combination) => combination.lineName)).toEqual([
       { one: 'Gintònic', other: 'Gintònics' },
       { one: 'Roncola', other: 'Roncoles' },
-      { one: 'Vodka amb llimona', other: 'Vodkes amb llimona' },
+      { one: 'Vodka llimona', other: 'Vodkes llimona' },
       { one: 'Whisky-cola', other: 'Whisky-coles' },
-      { one: 'Vodka amb Red Bull', other: 'Vodkes amb Red Bull' },
-      { one: 'Jäger amb Red Bull', other: 'Jägers amb Red Bull' },
+      { one: 'Vodka Red Bull', other: 'Vodkes Red Bull' },
+      { one: 'Jäger Red Bull', other: 'Jägers Red Bull' },
     ]);
     expect(reshaped.optionGroups[0]?.options.map((option) => option.lineName?.one)).toEqual([
       'Combinat de ginebra',
