@@ -44,7 +44,10 @@ export function priceSetByApi(history: readonly PriceChange[] | undefined): bool
   return history?.[0]?.by.kind === 'apiClient';
 }
 
-/** The stickers on an entry's card: availability, what's left, +18, sold-out options, hidden. */
+/**
+ * The stickers on an entry's card: availability, what's left, sold-out options, hidden. Alcohol wears the no-under-18
+ * sign instead, drawn ahead of them (AgeSign).
+ */
 export function entryStickers(entry: MenuEntry): Sticker[] {
   const list: Sticker[] = [];
   switch (entry.availability.kind) {
@@ -71,7 +74,6 @@ export function entryStickers(entry: MenuEntry): Sticker[] {
       });
       break;
   }
-  if (entry.alcohol) list.push({ label: m.menu.alcohol, ink: 'bad' });
   for (const group of entry.optionGroups) {
     for (const option of group.options) {
       if (option.soldOut) list.push({ label: m.menu.optionOut(option.name), ink: 'info' });

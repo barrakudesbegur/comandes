@@ -108,7 +108,6 @@ export const m = {
     limitedTo: (n: number) => `Limitat a ${String(n)}`,
     unavailable: 'No disponible',
     left: remaining,
-    alcohol: '+18',
     hidden: 'Amagat als clients',
     optionOut: (name: string) => `Esgotat: ${name}`,
     quinaPrice: 'Preu de la Quina',

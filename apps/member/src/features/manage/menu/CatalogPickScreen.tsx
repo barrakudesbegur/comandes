@@ -12,7 +12,7 @@ import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { cardColor, categoryTone, useTheme } from '@/theme';
-import { Card, Chip, entrySticker, Screen, SearchField, SkeletonCard, Sticker, Tag, Text, toast } from '@/ui';
+import { AgeSign, Card, Chip, entrySticker, Screen, SearchField, SkeletonCard, Sticker, Text, toast } from '@/ui';
 
 import { NotAllowed } from '../components.tsx';
 import { categoriesQuery, menuEntriesQuery, productsQuery, stationsQuery } from '../data/queries.ts';
@@ -134,7 +134,7 @@ export function CatalogPickScreen(): ReactNode {
                             .filter((part) => part !== undefined)
                             .join(' · ')}
                         </Text>
-                        {product.alcohol ? <Tag label={m.menu.alcohol} ink="bad" /> : null}
+                        {product.alcohol ? <AgeSign size={22} /> : null}
                       </View>
                     </View>
                     <Chip

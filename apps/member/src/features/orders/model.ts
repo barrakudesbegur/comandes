@@ -518,7 +518,7 @@ export function defaultPick(order: Pick<Order, 'status' | 'lines'>, memberId?: M
   return (free.length > 0 ? free : linesToBring(order)).map((line) => line.id);
 }
 
-/** The handover of `picked` (the lines the member carries): the +18 notice when they hold alcohol. */
+/** The handover of `picked` (the lines the member carries): the no-under-18 notice when they hold alcohol. */
 export function handoverPlan(order: Order, picked: readonly LineId[] = defaultPick(order)): HandoverPlan {
   const left = linesLeft(order);
   const chosen = new Set(picked);

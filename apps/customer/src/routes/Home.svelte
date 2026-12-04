@@ -2,6 +2,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fly } from 'svelte/transition';
 
+  import AgeMark from '../components/AgeMark.svelte';
   import Icon from '../components/Icon.svelte';
   import PausedBanner from '../components/PausedBanner.svelte';
   import Sticker from '../components/Sticker.svelte';
@@ -98,7 +99,7 @@
   </section>
 
   <section class="age">
-    <span class="age-badge disp" aria-hidden="true">+18</span>
+    <AgeMark size="hero" label="" />
     <span class="stack">
       <strong>{event?.notices.ageRestriction}</strong>
       <span class="sub">Ho veuràs marcat al menú.</span>
@@ -307,24 +308,6 @@
     padding: 14px 16px;
     border-radius: var(--radius-card);
     background: var(--cat-mix);
-  }
-
-  .age-badge {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    background: var(--surface);
-    box-shadow:
-      inset 0 0 0 3px var(--bad-text),
-      var(--shadow-sm);
-    color: var(--bad-text);
-    font-size: 1.25rem;
-    font-weight: 800;
-    transform: rotate(-6deg);
   }
 
   .cta {

@@ -30,8 +30,7 @@ export const s = {
     customersOff: (reason: string | undefined) => `Clients: ${reason ?? 'no disponible'}`,
     left: remaining,
     choose: 'tria',
-    adult: '+18',
-    /** «+18» for screen readers, as the customer app says it. */
+    /** The no-under-18 sign for screen readers, as the customer app says it. */
     adultA11y: "amb alcohol, només per a majors d'edat",
     customAmount: 'Import lliure',
     noResults: 'Res amb aquest nom',

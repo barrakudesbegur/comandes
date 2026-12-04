@@ -15,8 +15,8 @@
   import Sticker from './Sticker.svelte';
 
   /**
-   * A menu card: the category's pastel, the sticker, the badges (+18, Esgotat, Queden N), the price and the "+". An
-   * entry with nothing whole left to pick (every Refresc gone, say) is «Esgotat» like a sold-out one.
+   * A menu card: the category's pastel, the sticker, the badges (the no-under-18 sign, Esgotat, Queden N), the price
+   * and the "+". An entry with nothing whole left to pick (every Refresc gone, say) is «Esgotat» like a sold-out one.
    */
   interface Props {
     entry: MenuEntry;
@@ -47,7 +47,7 @@
       priceText,
       // Why it costs this now (ADR 0013), as is.
       entry.priceLabel,
-      // "+18" is read out as "plus eighteen".
+      // The no-under-18 sign has no words of its own: say what it means.
       entry.alcohol ? "amb alcohol, només per a majors d'edat" : undefined,
       soldOut ? 'esgotat' : undefined,
       unavailableReason,

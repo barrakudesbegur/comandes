@@ -74,6 +74,11 @@ export interface Colors {
   readonly catOff: string;
   /** The light sticker badges on cards (they stay light in dark). */
   readonly tagBg: string;
+  /**
+   * The ring and stroke of the no-under-18 sign on what has alcohol. The sign sits on `tagBg`, light in both themes,
+   * so this red is the same in both: 6.5:1 on light's `tagBg`, 5.9:1 on dark's.
+   */
+  readonly ageSign: string;
 }
 
 export type ColorName = keyof Colors;
@@ -136,6 +141,7 @@ export const light: Theme = {
     catCard: '#ffdcec',
     catOff: '#ecebef',
     tagBg: '#ffffff',
+    ageSign: '#b3261e',
   },
   shadows: {
     card: { x: 0, y: 6, blur: 18, color: { r: 91, g: 63, b: 214, a: 0.12 } },
@@ -183,6 +189,7 @@ export const dark: Theme = {
     catCard: '#3d1f30',
     catOff: '#26242e',
     tagBg: '#f6f0ff',
+    ageSign: '#b3261e',
   },
   shadows: {
     card: { x: 0, y: 6, blur: 18, color: { r: 0, g: 0, b: 0, a: 0.45 } },

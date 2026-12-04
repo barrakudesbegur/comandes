@@ -11,7 +11,7 @@ import { haptics } from '@/platform/haptics';
 import { useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { Banner, Button, Glyph, PaymentPill, Sheet, stateProps, Text, toast, type GlyphName } from '@/ui';
+import { AgeSign, Banner, Button, Glyph, PaymentPill, Sheet, stateProps, Text, toast, type GlyphName } from '@/ui';
 
 import { useOrder, useRoster, useViewer } from './hooks.ts';
 import {
@@ -288,7 +288,7 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
         <Banner
           tone="info"
           announce
-          glyph="idCard"
+          icon={<AgeSign size={34} tilt="none" />}
           title={s.handover.askId}
           detail={s.handover.askIdDetail(plan.alcohol.map(lineText))}
         />

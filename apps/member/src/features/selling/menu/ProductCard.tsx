@@ -5,7 +5,7 @@ import type { MenuEntry } from '@comandes/domain';
 
 import { haptics } from '@/platform/haptics';
 import { useTheme } from '@/theme';
-import { Card, Sticker, Tag, Text } from '@/ui';
+import { AgeSign, Card, Sticker, Tag, Text } from '@/ui';
 
 import type { EntryCard } from './menu-view.ts';
 
@@ -68,6 +68,7 @@ export function ProductCard({
     >
       <Sticker source={entry.illustration} size={art} dimmed={off} style={{ position: 'absolute', top: 8, right: 8 }} />
       <View style={{ position: 'absolute', top: 12, left: 11, gap: 5, alignItems: 'flex-start' }}>
+        {card.alcohol ? <AgeSign size={26} /> : null}
         {card.tags.map((tag) => (
           <Tag
             key={tag.label}

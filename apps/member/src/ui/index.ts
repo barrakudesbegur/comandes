@@ -3,6 +3,7 @@
  * these; a screen that needs something new adds it here, in the gallery (/dev/ui), and in both themes.
  */
 export { drawing, readAs, stateProps, useInitialFocusOnWeb } from './a11y-state.ts';
+export { AgeSign, type AgeSignProps } from './AgeSign.tsx';
 export { Avatar, avatarPair, initials } from './Avatar.tsx';
 export { Banner, CONNECTION_BADGE_SIZE, ConnectionBadge, OfflineBanner, type BannerTone } from './Banner.tsx';
 export { Button, type ButtonSize, type ButtonVariant } from './Button.tsx';

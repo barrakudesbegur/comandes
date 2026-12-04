@@ -22,6 +22,7 @@ import { haptics } from '@/platform/haptics';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { cardColor, categoryTone, useTheme } from '@/theme';
 import {
+  AgeSign,
   Banner,
   Button,
   Card,
@@ -37,7 +38,6 @@ import {
   Sticker,
   SwitchRow,
   PriceLabelPill,
-  Tag,
   Text,
   TextField,
   toast,
@@ -248,7 +248,7 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
           <Text variant="title" size={34} numberOfLines={2}>
             {entry.name}
           </Text>
-          {entry.alcohol ? <Tag label={m.menu.alcohol} ink="bad" /> : null}
+          {entry.alcohol ? <AgeSign size={34} /> : null}
         </View>
         <Sticker source={entrySticker(entry)} size={116} dimmed={out} />
       </View>

@@ -11,6 +11,7 @@ import { sounds } from '@/platform/sounds';
 import { t } from '@/strings';
 import { fontFamily, ThemeScope, useTheme, type CardTone } from '@/theme';
 import {
+  AgeSign,
   Avatar,
   Badge,
   Banner,
@@ -132,7 +133,7 @@ function ProductCard({
       style={{ width: 160, height: 168, padding: 14, paddingBottom: 11, justifyContent: 'flex-end' }}
     >
       <View style={{ position: 'absolute', top: 12, left: 11, gap: 5, zIndex: 1 }}>
-        {off ? <Tag label="Esgotat" off /> : <Tag label="+18" ink="bad" />}
+        {off ? <Tag label="Esgotat" off /> : <AgeSign size={26} />}
         {off ? null : <Tag label="tria" ink="info" tilt="right" />}
       </View>
       <Sticker source={sticker} size={104} dimmed={off} style={{ position: 'absolute', top: 8, right: 8 }} />
@@ -318,7 +319,9 @@ function Column(): ReactNode {
           <PaymentPill state="paid" owed={cents(0)} refunded />
         </Row>
         <Row>
-          <Tag label="+18" ink="bad" />
+          <AgeSign size={26} />
+          <AgeSign size={22} tilt="none" />
+          <AgeSign size={34} tilt="right" />
           <Tag label="Queden 8" ink="warn" tilt="right" />
           <Tag label="Quina 3" ink="card" />
           <Tag label="Esgotat" off />
@@ -365,7 +368,12 @@ function Column(): ReactNode {
       </Section>
 
       <Section title="Banner">
-        <Banner tone="info" glyph="idCard" title={t.orders.askId} detail="Porta alcohol: 2 Estrelles i un Gintònic." />
+        <Banner
+          tone="info"
+          icon={<AgeSign size={34} tilt="none" />}
+          title={t.orders.askId}
+          detail="Porta alcohol: 2 Estrelles i un Gintònic."
+        />
         <Banner tone="warn" glyph="offline" title={t.connection.offlineBanner} detail={t.connection.pending(3)} />
         <Banner tone="warn" glyph="lock" title={t.errors.approvalRequired} />
         <Banner tone="bad" glyph="warning" title={t.errors.signIn} detail={t.errors.network} />

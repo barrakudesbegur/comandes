@@ -30,7 +30,9 @@ async function fillCart(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'La cistella' })).toBeVisible();
   const line = page.getByRole('region', { name: 'Què demanes' });
   await expect(line.getByText('Gintònics')).toBeVisible();
-  await expect(line.getByText('+18')).toBeVisible();
+  // The no-under-18 sign: drawn, and in words for screen readers.
+  await expect(line.locator('.age-sign')).toBeVisible();
+  await expect(line.getByText("per a majors d'edat")).toHaveCount(1);
 }
 
 test('orders from the table, pays at handover, and follows it live to the table', async ({ page }) => {
@@ -51,11 +53,11 @@ test('orders from the table, pays at handover, and follows it live to the table'
   await expect(page.getByText('Llesta', { exact: true }).first()).toBeVisible();
   await mock(page, 'advance', orderId);
   await expect(page.getByText('De camí', { exact: true }).first()).toBeVisible();
-  // No word about ID: the line's +18 mark says it, and a member asks only if they need to.
+  // No word about ID: the line's no-under-18 sign says it, and a member asks only if they need to.
   await expect(page.getByText(/DNI/u)).toHaveCount(0);
   const lines = page.getByRole('region', { name: 'Has demanat' });
   await expect(lines.getByText('2 Gintònics')).toBeVisible();
-  await expect(lines.getByText('+18')).toBeVisible();
+  await expect(lines.locator('.age-sign')).toBeVisible();
   await mock(page, 'advance', orderId);
   await expect(page.getByText('Lliurada', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Pagada', { exact: true })).toBeVisible();

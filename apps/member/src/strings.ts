@@ -201,11 +201,10 @@ export const t = {
       paid: 'Pagada',
       refunded: 'Retornada',
     },
-    alcohol: '+18',
-    /** What screen readers say for «+18», which they'd read as "més divuit". */
+    /** What screen readers say for the no-under-18 sign (AgeSign), which has no words of its own. */
     alcoholA11y: "només per a majors d'edat",
-    /** On alcohol: we trust the customer; the member asks only when in doubt. */
-    askId: '+18 · Si dubtes, demana el DNI',
+    /** On alcohol, next to the no-under-18 sign: we trust the customer; the member asks only when in doubt. */
+    askId: 'Si dubtes, demana el DNI',
   },
 
   /** Which box the cash goes into or comes out of: «a la teva caixa», «de la caixa de la Barra». */

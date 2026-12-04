@@ -17,8 +17,8 @@ import { s } from '../strings.ts';
 
 /**
  * What the menu grid shows (screens.md › Nova, Main mockup › MENU): the category chips with «Tot», the search, and
- * each entry's card: its tone, price, and the stickers on it («+18», «Queden 8», «tria», «Esgotat»). Pure, so it's
- * unit tested; MenuGrid.tsx draws it.
+ * each entry's card: its tone, price, and the stickers on it (alcohol's no-under-18 sign, «Queden 8», «tria»,
+ * «Esgotat»). Pure, so it's unit tested; MenuGrid.tsx draws it.
  */
 
 export interface MenuCategory {
@@ -136,6 +136,8 @@ export interface EntryCard {
   readonly priceLabel?: string;
   /** Off sale to customers only, members still sell it: «Clients: Durant la quina». */
   readonly customersNote?: string;
+  /** It has alcohol: the no-under-18 sign leads the stickers. */
+  readonly alcohol: boolean;
   readonly tags: readonly CardTag[];
   /** How many more can go in the cart now, when the entry is limited. */
   readonly left?: number;
@@ -200,7 +202,6 @@ export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[],
   const price = fromPrice(entry);
   const priceText = price === undefined ? '' : formatEur(price);
   const tags: CardTag[] = [];
-  if (entry.alcohol) tags.push({ label: s.menu.adult, ink: 'bad', tilt: 'left' });
   if (state === 'soldOut') tags.push({ label: s.menu.soldOut, ink: 'default', tilt: 'left', off: true });
   else if (state === 'unavailable') {
     const reason = availability.kind === 'unavailable' ? availability.reason : undefined;
@@ -228,6 +229,7 @@ export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[],
     priceText,
     ...(entry.priceLabel === undefined ? {} : { priceLabel: entry.priceLabel }),
     ...(note === undefined ? {} : { customersNote: note }),
+    alcohol: entry.alcohol,
     tags,
     ...(left === undefined ? {} : { left }),
     choices,

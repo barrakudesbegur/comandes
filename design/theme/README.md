@@ -15,6 +15,7 @@ It has a **light** and a **dark** theme. Both are defined in [`tokens.css`](toke
 - **Sheets** have a 28px top radius.
 - **Touch targets** are at least 44px. Primary buttons are 56px tall.
 - **Badges on cards** are small light pills (`--tag-bg`), slightly tilted (−4°/+3°), like stickers.
+- **Alcohol** wears the no-under-18 sign (`../icons/sign-18.svg`), a round sticker: the `--tag-bg` disc, an `--age-sign` ring, «18» in the sticker ink, and an `--age-sign` stroke from upper left to lower right over it.
 
 ## Colour
 - **Product cards** take their category's colour (`--cat-*`): mint for soft drinks and water, butter for beer and wine, lilac for combinats and shots, peach for food, rose for bingo cards and tokens. Sold-out or unavailable cards use `--cat-off`.

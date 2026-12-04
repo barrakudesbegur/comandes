@@ -230,10 +230,9 @@ export const s = {
     yours: 'Te la portes tu',
     yoursPart: 'En portes una part',
     takenBy: (name: string) => `La porta ${name}`,
-    /** We trust the customer: the +18 mark, and the DNI only when the member doubts. */
-    askId: '+18 · Si dubtes, demana el DNI',
+    /** Next to the no-under-18 sign. We trust the customer: the DNI only when the member doubts. */
+    askId: 'Si dubtes, demana el DNI',
     askIdDetail: (lines: readonly string[]) => `Porta alcohol: ${joinCa(lines)}.`,
-    askIdShort: '+18',
     delivered: 'Lliurat',
     failedId: 'No ha passat el DNI',
     nothingLeft: 'Fet, no queda res per lliurar',

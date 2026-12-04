@@ -13,7 +13,7 @@ import type { Product } from '@/features/manage/data/types';
 import { guardChange } from '@/features/manage/guard';
 import { listItem } from '@/motion';
 import { categoryTone } from '@/theme';
-import { Button, Card, entrySticker, SearchField, SegmentedControl, Sticker, Tag, Text, toast } from '@/ui';
+import { AgeSign, Button, Card, entrySticker, SearchField, SegmentedControl, Sticker, Tag, Text, toast } from '@/ui';
 
 import { archiveProduct } from '../mutations.ts';
 import { Loaded } from '../parts.tsx';
@@ -190,7 +190,6 @@ function ProductCard({
     optionIds: [],
   });
   const tags: { label: string; ink: 'default' | 'bad' | 'info' | 'warn' }[] = [];
-  if (product.alcohol) tags.push({ label: a.catalog.alcohol, ink: 'bad' });
   if (product.variants.length > 1) tags.push({ label: a.catalog.variants(product.variants.length), ink: 'default' });
   const options = product.optionGroups.reduce((sum, group) => sum + group.options.length, 0);
   if (options > 0) tags.push({ label: a.catalog.options(options), ink: 'default' });
@@ -214,8 +213,15 @@ function ProductCard({
           {product.name}
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {/* Alcohol leads with the no-under-18 sign; the stickers after it keep alternating their tilt. */}
+          {product.alcohol ? <AgeSign /> : null}
           {tags.map((tag, index) => (
-            <Tag key={tag.label} label={tag.label} ink={tag.ink} tilt={index % 2 === 0 ? 'left' : 'right'} />
+            <Tag
+              key={tag.label}
+              label={tag.label}
+              ink={tag.ink}
+              tilt={(index + (product.alcohol ? 1 : 0)) % 2 === 0 ? 'left' : 'right'}
+            />
           ))}
         </View>
       </View>

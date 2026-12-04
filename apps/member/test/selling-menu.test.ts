@@ -63,7 +63,7 @@ describe('the menu grid', () => {
     expect(normalize('  Tònica ')).toBe('tonica');
   });
 
-  it('draws sold out, unavailable, limited and +18 entries the way the mockup does', () => {
+  it('draws sold out, unavailable, limited and alcohol entries the way the mockup does', () => {
     const menu = fakeMenu();
     const crispetes = entryCard(entry(menu, 'Crispetes'), menu.categories);
     expect(crispetes).toMatchObject({ state: 'soldOut', tone: 'off' });
@@ -78,7 +78,10 @@ describe('the menu grid', () => {
     expect(entryCard(entry(menu, 'Tall de pizza'), menu.categories, 8).state).toBe('soldOut');
 
     const cervesa = entryCard(entry(menu, 'Cervesa'), menu.categories);
-    expect(cervesa.tags[0]).toMatchObject({ label: '+18', ink: 'bad' });
+    // Alcohol wears the no-under-18 sign, drawn ahead of the stickers, not a «+18» sticker.
+    expect(cervesa.alcohol).toBe(true);
+    expect(cervesa.tags.map((tag) => tag.label)).not.toContain('+18');
+    expect(pizza.alcohol).toBe(false);
     expect(cervesa.accessibilityLabel).toBe("Cervesa, 2,50\u00a0€, amb alcohol, només per a majors d'edat");
     expect(entryCard(entry(menu, 'Cartró infantil'), menu.categories).tags[0]?.label).toBe('Per als petits');
   });

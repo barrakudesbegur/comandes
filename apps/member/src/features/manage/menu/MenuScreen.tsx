@@ -12,6 +12,7 @@ import { listItem } from '@/motion';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { cardColor, categoryTone, useTheme } from '@/theme';
 import {
+  AgeSign,
   Button,
   EmptyState,
   entrySticker,
@@ -154,6 +155,7 @@ function EntryCard({
           {entry.name}
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          {entry.alcohol ? <AgeSign /> : null}
           {stickers.map((sticker, position) => (
             <Tag
               key={`${sticker.label}-${String(position)}`}

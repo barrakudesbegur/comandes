@@ -30,6 +30,8 @@ export interface BannerProps {
   readonly detail?: string;
   readonly tone?: BannerTone;
   readonly glyph?: GlyphName;
+  /** Drawn in place of `glyph`: the no-under-18 sign in the handover. */
+  readonly icon?: ReactNode;
   /** A big title, like "Demana el DNI". */
   readonly loud?: boolean;
   readonly action?: ReactNode;
@@ -50,6 +52,7 @@ export function Banner({
   detail,
   tone = 'info',
   glyph,
+  icon,
   loud = false,
   action,
   style,
@@ -81,7 +84,7 @@ export function Banner({
         style,
       ]}
     >
-      {glyph === undefined ? null : <Glyph name={glyph} color={palette.accent} size={loud ? 40 : 26} />}
+      {icon ?? (glyph === undefined ? null : <Glyph name={glyph} color={palette.accent} size={loud ? 40 : 26} />)}
       <View style={{ flex: 1, gap: loud ? 4 : 2 }}>
         <Text
           variant={loud ? 'heading' : 'bodyStrong'}

@@ -1,3 +1,4 @@
+export { ageSignShape } from './age-sign.ts';
 export { boxShadow, cssVariable, dropShadow, rgba } from './format.ts';
 export {
   dark,

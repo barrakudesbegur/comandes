@@ -69,7 +69,7 @@ describe('what the order page says', () => {
     expect(view.payment).toEqual({ label: 'Per pagar', tone: 'warn' });
   });
 
-  it('a ready pickup: come and collect, with no word about ID (the +18 mark on the line says it)', () => {
+  it('a ready pickup: come and collect, with no word about ID (the no-under-18 sign on the line says it)', () => {
     const view = orderView(order({ status: 'ready' }));
     expect(view.headline).toBe('Llesta, passa a recollir-la');
     expect(view.detail).toBe('A la barra, digues el número 12. La pagues en rebre-la: 5,00\u00a0€.');

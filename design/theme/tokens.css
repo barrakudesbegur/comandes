@@ -33,6 +33,7 @@
   --cat-off: #ecebef;       /* sold out / unavailable */
   /* badges ("stickers") on cards */
   --tag-bg: #ffffff;
+  --age-sign: #b3261e;      /* ring and stroke of the no-under-18 sign; 6.5:1 on the tag */
   /* depth */
   --shadow: 0 6px 18px rgb(91 63 214 / .12);
   --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
@@ -71,6 +72,7 @@
   --cat-card: #3d1f30;
   --cat-off: #26242e;
   --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
+  --age-sign: #b3261e;      /* the sign stays light too; 5.9:1 on the tag */
   --shadow: 0 6px 18px rgb(0 0 0 / .45);
   --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
   --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));

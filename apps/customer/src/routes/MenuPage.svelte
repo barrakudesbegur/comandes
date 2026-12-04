@@ -3,6 +3,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade } from 'svelte/transition';
 
+  import AgeMark from '../components/AgeMark.svelte';
   import CartBar from '../components/CartBar.svelte';
   import CategoryIcon from '../components/CategoryIcon.svelte';
   import Icon from '../components/Icon.svelte';
@@ -88,7 +89,9 @@
   </div>
 
   {#if anyAlcohol}
-    <p class="note">Les marcades amb <span class="stk stk-bad">+18</span> porten alcohol: no en venem a menors.</p>
+    <p class="note">
+      Les marcades amb <AgeMark size="text" label="el senyal de majors d'edat" /> porten alcohol: no en venem a menors.
+    </p>
   {/if}
 
   {#key current?.id}

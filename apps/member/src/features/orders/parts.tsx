@@ -3,9 +3,8 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { formatEur } from '@comandes/domain';
 
-import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { Glyph, Pill, Sticker, stickerSource, Text, type GlyphName, type PillTone } from '@/ui';
+import { AgeSign, Glyph, Pill, Sticker, stickerSource, Text, type GlyphName, type PillTone } from '@/ui';
 
 import { destinationOf, lineDetail, lineTitle, type Destination, type OrderLine } from './model.ts';
 import { s } from './strings.ts';
@@ -103,7 +102,7 @@ export interface LineRowProps {
   readonly line: OrderLine;
   /** Struck through and greyed, with its tag: removed or given away. */
   readonly tag?: { readonly label: string; readonly tone: PillTone } | undefined;
-  /** Show the «+18» pill on alcohol still to hand over. */
+  /** Show the no-under-18 sign on alcohol still to hand over. */
   readonly showAlcohol?: boolean;
   readonly divider?: boolean;
   readonly style?: StyleProp<ViewStyle>;
@@ -149,8 +148,8 @@ export function LineRow({ line, tag, showAlcohol = true, divider = true, style }
           </Text>
         )}
         {alcohol || tag !== undefined ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 }}>
-            {alcohol ? <Pill label={t.orders.alcohol} accessibilityLabel={t.orders.alcoholA11y} tone="info" /> : null}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 2 }}>
+            {alcohol ? <AgeSign size={22} /> : null}
             {tag === undefined ? null : <Pill label={tag.label} tone={tag.tone} />}
           </View>
         ) : null}

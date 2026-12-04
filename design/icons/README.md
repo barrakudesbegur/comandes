@@ -17,6 +17,12 @@ Hand-drawn stroke icons from Barrakudes' drink tokens (the 3D-printed coins, see
 | `icon-copa.svg` | cocktail glass | `coin-vi.svg` |
 | `icon-aigua.svg` | water drop | `Frame 10.svg` |
 
+## The no-under-18 sign
+
+`sign-18.svg` marks what has alcohol: a light disc, a red ring, «18» and one red stroke from upper left to lower right over it. It's drawn in the light theme's colours, on a 32-unit square. It's not a category icon, so it isn't in `manifest.json`.
+
+The apps don't load this file. They draw the sign from `packages/theme/src/age-sign.ts` with the theme's colours, so it works in light and dark and grows with the text. A test in `packages/theme` keeps the two in step. The «18» is Nunito Black's outlines, so the sign doesn't need the font.
+
 ## Regenerating
 
 `normalize-icons.mjs` builds these files from the raw coin SVGs:

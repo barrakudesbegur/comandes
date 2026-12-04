@@ -7,9 +7,8 @@ import { boxShadow } from '@comandes/theme';
 
 import { arrival, listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
-import { t } from '@/strings';
 import { fontFamily, useTheme } from '@/theme';
-import { Button, Divider, Pill, readAs, Sticker, Text, type StickerSource } from '@/ui';
+import { AgeSign, Button, Divider, Pill, readAs, Sticker, Text, type StickerSource } from '@/ui';
 
 import { useNow } from './clock.ts';
 import { ageMinutes, waitedTooLong, type CountRow, type ShelfItem } from './model.ts';
@@ -258,11 +257,9 @@ function ShelfRow({
           <Text variant="sub" numberOfLines={1} {...(late ? { color: colors.warnText } : {})}>
             {spot === undefined ? since : `${since} · ${spot}`}
           </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
             {pickup && unpaid ? <Pill label={tb.ticket.unpaid(item.owedCents)} tone="bad" /> : null}
-            {item.alcohol && pickup ? (
-              <Pill label={tb.sidebar.askId} accessibilityLabel={t.orders.alcoholA11y} tone="info" />
-            ) : null}
+            {item.alcohol && pickup ? <AgeSign size={22} /> : null}
             {item.collectable && item.waitingStations.length > 0 ? (
               <Pill
                 label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))}

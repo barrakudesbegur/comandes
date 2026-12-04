@@ -15,7 +15,8 @@ import { Text } from './Text.tsx';
 /**
  * Small labels:
  * - `Pill`: a status, in the theme's status pairs (`ok`, `warn`, `bad`, `info`), on any surface;
- * - `Tag`: a sticker on a product card ("+18", "Queden 8", "tria"): light in both themes, slightly tilted;
+ * - `Tag`: a sticker on a product card ("Queden 8", "tria"): light in both themes, slightly tilted (alcohol's
+ *   no-under-18 sign is `AgeSign`);
  * - `Badge`: a count on a tab or a list (`--count`), which bumps when it goes up.
  */
 export type PillTone =
@@ -57,7 +58,7 @@ export interface PillProps {
   readonly glyph?: GlyphName;
   readonly size?: 'sm' | 'md';
   readonly style?: StyleProp<ViewStyle>;
-  /** What screen readers say instead of `label`, when the label is a symbol («+18»: «només per a majors d'edat»). */
+  /** What screen readers say instead of `label`, when the label is a symbol or says too little. */
   readonly accessibilityLabel?: string;
 }
 

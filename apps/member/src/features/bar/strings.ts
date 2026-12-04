@@ -164,8 +164,6 @@ export const tb = {
     taken: (name: string) => `De camí · ${name}`,
     takenSomeone: 'De camí',
     waitingStations: (names: string) => `Falta ${names}`,
-    /** A pickup with alcohol: the +18 mark; the member asks for the DNI only when in doubt. */
-    askId: '+18',
   },
 
   picker: {

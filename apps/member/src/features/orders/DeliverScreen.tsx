@@ -14,6 +14,7 @@ import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import {
+  AgeSign,
   Button,
   Card,
   EmptyState,
@@ -126,7 +127,7 @@ export function DeliverScreen(): ReactNode {
     // What I carry: the whole order, or my part of it (another member may carry the rest, ADR 0012).
     const mine = linesICarry(order, viewer.memberId);
     const part = mine.length < linesLeft(order).length;
-    // Alcohol shows the +18 notice; a part that still owes is handed over first and charged after, in the sheet.
+    // Alcohol shows the no-under-18 notice; a part that still owes is handed over first and charged after, in the sheet.
     if (mine.some((line) => line.alcohol) || (part && order.money.balanceCents > 0)) {
       setHandoverId(order.id);
       return;
@@ -440,9 +441,7 @@ function OrderBody({
         {taken === undefined ? (
           <>
             <PaymentPill state={order.paymentState} owed={order.money.balanceCents} refunded={order.refunded} />
-            {lines.some((line) => line.alcohol) ? (
-              <Pill label={t.orders.alcohol} accessibilityLabel={t.orders.alcoholA11y} tone="info" />
-            ) : null}
+            {lines.some((line) => line.alcohol) ? <AgeSign size={22} /> : null}
             {alsoTaken === undefined ? null : <Pill label={alsoTaken} tone="warn" />}
           </>
         ) : (
@@ -590,9 +589,7 @@ function CarriedCard({
               <Thumbs lines={lines} />
               {part ? <Pill label={s.deliver.part} accessibilityLabel={s.deliver.partDetail} tone="info" /> : null}
               <PaymentPill state={order.paymentState} owed={order.money.balanceCents} refunded={order.refunded} />
-              {alcohol ? (
-                <Pill label={s.handover.askIdShort} accessibilityLabel={t.orders.alcoholA11y} tone="info" />
-              ) : null}
+              {alcohol ? <AgeSign size={22} /> : null}
               {carriers === '' ? null : <Pill label={s.deliver.takenBy(carriers)} tone="warn" />}
             </View>
           </View>
