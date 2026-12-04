@@ -344,7 +344,8 @@ export const createPaymentRedirect = operation({
     'Creates, or reuses, a payment on PAYCOMET’s page for what the order still owes, for the order’s own customer: ' +
     'another try after `payment=ko`, or paying now an order placed to pay at handover. Only while the event has ' +
     '`paycomet`; otherwise `paymentProviderChanged`, and the order pays with Stripe (`POST …/online-payment`). A ' +
-    'try still open on the page is superseded: if it’s paid anyway, that money is refunded (`overpaid`). ' +
+    'try for the same amount that hasn’t expired is reused; any other is superseded. If a superseded try is paid ' +
+    'anyway, it still counts, and whatever goes beyond what the order owes is refunded (`overpaid`). ' +
     'A member’s pay QR uses `POST /events/{eventId}/pay/{payToken}/payment-redirect`.',
   tag: 'Payments',
   auth: ['customer'],

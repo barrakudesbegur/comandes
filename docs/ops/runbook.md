@@ -3,8 +3,8 @@
 For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (its scenarios are in [rehearsal.md](rehearsal.md)). Print this page. Words in quotes are the app's Catalan labels.
 
 **Who does what** (members doing a job, not kinds of member):
-- **Tech:** the person with the laptop, logged in to Cloudflare and Stripe, who can roll back. Not serving.
-- **The duty manager:** a manager of the event. Prices, stock, refunds, pausing customer orders, the decision to switch to plan B, the cash counts.
+- **Tech:** the person with the laptop, logged in to Cloudflare, Stripe and PAYCOMET's panel, who can roll back. Not serving.
+- **The duty manager:** a manager of the event. Prices, stock, refunds, pausing customer orders, switching the customers' payments between PAYCOMET and Stripe, the decision to switch to plan B, the cash counts.
 - **The bar:** whoever runs each station's tablet (the bar view).
 - **The floor:** members delivering to tables and charging there.
 - **quina:** the quina-musical session's person, on quina's console.
@@ -14,6 +14,8 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] **Workers Paid on.** On Workers Free, the account's Durable Object quota (100k rows written a day, shared with quina) ran out by 06:50 UTC on 30 Nov, and every `EventRoom` write then fails until 00:00 UTC: on the night, that would stop every order and payment.
 - [ ] Production deployed and checked (deploy.md).
 - [ ] Every secret set (secrets.md); the live Stripe webhook endpoint created; the Sheets template in the shared drive.
+- [ ] PAYCOMET's production terminal: its four secrets on production (secrets.md › PAYCOMET), and in its panel the notification URL, the form's CSS, Apple Pay, Google Pay and Bizum, and the relaxed per-IP filters (infra.md › PAYCOMET). If Sabadell is late, the Quina runs on Stripe and nothing else changes.
+- [ ] A live 1 € payment and refund with each provider, by Sun 20 Dec (rehearsal.md › Before: a live 1 € test with each provider).
 - [ ] The event exists as a draft: menu with prices and VAT, stations, venue map, managers, members invited.
 - [ ] Phones: production builds installed (Play; on iPhones the TestFlight link, or [the ad hoc build from Expo](#installing-on-iphones-from-expo-while-testflight-isnt-ready) while TestFlight's review is pending). See mobile.md.
 - [ ] iPhone members who'll take cards: invited to Stripe as **Terminal Operator**, with the Stripe Terminal app installed ([Stripe Terminal app on iPhones](#stripe-terminal-app-on-iphones)).
@@ -37,6 +39,7 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] **Stripe Terminal location:** the event's location exists, with the venue's address (Stripe Dashboard, live mode › Terminal › Locations). Comandes makes it, named after the event, the first time a phone opens the event in Comandes with Stripe on; the event's venue address must be set first. «Assaig» and «Quina Musical» have had theirs since 1 Dec (plan.md › 2026-12-01 · Terminal). Never make one in the Dashboard.
 - [ ] **iPhones with the Stripe Terminal app:** each one signed in, on the event's Location, and one €0.50 test payment with an order number in the note: the order turns paid in Comandes. A manager refunds it in Comandes.
 - [ ] **Stripe webhook:** Dashboard › Developers › Webhooks › the Comandes endpoint shows recent deliveries succeeding.
+- [ ] **Pagaments en línia:** the provider the rehearsal proved, PAYCOMET or Stripe (the profile › «Eines de responsable» › «Pagaments en línia»). It lists both only when both are set up on production.
 
 **Network**
 - [ ] Mobile data on each carrier, at the bar, at the farthest tables and at the entrance: open `https://comandes.barrakudesbegur.org/v1/health` on a phone. It answers `{"status":"ok",…}` in under a second or two.
@@ -44,8 +47,8 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] The tablets and the ready boards on the steadiest network. A spare 4G/5G hotspot, charged, at the bar.
 
 **A test payment and refund, end to end** (live mode)
-- [ ] A customer order from a phone, paid with Apple Pay or Google Pay (€0.50 entry or the smallest price) → it rings on the bar view → "Llest" → it shows on the ready board → "Recollida".
-- [ ] A manager refunds it from the order's detail. Stripe Dashboard › Payments shows it refunded.
+- [ ] A customer order from a phone, paid with Apple Pay or Google Pay (€0.50 entry or the smallest price), on the event's provider: on PAYCOMET's page and back, or with Stripe's buttons → it rings on the bar view → "Llest" → it shows on the ready board → "Recollida".
+- [ ] A manager refunds it from the order's detail. PAYCOMET's panel, or Stripe Dashboard › Payments, shows it refunded.
 
 **Plan B kit**, at each station: numbered paper slips `P1`…`P300` (a colour unlike the app's numbers), pens, a printed price list, the Sabadell terminals.
 
@@ -63,7 +66,7 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 |---|---|---|---|
 | Tech | errors, latency, the `EventRoom` | Cloudflare › Workers & Pages › `comandes` › **Observability** (Logs, filtered to errors) and **Metrics** (requests, errors, CPU, Durable Objects); or `npx wrangler tail --env production --cwd apps/api --status error --format pretty` | errors keep coming for 2 minutes, or `/v1/health` fails |
 | Tech | the webhook to quina and Stripe's webhooks | Stripe Dashboard › Webhooks › the endpoint's deliveries; Admin › API clients › quina › recent deliveries | deliveries fail |
-| The duty manager | card payments | Stripe Dashboard (live) › **Payments**: failed and incomplete ones; Terminal › Readers | several failures in a few minutes |
+| The duty manager | card payments | Stripe Dashboard (live) › **Payments**: failed and incomplete ones; Terminal › Readers. On PAYCOMET: its panel's operations, and customers back with «No s'ha pogut pagar» | several failures in a few minutes |
 | The duty manager | the queue | the profile (the photo at the top right) › "Xifres": orders waiting, the average time to ready, stock left | the wait passes 15 minutes: pause customer orders |
 | The bar | the connection state in the bar view's header, the queue | the tablet | offline for more than a minute |
 | quina | quina's console and its webhooks | quina's side | quina reports failures |
@@ -74,7 +77,9 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - **The bar is overwhelmed:** the duty manager turns off "Comandes de clients" (behind a PIN on the tablet), and back on once the queue is down. Member orders still work.
 - **Something runs out:** stock at 0 marks it "Esgotat" by itself; otherwise the duty manager sets it.
 - **One phone can't take Tap to Pay** (won't connect within a minute, PIN errors): that member uses "Datàfon", "Efectiu" or "QR per pagar".
-- **A customer's phone payment fails:** they try again, or pay at the bar.
+- **A customer's phone payment fails:** they try again («Tornar-ho a provar», back from PAYCOMET's page), or pay at the bar.
+- **«Encara no ens ha arribat»** on a customer's order after paying on PAYCOMET's page: comandes asks PAYCOMET again by itself, at about 2, 5, 15 and 30 minutes. Ask them to wait a couple of minutes. Still unpaid: the duty manager looks for it in PAYCOMET's panel, by the time and the amount. Paid there: it reaches the order by itself. Not there: it wasn't charged, and they order again. Several customers at once: [switch to Stripe](#pagaments-en-línia-paycomet-or-stripe).
+- **A refund nobody asked for, «Pagat de més»:** whatever a phone payment brought beyond what its order owed goes back by itself: all of it if the order had expired, the extra if it was paid twice. Nothing to do.
 - **A brief drop** (the offline banner for seconds): keep working. The app queues what you do and sends it once (ADR 0007).
 - **Card payments taken in Stripe's own app** whose note didn't match: a manager attaches them from the unmatched card payments list.
 - **Something is badly broken after a change:** Tech rolls back (deploy.md › Rolling back). Never deploy during the night unless a rollback can't fix it (deploy.md › Emergencies).
@@ -131,13 +136,50 @@ Comandes can't take Tap to Pay on iPhones until Apple grants the entitlement (mo
 
 The rehearsal tries all of this ([rehearsal.md](rehearsal.md) › 1.3).
 
+## Pagaments en línia: PAYCOMET or Stripe
+
+The customers' payments on their own phone go through the event's online provider (ADR 0015): PAYCOMET's page, or Stripe in the app's page. Switching it is a setting, not a deploy, so it's allowed while the event is open. It changes only those payments: comandes' customer app, its pay page («QR per pagar») and quina's player app. Tap to Pay, Stripe's Terminal app, «Efectiu» and «Datàfon» don't change.
+
+**When to switch to Stripe** (the duty manager decides, with Tech):
+- several customers come back with «No s'ha pogut pagar» within a few minutes, and nothing is wrong with their cards;
+- or several wait on «Encara no ens ha arribat» while PAYCOMET's panel shows them paid: its notifications aren't arriving;
+- or PAYCOMET's page doesn't load.
+
+comandes already pays an order with Stripe by itself when PAYCOMET can't start it: the customer sees Stripe's buttons, with «Paga aquí mateix». Switching makes Stripe the way for everyone.
+
+**How** (the duty manager)
+1. The profile › «Eines de responsable» › «Pagaments en línia» › «Stripe» › «Sí, canviar». On a shared tablet it asks for a manager's PIN. The toast says «Ara es paga amb Stripe».
+2. Tell the bar, the floor (the members' group chat) and quina's person.
+3. Tech: Stripe Dashboard (live) › Payments shows the next phone payments.
+
+**What customers see**
+- The next «Pagar ara», in the customer app, on a pay QR or in quina's app, shows Stripe's Apple Pay and Google Pay buttons and the card form, on the same page. No reload.
+- A phone that read the event before the switch is told by the API to pay with Stripe, and does, with «Paga aquí mateix».
+- Someone already on PAYCOMET's page can finish there: that payment counts as usual.
+- Someone who comes back with «No s'ha pogut pagar» and taps «Tornar-ho a provar» pays with Stripe, on the same page.
+
+**What happens to PAYCOMET payments in flight**
+- They still count. PAYCOMET's secrets stay set, so its notifications keep arriving, and comandes keeps asking PAYCOMET about pending ones for 30 minutes.
+- A PAYCOMET success still counts toward its order. What goes beyond what the order owes goes back by itself through PAYCOMET, as a refund «Pagat de més»: all of it if the order expired (15 minutes unpaid), the extra if the order was also paid another way (with Stripe after the switch, say). Nothing to do.
+- **Don't** switch by removing PAYCOMET's secrets: each `secret put` is a new version (no deploys while open), and the payments in flight would never be recorded.
+
+**Checking PAYCOMET's panel** (Tech or the duty manager, signed in to the production terminal's account)
+- The operations list: the night's payments, failures and refunds. Search by the time and the amount. Tech can also search by the payment's reference: `paycometOrder` on the order's payment in the API, PAYCOMET's «order».
+- A payment PAYCOMET shows as paid that comandes still hasn't recorded after 30 minutes: tell Tech (the notification and the checks failed), and refund it in the panel. Note it for the report.
+- Otherwise refunds are done in comandes, never in the panel, so every refund is in one place.
+
+**Back to PAYCOMET:** the same place › «Banc Sabadell» › «Sí, canviar». The next «Pagar ara» goes to PAYCOMET's page. Payments started with Stripe finish as usual: Stripe stays on for them, and for any app that hasn't moved to PAYCOMET.
+
+The rehearsal drills it both ways ([rehearsal.md](rehearsal.md) › 10).
+
 ## Pla B: the Sabadell terminals and cash
 
 ### When to switch
 
 | What you see | What to do | Who decides |
 |---|---|---|
-| Tap to Pay and customers' phone payments both fail for 5 minutes, while the app otherwise works (check status.stripe.com) | **Cards on the Sabadell terminals, recorded in the app:** "Datàfon" in the charge sheet records an `externalTerminal` payment at once. Pause customer orders: paying from the phone won't work. | The duty manager |
+| Customers' payments on PAYCOMET fail, while Stripe works | **Switch them to Stripe** ([Pagaments en línia](#pagaments-en-línia-paycomet-or-stripe)). | The duty manager |
+| Tap to Pay and customers' phone payments both fail for 5 minutes, on both providers, while the app otherwise works (check status.stripe.com and PAYCOMET's panel) | **Cards on the Sabadell terminals, recorded in the app:** "Datàfon" in the charge sheet records an `externalTerminal` payment at once. Pause customer orders: paying from the phone won't work. | The duty manager |
 | The app can't reach the server for more than 3 minutes on every device (offline banner, `/v1/health` fails), or the venue's internet is down | **Paper:** slips, the Sabadell terminals and cash. | The duty manager, with Tech |
 
 Announce it: at each station, to the floor (the members' group chat), and to quina, so the player app can tell players to order at the bar.
@@ -171,7 +213,7 @@ As soon as the app works again, and **before closing the event**. Two people per
    2. **Count each cash box** with two people. Enter what it holds. The difference from expected is recorded; add a note for any difference.
    3. **The final report:** the Google Sheet refreshes one last time, and the CSV and the audit archive are written.
 6. **Sabadell terminals:** run each terminal's daily close and keep the receipts. Their total must equal "Datàfon" in the report.
-7. **Stripe:** the night's payments in the Dashboard equal Tap to Pay plus the customers' phone payments in the report, refunds included.
+7. **Stripe:** the night's payments in the Dashboard equal Tap to Pay plus the customers' phone payments that Stripe took, refunds included. **PAYCOMET:** the night's operations in its panel equal the phone payments it took (each payment names its provider), refunds included. Together, the phone payments are the report's «Mòbil del client».
 8. **Export:** from the profile › "Xifres", open the Google Sheet and download the CSV into the association's shared drive.
 9. **Cash** goes to the treasurer with the count sheet. Shared devices end with the event: collect the tablets and chargers.
 10. **Tech, the next day:** the Sheet has the final numbers; `npm run deploy:guard` passes again, so deploys are open.

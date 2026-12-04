@@ -42,6 +42,7 @@ const EXAMPLES: { readonly [C in ProblemCode]: ProblemData<C> } = {
   refundTooHigh: { refundableCents: cents(400) },
   paymentFailed: { declineCode: 'insufficient_funds' },
   paymentProviderUnavailable: { retryAfterSeconds: 60 },
+  paymentProviderChanged: { provider: 'stripe', reason: 'switched' },
   pinIncorrect: { attemptsLeft: 2 },
   pinLocked: {},
   pinNotSet: {},
@@ -78,6 +79,13 @@ describe('the words for a problem', () => {
     );
     expect(errorMessage(refusal('paymentProviderUnavailable', {}))).toBe(
       'Ara no es pot cobrar amb targeta. Torna-ho a provar en una estona.',
+    );
+  });
+
+  it('says which provider to pay with now when the event switched (ADR 0015)', () => {
+    expect(errorMessage(refusal('paymentProviderChanged'))).toBe('Ara es paga amb Stripe. Torna-ho a provar.');
+    expect(errorMessage(refusal('paymentProviderChanged', { provider: 'stripe', reason: 'unavailable' }))).toBe(
+      'Ara es paga amb Stripe. Torna-ho a provar.',
     );
   });
 

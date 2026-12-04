@@ -28,6 +28,7 @@ import {
   type LineName,
   type MemberId,
   type OptionId,
+  type PaymentProvider,
   type ProblemCode,
   type ProductId,
   type StationId,
@@ -450,7 +451,10 @@ function seed(): FakeState {
 
   const julia = memberIds.get('julia') ?? notFound();
   const arnau = memberIds.get('arnau') ?? notFound();
-  const quina: Event = baseEvent(newId('event'), 'quina-2026', 'Quina Musical 2026', 'open', [julia, arnau]);
+  const quina: Event = {
+    ...baseEvent(newId('event'), 'quina-2026', 'Quina Musical 2026', 'open', [julia, arnau]),
+    ...onlinePaymentsOn('paycomet'),
+  };
   const assaig: Event = baseEvent(newId('event'), 'assaig-2026', 'Assaig', 'draft', [julia]);
   const last: Event = baseEvent(newId('event'), 'quina-2025', 'Quina Musical 2025', 'closed', [julia]);
   const events = [quina, assaig, last];
@@ -511,6 +515,17 @@ function optionalVariant(id: VariantId | undefined): { variantId?: VariantId } {
   return id === undefined ? {} : { variantId: id };
 }
 
+/**
+ * Who customers pay with on their phone (ADR 0015), with both providers set up, as on staging with PAYCOMET's
+ * sandbox: the public `paycomet` is there only while the event is on it.
+ */
+function onlinePaymentsOn(provider: PaymentProvider): Pick<Event, 'onlinePayments'> & Partial<Pick<Event, 'paycomet'>> {
+  return {
+    onlinePayments: { provider, available: ['stripe', 'paycomet'] },
+    ...(provider === 'paycomet' ? { paycomet: { livemode: false } } : {}),
+  };
+}
+
 function baseEvent(id: EventId, slug: string, name: string, status: Event['status'], managerIds: MemberId[]): Event {
   return {
     id,
@@ -536,6 +551,7 @@ function baseEvent(id: EventId, slug: string, name: string, status: Event['statu
       customersPerIp: { limit: 120, periodSeconds: 60 },
     },
     managerIds,
+    ...onlinePaymentsOn('stripe'),
     ...(status === 'draft' ? {} : { sheetUrl: 'https://docs.google.com/spreadsheets/d/exemple' }),
     ...(status === 'draft' ? {} : { openedAt: ago(180) }),
     ...(status === 'closed' ? { closedAt: '2025-12-28T00:10:00.000Z' } : {}),
@@ -1158,8 +1174,11 @@ function metrics(target: Room): Metrics {
       byMethod: [
         { method: 'tapToPay', amountCents: cents(81_250) },
         { method: 'cash', amountCents: cents(51_200) },
-        { method: 'customerPhone', amountCents: cents(47_950) },
+        // The customer's phone, one row per provider that took payments (ADR 0015): most on PAYCOMET, a few on
+        // Stripe from before a switch.
+        { method: 'customerPhone', provider: 'paycomet', amountCents: cents(39_200) },
         { method: 'externalTerminal', amountCents: cents(27_550) },
+        { method: 'customerPhone', provider: 'stripe', amountCents: cents(8750) },
       ],
       refundsCents: cents(1250),
       giveAwayCents: cents(1800),
@@ -1195,7 +1214,8 @@ function report(target: Room): Report {
     }),
     byMethod: (figures.income?.byMethod ?? []).map((row, index) => ({
       method: row.method,
-      count: [180, 140, 96, 60][index] ?? 0,
+      ...(row.provider === undefined ? {} : { provider: row.provider }),
+      count: [180, 140, 78, 60, 18][index] ?? 0,
       paymentsCents: cents(Math.max(0, row.amountCents)),
       refundsCents: cents(index === 1 ? 500 : index === 0 ? 750 : 0),
     })),
@@ -1376,13 +1396,31 @@ export const fakeBackend: Backend = {
     update: async ({ params, body }) => {
       await wait();
       const target = room(params.eventId);
-      const { venueAddress, startsAt, endsAt, tableLinkTemplate, ...rest } = EventPatch.parse(body);
+      const { venueAddress, startsAt, endsAt, tableLinkTemplate, onlinePaymentProvider, ...rest } =
+        EventPatch.parse(body);
+      // As the API: a provider not set up here is refused, and switching is at once (ADR 0015).
+      if (
+        onlinePaymentProvider !== undefined &&
+        !target.event.onlinePayments.available.includes(onlinePaymentProvider)
+      ) {
+        fail('featureDisabled', 503, 'That provider is not set up', { feature: onlinePaymentProvider });
+      }
       const {
         venueAddress: oldAddress,
         startsAt: oldStart,
         endsAt: oldEnd,
+        paycomet: oldPaycomet,
         ...kept
-      } = { ...target.event, ...rest, updatedAt: now() };
+      } = {
+        ...target.event,
+        ...rest,
+        ...(onlinePaymentProvider === undefined
+          ? {}
+          : { onlinePayments: { ...target.event.onlinePayments, provider: onlinePaymentProvider } }),
+        updatedAt: now(),
+      };
+      // The public `paycomet` is there only while customers pay on PAYCOMET's page.
+      const paycomet = kept.onlinePayments.provider === 'paycomet' ? (oldPaycomet ?? { livemode: false }) : undefined;
       const keep = (value: string | null | undefined, old: string | undefined) =>
         value === null ? undefined : (value ?? old);
       const address = keep(venueAddress, oldAddress);
@@ -1390,6 +1428,7 @@ export const fakeBackend: Backend = {
       const end = keep(endsAt, oldEnd);
       const next: Event = {
         ...kept,
+        ...(paycomet === undefined ? {} : { paycomet }),
         ...(address === undefined ? {} : { venueAddress: address }),
         ...(start === undefined ? {} : { startsAt: start }),
         ...(end === undefined ? {} : { endsAt: end }),

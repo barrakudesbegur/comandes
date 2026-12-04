@@ -1,18 +1,29 @@
 # L'assaig: the rehearsal script (Tue 22 Dec 2026)
 
-A joint rehearsal of Comandes and quina on **production, in Stripe live mode**, on a separate event, "Assaig". Real payments of €0.50–€1, all refunded at the end. The night's runbook is [runbook.md](runbook.md); run its setup checklist first, in a shortened form.
+A joint rehearsal of Comandes and quina on **production, with live payments** (PAYCOMET's production terminal and Stripe's live mode), on a separate event, "Assaig". Customers pay on PAYCOMET's page, with the switch to Stripe and back drilled in 10 (ADR 0015). Real payments of €0.50–€1, all refunded at the end. The night's runbook is [runbook.md](runbook.md); run its setup checklist first, in a shortened form.
 
 Mark each scenario pass or fail in the results table at the end, with a note. Anything that fails becomes an issue before 24 Dec.
 
+## Before: a live 1 € test with each provider (by Sun 20 Dec)
+
+Once PAYCOMET's production terminal is set up (infra.md › PAYCOMET), on production, so the rehearsal starts from something known to work.
+
+1. An admin makes a throwaway event (a copy of «Quina Musical», as «Prova producció» on 4 Dec), with one entry at €1.00, and opens it. A manager sets «Pagaments en línia» › «Banc Sabadell».
+2. A phone orders it in the customer app, «Pagar ara», and pays on PAYCOMET's page with a real card.
+3. A manager refunds it from the order's detail.
+4. «Pagaments en línia» › «Stripe». Another phone orders it and pays with Apple Pay or Google Pay. The manager refunds it.
+5. Close the event: an open event blocks deploys.
+- Expect: the first comes back to its order with «Confirmant el pagament…», then its number; PAYCOMET's panel shows the payment, then the refund. The second is in Stripe's Dashboard, paid and refunded. Each order shows «Retornada».
+
 ## Before starting
 
-- **The event:** an admin creates "Assaig" copied from the Quina event (menu, stations, venue map), so the same table QRs work. A manager sets a few entries to test prices: one drink at €0.50, one food at €1.00, one alcoholic drink at €0.50, one entry "Limitat a 2". Opens it.
+- **The event:** an admin creates "Assaig" copied from the Quina event (menu, stations, venue map), so the same table QRs work. A manager sets a few entries to test prices: one drink at €0.50, one food at €1.00, one alcoholic drink at €0.50, one entry "Limitat a 2". Sets «Pagaments en línia» › «Banc Sabadell». Opens it.
 - **People and devices:**
   - **M1, M2:** members with personal phones, one iPhone and one Android (the Play build).
   - **MG:** a manager, with a phone.
   - **The bar tablet,** enrolled as a shared device for the bar.
   - **C1, C2:** two phones acting as customers. One iPhone with Apple Pay, one Android with Google Pay.
-  - **Tech** with the laptop: Cloudflare, Stripe Dashboard (live), `wrangler tail`.
+  - **Tech** with the laptop: Cloudflare, Stripe Dashboard (live), PAYCOMET's panel (the production terminal), `wrangler tail`.
   - **quina:** the player app, and quina's console pointed at the Assaig event.
 - **Money:** a €20 float in the bar's box, and €10 with M1. A Sabadell terminal.
 - Floor members get their assigned tables (M1: tables 1–5).
@@ -21,10 +32,12 @@ Each scenario says who does what, and what should happen.
 
 ## 1. Payment methods
 
-**1.1 Customer app, pay now (Apple Pay and Google Pay)**
-1. C1 scans table 3's QR (Comandes' own link `comandes.barrakudesbegur.org/<slug>/t/<tableId>`), orders the €0.50 drink, "Recollir a la barra", pays with Apple Pay.
-2. C2 does the same with Google Pay, and then once with the card form.
-- Expect: each order rings on the bar view with its number; C1 and C2 see "Rebuda"; Stripe shows the payments with the order's metadata.
+**1.1 Customer app, pay now on PAYCOMET's page (Apple Pay, Google Pay, card, Bizum)**
+1. C1 scans table 3's QR (Comandes' own link `comandes.barrakudesbegur.org/<slug>/t/<tableId>`), orders the €0.50 drink, "Recollir a la barra", «Pagar ara», and pays with Apple Pay on PAYCOMET's page.
+2. C2 does the same with Google Pay, then once with a card (autofilled), then once with Bizum if a member's phone has it.
+3. C2 orders once more, and on PAYCOMET's page goes back without paying. Then «Tornar-ho a provar», and pays.
+- Expect: each comes back to its order with «Confirmant el pagament…», then its number; each order rings on the bar view; PAYCOMET's panel shows each payment, with the time and amount of its order. Step 3 comes back with «No s'ha pogut pagar», and the second try pays the same order.
+- Stripe's own flow (buttons and card form in the page) is tried in 10, after the switch.
 
 **1.2 Tap to Pay** (each platform where it's on)
 1. M2 (Android, Play build): "Nova" › the €1.00 food › "Ara" › "Cobrar ara" › "Tap to Pay". C2 taps a card.
@@ -47,8 +60,8 @@ Each scenario says who does what, and what should happen.
 - Expect: change €3.50 shown big, with the notes and coins to give; the bar's box expected rises by €1.50.
 
 **1.6 QR per pagar**
-1. M1: an order at table 2, "Cobrar després". Open it › "Cobrar" › "QR per pagar". C1 scans it and pays with Apple Pay.
-- Expect: the QR screen turns to success on M1's phone; the order is paid; the pay link no longer works.
+1. M1: an order at table 2, "Cobrar després". Open it › "Cobrar" › "QR per pagar". C1 scans it and pays with Apple Pay on PAYCOMET's page.
+- Expect: C1 comes back to the pay page; the QR screen turns to success on M1's phone; the order is paid; the pay link no longer works.
 
 **1.7 Give-away and custom amount**
 1. M1: one drink as "Invitació" with reason "member".
@@ -62,7 +75,10 @@ Each scenario says who does what, and what should happen.
 ## 2. Refunds
 
 **2.1 By line, card** — MG opens 1.1's Apple Pay order › refund the line › reason.
-- Expect: Stripe shows the refund; C1's order shows refunded.
+- Expect: PAYCOMET's panel shows the refund; C1's order shows refunded.
+
+**2.1b Part of a PAYCOMET payment** — MG refunds €0.50 of an order C2 paid on PAYCOMET's page for €1.00 or more.
+- Expect: a partial refund in PAYCOMET's panel; the order still paid for the rest.
 
 **2.2 By amount, cash, on the shared tablet with a PIN** — on the bar tablet, acting member M2, open 1.5's sale › refund €0.50.
 - Expect: the PIN pad asks for a manager's PIN; MG types it; the refund records MG as approver; the bar's box expected drops by €0.50.
@@ -118,12 +134,12 @@ Repeat once with a delivery to a typed place ("Un altre lloc": "al costat de l'e
 
 With quina's person, on the player app:
 1. A player phone scans table 5's quina QR (`quina.barrakudesbegur.org/26/t/<tableId>`).
-2. It orders a drink and a «Cartró normal», delivery to the table, and pays on the phone.
+2. It orders a drink and a «Cartró normal», delivery to the table, and pays on PAYCOMET's page, coming back to quina.
 3. The bar marks it "Llest"; M1 takes it and delivers it.
 4. quina's cloud starts a round: «Cartró normal» becomes unavailable in the player app and in the member app. At the end of the round it sells again at the next round's price.
 5. MG overrides «Cartró especial»'s price in the member app.
 6. The player places an unpaid order and cancels it.
-- Expect: the table label shows in the player app; the webhooks `order.placed`, `order.ready`, `order.taken`, `order.handed_over`, `order.cancelled` and `order.payment_updated` reach quina (Admin › API clients › quina › deliveries all 2xx); the player gets quina's pushes at ready and on its way; the card prices and availability follow the rounds, with each change in the price history; MG's override wins until quina's cloud next sets it.
+- Expect: the table label shows in the player app; the player comes back from PAYCOMET's page to quina, which says the order is paid once it is; the webhooks `order.placed`, `order.ready`, `order.taken`, `order.handed_over`, `order.cancelled` and `order.payment_updated` reach quina (Admin › API clients › quina › deliveries all 2xx); the player gets quina's pushes at ready and on its way; the card prices and availability follow the rounds, with each change in the price history; MG's override wins until quina's cloud next sets it.
 
 ## 8. The ready board, the rush and the guard
 
@@ -138,10 +154,23 @@ With quina's person, on the player app:
 2. Two members enter the slips afterwards, as the runbook says.
 - Expect: four orders named `Paper P1`…; the bar's box expected includes the paper cash; "Datàfon" in the metrics equals the terminal's total for the drill.
 
-## 10. Refund everything, then close
+## 10. The switch drill: PAYCOMET → Stripe → PAYCOMET
+
+While orders are being paid (runbook.md › Pagaments en línia).
+
+1. **A late payment, first:** C2 orders the €0.50 drink, goes to PAYCOMET's page, and leaves it open without paying. Note the time.
+2. C1 goes to PAYCOMET's page for another order, and waits there. M1's phone, as a customer, has a cart open with «Pagar ara» chosen. quina's player has one too.
+3. MG: «Pagaments en línia» › «Stripe».
+4. C1 pays on PAYCOMET's page. M1's phone and the player tap «Pagar ara» and pay with Google Pay or Apple Pay, now Stripe's. M2 takes a Tap to Pay payment meanwhile.
+5. A customer pays with Stripe's card form, and while they type it, MG switches back: «Pagaments en línia» › «Banc Sabadell». They finish.
+6. A new order from C1: «Pagar ara».
+7. 16 minutes after step 1, C2 pays on that page.
+- Expect: the toast and haptic on each switch; after the first, «Pagar ara» shows Stripe's buttons with no reload (or «Paga aquí mateix», if a phone hadn't heard yet); C1's PAYCOMET payment counts; every payment is recorded once, in Stripe or PAYCOMET as it was taken; Tap to Pay unchanged; step 5's Stripe payment counts after the switch back; step 6 goes to PAYCOMET's page. Step 7: the order had expired, so the payment comes back by itself, whole, as «Pagat de més», and PAYCOMET's panel shows the refund. If PAYCOMET's page refuses to pay by then (its form expired), note it: the late payment is then covered by the sandbox tests only.
+
+## 11. Refund everything, then close
 
 1. **Before closing,** MG refunds every payment still standing: card ones through the app (by amount), "Datàfon" ones on the terminal, cash ones from the box (hand the coins back).
-2. Stripe Dashboard: every Assaig payment refunded. (Stripe keeps its fees: a few cents each.)
+2. Stripe Dashboard and PAYCOMET's panel: every Assaig payment refunded. (Stripe keeps its fees, a few cents each, and PAYCOMET may too.)
 3. MG runs "Tancar l'esdeveniment": leftover orders, count the bar's box and M1's box, the final report.
 4. Check the Google Sheet (in the shared drive, named after Assaig), the CSV, and that the counts and differences match what was counted.
 5. Tech: `npm run deploy:guard` now passes.
@@ -150,7 +179,8 @@ With quina's person, on the player app:
 
 | # | Scenario | Pass? | Notes |
 |---|---|---|---|
-| 1.1 | Pay now: Apple Pay, Google Pay, card | | |
+| Before | Live 1 € test with each provider | | |
+| 1.1 | Pay now on PAYCOMET: Apple Pay, Google Pay, card, Bizum, another try | | |
 | 1.2 | Tap to Pay: Android, iPhone, PIN | | |
 | 1.3 | Stripe's Terminal app, note matching | | |
 | 1.4 | Datàfon | | |
@@ -158,7 +188,7 @@ With quina's person, on the player app:
 | 1.6 | QR per pagar | | |
 | 1.7 | Give-away, custom amount | | |
 | 1.8 | Split payment | | |
-| 2.1–2.5 | Refunds | | |
+| 2.1–2.5 | Refunds, a PAYCOMET one in part | | |
 | 3 | Sold out | | |
 | 4 | Delivery, ID check | | |
 | 5 | Brief drop | | |
@@ -166,4 +196,5 @@ With quina's person, on the player app:
 | 7 | quina end to end | | |
 | 8 | Ready board, rush, guard | | |
 | 9 | Plan B drill | | |
-| 10 | Refunds and closing | | |
+| 10 | Switch drill, late payment refunded | | |
+| 11 | Refunds and closing | | |

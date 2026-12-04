@@ -1,4 +1,4 @@
-import { formatEur, type Cents, type PaymentMethod } from '@comandes/domain';
+import { formatEur, type Cents, type PaymentMethod, type PaymentProvider } from '@comandes/domain';
 
 import { allowanceLabel, type AllowanceTone } from '@/features/manage/collaborators/model';
 import { collaboratorStrings } from '@/features/manage/collaborators/strings';
@@ -74,8 +74,17 @@ export function clockTime(at: Date | string): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-export function methodLabel(method: PaymentMethod): string {
-  return ms.methods[method];
+/**
+ * A row of money by method: «Efectiu», or «Mòbil del client · Paycomet» when the row is one provider's share of the
+ * customer's phone (ADR 0015: one row per provider, to check against each one's panel), so no two rows read the same.
+ */
+export function methodLabel(method: PaymentMethod, provider?: PaymentProvider): string {
+  return provider === undefined ? ms.methods[method] : `${ms.methods[method]} · ${ms.providers[provider]}`;
+}
+
+/** The row's key: its method, and its provider when the customer's phone is split by provider. */
+export function methodKey(row: { readonly method: PaymentMethod; readonly provider?: PaymentProvider }): string {
+  return row.provider === undefined ? row.method : `${row.method}|${row.provider}`;
 }
 
 /** Rows largest first, ties in their original order: how the bars read (Metrics.dc.html). */

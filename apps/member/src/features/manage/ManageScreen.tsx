@@ -39,6 +39,7 @@ import {
 } from './data/queries.ts';
 import { guardChange, useManagerAccess } from './guard.tsx';
 import { openEvent, reopenEvent, setCustomerOrdering } from './mutations.ts';
+import { hubHint as onlinePaymentsHint } from './payments/model.ts';
 import { m } from './strings.ts';
 
 type Tool =
@@ -51,6 +52,7 @@ type Tool =
   | 'people'
   | 'cash'
   | 'cards'
+  | 'onlinePayments'
   | 'customers'
   | 'metrics';
 
@@ -114,6 +116,9 @@ function ManageHub(): ReactNode {
         return;
       case 'cards':
         router.push({ pathname: '/[eventId]/manage/cards', params });
+        return;
+      case 'onlinePayments':
+        router.push({ pathname: '/[eventId]/manage/online-payments', params });
         return;
       case 'customers':
         router.push({ pathname: '/[eventId]/manage/customers', params });
@@ -328,6 +333,12 @@ function ManageHub(): ReactNode {
           'tapToPay',
           m.hub.cardsHint(unmatched.length),
           unmatched.length > 0 ? <Badge count={unmatched.length} /> : undefined,
+        )}
+        {tool(
+          'onlinePayments',
+          m.hub.onlinePayments,
+          'card',
+          event === undefined ? undefined : onlinePaymentsHint(event.onlinePayments),
         )}
         {tool('customers', m.hub.customers, 'shield', m.hub.customersHint)}
         {tool('metrics', m.hub.metrics, 'chart', undefined, undefined, false)}

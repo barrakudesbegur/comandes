@@ -91,7 +91,7 @@ The public stream needs no credential, so `EventSource` can open it directly, fr
 | `type` | Fields | What |
 |---|---|---|
 | `snapshot` | `event`, `readyBoard`, `venueMapVersion` | The event's state, the ready board and the venue map's version now. |
-| `event.updated` | `event` | Opened, closed or reopened, or customer ordering paused or resumed. |
+| `event.updated` | `event` | Opened, closed or reopened, or customer ordering paused or resumed. Also when a manager changes the event's settings, such as who takes payments on customers' phones (ADR 0015): `event` doesn't say what changed, so read `GET /events/{eventId}` again for `paycomet` and `stripe`. |
 | `menu.entry_updated` | `entry` | A menu entry as it is now: prices, availability, sold-out options. Entries hidden from customers are never sent. |
 | `menu.entry_removed` | `menuEntryId` | Taken off the menu. |
 | `ready_board.updated` | `readyBoard`, `change` | A pickup number is `preparing` (placed, or «ready» undone), became `ready` (chime and highlight it), or is `gone` (collected, cancelled, or brought to the customer instead). |

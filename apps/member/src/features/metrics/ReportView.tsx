@@ -13,7 +13,15 @@ import { fade } from '@/motion';
 import { Banner, Button, Card, Divider, Pill, SkeletonCard, Text } from '@/ui';
 
 import { BarList, CollaboratorRow, Figure, SummaryLine } from './charts.tsx';
-import { clockTime, collaboratorFigures, largestFirst, methodLabel, percentLabel, shares } from './format.ts';
+import {
+  clockTime,
+  collaboratorFigures,
+  largestFirst,
+  methodKey,
+  methodLabel,
+  percentLabel,
+  shares,
+} from './format.ts';
 import { ms } from './strings.ts';
 
 /**
@@ -101,8 +109,8 @@ function ReportBody({ report }: { readonly report: Report }): ReactNode {
         ) : (
           <BarList
             rows={methods.map((row, index) => ({
-              key: row.method,
-              label: methodLabel(row.method),
+              key: methodKey(row),
+              label: methodLabel(row.method, row.provider),
               value: row.paymentsCents,
               valueLabel: formatEur(row.paymentsCents),
               aside: percentLabel(methodShares[index] ?? 0),

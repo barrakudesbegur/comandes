@@ -3,10 +3,18 @@ import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg from 'react-native-svg';
 
-import { cents, formatEur, LANDMARK_ICONS, type OrderStatus, type PaymentState } from '@comandes/domain';
+import {
+  cents,
+  formatEur,
+  LANDMARK_ICONS,
+  type OrderStatus,
+  type PaymentProvider,
+  type PaymentState,
+} from '@comandes/domain';
 
 import { ICON_KEYS } from '@/art/icons';
 import { ILLUSTRATION_KEYS, type IllustrationKey } from '@/art/illustrations';
+import { OnlinePaymentsSetting } from '@/features/manage/payments/OnlinePaymentsScreen';
 import { sounds } from '@/platform/sounds';
 import { t } from '@/strings';
 import { fontFamily, ThemeScope, useTheme, type CardTone } from '@/theme';
@@ -155,6 +163,7 @@ function Column(): ReactNode {
   const [chip, setChip] = useState(1);
   const [quantity, setQuantity] = useState(1);
   const [visible, setVisible] = useState(true);
+  const [provider, setProvider] = useState<PaymentProvider>('paycomet');
   const [search, setSearch] = useState('');
   const [sheet, setSheet] = useState(false);
   const [dialog, setDialog] = useState(false);
@@ -444,6 +453,15 @@ function Column(): ReactNode {
             showWord
           />
         </Card>
+      </Section>
+
+      <Section title="OnlinePaymentsSetting (Eines de responsable › Pagaments en línia)">
+        <OnlinePaymentsSetting onlinePayments={{ provider, available: ['stripe', 'paycomet'] }} onPick={setProvider} />
+        <OnlinePaymentsSetting
+          onlinePayments={{ provider: 'stripe', available: ['stripe'] }}
+          onPick={() => undefined}
+        />
+        <OnlinePaymentsSetting onlinePayments={{ provider: 'stripe', available: [] }} onPick={() => undefined} />
       </Section>
 
       <Section title="ListRow, Divider">

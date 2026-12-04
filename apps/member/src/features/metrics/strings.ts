@@ -2,7 +2,7 @@
  * The metrics' texts (W9, Metrics.dc.html): short, informal Catalan. Plurals and amounts are functions. GLOSSARY.md's
  * words: «comanda», «membre», «client», «responsable», «caixa», «invitació» (a give-away).
  */
-import type { GiveAwayReason, PaymentMethod, RefundReason } from '@comandes/domain';
+import type { GiveAwayReason, PaymentMethod, PaymentProvider, RefundReason } from '@comandes/domain';
 
 import { remainingVerb } from '@/strings';
 
@@ -32,6 +32,8 @@ export const ms = {
     externalTerminal: 'Datàfon',
     cash: 'Efectiu',
   } satisfies Record<PaymentMethod, string>,
+  /** Who took the payments on the customer's phone (ADR 0015): the report splits them, to check each one's panel. */
+  providers: { stripe: 'Stripe', paycomet: 'Paycomet' } satisfies Record<PaymentProvider, string>,
   noIncome: 'Encara no hi ha cap cobrament.',
 
   waiting: 'Comandes esperant',

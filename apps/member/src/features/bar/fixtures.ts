@@ -118,6 +118,7 @@ export function demoEvent(now: number, paused = false): Event {
       customersPerIp: { limit: 120, periodSeconds: 60 },
     },
     managerIds: [demoMember('Júlia'), demoMember('Arnau')],
+    onlinePayments: { provider: 'stripe', available: ['stripe'] },
     createdAt: iso(now - 86_400_000),
     updatedAt: iso(now),
   });

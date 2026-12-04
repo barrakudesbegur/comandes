@@ -71,6 +71,7 @@ function refundCopy(route: RefundRouteTotal, ownBox: boolean): { title: string; 
         glyph: 'cash',
       };
     case 'stripe':
+    case 'paycomet':
       return { title: s.handover.refundCard(route.amountCents), detail: s.handover.refundCardDetail, glyph: 'undo' };
     case 'externalTerminal':
       return {

@@ -35,6 +35,7 @@ import {
   collaboratorFigures,
   formatDuration,
   largestFirst,
+  methodKey,
   methodLabel,
   percentLabel,
   shares,
@@ -226,8 +227,8 @@ function Income({ income }: { readonly income: NonNullable<Metrics['income']> })
         ) : (
           <BarList
             rows={methods.map((row, index) => ({
-              key: row.method,
-              label: methodLabel(row.method),
+              key: methodKey(row),
+              label: methodLabel(row.method, row.provider),
               value: row.amountCents,
               valueLabel: formatEur(row.amountCents),
               aside: percentLabel(percents[index] ?? 0),

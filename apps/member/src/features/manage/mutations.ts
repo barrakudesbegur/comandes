@@ -16,6 +16,7 @@ import {
   type MenuEntryId,
   type OrderId,
   type PaymentId,
+  type PaymentProvider,
   type ProductId,
   type StationId,
   type TableId,
@@ -50,6 +51,7 @@ import type {
 } from './data/types.ts';
 import { guarded, type Guard } from './guard.tsx';
 import { applyEntryPatch, type MenuEntryPatch } from './menu/model.ts';
+import { switchErrorMessage, withOnlineProvider } from './payments/model.ts';
 
 interface InEvent extends Guard {
   readonly eventId: EventId;
@@ -138,6 +140,35 @@ export const setCustomerOrdering = defineMutation({
   onSuccess: (client, event) => {
     writeEvent(client, event);
   },
+  scope: null,
+});
+
+/**
+ * «Pagaments en línia» (ADR 0015): who customers pay with on their phone, through the event's PATCH
+ * (`onlinePaymentProvider`), as the admin's event edits. The next «Pagar ara» uses it, with no reload. The choice
+ * moves at once, here and in the admin's list; a provider that isn't set up comes back as `featureDisabled`, rolled
+ * back with its name in the toast.
+ */
+export const setOnlinePaymentProvider = defineMutation({
+  key: ['manage', 'event', 'online-payments'],
+  run: async (input: InEvent & { readonly provider: PaymentProvider }, { idempotencyKey }) =>
+    await backend.events.update(
+      { params: { eventId: input.eventId }, body: { onlinePaymentProvider: input.provider } },
+      guarded(idempotencyKey, input),
+    ),
+  optimistic: async (client, input) => {
+    const detail = await optimisticUpdate<Event>(client, keys.event.detail(input.eventId), (event) =>
+      event === undefined ? undefined : withOnlineProvider(event, input.provider),
+    );
+    const list = await optimisticUpdate<Event[]>(client, w9Keys.events(), (events) =>
+      events?.map((event) => (event.id === input.eventId ? withOnlineProvider(event, input.provider) : event)),
+    );
+    return { entries: [...detail.entries, ...list.entries] };
+  },
+  onSuccess: (client, event) => {
+    writeEvent(client, event);
+  },
+  errorMessage: (error, input) => switchErrorMessage(error, input.provider) ?? errorMessage(error),
   scope: null,
 });
 

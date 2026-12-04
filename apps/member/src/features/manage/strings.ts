@@ -3,7 +3,7 @@
  * «membre», «comanda», «estació», «caixa». Plurals and amounts are functions. The cash boxes' and the closing
  * wizard's texts live next to them (./cash/strings.ts, ./close/strings.ts) and are re-exported here.
  */
-import { cents, formatEur, type Cents } from '@comandes/domain';
+import { cents, formatEur, type Cents, type PaymentProvider } from '@comandes/domain';
 
 import { remaining, remainingVerb } from '@/strings';
 
@@ -15,6 +15,16 @@ import { stockStrings } from './stock/strings.ts';
 function plural(n: number, one: string, many: string): string {
   return `${String(n)} ${n === 1 ? one : many}`;
 }
+
+/** A provider's name, and the forms Catalan contracts it into («al Banc Sabadell», «pel Banc Sabadell»). */
+type ProviderWords = Readonly<Record<PaymentProvider, string>>;
+
+/** «Banc Sabadell» is the bank the association already uses; PAYCOMET is its online terminal (ADR 0015). */
+const providerName: ProviderWords = { paycomet: 'Banc Sabadell', stripe: 'Stripe' };
+const providerThe: ProviderWords = { paycomet: 'El Banc Sabadell', stripe: 'Stripe' };
+const providerTo: ProviderWords = { paycomet: 'al Banc Sabadell', stripe: 'a Stripe' };
+const providerVia: ProviderWords = { paycomet: 'pel Banc Sabadell', stripe: 'per Stripe' };
+const providerWith: ProviderWords = { paycomet: 'amb el Banc Sabadell', stripe: 'amb Stripe' };
 
 export const m = {
   plural,
@@ -89,10 +99,38 @@ export const m = {
     cardsHint: (n: number) => (n === 0 ? 'Tots lligats a una comanda' : plural(n, 'per lligar', 'per lligar')),
     customers: 'Clients',
     customersHint: 'Bloquejar qui fa comandes de broma',
+    onlinePayments: 'Pagaments en línia',
     stock: 'Estoc',
     collaborators: 'Col·laboradors',
     metrics: 'Xifres',
     admin: 'Administració',
+  },
+
+  /** «Eines de responsable» › «Pagaments en línia» (ADR 0015): who customers pay with on their own phone. */
+  online: {
+    title: 'Pagaments en línia',
+    name: providerName,
+    /** Under each name: who it is and what customers can pay with there. */
+    detail: {
+      paycomet: 'Paycomet · targeta, Apple Pay, Google Pay i Bizum',
+      stripe: 'Targeta, Apple Pay i Google Pay',
+    } satisfies ProviderWords,
+    /** The hub's line under «Pagaments en línia» when none is set up. */
+    none: 'Sense configurar',
+    pick: 'Amb qui paguen els clients',
+    on: 'Activat',
+    notSetUpTag: 'No configurat',
+    onlyOne: "És l'únic configurat.",
+    noneTitle: 'Cap configurat',
+    noneDetail: 'Els clients només poden pagar en el lliurament.',
+    scope: 'Només els pagaments dels clients al seu mòbil. Tap to Pay segueix amb Stripe.',
+    switchNow: 'Si el canvies, el proper «Pagar ara» ja el fa servir.',
+    switchAsk: (provider: PaymentProvider) => `Passar ${providerTo[provider]}?`,
+    switchDetail: (provider: PaymentProvider) =>
+      `El proper «Pagar ara» ja anirà ${providerVia[provider]}. Tap to Pay no canvia.`,
+    switchYes: 'Sí, canviar',
+    switched: (provider: PaymentProvider) => `Ara es paga ${providerWith[provider]}`,
+    notSetUp: (provider: PaymentProvider) => `${providerThe[provider]} no està configurat.`,
   },
 
   menu: {

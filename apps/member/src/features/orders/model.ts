@@ -15,6 +15,7 @@ import {
   orderMoney,
   planIdCheckFailure,
   planRefund,
+  REFUND_ROUTES,
   refundNeededWithout,
   sumCents,
   ZERO_CENTS,
@@ -30,6 +31,7 @@ import {
   type Order as DomainOrder,
   type OrderActor,
   type OrderCommand,
+  type PaymentProvider,
   type StationId,
   type RefundAllocation,
   type RefundRoute,
@@ -432,7 +434,14 @@ export interface RefundRouteTotal {
   readonly amountCents: Cents;
 }
 
-/** Refund allocations added up by how the money goes back (Stripe, a cash box, the external terminal). */
+/**
+ * The order the ways back are listed in: the cash first (the member hands it over now), then the cards, then the
+ * datàfon. A record, so a route added to the domain fails the typecheck here instead of being dropped.
+ */
+const ROUTE_RANK: Readonly<Record<RefundRoute, number>> = { cashBox: 0, stripe: 1, paycomet: 2, externalTerminal: 3 };
+const ROUTE_ORDER: readonly RefundRoute[] = [...REFUND_ROUTES].sort((a, b) => ROUTE_RANK[a] - ROUTE_RANK[b]);
+
+/** Refund allocations added up by how the money goes back (a cash box, Stripe, PAYCOMET, the external terminal). */
 export function refundRoutes(
   allocations: readonly Pick<RefundAllocation, 'route' | 'amountCents'>[],
 ): RefundRouteTotal[] {
@@ -440,8 +449,7 @@ export function refundRoutes(
   for (const allocation of allocations) {
     totals.set(allocation.route, cents((totals.get(allocation.route) ?? 0) + allocation.amountCents));
   }
-  const order: readonly RefundRoute[] = ['cashBox', 'stripe', 'externalTerminal'];
-  return order.flatMap((route) => {
+  return ROUTE_ORDER.flatMap((route) => {
     const amountCents = totals.get(route);
     return amountCents === undefined ? [] : [{ route, amountCents }];
   });
@@ -452,6 +460,37 @@ export function refundPlan(order: Order, amountCents: Cents): RefundRouteTotal[]
   if (amountCents <= 0) return [];
   const plan = planRefund(order.payments, order.refunds, amountCents);
   return plan.ok ? refundRoutes(plan.value) : [];
+}
+
+/** Who took a payment on the customer's phone (ADR 0015): absent means Stripe. Nobody for the other methods. */
+export function phoneProvider(payment: Payment): PaymentProvider | undefined {
+  return payment.method === 'customerPhone' ? (payment.provider ?? 'stripe') : undefined;
+}
+
+/** PAYCOMET's reference for a payment it took (`order` in its panel), to look it up there. */
+export function paycometReference(payment: Payment): string | undefined {
+  return payment.method === 'customerPhone' && payment.provider === 'paycomet' ? payment.paycometOrder : undefined;
+}
+
+/**
+ * The provider to name next to a payment on the customer's phone («Al mòbil del client 8,00 € · Paycomet»), or
+ * undefined to name none. PAYCOMET is always named. Stripe only while another provider is around, set up for the
+ * event (`eventProviders`, from `Event.onlinePayments.available`) or on this order, so an event on Stripe alone reads
+ * as it always has.
+ */
+export function shownProvider(
+  payment: Payment,
+  order: Pick<Order, 'payments'>,
+  eventProviders: readonly PaymentProvider[] | undefined,
+): PaymentProvider | undefined {
+  const provider = phoneProvider(payment);
+  if (provider !== 'stripe') return provider;
+  const around = new Set<PaymentProvider>(eventProviders);
+  for (const other of order.payments) {
+    const used = phoneProvider(other);
+    if (used !== undefined) around.add(used);
+  }
+  return [...around].some((candidate) => candidate !== 'stripe') ? 'stripe' : undefined;
 }
 
 export interface IdCheckOutcome {

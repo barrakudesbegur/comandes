@@ -9,6 +9,7 @@ import {
   type EventLogEntryType,
   type GiveAwayReason,
   type PaymentMethod,
+  type PaymentProvider,
   type RefundRoute,
 } from '@comandes/domain';
 
@@ -38,9 +39,17 @@ function refundPhrase(route: RefundRoute, amount: Cents, ownBox: boolean): strin
     case 'externalTerminal':
       return `torna ${eur(amount)} amb el datàfon`;
     case 'stripe':
+    case 'paycomet':
       return `es retornen ${eur(amount)} a la targeta del client`;
   }
 }
+
+/**
+ * Who took a payment on the customer's phone, as the order detail names it («Al mòbil del client 8,00 € · Paycomet»).
+ * The manager's setting says «Banc Sabadell» and shows «Paycomet» under it, so the two meet; here it's the name on
+ * PAYCOMET's page and panel, where a member would look the payment up.
+ */
+const providers = { stripe: 'Stripe', paycomet: 'Paycomet' } as const satisfies Record<PaymentProvider, string>;
 
 /** «Comanda 12», or «Venda al moment» for one handed over on the spot. */
 function orderTitle(n: number | undefined): string {
@@ -157,6 +166,8 @@ export const s = {
     refundKind: 'Retornat',
     notFound: 'No trobem aquesta comanda.',
     approvedBy: (name: string) => `aprovat per ${name}`,
+    /** Under a PAYCOMET payment: its reference, to find it in PAYCOMET's panel (docs/ops/runbook.md). */
+    paycometRef: (reference: string) => `Ref. ${reference}`,
   },
 
   /**
@@ -178,11 +189,14 @@ export const s = {
     cash: 'en efectiu',
   }),
 
+  providers,
+
   refundVia: {
     stripe: 'a la targeta del client',
+    paycomet: 'a la targeta del client',
     cashBox: 'de la caixa',
     externalTerminal: 'al datàfon',
-  },
+  } satisfies Record<RefundRoute, string>,
 
   removalReasons: {
     idCheckFailed: 'sense DNI',
@@ -366,7 +380,7 @@ export const s = {
     howBack: 'Com torna',
     cash: (amount: Cents, box: string) => `Treu ${eur(amount)} de ${box} i torna'ls al client.`,
     card: (amount: Cents) => `Es retornen ${eur(amount)} a la targeta del client.`,
-    cardDetail: 'Ho fa Stripe: queda pendent fins que ho confirmi.',
+    cardDetail: (provider: PaymentProvider) => `Ho fa ${providers[provider]}: queda pendent fins que ho confirmi.`,
     terminal: (amount: Cents) => `Torna ${eur(amount)} amb el datàfon.`,
     terminalDetail: 'Fes el retorn al datàfon. Aquí queda apuntat.',
     managerOnly: 'Només un responsable pot retornar. Et demanarà el PIN.',
@@ -384,7 +398,8 @@ export const s = {
     queued: "S'enviarà quan torni la connexió",
     finish: 'Fet',
     tooHigh: (max: Cents) => (max > 0 ? `Com a molt es poden retornar ${eur(max)}.` : 'Ja no queda res per retornar.'),
-    stripeDown: 'Stripe no respon. Torna-ho a provar.',
+    /** A refund to a card while its provider (Stripe or PAYCOMET) can't be reached. */
+    providerDown: 'Ara no es pot retornar a la targeta. Torna-ho a provar.',
     pendingKind: 'Retornant',
   },
 

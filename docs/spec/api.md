@@ -18,6 +18,7 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
   - `orderingPaused`, `unpaidLimitReached`, `eventNotOpen`
   - `approvalRequired`, `forbidden`
   - `versionConflict`, `invalidTransition`, `rateLimited`
+  - `paymentProviderChanged` (409, with `provider: 'stripe'` and `reason`, `switched` or `unavailable`): a request for PAYCOMET that must pay with Stripe instead. Nothing was created (ADR 0015).
   - `validation` (with `issues[]`)
 
 **Requests**
@@ -50,21 +51,25 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 
 | Method and path | What it does |
 |---|---|
-| `GET /events/{eventId}` | The event's public info: name, whether it's open, whether customer ordering is paused, the unpaid-order limits, the seller's identity and notices (consumer law, 18+), and `stripe: { publishableKey }`. A test-mode environment hands out the test key, so clients follow it without separate configuration. |
+| `GET /events/{eventId}` | The event's public info: name, whether it's open, whether customer ordering is paused, the unpaid-order limits, the seller's identity and notices (consumer law, 18+), and `stripe: { publishableKey }`. A test-mode environment hands out the test key, so clients follow it without separate configuration. `paycomet: { livemode }` is there while the event's customers pay on PAYCOMET's page (ADR 0015); it comes and goes when a manager switches provider. |
 | `GET /events/{eventId}/legal` | The legal texts to show before paying: «Qui ven» (who sells and the terms of the sale, refunds included) and the privacy policy, as structured blocks (headings, paragraphs of spans, lists, the seller's facts) any app renders without a parser or leaving. The seller and notices are the event's. Same texts as the customer app's pages (`saleTerms`, `privacyPolicy` in `packages/domain`). |
 | `GET /events/{eventId}/menu` | Categories (only those its entries use) and customer-visible menu entries, with variants, option groups, prices, availability (an `unavailable` one may say `audience: 'customers'`: off sale to customers only), each entry's own `tone` when it has one, sold-out options and variants (by hand, or because their stock item ran out) with «Queden N» (`remaining`) once 5 or fewer are left, the alcohol flag, whether notes are allowed, and the illustrations at every level (product, variant, option, combinations) as URLs. Clients pick which one to show with the rule in [domain.md](domain.md) › Catalog. The line names (`lineName`, `{ one, other }`) sit at the same levels, picked by the same kind of rule (`resolveLineName`, domain.md › Catalog › Line names). |
 | `GET /events/{eventId}/tables` | Tables (`id`, `label`, `areaId`) and areas, for pickers and for showing the label of a saved table id, plus `map`: the venue map to draw a picker on (each table's place, size and rotation, the landmarks, the areas; labels stay in `tables`). `version` is the venue map's. |
 | `POST /events/{eventId}/customers` | Creates a customer and returns `{ customerId, token }`. Clients may skip this, because the first order creates one. |
-| `POST /events/{eventId}/orders` | Places a customer order. Body: `lines[]` (`kind: 'menuEntry'`, `menuEntryId`, `variantId`, `optionIds[]`, `quantity`, `note?`), `handover` (`{kind:'pickup', destination?}`, or `{kind:'delivery', destination}`, the destination being `{kind:'table', tableId}` or `{kind:'place', place}`: optional for a pickup, where it says where the customer will be in case they don't come, ADR 0014), `paymentChoice` (`payNow` \| `atHandover`), `customerName?`, `expectedTotalCents`. Returns the order, plus the customer token if a customer was just created. With `payNow` it also returns `payment: { clientSecret, amountCents }` for Stripe.js. |
+| `POST /events/{eventId}/orders` | Places a customer order. Body: `lines[]` (`kind: 'menuEntry'`, `menuEntryId`, `variantId`, `optionIds[]`, `quantity`, `note?`), `handover` (`{kind:'pickup', destination?}`, or `{kind:'delivery', destination}`, the destination being `{kind:'table', tableId}` or `{kind:'place', place}`: optional for a pickup, where it says where the customer will be in case they don't come, ADR 0014), `paymentChoice` (`payNow` \| `atHandover`), `customerName?`, `expectedTotalCents`. Returns the order, plus the customer token if a customer was just created. With `payNow` it also returns `payment: { clientSecret, amountCents }` for Stripe.js. With `payNow`, `paymentProvider: 'paycomet'` and a `returnUrl`, it returns `redirect` (`PaymentRedirect`: `{ provider, paymentId, url, amountCents, currency, expiresAt }`) instead: send the customer to `url`. |
 | `GET /events/{eventId}/orders` (customer token) | This customer's orders. |
 | `GET /events/{eventId}/orders/{orderId}` (customer token) | One of this customer's orders. |
 | `POST /events/{eventId}/orders/{orderId}/cancel` (customer token) | Cancels the order. Allowed until it's ready. |
 | `POST /events/{eventId}/orders/{orderId}/online-payment` (customer token, or a pay token) | Creates or reuses a PaymentIntent for what's still owed, and returns its `clientSecret`. The customer app's pay page uses it after a member's pay QR. |
+| `POST /events/{eventId}/orders/{orderId}/payment-redirect` (customer token) | Body `{ returnUrl? }`. A payment on PAYCOMET's page for what's still owed (`PaymentRedirect`): another try after `payment=ko`, or paying now an order placed to pay at handover. A new try supersedes the one before. Only while the event has `paycomet`; otherwise `paymentProviderChanged`. In quina's subset. |
+| `POST /events/{eventId}/pay/{payToken}/payment-redirect` | The same for a member's pay QR, with no body: the customer always comes back to the customer app's pay page. |
 | `GET /events/{eventId}/stream` | Public SSE stream: the event opening or closing, customer ordering paused or resumed, menu changes (prices, availability), the pickup numbers that are ready (for ready boards), and the venue map's new version when it's saved (`venue_map.updated`). |
 | `GET /events/{eventId}/customers/me/stream` (customer token) | SSE stream of this customer's order changes. |
 | `POST /events/{eventId}/customers/me/push-subscriptions` (customer token) | Saves a Web Push subscription. Only for API clients that use comandes' push. The customer app does; the quina player app doesn't. |
 
 ### Paying from the customer's phone
+Each event has an online provider, Stripe or PAYCOMET, which a manager switches (domain.md › Rules › Paying on the customer's phone). With Stripe:
+
 1. The client places the order with `payNow` and gets a `clientSecret`. The order is now `awaitingPayment`, and it holds its stock.
 2. The client confirms the payment with Stripe.js: Apple Pay and Google Pay with the Express Checkout Element, or a card with the Payment Element.
 3. Stripe's `payment_intent.succeeded` webhook reaches comandes. The order becomes `placed` and gets its number. Its streams and webhooks announce it.
@@ -76,6 +81,16 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 - no `setup_future_usage`.
 
 With that, a client can mount the Express Checkout Element in `payment` mode with the amount it shows. It places the order inside the element's `confirm` event, then calls `confirmPayment` with the returned `clientSecret`. If the order is refused at that point (`priceChanged` or `soldOut`), the client cancels the payment sheet and shows the new state.
+
+**With PAYCOMET** (ADR 0015), while the event has `paycomet`:
+1. The client places the order with `payNow`, `paymentProvider: 'paycomet'` and a `returnUrl`, and gets `redirect`. The order is `awaitingPayment` and holds its stock, as with Stripe. comandes' own customer app leaves `returnUrl` out; an API client's must be on one of its `allowedOrigins`, or it gets `validation`.
+2. The client sends the customer to `redirect.url` in the same tab (`location.assign`), never in a frame: Apple Pay and Google Pay show only on the whole page. They pay there by card, Apple Pay, Google Pay or Bizum.
+3. PAYCOMET notifies comandes (`POST /v1/paycomet/notifications`). The order becomes `placed` and gets its number, as with Stripe.
+4. PAYCOMET's page sends the customer to `/v1/paycomet/return/{ref}?r=ok|ko`. The API asks PAYCOMET for the payment's state, then redirects (302) to the order page, the pay page (for a pay QR) or the client's `returnUrl`, with `payment=ok|ko&orderId=…` added to the query.
+5. `payment=ok`: «Confirmant el pagament…» until the stream says it's paid. `payment=ko`: «No s'ha pogut pagar», and another try (`POST …/payment-redirect`).
+6. If PAYCOMET's notification never comes, the room asks PAYCOMET at about 30 s, 2, 5, 15 and 30 minutes. The order still expires after 15 minutes unpaid. Money that arrives for a superseded try still counts; whatever goes beyond what the order owes (all of it, once the order expired) is refunded as `overpaid`.
+
+**The fallback.** A request for PAYCOMET after a manager switched to Stripe (`reason: 'switched'`), or while PAYCOMET can't start a payment (`unavailable`), gets `paymentProviderChanged` (409) and nothing is created. The client pays with Stripe on the spot: it places the order without `paymentProvider`, or calls `…/online-payment` for an order it has. With `switched`, it reads the event again. It's a 409 and not a 503 because the client retries a 503 first, which is too slow at a bar.
 
 ## Integrations (secret key)
 
@@ -117,7 +132,7 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 
 | Method and path | What it does |
 |---|---|
-| `GET /events` · `POST /events` · `PATCH /events/{eventId}` | List, create and edit events. Editable settings include the unpaid-order limits and the venue address. |
+| `GET /events` · `POST /events` · `PATCH /events/{eventId}` | List, create and edit events. Editable settings include the unpaid-order limits and the venue address. The event shows `onlinePayments: { provider, available }`, and `onlinePaymentProvider` in the PATCH switches who customers pay with on their phone, at once (a manager, with the usual approval rules; a provider not set up gets `featureDisabled`). Tap to Pay stays on Stripe. |
 | `POST /events/{eventId}/copy-from` | Copies the menu, stations and venue map from another event. |
 | `POST /events/{eventId}/open` · `/close` · `/reopen` | Opens, closes or reopens the event. Closing runs the steps in [domain.md](domain.md) › Event lifecycle. |
 | `PUT /events/{eventId}/customer-ordering` | Pauses or resumes customer orders: `{ paused }`. |
@@ -165,7 +180,7 @@ Products are archived, never deleted.
 | `POST …/{orderId}/payments` | `{ method, amountCents, tenderedCents? }`. For `cash` and `externalTerminal` the payment succeeds at once; cash returns its change. For `tapToPay` it creates a `card_present` PaymentIntent and returns its client secret, which the Stripe Terminal SDK confirms on the device. |
 | `POST /terminal/connection-token` | A connection token for the Stripe Terminal SDK. |
 | `GET /events/{eventId}/terminal` | The event's Stripe Location id, plus whether Tap to Pay is enabled for this build and platform. |
-| `POST …/{orderId}/refunds` (manager) | `{ lineIds[] }` or `{ amountCents }`, plus a `reason`. Refunded by the original method. |
+| `POST …/{orderId}/refunds` (manager) | `{ lineIds[] }` or `{ amountCents }`, plus a `reason`. Refunded by the original method: a phone payment through its provider, so `route` is `stripe`, `paycomet`, `cashBox` or `externalTerminal`. |
 | `GET /events/{eventId}/cash-boxes` · `POST …/{boxId}/float` · `POST …/{boxId}/count` (manager) | The cash boxes · set a box's starting float · record its count. |
 | `GET /events/{eventId}/unmatched-payments` · `POST …/{paymentId}/attach` (manager) | Card payments taken in Stripe's own Terminal app whose note didn't match an order · attach one to an order. |
 
@@ -190,5 +205,8 @@ Products are archived, never deleted.
   - payment intents succeeding, failing or being cancelled;
   - refunds;
   - payments from Stripe's Terminal app, matched by the order number in `x_terminal_standalone_note`.
+- `POST /paycomet/notifications`: PAYCOMET's notifications, a form POST checked by its `NotificationHash`. It records authorizations (OK or KO), refunds and chargebacks, with the Idempotency-Key `paycomet:{Order}:{TransactionType}:{BankDateTime}`, and answers 200 quickly. A source IP outside PAYCOMET's list is logged.
+- `GET /paycomet/return/{ref}?r=ok|ko`: where PAYCOMET's page sends the customer (`urlOk`, `urlKo`). It asks PAYCOMET for the payment's state, then redirects (302) with `payment=ok|ko&orderId=…` (step 4 above).
+- Both sit next to the Stripe webhook, outside the oRPC contract, so they aren't in `openapi.json`.
 - `GET /health`.
 - `GET /openapi.json`, plus the docs at `/docs`.

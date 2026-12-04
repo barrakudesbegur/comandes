@@ -7,7 +7,7 @@ Approved by the user on 5 Dec 2026. The research behind it is in `docs/research/
 - **Two buttons, as today:** «Pagar ara» and «Pagar en recollir-la» / «Pagar quan m'ho portin». With Paycomet on, «Pagar ara» places the order and sends the customer to Paycomet's page («PAYCOMET by Banco Sabadell»), where they pay by card (autofill works), Apple Pay, Google Pay or Bizum. They come back to their order, which already updates live.
 - **The pay QR** (member app › «QR per pagar») opens the customer app's pay page, so it gets the same flow.
 - **quina too:** its player's «Pagar ara» sends the player to Paycomet's page and back to quina, through the same API (P6, built by quina's session).
-- **Stripe stays.** Each event has an online provider, Paycomet or Stripe, that a manager switches in the member app («Gestionar › Pagaments en línia»). The next «Pagar ara» uses the new one, in comandes' customer app and in quina alike: no deploy, no reload. Other API clients keep Stripe until they ask for Paycomet.
+- **Stripe stays.** Each event has an online provider, Paycomet or Stripe, that a manager switches in the member app (profile › «Eines de responsable» › «Pagaments en línia»). The next «Pagar ara» uses the new one, in comandes' customer app and in quina alike: no deploy, no reload. Other API clients keep Stripe until they ask for Paycomet.
 - **Automatic fallback:** if Paycomet can't start a payment and Stripe is on, the app (comandes' or quina's) pays that order with Stripe's flow.
 - **What isn't online doesn't change.** Of the in-person methods, only Tap to Pay and Stripe's Terminal app use Stripe, and they stay on it. Cash and Datàfon (Sabadell's terminals, recorded by hand) never touched a provider.
 - **Later, not in this plan:** our own Apple Pay button on iPhones (`/v1/payments/applepaybuttoninfo`, once Paycomet confirms it), Bizum request-to-pay in person, a Redsys bank as a third provider.
@@ -19,9 +19,9 @@ Approved by the user on 5 Dec 2026. The research behind it is in `docs/research/
 3. Paycomet sends us a notification (form POST, `NotificationHash`). The room records the payment as succeeded or failed. That's the source of truth.
 4. Paycomet sends the customer back to our API (`/v1/paycomet/return/{ref}?r=ok|ko`). The API asks Paycomet for the status at once (`/info`, in `waitUntil`) and redirects (302) to the order page, or the pay page for a pay QR, with `?payment=ok|ko&orderId=…`.
 5. Order page:
-   - `ok`: «Confirmant el pagament…» until the stream says it's paid. After 60 s: «Encara no ens ha arribat. Si t'han cobrat, ensenya la comanda a la barra.»
+   - `ok`: «Confirmant el pagament…» until the stream says it's paid. After 60 s: «Encara no ens ha arribat. Si t'han cobrat, no tornis a pagar: arribarà en uns minuts.»
    - `ko`: «No s'ha pogut pagar» and «Tornar-ho a provar» (a new attempt).
-6. **A payment that never comes back:** the room polls `/info` for pending Paycomet payments at about 30 s, 2 min, 5 min, 15 min and 30 min. An unpaid order still expires at 15 minutes, as now. A success on an expired or superseded attempt is refunded as `overpaid`, through the outbox's existing path.
+6. **A payment that never comes back:** the room polls `/info` for pending Paycomet payments at about 30 s, 2 min, 5 min, 15 min and 30 min. An unpaid order still expires at 15 minutes, as now. A success on a superseded attempt still counts; whatever goes beyond what the order owes (all of it once the order expired) is refunded as `overpaid`, through the outbox's existing path (decided 5 Dec).
 
 ## Contract (`packages/contract`): additive only
 
@@ -77,7 +77,7 @@ quina pins commits. It gets the wire shape before we deploy and the openapi diff
 - **`src/features/payments/`:**
   - A provider in `PaymentDoc` (`provider`, `paycometOrder`, `redirectUrl`, `authCode`).
   - `online.ts`: `createOnline`, `payPayLink` and order creation branch on the requested provider; new `createRedirect` and `payLinkRedirect`.
-  - A pending attempt superseded by a new one is cancelled locally (Paycomet can't cancel). Paying it late is refunded as `overpaid`.
+  - A pending attempt superseded by a new one is cancelled locally (Paycomet can't cancel). Paying it late still counts; only the excess over what's owed is refunded as `overpaid`.
   - `paycomet.ts`: `payments.paycometUpdated` for authorization OK/KO, refund (`TransactionType` 2) and chargeback (106, logged for managers).
   - `outbox.ts` and `refunds.ts`: refunds of Paycomet payments, with the same retries.
   - Alarm polling of pending Paycomet payments.
@@ -109,7 +109,7 @@ quina pins commits. It gets the wire shape before we deploy and the openapi diff
 
 ## Member app (`apps/member`)
 
-- «Gestionar › Pagaments en línia»: Paycomet («Banc Sabadell») or Stripe, shown when both are available. It's optimistic with an Idempotency-Key, with the manager's approval if the event rules ask for it, plus a toast and haptics. A line says what it changes: «Només els pagaments dels clients al seu mòbil. Tap to Pay segueix amb Stripe.»
+- «Eines de responsable» › «Pagaments en línia»: «Banc Sabadell» (Paycomet) or «Stripe», shown when both are available. It's optimistic with an Idempotency-Key, with the manager's approval if the event rules ask for it, plus a toast and haptics. A line says what it changes: «Només els pagaments dels clients al seu mòbil. Tap to Pay segueix amb Stripe.»
 - Order detail: the payment row says the provider («Al mòbil del client · Paycomet»). Refunds read as now.
 - Update the fake data and the UI gallery. Tests.
 
@@ -140,7 +140,7 @@ The lead does P0 first, because everything depends on the contract. Then P1–P4
 | P6 | quina, built by quina's session in its repo: «Pagar ara» → Paycomet's page when `event.paycomet` is present (`paymentProvider: 'paycomet'`, `returnUrl` to its cart or confirmation page), the return (`?payment=ok|ko&orderId=…`), «Tornar-ho a provar», the Stripe flow kept for the switch and the fallback, its vendored client updated, its tests and e2e | quina's repo | P0's shape (sent before the staging deploy) |
 
 **Working with quina's session** (memory: quina coordination):
-- The lead talks to it with `SendMessage`; the user opened one for this.
+- The lead talks to it with `SendMessage`. P6 is built by `quina-musical-19`, quina's ordering session, chosen by the user on 5 Dec. It starts with the user's design pass. The openapi diff goes to it.
 - It gets P0's exact wire shape before anything deploys, then the openapi diff after staging.
 - It's asked whether its vendored client parses responses strictly (the `Refund.route` widening).
 - Its suggestions are checked against our own research before we take them.

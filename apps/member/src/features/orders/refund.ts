@@ -13,6 +13,7 @@ import {
   type LineId,
   type MemberId,
   type RefundId,
+  type RefundRoute,
   type Timestamp,
 } from '@comandes/domain';
 
@@ -24,7 +25,8 @@ import { lineTitle, refundRoutes, withMoney, type OrderLine, type Refund, type R
  * «Retornar» (domain.md › Refund; SharedDevice › (b) «Retornar 2,50 € · Cervesa · comanda 21»): a manager gives back
  * some lines, or an amount, of any order that took money, in any state: handed over, cancelled, a sale on the spot.
  * The money goes back by the methods it was paid with, newest payment first (the domain's `planRefund`, so the app
- * shows exactly what the API will do): cash out of this device's box, card through Stripe, the datàfon by hand.
+ * shows exactly what the API will do): cash out of this device's box, card through its provider (Stripe or PAYCOMET),
+ * the datàfon by hand.
  *
  * The API refunds whole lines (`kind: 'lines'`: they stop counting) or an amount (`kind: 'amount'`). Picking some of a
  * line's units («1 de 2 × Cervesa») goes as an amount, with a note naming them, in one request: one approval, one
@@ -167,10 +169,22 @@ export function refundRoutesFor(order: Pick<Order, 'payments' | 'refunds'>, amou
   return plan.ok ? refundRoutes(plan.value) : [];
 }
 
+/** Whether a refund by this route is done at once (cash, the datàfon), or waits for its provider to confirm it. */
+export function refundDoneAtOnce(route: RefundRoute): boolean {
+  switch (route) {
+    case 'cashBox':
+    case 'externalTerminal':
+      return true;
+    case 'stripe':
+    case 'paycomet':
+      return false;
+  }
+}
+
 /**
  * The order once the refund is made, before the server answers: a record per payment it comes from, as the API makes
- * them (cash and the datàfon succeed at once; a card refund stays `pending` until Stripe's webhook confirms it), and
- * the money worked out again. The server's answer replaces it.
+ * them (cash and the datàfon succeed at once; a card refund stays `pending` until Stripe or PAYCOMET confirms it),
+ * and the money worked out again. The server's answer replaces it.
  */
 export function optimisticRefund(
   order: Order,
@@ -189,7 +203,7 @@ export function optimisticRefund(
   const lineIds = change.body.kind === 'lines' ? [...new Set(change.body.lineIds)] : [];
   const note = change.body.note;
   const added = plan.value.map((allocation): Refund => {
-    const immediate = allocation.route !== 'stripe';
+    const immediate = refundDoneAtOnce(allocation.route);
     return {
       id: change.newId(),
       orderId: order.id,

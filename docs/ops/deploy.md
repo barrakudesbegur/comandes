@@ -43,6 +43,7 @@ Order on a release day: the API first (it may add what the web build calls), the
 - **Production needs `comandes-access-sync` first.** `env.production` has a service binding to it (`ACCESS_SYNC`, entrypoint `AccessSync`), and a binding to a Worker that doesn't exist fails the deploy. Once W3 has written `apps/access-sync`, deploy it before the API: `npx wrangler deploy --env production --cwd apps/access-sync`, then set its secrets (secrets.md › The Zero Trust list Worker). Staging has no binding until that Worker exists.
 - **Custom domains:** none of the four hostnames has a DNS record (infra.md), so the first deploy of each Worker creates the record and the certificate. The certificate can take a few minutes.
 - **The Stripe webhook endpoints** can only be created once the Worker answers (secrets.md › `STRIPE_WEBHOOK_SECRET`).
+- **PAYCOMET's notification URL** goes in its panel, one per terminal, once the Worker with `/v1/paycomet/notifications` is deployed (infra.md › PAYCOMET). Then the four `PAYCOMET_*` secrets (secrets.md › PAYCOMET); until all four are set, PAYCOMET stays off and customers pay with Stripe.
 
 After a deploy:
 ```sh

@@ -7,6 +7,7 @@ import {
   csvFileName,
   formatDuration,
   largestFirst,
+  methodKey,
   methodLabel,
   percentLabel,
   shares,
@@ -62,6 +63,23 @@ describe('metrics formatting', () => {
   it('names the payment methods as the charge sheet does', () => {
     expect(methodLabel('externalTerminal')).toBe('Datàfon');
     expect(methodLabel('customerPhone')).toBe('Mòbil del client');
+  });
+
+  it('splits the customer’s phone by provider, with no two rows alike (ADR 0015)', () => {
+    const rows = [
+      { method: 'cash' },
+      { method: 'customerPhone', provider: 'paycomet' },
+      { method: 'customerPhone', provider: 'stripe' },
+      { method: 'customerPhone' },
+    ] as const;
+    expect(rows.map((row) => methodLabel(row.method, 'provider' in row ? row.provider : undefined))).toEqual([
+      'Efectiu',
+      'Mòbil del client · Paycomet',
+      'Mòbil del client · Stripe',
+      'Mòbil del client',
+    ]);
+    const keys = rows.map((row) => methodKey(row));
+    expect(new Set(keys).size).toBe(rows.length);
   });
 
   it('puts the largest first and keeps ties in order', () => {

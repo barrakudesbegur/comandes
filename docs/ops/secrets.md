@@ -14,7 +14,7 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 - **In Claude Code's `!` mode, wrangler can't ask for the value.** Copy the value to the clipboard, then run the `pbpaste |` command shown, which also clears the clipboard. In a normal terminal you can drop `pbpaste |` and paste at wrangler's prompt instead.
 - **Each `secret put` deploys a new version of the Worker**, with the same effect on the `EventRoom` as a deploy (deploy.md › The guard). Never change a secret while an event is open.
 - Check what's set: `npx wrangler secret list --env production --cwd apps/api` (names only).
-- Locally, the same names go in the gitignored `apps/api/.dev.vars`, with test-mode values.
+- Locally, the same names go in the gitignored `apps/api/.dev.vars`, with test-mode values. `PAYCOMET_API_TOKEN=fake` on a dev Worker on localhost uses the API's local fake PAYCOMET page instead of a terminal.
 
 ## Summary
 
@@ -37,10 +37,16 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 | `EXPO_ACCESS_TOKEN` | Expo Push with enhanced security | **user** | `disabled` |
 | `SEED_TOKEN` | lets `npm run seed:staging` load the test data | **lead** (generated). **Staging only, never production** | set |
 | `REVIEW_SIGN_IN_PASSWORD` | the review account's password, for Apple's and Google's reviewers (ADR 0009) | **user** (generated, then typed into App Store Connect). Production only | not set |
+| `PAYCOMET_API_TOKEN` | PAYCOMET's REST API key (ADR 0015) | **user** (PAYCOMET's panel) | not set |
+| `PAYCOMET_TERMINAL` | the terminal's number: sandbox on staging, production on production | **user** | not set |
+| `PAYCOMET_ACCOUNT_CODE` | the PAYCOMET account's customer code, part of every notification's hash | **user** | not set |
+| `PAYCOMET_PASSWORD` | the terminal's password, which checks the notifications (`md5(password)` in the hash) | **user** | not set |
 
 The main Worker doesn't read any `ZERO_TRUST_*`: those belong to `comandes-access-sync`.
 
 `STRIPE_PAYMENT_METHOD_CONFIGURATION` is a Worker secret (not sensitive, but kept out of the public repo): production's still has to be created ([below](#stripe_payment_method_configuration-a-var-not-a-secret)).
+
+`PAYCOMET_LIVEMODE` is a var in `apps/api/wrangler.jsonc`, not a secret: `false` on staging (the sandbox terminal), `true` on production. Clients get it as `paycomet.livemode`.
 
 **The Zero Trust list Worker** (`comandes-access-sync` for production; `comandes-access-sync-staging` gets none, so it stays off):
 
@@ -240,6 +246,33 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
   ```
 - **Turn it off** (`! printf disabled | npx wrangler secret put REVIEW_SIGN_IN_PASSWORD --env production --cwd apps/api`) if the password leaks. Generating a new one means typing it into App Store Connect again.
 
+### PAYCOMET: `PAYCOMET_API_TOKEN`, `PAYCOMET_TERMINAL`, `PAYCOMET_ACCOUNT_CODE`, `PAYCOMET_PASSWORD`
+- **What:** PAYCOMET (Banco Sabadell's TPV Virtual) takes customers' payments on its own page while an event's online provider is PAYCOMET (ADR 0015, [infra.md](infra.md) › PAYCOMET). The API needs **all four**: while any of them is missing or `disabled`, PAYCOMET is off, managers can't choose it, and customers pay with Stripe.
+- **One terminal per environment:** staging gets the **sandbox** terminal's four values, production the **production** terminal's. Never mix them: PAYCOMET notifies one URL per terminal, and the notification's hash is checked with that terminal's values.
+- **The terminal number is a secret too.** It isn't sensitive, but it identifies the association's terminal, and the repo is public.
+- **Where the user finds them,** in PAYCOMET's panel, logged in to that terminal's account (the menu names are from PAYCOMET's docs, and may have moved):
+  - `PAYCOMET_API_TOKEN`: Mis productos › API Keys › a new key, for that terminal only, with the **Authorization**, **Refund** and **Query** permissions. PAYCOMET shows it once.
+  - `PAYCOMET_TERMINAL`: the terminal's number (`TpvID` in notifications).
+  - `PAYCOMET_ACCOUNT_CODE`: the customer code (`AccountCode` in notifications).
+  - `PAYCOMET_PASSWORD`: the terminal's password.
+- **User sets them.** For each line: copy the command, then copy the value, then run it. Until the fourth is set, PAYCOMET simply stays off, so the order doesn't matter. Each is a new version: never while an event is open.
+  ```sh
+  ! pbpaste | tr -d '\n' | npx wrangler secret put PAYCOMET_API_TOKEN --env staging --cwd apps/api && pbcopy < /dev/null
+  ! pbpaste | tr -d '\n' | npx wrangler secret put PAYCOMET_TERMINAL --env staging --cwd apps/api && pbcopy < /dev/null
+  ! pbpaste | tr -d '\n' | npx wrangler secret put PAYCOMET_ACCOUNT_CODE --env staging --cwd apps/api && pbcopy < /dev/null
+  ! pbpaste | tr -d '\n' | npx wrangler secret put PAYCOMET_PASSWORD --env staging --cwd apps/api && pbcopy < /dev/null
+  ```
+  Production, with the production terminal's values, once its notification URL is set in the panel (infra.md › PAYCOMET):
+  ```sh
+  ! pbpaste | tr -d '\n' | npx wrangler secret put PAYCOMET_API_TOKEN --env production --cwd apps/api && pbcopy < /dev/null
+  ! pbpaste | tr -d '\n' | npx wrangler secret put PAYCOMET_TERMINAL --env production --cwd apps/api && pbcopy < /dev/null
+  ! pbpaste | tr -d '\n' | npx wrangler secret put PAYCOMET_ACCOUNT_CODE --env production --cwd apps/api && pbcopy < /dev/null
+  ! pbpaste | tr -d '\n' | npx wrangler secret put PAYCOMET_PASSWORD --env production --cwd apps/api && pbcopy < /dev/null
+  ```
+- **Copy the value last,** as with Stripe's key: `pbpaste` sends whatever the clipboard holds.
+- **Check:** `npx wrangler secret list --env staging --cwd apps/api` lists the four names. Then, in the member app, a manager's «Pagaments en línia» offers «Banc Sabadell» (PAYCOMET). If it doesn't, one of the four is missing or malformed: Workers Logs says which, never the value.
+- **Turn it off** without touching the others: `! printf disabled | npx wrangler secret put PAYCOMET_API_TOKEN --env <env> --cwd apps/api`. An event still on PAYCOMET then pays with Stripe. On the night, switch the event to Stripe in the app instead (runbook.md › Pagaments en línia): no new version, and the payments in flight are still recorded.
+
 ## The Zero Trust list Worker (`comandes-access-sync`)
 
 A Cloudflare token can't be limited to one Zero Trust list: the list endpoint needs **Zero Trust: Edit**, which also edits every Access application (docs/plan.md › Decisions log, 30 Nov). So the token never goes near the API Workers. It lives only in `comandes-access-sync`, a tiny Worker that:
@@ -302,6 +335,7 @@ Never while an event is open: each `secret put` deploys a new version.
 
 - Stripe: create the new restricted key, set it (it applies at once, with no separate deploy), then expire the old key in the Dashboard.
 - Stripe webhook: Dashboard › the endpoint › Roll secret (Stripe accepts both for up to 24 h), then set the new one.
+- PAYCOMET: create a new API key in the panel, set `PAYCOMET_API_TOKEN`, then delete the old key. A new terminal password: set `PAYCOMET_PASSWORD` right after changing it in the panel. Until both match, notifications fail their hash check; the API's checks of pending payments still find them.
 - Cloudflare token: roll it in the Dashboard, then set it on `comandes-access-sync` (`--name comandes-access-sync`).
 - Google: create a new key, set it, then delete the old key with gcloud.
 - `SESSION_PEPPER`, `PIN_PEPPER` and the VAPID pair: see their entries; rotating them has visible effects.

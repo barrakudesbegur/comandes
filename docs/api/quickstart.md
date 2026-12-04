@@ -1,6 +1,6 @@
 # Quickstart: a customer orders and pays
 
-This walks through what a customer-facing app does, from a table QR to a drink on the table: find the event, read the menu and the tables, place an order paid on the phone, pay it with Stripe, follow it live, and cancel it. Each step shows `curl` and the same call with [`@comandes/client`](../../packages/client/README.md).
+This walks through what a customer-facing app does, from a table QR to a drink on the table: find the event, read the menu and the tables, place an order paid on the phone, pay it with Stripe or on PAYCOMET's page, follow it live, and cancel it. Each step shows `curl` and the same call with [`@comandes/client`](../../packages/client/README.md).
 
 Read [README.md](README.md) first for the keys, the headers and the errors. The examples use staging, where Stripe is in test mode. The ids in the responses are examples.
 
@@ -89,7 +89,8 @@ const eventId = event.id;
 - While `customerOrdering.paused` is true, new orders get `orderingPaused`: show `customerOrdering.message` if there is one.
 - Show `seller` and `notices.noWithdrawal` before paying, `notices.ageRestriction` on entries with alcohol, and `notices.notAnInvoice` on the confirmation. Consumer law asks for them.
 - For the full texts behind a link («Qui ven», «Privadesa»), `GET /events/{eventId}/legal` gives them as blocks to render in your app: `heading`, `paragraph` (runs of `spans`, each maybe `strong` or a link `href`; a `note` one says the seller isn't filled in yet), `list` and `facts` (the seller's name, NIF, address and contact). Join a block's spans as they come: the spacing is in them.
-- Without `stripe`, card payments are off: offer only paying at handover. With it, load Stripe.js with `stripe.publishableKey`. A test environment hands out a test key, so you need no separate configuration.
+- **Paying on the phone** (ADR 0015): with `paycomet` (`{ "livemode": false }` on staging), «Pagar ara» goes to PAYCOMET's page (step 7b). With only `stripe`, load Stripe.js with `stripe.publishableKey` (step 7a). With neither, card payments are off: offer only paying at handover. A test environment hands out a test key and a sandbox terminal, so you need no separate configuration.
+- `paycomet` comes and goes when a manager switches the event's provider, with no deploy. The public stream's `event.updated` is your cue to read the event again ([streams.md](streams.md)); for the moment in between, step 7b handles `paymentProviderChanged`.
 
 ## 2. Read the menu
 
@@ -293,7 +294,7 @@ Each line names a menu entry, a variant (always, even when there's only one) and
 - **The price label:** an entry may carry a `priceLabel` («Des de la Quina 3»), set with its price (ADR 0013). Show it as is, next to the price. Send each line's `expectedPriceLabel` too (`null` when it showed none): the label can change while the price stays the same, and the server then refuses the order with `priceChanged` and the lines' labels now. Each placed line keeps its `priceLabel`.
 - **Limits:** 1–50 lines, a quantity of 1–99, a `note` of up to 140 characters and only on entries with `allowNotes`, and each option group's `min` and `max`.
 - **Handover:** `{ "kind": "pickup" }` (the customer collects it at the bar when its number is called), or `delivery` to a table (`{ "kind": "table", "tableId": "k7m2q" }`) or to a place the customer describes (`{ "kind": "place", "place": "Al costat de l'escenari" }`, up to 80 characters). A pickup can say where the customer will be, with the same `destination`, optional: `{ "kind": "pickup", "destination": { "kind": "table", "tableId": "k7m2q" } }`. Ask for it, saying why («On seràs? Si no passes, t'ho portem»): if they don't come, or a member chooses to bring it straight away, it becomes a delivery there (`handover.fromPickup`, ADR 0014), and your app gets an `order.updated`.
-- **Paying:** `payNow` pays on the phone before it's prepared, and needs a total of €0.50 or more (Stripe's minimum; less gets `amountTooLow`). `atHandover` pays a member at handover, within the event's `unpaidOrderLimits` (orders paid now don't count). Offer it only within them, or you get `unpaidLimitReached`.
+- **Paying:** `payNow` pays on the phone before it's prepared, and needs a total of €0.50 or more with either provider (less gets `amountTooLow`). `atHandover` pays a member at handover, within the event's `unpaidOrderLimits` (orders paid now don't count). Offer it only within them, or you get `unpaidLimitReached`.
 - `customerName` (up to 40 characters) is the name to call out. It's optional.
 
 ## 6. Place the order
@@ -435,11 +436,11 @@ if (created.customer !== undefined) localStorage.setItem(TOKEN_KEY, created.cust
 
 - `customer` is there only when this order created the customer: save its token at once, and send `customerId` and `customerProof` to your server if it needs them (step 4).
 - A `payNow` order is `awaitingPayment`. It holds its stock, has no `number` yet, and members don't see it. It expires at `expiresAt`, 15 minutes on, if it isn't paid, and gives its stock back.
-- `payment.clientSecret` is the PaymentIntent's client secret, for Stripe.js.
+- `payment.clientSecret` is the PaymentIntent's client secret, for Stripe.js. With `paymentProvider: "paycomet"`, the answer has `redirect` instead (step 7b).
 - With `atHandover`, the order is `placed` at once, with its `number`, and there's no `payment`. Skip to step 8.
 - A refusal is a problem: see step 11.
 
-## 7. Pay with Stripe
+## 7a. Pay with Stripe
 
 Comandes' PaymentIntents have a fixed shape: the order's amount, in EUR, automatic payment methods narrowed by a Payment Method Configuration (card, Apple Pay and Google Pay only), `automatic_async` capture, and no `setup_future_usage`. So you can use Stripe's **deferred intent** flow: mount the Express Checkout Element (Apple Pay, Google Pay) and the Payment Element (cards) with the amount you show, place the order when the customer confirms, then confirm the payment with the client secret you got back.
 
@@ -515,6 +516,87 @@ const { clientSecret } = await client.payments.createOnline({ params: { eventId,
 **When the payment succeeds,** Stripe tells Comandes, and the order becomes `placed` and gets its `number`. That arrives on the customer's stream as `order.placed`, usually within seconds. Until then, show «Pagant…», not the order number.
 
 In test mode, pay with Stripe's test card `4242 4242 4242 4242`, any future date and any CVC.
+
+## 7b. Pay on PAYCOMET's page
+
+While the event has `paycomet` (step 1), «Pagar ara» sends the customer to PAYCOMET's own page (Banco Sabadell's TPV Virtual), where they pay by card, Apple Pay, Google Pay or Bizum, and brings them back to your app. Nothing of PAYCOMET's runs in your page: no script, no frame.
+
+**Place the order** as in step 6, with two more fields in the body of step 5: `paymentProvider`, and `returnUrl`, the page in your app the customer comes back to.
+
+```json
+{
+  "paymentChoice": "payNow",
+  "paymentProvider": "paycomet",
+  "returnUrl": "https://quina.barrakudesbegur.org/comanda"
+}
+```
+
+- **`returnUrl`** must be on one of your API client's allowed origins, the ones your web app already runs on, or the order is refused with `validation`. `http` or `https`, up to 2000 characters. Left out, the customer comes back to comandes' own customer app instead, so always send it.
+- The answer has **`redirect`** instead of `payment`. The order is `awaitingPayment` and holds its stock, as with Stripe, and its payment in `order.payments` says `"provider": "paycomet"`, with PAYCOMET's reference in `paycometOrder`.
+
+```json
+{
+  "redirect": {
+    "provider": "paycomet",
+    "paymentId": "pay_01mawhdag10c00000000000001",
+    "url": "https://…",
+    "amountCents": 1000,
+    "currency": "eur",
+    "expiresAt": "2026-12-27T20:15:00.000Z"
+  }
+}
+```
+
+**Send the customer there** in the same tab, with `location.assign`. Not in a frame or a new tab: Apple Pay and Google Pay show only on the whole page. Keep the same `Idempotency-Key` while the cart is the same, as in step 7a, so a double tap never places two orders.
+
+```ts
+const returnUrl = `${location.origin}/comanda`;
+try {
+  const created = await client.orders.create(
+    { params: { eventId }, body: { ...cart, paymentProvider: 'paycomet', returnUrl } },
+    { idempotencyKey },
+  );
+  if (created.customer !== undefined) localStorage.setItem(TOKEN_KEY, created.customer.token);
+  if (created.redirect !== undefined) location.assign(created.redirect.url);
+} catch (error) {
+  if (isComandesError(error, 'paymentProviderChanged')) {
+    // Nothing was created. Pay this order with Stripe, now (step 7a).
+    if (error.problem.reason === 'switched') void readEventAgain(); // `paycomet` is gone
+    payWithStripe();
+  } else showRefusal(error); // step 11
+}
+```
+
+**Back in your app,** the customer lands on `returnUrl` with `payment` and `orderId` added to its query: `https://quina.barrakudesbegur.org/comanda?payment=ok&orderId=ord_01mawhdag10400000000000001`.
+
+- **`payment=ok`** only says they finished on PAYCOMET's page. The order is paid when its stream says so (`order.placed`, `paymentState` `paid`), usually within seconds: PAYCOMET's notification is what counts. Until then show «Confirmant el pagament…». After a minute or so, say it hasn't arrived yet («Encara no ens ha arribat. Si t'han cobrat, no tornis a pagar: arribarà en uns minuts.»): comandes keeps asking PAYCOMET by itself.
+- **`payment=ko`:** they cancelled, or the payment was refused. The order is still `awaitingPayment`, holding its stock, until it expires 15 minutes after it was placed. Offer another try.
+- Take `payment` and `orderId` off the address once you've read them (`history.replaceState`), so a reload doesn't show the result again.
+
+**Another try** (after `payment=ko`, or to pay now an order placed to pay at handover): `POST /events/{eventId}/orders/{orderId}/payment-redirect`, with a new `Idempotency-Key` and your `returnUrl`. It answers a new `PaymentRedirect`. The try before is superseded: if it's paid anyway, that money goes back by itself (`overpaid`). Ask for a new one too once `expiresAt` has passed.
+
+```sh
+curl -X POST "$API/events/$EVENT_ID/orders/$ORDER_ID/payment-redirect" \
+  -H "Comandes-Client: $CPK" \
+  -H "Authorization: Bearer $CT" \
+  -H "Idempotency-Key: \"$(uuidgen)\"" \
+  -H 'Content-Type: application/json' \
+  -d '{"returnUrl":"https://quina.barrakudesbegur.org/comanda"}'
+```
+
+```ts
+const redirect = await client.payments.createRedirect({ params: { eventId, orderId }, body: { returnUrl } });
+location.assign(redirect.url);
+```
+
+**Falling back to Stripe.** `paymentProviderChanged` (409) answers a request for PAYCOMET that must pay with Stripe instead, `{ "provider": "stripe", "reason": "switched" }`. Nothing was created, neither the order nor a payment.
+
+- `reason: "switched"`: a manager moved the event to Stripe. Read the event again: `paycomet` is gone.
+- `reason: "unavailable"`: PAYCOMET can't start payments right now. Pay this one with Stripe, and try PAYCOMET again next time.
+- From placing the order: place it again for Stripe (step 7a). The refusal didn't use up your `Idempotency-Key`. From `…/payment-redirect`: pay the order you have with `…/online-payment` and Stripe.js.
+- It's a 409, not a 503, so the client doesn't retry it: act on it at once. Keep Stripe's flow in your app for this, even when every event you know is on PAYCOMET.
+
+On staging, PAYCOMET's sandbox takes its own test cards: https://docs.paycomet.com/en/recursos/testcards.
 
 ## 8. Follow the order live
 
@@ -639,6 +721,7 @@ function showRefusal(error: unknown): void {
 | `eventNotOpen` | The event hasn't opened, or has closed. |
 | `unpaidLimitReached` | Too much left to pay at handover: pay now instead. |
 | `amountTooLow` | Too little to pay by card: pay at handover instead. |
+| `paymentProviderChanged` | Nothing to show: pay this order with Stripe instead (step 7b). |
 | `unknownTable` | The saved table isn't at this event: pick another. |
 | `customerBlocked` | This phone can't order. |
 

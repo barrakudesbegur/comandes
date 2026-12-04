@@ -1,6 +1,6 @@
 # Infrastructure
 
-What exists for Comandes in Cloudflare, Stripe and Google, the ids, how to recreate each piece, and what needs the user. Set up on 30 Nov 2026 by the infra workstream (W0c).
+What exists for Comandes in Cloudflare, Stripe, PAYCOMET and Google, the ids, how to recreate each piece, and what needs the user. Set up on 30 Nov 2026 by the infra workstream (W0c).
 
 No secret, key, token or account id is written here. The Cloudflare account id comes from `npx wrangler whoami`; Stripe's from `stripe get /v1/account`. Resource ids, the Access client id and the team domain are fine to keep here. The secrets are listed in [secrets.md](secrets.md).
 
@@ -185,6 +185,35 @@ Sources: [iPhone](https://docs.stripe.com/terminal/payments/setup-reader/tap-to-
 - **On for Android in the Workers (30 Nov):** `TAP_TO_PAY_PLATFORMS` is `android` in `wrangler.jsonc` for staging and production (local dev has `android,ios`). iPhones get `notApproved` until Apple's entitlement and the organization account. The live-mode test of issue #1124 runs on a Play-installed build.
 - **The user's own Android phone is rooted, so it can't be the test phone.** The SDK refuses rooted devices and unlocked bootloaders; that's Stripe's payment-security rule, not a setting. The early live-mode test needs an unrooted phone with the Play-installed build.
 
+### PAYCOMET (Banco Sabadell's TPV Virtual)
+
+Customers' payments on PAYCOMET's own page, while an event's online provider is PAYCOMET (ADR 0015, `docs/plan-paycomet.md`). Stripe stays set up beside it. The terminal numbers, the customer code, the password and the API key are all secrets ([secrets.md](secrets.md) › PAYCOMET), so none is written here.
+
+| Terminal | Mode | Worker | Notification URL | State, 5 Dec |
+|---|---|---|---|---|
+| Sandbox | test (`PAYCOMET_LIVEMODE` `false`) | `comandes-staging` | `https://comandes-staging.barrakudesbegur.org/v1/paycomet/notifications` | waiting on Sabadell |
+| Production | live (`PAYCOMET_LIVEMODE` `true`) | `comandes` | `https://comandes.barrakudesbegur.org/v1/paycomet/notifications` | waiting on Sabadell |
+
+Local development has no terminal: `PAYCOMET_API_TOKEN=fake` on localhost uses the API's local fake PAYCOMET page.
+
+**The API's side**
+- **REST:** `https://rest.paycomet.com`, with the key in the `PAYCOMET-API-TOKEN` header: `/v1/form` makes the payment page for one try, `/v1/payments/{order}/info` reads its state, `/v1/payments/{order}/refund` refunds (whole or in part).
+- **The reference** (PAYCOMET's `order`): letters and digits, at most 20, new for every try. comandes shows it on the payment as `paycometOrder`, so a manager can find it in the panel.
+- **Two routes outside the oRPC contract,** next to the Stripe webhook (`apps/api/src/integrations/routes.ts`):
+  - `POST /v1/paycomet/notifications`: PAYCOMET's notification, a form POST, checked by `NotificationHash` = SHA-512 of `AccountCode + TpvID + TransactionType + Order + Amount + Currency + md5(password) + BankDateTime + Response`. It answers 200 quickly. A source IP outside PAYCOMET's list (below) is logged.
+  - `GET /v1/paycomet/return/{ref}?r=ok|ko`: where PAYCOMET's page sends the customer (`urlOk`, `urlKo`). The API sets both on each payment, so there's nothing to set in the panel. It asks PAYCOMET for the payment's state, then redirects (302) to the order page (`/<slug>/comanda/<orderId>`), the pay page (`/<slug>/pagar/<payToken>`) or the API client's `returnUrl`, with `payment=ok|ko&orderId=…`.
+- **PAYCOMET's notification IPs** (docs.paycomet.com › Notificación de la operación, checked 5 Dec): `99.81.26.182`, `99.80.172.90`, `99.81.94.3`. They may come from outside Spain: no firewall rule on the zone may block them.
+- **Notifications have no documented retries,** so the room also asks PAYCOMET about each pending payment, at about 30 s, 2, 5, 15 and 30 minutes.
+
+**The panel, per terminal (the user)**
+1. **Notification URL:** Terminales › the terminal › Notificaciones: the terminal's URL above, notified by URL (an HTTP POST).
+2. **The payment form's look:** Terminales › Formulario de pago: the CSS the lead provides, so the page looks like ours in light and dark. Not written yet.
+3. **Methods:** Apple Pay, Google Pay and Bizum switched on (Sabadell does it on request). Apple Pay is «only for private companies»: Sabadell confirms an association qualifies.
+4. **Fraud filters:** the per-IP limits relaxed. The API sends each customer's IP (`originalIp`), and at the venue many customers share the Wi-Fi's or a carrier's IPs.
+5. **The API key:** for that terminal only, with Authorization, Refund and Query (secrets.md › PAYCOMET).
+
+What's still to try on the sandbox (the return in an installed web app, the notification's details, how long a form lives, the minimum amount, refunds by API): `docs/plan-paycomet.md` › To check in the sandbox.
+
 ### Google (the reports in Google Sheets)
 
 | What | Value |
@@ -283,6 +312,7 @@ No sign-in, two-factor, CAPTCHA or terms screen came up during this setup. These
    4. The drive's id is the last part of its URL (`https://drive.google.com/drive/folders/<id>`). It goes into `GOOGLE_SHARED_DRIVE_ID`.
 7. **The Access client secret:** not needed, because Comandes is a public client with PKCE. If a confidential client is ever wanted (only the Worker exchanges codes, so it could hold one), press **Reset secret** on the app's page, copy it once, and `npx wrangler secret put ACCESS_OIDC_CLIENT_SECRET --env production --cwd apps/api`. That would also need code to send it.
 8. **An Expo access token**, only if the Expo project turns on enhanced push security (secrets.md › `EXPO_ACCESS_TOKEN`).
+9. **PAYCOMET:** the sandbox and production terminals from Sabadell (`docs/plan-paycomet.md` › What the user does), then each terminal's four secrets (secrets.md › PAYCOMET) and its panel settings (PAYCOMET above).
 
 ## Open points for the lead
 

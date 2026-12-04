@@ -2,7 +2,7 @@
 
 Comandes takes orders and payments at Barrakudes' events. Its API is REST with JSON under `/v1`, described by OpenAPI 3.1. Any app can use it to let customers order and pay from their phones: the quina player app is the first. These pages are for people building such an app.
 
-- [quickstart.md](quickstart.md): a customer orders, pays and follows the order, step by step.
+- [quickstart.md](quickstart.md): a customer orders, pays (with Stripe, or on PAYCOMET's page) and follows the order, step by step.
 - [streams.md](streams.md): live updates over SSE, and the member WebSocket.
 - [webhooks.md](webhooks.md): signed webhooks for your server.
 - **The reference:** `/v1/docs` on any server, built from `/v1/openapi.json`. The same file is in this repo at [`packages/contract/openapi.json`](../../packages/contract/openapi.json), and [`openapi-3.2.json`](../../packages/contract/openapi-3.2.json) adds the SSE event schemas.
@@ -13,11 +13,11 @@ Words follow [GLOSSARY.md](../../GLOSSARY.md): an **event** is one night (the Qu
 
 ## Servers
 
-| | Base URL | Stripe |
-|---|---|---|
-| Production | `https://comandes.barrakudesbegur.org/v1` | live |
-| Staging | `https://comandes-staging.barrakudesbegur.org/v1` | test mode |
-| Local | `http://localhost:8787/v1` (`npm run dev -w @comandes/api`) | test mode, or off |
+| | Base URL | Stripe | PAYCOMET |
+|---|---|---|---|
+| Production | `https://comandes.barrakudesbegur.org/v1` | live | the production terminal |
+| Staging | `https://comandes-staging.barrakudesbegur.org/v1` | test mode | the sandbox terminal (`paycomet.livemode: false`) |
+| Local | `http://localhost:8787/v1` (`npm run dev -w @comandes/api`) | test mode, or off | the API's local fake PAYCOMET page, or off |
 
 `GET /v1/health` answers `{ "status": "ok", "version": "…" }`.
 
@@ -26,7 +26,7 @@ Words follow [GLOSSARY.md](../../GLOSSARY.md): an **event** is one night (the Qu
 An admin creates an **API client** for your app in the member app's admin section («Clients de l'API»). It has:
 
 - a **publishable key** (`cpk_…`), not secret, which your app sends on every request;
-- the **allowed origins** your web app runs on (CORS, and the publishable key works only from them);
+- the **allowed origins** your web app runs on (CORS, and the publishable key works only from them). A `returnUrl` from PAYCOMET's page must be on one of them too;
 - for a server, a **secret key** (`csk_…`), shown once, and **scopes** that say what it may do;
 - a **proof key** (`cpr_…`), shown once, with which your server checks which customer a phone is;
 - optionally, **webhook endpoints**, each with a signing secret (`whsec_…`), shown once.
@@ -127,7 +127,7 @@ The proof is `base64url(HMAC-SHA256(proofKey, "<eventId>.<customerId>"))`, witho
 
 `Idempotency-Key` follows the IETF draft (`draft-ietf-httpapi-idempotency-key-header`). It's a Structured Field string, so quoted: `Idempotency-Key: "8e03978e-40d5-43e8-bc93-6894a57f9324"` (a bare value works too). It must be 16–128 characters of letters, digits and `_ . ~ : -`.
 
-- It's **required** on the POSTs that create something: placing an order (`POST /events/{eventId}/orders`), `…/online-payment`, payments, refunds and approvals. Without it they answer `idempotencyKeyMissing` (400).
+- It's **required** on the POSTs that create something: placing an order (`POST /events/{eventId}/orders`), `…/online-payment`, `…/payment-redirect`, payments, refunds and approvals. Without it they answer `idempotencyKeyMissing` (400).
 - It's **honoured** on every POST, PUT, PATCH and DELETE.
 - Use a **fresh UUID per action**, and send the **same key** when you retry that action. A retry with the same key and the same body gets the first answer again, and nothing happens twice.
 - Keys are kept **24 h**, scoped to the caller (a customer token, an API client).
@@ -186,14 +186,32 @@ Errors are `application/problem+json` (RFC 9457). Switch on `code`: several code
 | `priceChanged` | 409 | Show the new total, or the lines' new labels, and ask again. | `totalCents`, `expectedTotalCents`, `lines?` (`lineIndex`, `menuEntryId`, `unitPriceCents`, `priceLabel?`) |
 | `invalidSelection` | 422 | A pick doesn't fit the entry. | `issue`, `lineIndex?`, `menuEntryId?`, `optionGroupId?`, `min?`, `max?` |
 | `unknownTable` | 422 | The table isn't at this event. | `tableId` |
-| `amountTooLow` | 422 | Under Stripe's minimum (€0.50): offer paying at handover. | `minimumCents` |
+| `amountTooLow` | 422 | Under the minimum for paying on the phone (€0.50): offer paying at handover. | `minimumCents` |
 | `invalidTransition` | 409 | The order can't do that now (cancel once ready, say). | `orderStatus`, `command`, `orderId?`, `lineId?` |
 | `cancelNeedsBar` | 409 | Part was paid at the bar: the customer asks there. | `orderId?` |
-| `paymentProviderUnavailable` | 503 | Stripe can't be reached. Retry later. | `retryAfterSeconds?` |
+| `paymentProviderChanged` | 409 | You asked for PAYCOMET, but this one pays with `provider` (Stripe): a manager switched the event (`switched`: read it again), or PAYCOMET can't start payments now (`unavailable`). Nothing was created. Pay with Stripe at once. | `provider`, `reason` |
+| `paymentProviderUnavailable` | 503 | No payment provider can take it now. Retry later. | `retryAfterSeconds?` |
 | `featureDisabled` | 503 | That feature is off (`onlinePayments`, `webPush`…). Don't retry. | `feature` |
 | `internal` | 500 | Our fault. Retry, then report the `requestId`. | |
 
 Member operations add `approvalRequired`, `pinIncorrect`, `pinLocked`, `pinNotSet`, `amountTooHigh`, `refundTooHigh`, `paymentFailed` and `conflict`. `Problem` in the OpenAPI file lists them all.
+
+## Paying on the customer's phone
+
+Each event has an **online provider**, chosen by its managers and switched at any moment (ADR 0015). `GET /events/{eventId}` says which to use:
+
+| The event has | Pay with | How |
+|---|---|---|
+| `paycomet` | PAYCOMET's page (card, Apple Pay, Google Pay, Bizum) | Place the order with `paymentProvider: "paycomet"` and a `returnUrl`, send the customer to `redirect.url`, and read `payment=ok\|ko` when they come back ([quickstart.md](quickstart.md#7b-pay-on-paycomets-page)) |
+| only `stripe` | Stripe.js in your page | `payment.clientSecret` ([quickstart.md](quickstart.md#7a-pay-with-stripe)) |
+| neither | nothing on the phone | Offer only paying at handover |
+
+- **The routes:** `POST /events/{eventId}/orders` (`paymentProvider`, `returnUrl`; the answer has `payment` for Stripe or `redirect` for PAYCOMET), `POST /events/{eventId}/orders/{orderId}/online-payment` (Stripe, an order you already have) and `POST /events/{eventId}/orders/{orderId}/payment-redirect` (PAYCOMET, another try).
+- **Stripe keeps working** whatever the event's provider: an app that never asks for PAYCOMET is unaffected. Keep Stripe's flow even if you move to PAYCOMET: it's the fallback.
+- **The fallback:** `paymentProviderChanged` (409) means pay that one with Stripe, now. Nothing was created.
+- **A payment's provider** is on the order: `payments[].provider` (absent means `stripe`), and `paycometOrder`, PAYCOMET's reference. A refund's `route` can be `paycomet`.
+- **Webhooks don't change:** `order.placed` and `order.payment_updated` come the same way whichever provider took the money.
+- `POST /v1/paycomet/notifications` and `GET /v1/paycomet/return/{ref}` are PAYCOMET's, not yours: they aren't in the reference.
 
 ## Pagination
 

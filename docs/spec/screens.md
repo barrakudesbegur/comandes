@@ -105,7 +105,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - An order's detail shows:
   - its lines, each with where it is: «Es prepara», «Llest», «Lliurat 21:14»;
   - «Preparació»: each station's ticket, «Es prepara», «1 de 2 llestes» or «Llesta», with «Llest» and «Desfer». These work on any device and follow live, the same as the bar view;
-  - its payments and history;
+  - its payments and history. A payment on the customer's phone names its provider: «Al mòbil del client · Paycomet»;
   - its paid or unpaid badge;
   - its handover: «A taula B3», or «Recollida · taula B3» for a pickup that says where the customer will be;
   - actions: "Lliurar" (the whole order, or the lines picked in the handover sheet), "Cobrar", "Treure línia", "Invitar línia", «Rebutjar» (with a reason the customer sees) and "Cancel·lar";
@@ -203,6 +203,9 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - **Cash boxes:** for each box, its float, expected amount, counted amount and difference.
 - **Unmatched card payments:** payments taken in Stripe's own app; attach each one to an order.
 - **Customers:** block a customer from an order's detail.
+- **Pagaments en línia** (ADR 0015): who takes the customers' payments on their phone: «Banc Sabadell» (PAYCOMET, with «Paycomet · targeta, Apple Pay, Google Pay i Bizum» under it) or «Stripe». A provider that isn't set up shows «No configurat» and can't be picked. A line says what it changes: «Només els pagaments dels clients al seu mòbil. Tap to Pay segueix amb Stripe.»
+  - The next «Pagar ara» uses it, in the customer app, on pay QRs and in quina's app, with no reload.
+  - Optimistic, with an Idempotency-Key; the manager's approval when the event's rules ask for it (a manager's PIN on a shared device); a toast and the success haptic, or a rollback with an error toast.
 
 ## Admin (member app, or the web build on a laptop)
 - **Members:** the list, disabling a member, making a member an admin. «Afegir un membre» searches first: picking someone already there shows them; a new @barrakudesbegur.org address goes on to the form.
@@ -242,8 +245,11 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
   - **Handover:** "Recollir a la barra", or "Portar-m'ho" with the table preselected or a place typed in. Both ask where you'll be: for a pickup it's optional, «On seràs? Si no passes, t'ho portem», prefilled with the table from the QR (ADR 0014).
   - **Name:** an optional name ("Com et cridem?").
   - **Paying:**
-    - "Pagar ara": Apple Pay and Google Pay buttons at the top, and a card form below on the same page. No redirect.
-    - "Pagar quan m'ho portin": shown only within the unpaid limits.
+    - "Pagar ara", in one of two ways, by the event's online provider (ADR 0015):
+      - **Stripe:** Apple Pay and Google Pay buttons at the top, and a card form below on the same page. No redirect.
+      - **PAYCOMET:** a «Pagar 12,50 €» button, with «Targeta, Apple Pay, Google Pay o Bizum, a la pàgina segura del Banc Sabadell.» under it. A tap places the order and goes to PAYCOMET's page («PAYCOMET by Banco Sabadell») in the same tab. The customer pays there and comes back to their order. A double tap never places two orders.
+      - **The fallback:** if the API answers that this order must pay with Stripe (`paymentProviderChanged`: the event was just switched, or PAYCOMET can't start a payment), Stripe's buttons and card form show for it, with «Paga aquí mateix».
+    - "Pagar quan m'ho portin" (a pickup: «Pagar en recollir-la»): shown only within the unpaid limits.
   - **Before paying:**
     - the seller's identity;
     - the total with VAT;
@@ -258,7 +264,10 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
   - "Cancel·lar" until the order is ready, and while nothing has been handed over;
   - "Activa el so": a tap that unlocks sounds and keeps the screen on while you wait;
   - "Avisa'm": asks for push where the browser can do it (Android, or the app on the Home Screen), and hides it where it can't.
-- **Pay page:** opened from a member's pay QR. It shows the amount and the same Apple Pay, Google Pay and card form.
+  - **Back from PAYCOMET's page:**
+    - paid (`payment=ok`): «Confirmant el pagament…» until the order's stream says it's paid, then the number. After 60 s: «Encara no ens ha arribat. Si t'han cobrat, no tornis a pagar: arribarà en uns minuts.» With the payment's PAYCOMET reference under it, small, for a manager.
+    - not paid (`payment=ko`): «No s'ha pogut pagar» and «Tornar-ho a provar», a new try on PAYCOMET's page, or Stripe's form here if the event was switched meanwhile.
+- **Pay page:** opened from a member's pay QR. It shows the amount and pays the same way as the cart: Stripe's buttons and card form, or PAYCOMET's page, coming back to the pay page with the same states.
 - **Legal pages:** who sells (the association's name, NIF, address and contact), privacy, cookies (strictly necessary only).
 
 ## Ready board (web, public, full screen)
@@ -270,6 +279,6 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 ## Quina player app (quina-musical's side, for reference)
 quina-musical-f4 designs these screens, and comandes provides the API.
 - The corner button for orders.
-- The menu, cart and checkout, with the same rules as the customer app and the table remembered from the table QR.
+- The menu, cart and checkout, with the same rules as the customer app and the table remembered from the table QR. While the event is on PAYCOMET, its «Pagar ara» goes to PAYCOMET's page and back to quina, with Stripe kept for the switch and the fallback.
 - My orders.
 - Push comes through quina's cloud, from comandes' webhooks.

@@ -100,6 +100,7 @@ function event(eventId: EventId): Event {
     },
     customerRateLimits: DEFAULT_CUSTOMER_RATE_LIMITS,
     managerIds: [fakeMemberId],
+    onlinePayments: { provider: 'stripe', available: ['stripe'] },
     createdAt: now,
     updatedAt: now,
   };

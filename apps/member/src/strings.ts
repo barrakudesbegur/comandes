@@ -5,7 +5,7 @@
  *
  * Add texts next to the feature that uses them (`t.orders…`), and write plurals as functions.
  */
-import { formatEur, type Cents, type SelectionIssue } from '@comandes/domain';
+import { formatEur, type Cents, type PaymentProvider, type SelectionIssue } from '@comandes/domain';
 
 // Type only, so no cycle at runtime: the data layer imports these texts.
 import type { ProblemMessages } from '@/api/errors';
@@ -304,8 +304,15 @@ const declines: Readonly<Record<string, string>> = {
 const features: Readonly<Record<string, string>> = {
   tapToPay: 'Ara no es pot cobrar amb targeta al mòbil.',
   onlinePayments: 'Ara el QR per pagar no va.',
+  paycomet: 'El Banc Sabadell no està configurat.',
   webPush: 'Ara no es poden activar els avisos.',
   sheets: 'Ara no es pot passar al full de càlcul.',
+};
+
+/** «amb Stripe», «amb el Banc Sabadell»: who customers pay with on their phone (ADR 0015). */
+const payingWith: Readonly<Record<PaymentProvider, string>> = {
+  stripe: 'amb Stripe',
+  paycomet: 'amb el Banc Sabadell',
 };
 
 /**
@@ -368,6 +375,8 @@ export const problemMessages: ProblemMessages = {
     retryAfterSeconds === undefined
       ? 'Ara no es pot cobrar amb targeta. Torna-ho a provar en una estona.'
       : `Ara no es pot cobrar amb targeta. Torna-ho a provar d'aquí a ${waitText(retryAfterSeconds)}.`,
+  // Customer-facing: the member app rarely meets it (ADR 0015). Nothing was created, so trying again is safe.
+  paymentProviderChanged: ({ provider }) => `Ara es paga ${payingWith[provider]}. Torna-ho a provar.`,
   pinIncorrect: ({ attemptsLeft }) => t.errors.pinIncorrect(attemptsLeft),
   pinLocked: () => t.errors.pinLocked,
   pinNotSet: () => 'Aquest membre encara no té PIN.',

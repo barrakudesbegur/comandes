@@ -23,7 +23,7 @@ import { component } from '../registry.ts';
 import { CollaboratorKind } from './collaborator.ts';
 import { DevicePlatform } from './member.ts';
 import { GiveAwayReason } from './order.ts';
-import { PaymentMethod, RefundReason, VatBreakdownRow } from './payment.ts';
+import { PaymentMethod, PaymentProvider, RefundReason, VatBreakdownRow } from './payment.ts';
 
 /** Stations, cash boxes, Stripe Terminal, unmatched payments, metrics and the report. */
 
@@ -185,7 +185,15 @@ export const Metrics = component(
     income: z
       .object({
         totalCents: Cents,
-        byMethod: z.array(z.object({ method: PaymentMethod, amountCents: Cents })),
+        byMethod: z.array(
+          z.object({
+            method: PaymentMethod,
+            provider: PaymentProvider.exactOptional().meta({
+              description: '`customerPhone` only: one row per provider that took payments.',
+            }),
+            amountCents: Cents,
+          }),
+        ),
         refundsCents: NonNegativeCents,
         giveAwayCents: NonNegativeCents,
       })
@@ -222,6 +230,10 @@ export const Report = component(
     byMethod: z.array(
       z.object({
         method: PaymentMethod,
+        provider: PaymentProvider.exactOptional().meta({
+          description:
+            '`customerPhone` only: one row per provider, to check against Stripe’s dashboard and PAYCOMET’s panel.',
+        }),
         count: z.int().min(0),
         paymentsCents: NonNegativeCents,
         refundsCents: NonNegativeCents,

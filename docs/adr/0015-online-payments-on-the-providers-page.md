@@ -4,7 +4,7 @@ Customers who pay on their own phone have paid through Stripe: the Express Check
 
 So, from the Quina on, **«Pagar ara» can send the customer to PAYCOMET's page** and bring them back to their order. We don't build PAYCOMET's methods into our page. Its form can sit in a frame, but then only the card shows: Apple Pay and Google Pay need the whole page. A native Google Pay button isn't offered yet. Chrome's autofill fills card forms only on the same origin as the form. Leaving our page costs a tap and a page change, and gives every method with nothing to keep in step with PAYCOMET. The user chose the two buttons as they are: «Pagar ara», which goes to the bank's page, or paying at handover.
 
-**Stripe stays, and the provider is chosen per event.** A manager switches it in the member app («Gestionar › Pagaments en línia»). The next «Pagar ara» uses the new one, with no deploy and no reload, so a bad night on PAYCOMET is one tap away from Stripe. Other API clients keep Stripe until they ask for PAYCOMET. Tap to Pay and Stripe's Terminal app stay on Stripe: PAYCOMET has nothing for an iPhone.
+**Stripe stays, and the provider is chosen per event.** A manager switches it in the member app («Eines de responsable» › «Pagaments en línia»). The next «Pagar ara» uses the new one, with no deploy and no reload, so a bad night on PAYCOMET is one tap away from Stripe. Other API clients keep Stripe until they ask for PAYCOMET. Tap to Pay and Stripe's Terminal app stay on Stripe: PAYCOMET has nothing for an iPhone.
 
 ## Consequences
 
@@ -12,7 +12,8 @@ So, from the Quina on, **«Pagar ara» can send the customer to PAYCOMET's page*
 - **The fallback is a refusal, not a wait.** If the event switched to Stripe, or PAYCOMET can't start a payment, a request for PAYCOMET gets `paymentProviderChanged` (409, `{ provider: 'stripe', reason }`) and nothing is created. The app pays with Stripe on the spot. A 503 would have been retried by the client first, which is too slow at a bar.
 - **Returning is the API's job.** PAYCOMET sends the customer to `/v1/paycomet/return/{ref}`. We ask PAYCOMET for the payment's state there, then redirect to the order: comandes' own order page or pay page, or the client's `returnUrl`, with `payment=ok|ko` and `orderId`. A `returnUrl` must be on one of the client's `allowedOrigins`, the origins its web app runs on, which CORS already trusts. So there's no new list to keep.
 - **PAYCOMET's notification is the source of truth.** It's a signed form POST (`NotificationHash`). `payment=ok` only means the customer finished on the page, so the order page shows «Confirmant el pagament…» until the stream says it's paid. A payment whose notification never comes is polled.
-- **PAYCOMET can't cancel a started payment.** A new try supersedes the old one locally. If the old one is paid anyway, or one is paid after its order expired, that money goes back as `overpaid`, through the refunds we already have.
+- **PAYCOMET can't cancel a started payment.** A new try supersedes the old one locally. If the old one is paid anyway, it still counts. Whatever goes beyond what the order owes goes back as `overpaid`: the second of two paid tries, or all of a payment made after its order expired. That's the rule we already have for racing payments.
+- **Reports split phone payments by provider** (`byMethod[].provider`), so closing can be checked against Stripe's dashboard and PAYCOMET's panel.
 - **What we don't get.** Our own Apple Pay button stays a later option (`applepaybuttoninfo`). The customer leaves our page for a few seconds. PAYCOMET's page is styled only by the CSS we give it in its panel.
 
 Decided on 5 Dec 2026, by the user.

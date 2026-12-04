@@ -512,7 +512,7 @@ export const refundOrder = defineMutation({
   errorMessage: (error, input) => {
     const { problem } = error;
     if (problem?.code === 'refundTooHigh') return s.refund.tooHigh(problem.refundableCents);
-    if (problem?.code === 'paymentProviderUnavailable') return s.refund.stripeDown;
+    if (problem?.code === 'paymentProviderUnavailable') return s.refund.providerDown;
     return orderError(input)(error);
   },
 });

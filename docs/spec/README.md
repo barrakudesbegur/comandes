@@ -22,7 +22,7 @@ comandes takes and tracks orders and payments at Barrakudes' events. This spec i
 - **Not in v1:**
   - invoices (ADR 0008);
   - the warehouse;
-  - Bizum, tips, combos;
+  - Bizum in person, tips, combos (Bizum on the phone comes with PAYCOMET's page);
   - moving cash between boxes;
   - recording card numbers (that stays in quina's console);
   - a local server for outages (ADR 0007).
@@ -45,6 +45,7 @@ flowchart LR
   end
   QC[quina cloud]
   ST[Stripe]
+  PC[PAYCOMET<br/>Banco Sabadell]
   AC[Cloudflare Access<br/>Google · email code]
   GS[Google Sheets]
   EP[Expo Push]
@@ -64,6 +65,10 @@ flowchart LR
   CA -- Stripe.js --> ST
   QP -- Stripe.js --> ST
   ST -- webhooks --> W
+  CA -- its page --> PC
+  QP -- its page --> PC
+  W -- REST --> PC
+  PC -- notifications --> W
   MA -- login --> AC
   W -- ID token check --> AC
   DO -- sheet refresh --> GS
@@ -110,6 +115,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
   - Hono for routing glue, CORS and the raw Stripe webhook route;
   - `jose` for JWTs;
   - stripe-node with the fetch client;
+  - fetch to PAYCOMET's REST API, with Zod on every response;
   - a WebCrypto Web Push library, such as `@pushforge/builder`;
   - tests with vitest and `@cloudflare/vitest-pool-workers`.
 - **`apps/member`:**
@@ -122,7 +128,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
   - the web build through react-native-web.
 - **`apps/customer`:**
   - Svelte 5 with Vite, the same stack as the quina player app, so it's small on a crowded 5G network and doubles as the reference client;
-  - Stripe.js with the Express Checkout Element and the Payment Element;
+  - Stripe.js with the Express Checkout Element and the Payment Element, or a redirect to PAYCOMET's page (ADR 0015);
   - a service worker for Web Push;
   - the ready board as a route.
 
@@ -134,10 +140,18 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
   - connection tokens;
   - `card_present` PaymentIntents confirmed on the device;
   - Tap to Pay on Android and on iPhone, each switched on per platform when allowed.
-- **Online:** PaymentIntents with automatic payment methods (cards, Apple Pay, Google Pay).
+- **Online:** PaymentIntents with automatic payment methods (cards, Apple Pay, Google Pay). Used while the event's online provider is Stripe, by API clients that don't ask for PAYCOMET, and as the fallback when PAYCOMET can't start a payment.
 - **Payment-method domains:** `quina.barrakudesbegur.org` is registered, and Stripe shows Apple Pay and Google Pay active on it (30 Nov 2026). `comandes.barrakudesbegur.org` was registered by the user on 30 Nov 2026. Apple Pay on it verifies once the deployed customer app serves Apple's domain-association file.
 - **Webhooks:** payment intents, refunds, and payments from Stripe's own Terminal app, matched by note.
 - **The stopgap if iPhone Tap to Pay isn't approved in time:** members use Stripe's Terminal app with the **Terminal Operator** role, which can take payments only, with no refunds and no Dashboard.
+
+**PAYCOMET** (Banco Sabadell's TPV Virtual, ADR 0015)
+- **Online only.** While an event's online provider is PAYCOMET, «Pagar ara» places the order and sends the customer to PAYCOMET's own page, where they pay by card, Apple Pay, Google Pay or Bizum, and back to their order.
+- **The provider is per event.** A manager switches it in the member app («Pagaments en línia»), and the next «Pagar ara» uses it, with no deploy. Stripe stays set up, for the switch and the fallback.
+- **REST:** a form per payment (`/v1/form`), its state (`/info`) and refunds, with an API key.
+- **Notifications:** a signed form POST to `/v1/paycomet/notifications`, one URL per terminal. It's the source of truth; payments whose notification doesn't come are polled.
+- **Terminals:** a sandbox one for staging and a production one, from Sabadell. The secrets and panel settings are in `docs/ops/` (secrets.md, infra.md).
+- **In person: nothing.** Tap to Pay and Stripe's Terminal app stay on Stripe; cash and the external card terminals never used a provider.
 
 **Cloudflare Access** (ADR 0005)
 - One Access for SaaS OIDC app, "comandes", a public client with PKCE.
@@ -169,8 +183,9 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 | When | What |
 |---|---|
 | Mon 14 Dec | API spec frozen. quina builds against a mock made from it. |
-| Thu 17 Dec | Staging running in Stripe test mode, for quina's end-to-end tests and real-phone tests of Apple Pay and Google Pay |
-| Tue 22 Dec | Joint rehearsal of quina and comandes, on the real server in Stripe live mode, on a separate "Assaig" event. Small real payments (€0.50–1) are refunded afterwards. |
+| Thu 17 Dec | Staging running in Stripe test mode and on PAYCOMET's sandbox, for quina's end-to-end tests and real-phone tests of Apple Pay and Google Pay |
+| Sun 20 Dec | PAYCOMET's production terminal: a live 1 € payment and refund with each provider |
+| Tue 22 Dec | Joint rehearsal of quina and comandes, on the real server with live payments (PAYCOMET and Stripe), on a separate "Assaig" event. Small real payments (€0.50–1) are refunded afterwards. |
 | Sat 26 Dec | Setup |
 | Sun 27 Dec | The Quina Musical |
 
@@ -184,6 +199,12 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 - **Android Tap to Pay in Spain is a Stripe public preview.** Do a live-mode payment from a Play-installed build early, because of issue #1124.
 - **Some volunteers' phones won't qualify.** They need Android 13+, a recent security patch, Google services, and Developer options off. Those members use cash, the pay QR or the Sabadell terminals.
 - **Apple Pay inside in-app browsers** (Google Lens, Instagram) may not appear. The card form on the same page covers it.
+
+**PAYCOMET** (docs/plan-paycomet.md)
+- **Sabadell is the critical path:** the sandbox and production terminals, the API key, Apple Pay, Google Pay and Bizum switched on. If they're late, the Quina runs on Stripe and nothing else changes.
+- **Apple Pay on PAYCOMET's page** is «only for private companies»: an association should qualify, but Sabadell confirms it.
+- **Per-IP fraud filters:** many customers share the venue's Wi-Fi or a carrier's IPs, so PAYCOMET's filters are relaxed for our terminals.
+- **Leaving our page:** the customer comes back through the API's return route. A lost notification is caught by polling, and the order page says «Confirmant el pagament…» until the payment is recorded.
 
 **Cloudflare**
 - **Access seats:** 50 free, shared with the other projects. About 22 members today.

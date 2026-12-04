@@ -16,6 +16,7 @@ import {
   type MemberId,
   type OrderStatus,
   type PaymentMethod,
+  type PaymentProvider,
   type TableId,
   DEFAULT_TABLE_LINK_TEMPLATE,
 } from '@comandes/domain';
@@ -134,6 +135,9 @@ export function event(): Event {
       customersPerIp: { limit: 120, periodSeconds: 60 },
     },
     managerIds: [ARNAU, JULIA],
+    // Customers pay on PAYCOMET's page, with Stripe set up too (ADR 0015): the order detail names both.
+    onlinePayments: { provider: 'paycomet', available: ['stripe', 'paycomet'] },
+    paycomet: { livemode: false },
     openedAt: at(-60),
     createdAt: at(-60 * 24 * 7),
     updatedAt: at(-60),
@@ -405,6 +409,8 @@ export interface PaymentSpec {
   readonly amount: number;
   readonly minutes: number;
   readonly by?: MemberId;
+  /** On the customer's phone: who took it. Stripe when absent, as the API says. */
+  readonly provider?: PaymentProvider;
 }
 
 type Spot = { readonly table: TableId; readonly label: string } | { readonly place: string };
@@ -496,7 +502,9 @@ function payment(orderN: number, index: number, spec: PaymentSpec): Order['payme
   const takenBy = { memberId: spec.by ?? LAIA, deviceId: DEVICE };
   switch (spec.method) {
     case 'customerPhone':
-      return { ...base, method: 'customerPhone', stripePaymentIntentId: `pi_fixture${String(orderN)}` };
+      return spec.provider === 'paycomet'
+        ? { ...base, method: 'customerPhone', provider: 'paycomet', paycometOrder: `cmd${String(orderN)}a1` }
+        : { ...base, method: 'customerPhone', stripePaymentIntentId: `pi_fixture${String(orderN)}` };
     case 'tapToPay':
       return {
         ...base,
@@ -649,7 +657,7 @@ export const ORDER_SPECS: readonly OrderSpec[] = [
       { entry: 'Combinat', options: ['Gin', 'Tònica'] },
       { entry: 'Tall de pizza', variant: 'Formatges' },
     ],
-    payments: [{ method: 'customerPhone', amount: 800, minutes: 4 }],
+    payments: [{ method: 'customerPhone', amount: 800, minutes: 4, provider: 'paycomet' }],
     customerName: 'Carla',
   },
   {
@@ -684,7 +692,7 @@ export const ORDER_SPECS: readonly OrderSpec[] = [
     readyMinutes: 9,
     taken: { by: PAU, minutes: 11 },
     lines: [{ entry: 'Combinat', options: ['Vodka', 'Red Bull'] }],
-    payments: [{ method: 'customerPhone', amount: 600, minutes: 5 }],
+    payments: [{ method: 'customerPhone', amount: 600, minutes: 5, provider: 'paycomet' }],
   },
   {
     n: 6,

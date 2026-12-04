@@ -29,6 +29,7 @@ const event = Event.parse({
   notices: { ageRestriction: '+18', noWithdrawal: 'No hi ha dret de desistiment.', notAnInvoice: 'No és una factura.' },
   customerRateLimits: DEFAULT_CUSTOMER_RATE_LIMITS,
   managerIds: [],
+  onlinePayments: { provider: 'stripe', available: ['stripe'] },
   createdAt: at,
   updatedAt: at,
 });

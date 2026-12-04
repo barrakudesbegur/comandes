@@ -10,7 +10,7 @@ import { stationsQuery } from '@/features/bar/queries';
 import { ChargeSheet, TAP_TO_PAY_NAME } from '@/features/selling';
 import { arrival, fade, listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
-import { useEventEyebrow, useEventId } from '@/shell/event-context';
+import { useCurrentEvent, useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import { Button, Card, OrderStatusPill, PaymentPill, Pill, Screen, SkeletonCard, Text, toast } from '@/ui';
@@ -29,6 +29,8 @@ import {
   linesToBring,
   lineProgress,
   partlyHandedOver,
+  paycometReference,
+  shownProvider,
   wasPickup,
   type OrderLine,
 } from './model.ts';
@@ -510,19 +512,27 @@ function takenByOf(payment: Order['payments'][number]): MemberId | undefined {
 
 function Payments({ order }: { readonly order: Order }): ReactNode {
   const roster = useRoster();
+  // The providers set up for the event (the live snapshot's event): Stripe is named only when another is around.
+  const eventProviders = useCurrentEvent().detail?.onlinePayments.available;
   const payments = order.payments.filter((payment) => payment.status === 'succeeded' || payment.status === 'pending');
   const rows = [
     ...payments.map((payment) => {
       const who = roster.name(takenByOf(payment));
+      const provider = shownProvider(payment, order, eventProviders);
+      const reference = paycometReference(payment);
       return {
         key: payment.id,
         kind: payment.status === 'pending' ? s.detail.pendingKind : s.detail.paidKind,
         tone: payment.status === 'pending' ? ('warn' as const) : ('ok' as const),
+        // «Al mòbil del client 8,00 € · Paycomet · 21:04»: the provider after the amount, as one more detail.
         text: [
           `${s.methods(TAP_TO_PAY_NAME)[payment.method]} ${formatEur(payment.amountCents)}`,
+          ...(provider === undefined ? [] : [s.providers[provider]]),
           clockTime(payment.succeededAt ?? payment.createdAt),
           ...(who === undefined ? [] : [who]),
         ].join(' · '),
+        // PAYCOMET's reference, small, to look the payment up in its panel (the runbook relies on it).
+        reference: reference === undefined ? undefined : s.detail.paycometRef(reference),
       };
     }),
     ...order.refunds
@@ -540,6 +550,7 @@ function Payments({ order }: { readonly order: Order }): ReactNode {
             clockTime(refund.succeededAt ?? refund.createdAt),
             ...(who === undefined ? [] : [approver === undefined ? who : `${who} (${s.detail.approvedBy(approver)})`]),
           ].join(' · '),
+          reference: undefined,
         };
       }),
   ];
@@ -557,9 +568,15 @@ function Payments({ order }: { readonly order: Order }): ReactNode {
           rows.map((row) => (
             <View key={row.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 }}>
               <Pill label={row.kind} tone={row.tone} />
-              <Text variant="body" style={{ flex: 1 }}>
-                {row.text}
-              </Text>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="body">{row.text}</Text>
+                {row.reference === undefined ? null : (
+                  // Selectable, to copy it into the panel's search.
+                  <Text variant="sub" selectable>
+                    {row.reference}
+                  </Text>
+                )}
+              </View>
             </View>
           ))
         )}

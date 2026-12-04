@@ -76,6 +76,8 @@ const glyphs = {
     strokeWidth: 2.2,
     shapes: [path('M8.5 7.5a6 6 0 0 1 0 9M12 5a9.5 9.5 0 0 1 0 14M15.5 2.5a13 13 0 0 1 0 19'), circle(4.5, 12, 1.6)],
   },
+  /** A bank card: paying online, on the customer's phone («Pagaments en línia»), and a refund to it. */
+  card: { strokeWidth: 2.2, shapes: [rect(2.5, 5, 19, 14, 2.5), path('M2.5 10h19M6.5 15h4')] },
   cash: { strokeWidth: 2.2, shapes: [rect(2.5, 6, 19, 12, 2.5), circle(12, 12, 2.6), path('M6 9.5v5M18 9.5v5')] },
   terminal: {
     strokeWidth: 2.2,

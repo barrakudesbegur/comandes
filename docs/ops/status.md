@@ -23,6 +23,10 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 The user approved Paycomet (through Banco Sabadell) as a second online provider, chosen per event, with Stripe kept. The plan, owner and milestones: `docs/plan-paycomet.md`; the research: `docs/research/2026-12-04-stripe-vs-sumup-fees.md`. Waiting on Sabadell for a sandbox and a production terminal.
 
+- **P0 done (9adfbee, not pushed):** ADR 0015, the contract and domain (additive; `Refund.route` gains `paycomet`). Three changes from the plan are in the Decisions log (5 Dec): `returnUrl` on the client's `allowedOrigins`, the fallback as `paymentProviderChanged` (409), and the return query `payment=ok|ko`.
+- **P1–P4 running as agents** (API, customer app, member app, docs). The session `comandes-4c` owns them.
+- **quina (P6):** built by `quina-musical-19`, quina's ordering session, as the user chose. It starts with the user's design pass, once it's free of the 4 Dec batch. `quina-musical-ce` sent it our wire shape and our answers (5 Dec). Nothing in quina parses our responses strictly, so our deploys don't wait for it. Send the openapi diff to `quina-musical-19` after the staging push. If it isn't listed, tell the user.
+
 ## Done on 4 Dec, afternoon (ca85eca)
 
 Four asks from the user through quina's session (`quina-musical-19`), decided by comandes (plan.md › Decisions log, 4 Dec, tags `legal`, `customer, member`, `illustrations`, `names`):
