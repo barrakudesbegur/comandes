@@ -147,6 +147,10 @@ describe('the seed', () => {
       other: 'Estrelles',
     });
     expect(cards.map((entry) => entry.lineName?.other)).toEqual(['Cartrons normals', 'Cartrons especials']);
+    // No subline on the Quina's menu (the user, 4 Dec): the feature stays, these two don't need one.
+    for (const name of ['Clara', 'Palitos, fuet i formatge']) {
+      expect(entries.find((entry) => entry.name === name)).not.toHaveProperty('description');
+    }
     expect(entries.map((entry) => entry.name)).not.toContain('Tall de pizza');
     // One Nestea count and one Red Bull count, each shared by Refresc's variant and Combinat's mixer.
     expect(field(first.body, 'stock')).toEqual([

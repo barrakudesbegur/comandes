@@ -234,7 +234,6 @@ export const PRODUCTS: readonly SeedProduct[] = [
   {
     key: 'clara',
     name: 'Clara',
-    description: 'Cervesa amb llimona',
     category: 'begudes',
     priceCents: 250,
     alcohol: true,
@@ -418,7 +417,6 @@ export const PRODUCTS: readonly SeedProduct[] = [
   {
     key: 'palitos-fuet-formatge',
     name: 'Palitos, fuet i formatge',
-    description: 'Un plat per picar',
     category: 'menjar',
     priceCents: 400,
     illustration: 'product-palitos-fuet-formatge.svg',
