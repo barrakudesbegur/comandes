@@ -26,11 +26,14 @@
 #   writes (src/lib/fonts.ts). Styles can't run code;
 # - images: ours (the illustrations are served under /v1 on this origin) and data: (the inlined placeholder);
 # - no framing (clickjacking on «Cancel·la» and the pay page), no <base>, no plugins, forms only to ourselves.
+# - no `payment` rule in Permissions-Policy: the browser's default lets Stripe's frames pass the Payment Request API
+#   on to the Google Pay and Apple Pay frames they nest. `payment=(self "https://js.stripe.com")` hid both buttons on
+#   4 Dec, although Stripe offered them (the same key and configuration showed them on a page without the rule).
 # HSTS matches the API's (apps/api/src/http/security.ts), so it arrives with the first page, not the first /v1 call.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self "https://js.stripe.com")
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
   Content-Security-Policy: default-src 'self'; script-src 'self' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
   X-Frame-Options: DENY

@@ -202,7 +202,9 @@
           amazonPay: 'never',
           klarna: 'never',
         },
-        layout: { maxColumns: 1, maxRows: 2, overflow: 'never' },
+        // Stacked, one wallet per row. Not with `overflow: 'never'`: together with `maxRows` the element never got
+        // ready and showed no button at all (found on 4 Dec, Stripe.js v3); two rows hold both wallets anyway.
+        layout: { maxColumns: 1, maxRows: 2 },
         business: { name: sellerName },
       });
       express.on('ready', ({ availablePaymentMethods }) => {
