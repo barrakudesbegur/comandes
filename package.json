@@ -18,6 +18,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "pin-exact": "node scripts/pin-exact.ts",
+    "screenshots": "node scripts/screenshots/run.ts",
     "deploy:staging": "node scripts/deploy.ts api staging",
     "deploy:production": "node scripts/deploy.ts api production",
     "deploy:member-web:staging": "node scripts/deploy.ts member-web staging",
@@ -29,6 +30,7 @@
     "update:production": "node scripts/deploy.ts guard production && npm run eas -- update --channel production --environment production"
   },
   "devDependencies": {
+    "@comandes/theme": "*",
     "@eslint-react/eslint-plugin": "5.30.7",
     "@eslint/js": "10.0.1",
     "@tanstack/eslint-plugin-query": "5.108.4",
@@ -42,12 +44,14 @@
     "eslint-plugin-svelte": "3.24.1",
     "globals": "17.14.0",
     "jiti": "2.7.0",
+    "playwright": "1.65.1",
     "prettier": "3.10.1",
     "prettier-plugin-svelte": "4.2.0",
     "svelte-eslint-parser": "1.13.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "zod": "4.6.7"
   },
   "engines": {
     "node": ">=26.0.0",

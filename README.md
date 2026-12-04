@@ -6,21 +6,76 @@ The first event is the Quina Musical, on 27 Dec 2026. The same app is then reuse
 
 ## Screenshots
 
-Screenshots will come once the apps run on staging. Until then, the approved mockups are in [`design/mockups/`](design/mockups/), each in light and dark. They render inside the design canvas, not on GitHub.
+A busy night at the Quina Musical, made up from start to finish: every name, order and amount is invented, and it runs on a local copy of the apps. `npm run screenshots` plays the night again and retakes every image ([`scripts/screenshots/`](scripts/screenshots/run.ts)).
 
-| Screen | Mockup | Screenshot |
-|---|---|---|
-| Member app: Nova (menu, product sheet, cart, checkout) and the charge sheet | [`Main`](design/mockups/Main.dc.html) · [dark](design/mockups/MainDark.dc.html) | _to come_ |
-| Member app: Comandes (list, filters, order detail) | [`MemberOrders`](design/mockups/MemberOrders.dc.html) · [dark](design/mockups/MemberOrdersDark.dc.html) | _to come_ |
-| Member app: Per portar and the handover | [`MemberDeliver`](design/mockups/MemberDeliver.dc.html) · [dark](design/mockups/MemberDeliverDark.dc.html) | _to come_ |
-| Bar view on a tablet | [`BarView`](design/mockups/BarView.dc.html) · [dark](design/mockups/BarViewDark.dc.html) | _to come_ |
-| Shared device: acting member, manager PIN, enrolment | [`SharedDevice`](design/mockups/SharedDevice.dc.html) · [dark](design/mockups/SharedDeviceDark.dc.html) | _to come_ |
-| Customer app: order, pay, follow | [`CustomerApp`](design/mockups/CustomerApp.dc.html) · [dark](design/mockups/CustomerAppDark.dc.html) | _to come_ |
-| Ready board on a TV | [`ReadyBoard`](design/mockups/ReadyBoard.dc.html) · [dark](design/mockups/ReadyBoardDark.dc.html) | _to come_ |
-| Menu editor | [`ManagerMenu`](design/mockups/ManagerMenu.dc.html) · [dark](design/mockups/ManagerMenuDark.dc.html) | _to come_ |
-| Venue map builder and assigned tables | [`MapBuilder`](design/mockups/MapBuilder.dc.html) · [dark](design/mockups/MapBuilderDark.dc.html) | _to come_ |
-| Live metrics | [`Metrics`](design/mockups/Metrics.dc.html) · [dark](design/mockups/MetricsDark.dc.html) | _to come_ |
-| Closing the event and counting cash | [`CloseEvent`](design/mockups/CloseEvent.dc.html) · [dark](design/mockups/CloseEventDark.dc.html) | _to come_ |
+### How a night works
+
+![A customer orders from table B2 on their phone, it rings on the bar's tablet, a member brings it and charges, and the customer's phone follows](docs/screenshots/flow.webp)
+
+### Customers
+
+On their own phone, from the QR on their table. No app to install and no account.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/screenshots/customer-home.webp" width="220" alt="The event's home at table B1, with an order placed"><br><sub>The event, at table B1, with an order placed</sub></td>
+    <td width="33%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/customer-menu-dark.webp"><img src="docs/screenshots/customer-menu.webp" width="220" alt="The menu's food: illustrated cards, popcorn sold out, four bikinis left"></picture><br><sub>The menu: «Esgotat» and «Queden 4»</sub></td>
+    <td width="33%" valign="top"><img src="docs/screenshots/customer-product.webp" width="220" alt="A Combinat with «Suggeriments» and its options, one sold out"><br><sub>A Combinat: «Suggeriments», and an option sold out</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/screenshots/customer-checkout.webp" width="220" alt="The checkout: to the table, paying when it comes, the seller and the VAT"><br><sub>Checkout: brought to the table, paid on arrival</sub></td>
+    <td width="33%" valign="top"><img src="docs/screenshots/customer-order.webp" width="220" alt="The order page, live: on its way"><br><sub>The order, live: «De camí»</sub></td>
+    <td width="33%" valign="top"></td>
+  </tr>
+</table>
+
+### Members, on their phone
+
+Take an order and charge it, follow every order, and bring the ready ones to the tables.
+
+<table>
+  <tr>
+    <td width="25%" valign="top"><img src="docs/screenshots/member-new.webp" width="200" alt="«Nova»: the menu grid with a cart, a sold-out entry, the last bikinis and the cards' price label"><br><sub>«Nova»: the menu and the cart, with what's sold out and what's running low</sub></td>
+    <td width="25%" valign="top"><img src="docs/screenshots/member-charge.webp" width="200" alt="«Cobrar» in cash, with the change and the coins to give back"><br><sub>«Cobrar»: cash, and the change to hand back</sub></td>
+    <td width="25%" valign="top"><img src="docs/screenshots/member-orders.webp" width="200" alt="«Comandes»: the open orders, with filters"><br><sub>«Comandes»: every open order</sub></td>
+    <td width="25%" valign="top"><img src="docs/screenshots/member-order.webp" width="200" alt="An order handed over in parts"><br><sub>An order in parts: the beers handed over, the bikini still at the bar</sub></td>
+  </tr>
+  <tr>
+    <td width="25%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/member-deliver-dark.webp"><img src="docs/screenshots/member-deliver.webp" width="200" alt="«Per portar»: the order being carried, its table on the map, and a pickup nobody came for"></picture><br><sub>«Per portar»: the table on the map, and a pickup nobody came for</sub></td>
+    <td width="25%" valign="top"><img src="docs/screenshots/member-handover.webp" width="200" alt="«Què li dones?»: the handover sheet, with the ID reminder"><br><sub>«Què li dones?»: hand over and charge, with the ID reminder</sub></td>
+    <td width="25%" valign="top"><img src="docs/screenshots/member-profile.webp" width="200" alt="The profile: the member's cash box and the tools"><br><sub>The profile: the cash box and the tools</sub></td>
+    <td width="25%" valign="top"></td>
+  </tr>
+</table>
+
+### The bar's tablet
+
+A shared tablet at the bar: whoever is working taps their name. Orders arrive oldest first, «Llest» sends one to the shelf, and the side shows what's left to make.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bar-tablet-dark.webp"><img src="docs/screenshots/bar-tablet.webp" alt="The bar view on a shared tablet: the queue, the counts to prepare and the shelf"></picture>
+
+### Managers
+
+The menu and its prices, the close at the end of the night, the night's figures, and who serves which tables.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/screenshots/manager-menu.webp" width="220" alt="The menu editor"><br><sub>The menu: prices and availability</sub></td>
+    <td width="33%" valign="top"><img src="docs/screenshots/manager-close.webp" width="220" alt="Closing the event, step 1: the orders still open"><br><sub>«Tancament»: open orders, then the cash boxes and the report</sub></td>
+    <td width="33%" valign="top"><img src="docs/screenshots/manager-metrics.webp" width="220" alt="«Xifres»: the night's income, live"><br><sub>«Xifres»: the night, live</sub></td>
+  </tr>
+</table>
+
+<img src="docs/screenshots/manager-map.webp" alt="The venue map, with each member's tables in their colour"><br>
+<sub>The venue map, and who serves which tables</sub>
+
+### The ready board
+
+Any spare screen near the bar: the pickup numbers that are ready, the newest one big, and the ones being made.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ready-board-dark.webp"><img src="docs/screenshots/ready-board.webp" alt="The ready board on a TV"></picture>
+
+The member app's store screenshots come from the same night, in [`apps/member/store/`](apps/member/store/). The approved mockups, in light and dark, are in [`design/mockups/`](design/mockups/); they render in the design canvas, not on GitHub.
 
 ## How it works
 
@@ -125,6 +180,7 @@ The fakes exist only in dev builds.
 | One workspace | `npm run check -w @comandes/<domain\|contract\|client\|theme\|api\|member\|customer>` |
 | One test file | `npx vitest run packages/domain/test/pricing.test.ts` |
 | Rebuild `openapi.json` after a contract change | `npm run build -w @comandes/contract` |
+| Retake the screenshots (README and app stores) | `npm run screenshots` |
 | Add a dependency | `scripts/dep.sh <workspace> [-D] <pkg>@<version>` |
 
 The full list is in [CLAUDE.md › Commands](CLAUDE.md#commands). Deploys and the commands only maintainers run are in [`docs/ops/`](docs/ops).

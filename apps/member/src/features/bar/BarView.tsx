@@ -366,7 +366,9 @@ export function BarView(): ReactNode {
 
   const eyebrow =
     event.data === undefined ? undefined : t.events.eyebrow(event.data.name, t.events.status[event.data.status]);
-  const compact = windowWidth < 1100;
+  // A shared tablet's or a manager's header also holds «Estoc» and «Menú» (and the acting member): below 1440 its
+  // full row would squeeze the station's name to «B…», as on an iPad in landscape.
+  const compact = windowWidth < (shared || device.manager ? 1440 : 1100);
   const sidebarWidth = windowWidth >= 1100 ? 322 : 276;
   const showSidebar = windowWidth >= SIDEBAR_MIN_WIDTH;
   // A phone (or a narrow window): one column, the header in two rows, the sidebar's sections as tabs.

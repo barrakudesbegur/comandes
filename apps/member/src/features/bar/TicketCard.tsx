@@ -115,11 +115,16 @@ export function TicketCard({
         accessibilityLabel={tb.ticket.aria(label, fresh, kind.label, ticket.customerName, minutes)}
         style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
+        {/* The number never shrinks: «Nova» wraps under it rather than squeeze «36» to «3». */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 1 }}>
           <Text
             variant="number"
             size={ticket.number === undefined ? 40 : 52}
-            style={{ fontFamily: fontFamily('display', 800), lineHeight: ticket.number === undefined ? 44 : 50 }}
+            style={{
+              fontFamily: fontFamily('display', 800),
+              lineHeight: ticket.number === undefined ? 44 : 50,
+              flexShrink: 0,
+            }}
             numberOfLines={1}
           >
             {ticket.number === undefined ? tb.ticket.onTheSpot : String(ticket.number)}
