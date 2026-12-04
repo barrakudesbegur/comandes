@@ -26,6 +26,8 @@ Three more asks from the user through quina's session, decided by comandes (plan
 - **Cards off sale to customers only:** `availability.audience: 'customers'`; members keep selling at the current price and label («Clients: Durant la quina»); managers have «Aturar la venda».
 - **A pickup carries where the customer is, and members can bring it** (ADR 0014): «Portar-la» turns it into a delivery with `fromPickup` (`order.handover_changed`); pickups waiting 5 minutes are listed for members; customers read «Te la portem» or «No t'hem vist».
 
+quina runs on 18b3e12 since 4 Dec (quina 341d2fb5, cloud 2b1370c0). During a round its cloud sets a card off sale with `audience: 'customers'` while a later round of that type remains, and off sale to everyone (members too) during and after the type's last round, the user's rule.
+
 Released at 18b3e12, with migration 0008: staging API (`a5829adb`, seed rerun), member web and the `preview` EAS Update; production API (`b2f43d55`) and member web (`30f04034`); `production-data.ts` run with the user's sign-in («Quina Musical»: 3 categories, card ids kept; the closed «Assaig» untouched). quina has the openapi diff. The `production` EAS Update still waits for Beta App Review.
 
 ## Done on 3 Dec, evening (6aebd48)
@@ -43,7 +45,7 @@ Released:
 - production API + customer (`fbe313f2`, migration 0007 applied) and member web (`9b5de773`), deployed by Claude once the user allowed it;
 - `production-data.ts` run with the user's sign-in: «Quina Musical» (draft) has the line names with every id kept, card ids included. It also remade 12 entries of the closed «Assaig» (new ids; orders and reports read their snapshots); the loader now leaves closed events alone (986354e).
 
-quina runs on 6aebd48 since 3 Dec, 9:52 pm (quina main 97481f99, cloud abbe9dec). Its cloud sends `priceLabel` «Des de la Quina N» with prices and availability at each round change, to the environment its Game links to (today staging's «Quina Musical (prova)»). Nobody has yet handed over an order in parts from a real phone against staging: try it with quina's player app open. **Still to do:** once Apple passes `0.1.0 (5)` (still `WAITING_FOR_BETA_REVIEW` on 3 Dec evening), `npm run update:production -- --message "…"`.
+quina runs on 6aebd48 since 3 Dec, 9:52 pm (quina main 97481f99, cloud abbe9dec). Its cloud sends `priceLabel` «Des de la Quina N» with prices and availability at each round change, to the environment its Game links to (today staging's «Quina Musical (prova)»). Verified on 4 Dec with the user on staging: a real order (Estrella + Bikini de pernil, delivery to E5) handed over in parts from the member web, with quina's player updating live at each step. That test order 6 on «Quina Musical (prova)» is handed over but not charged (6 €); left as is. **Still to do:** once Apple passes `0.1.0 (5)` (still `WAITING_FOR_BETA_REVIEW` on 3 Dec evening), `npm run update:production -- --message "…"`.
 
 ## Done on 3 Dec
 
