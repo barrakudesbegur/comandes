@@ -457,7 +457,9 @@ const elements = stripe.elements({
   captureMethod: event.stripe.captureMethod, // 'automatic_async': without it, confirmPayment refuses the intent
   paymentMethodConfiguration: event.stripe.paymentMethodConfiguration, // the intent's: card, Apple Pay, Google Pay
 });
-const express = elements.create('expressCheckout');
+// `always`: with the default `auto`, Chrome often hides Google Pay even with cards saved (its «payment methods saved»
+// check); the wallet's own sheet picks or adds the card.
+const express = elements.create('expressCheckout', { paymentMethods: { applePay: 'always', googlePay: 'always' } });
 express.mount('#express-checkout');
 
 express.on('confirm', (confirmEvent) => {

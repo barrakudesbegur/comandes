@@ -190,9 +190,13 @@
           applePay: darkQuery.matches ? 'white' : 'black',
           googlePay: darkQuery.matches ? 'white' : 'black',
         },
+        // `always`, not `auto`: with `auto` Stripe shows a wallet only when the browser says a card is ready, and
+        // Chrome often says no (its «Allow sites to check if you have payment methods saved» setting, cards kept in
+        // Google Wallet but not in Chrome), so Google Pay hid for the user on 4 Dec although Stripe offers it here.
+        // With `always` the button shows wherever the wallet works, and its own sheet picks or adds the card.
         paymentMethods: {
-          applePay: 'auto',
-          googlePay: 'auto',
+          applePay: 'always',
+          googlePay: 'always',
           link: 'never',
           paypal: 'never',
           amazonPay: 'never',
