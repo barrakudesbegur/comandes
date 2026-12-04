@@ -1,0 +1,159 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  LEGAL_DOCUMENT_IDS,
+  type LegalBlock,
+  type LegalDocument,
+  legalDocuments,
+  type LegalSeller,
+  type LegalSpan,
+  privacyPolicy,
+  saleTerms,
+  SELLER_MISSING,
+} from '../src/index.ts';
+
+const seller: LegalSeller = {
+  name: 'Associació de prova',
+  taxId: 'G00000000',
+  address: 'Carrer Major 1, Begur',
+  email: 'hola@example.org',
+  phone: '+34 600 00 00 00',
+};
+
+const notices = {
+  ageRestriction: 'No venem alcohol a menors de 18 anys.',
+  noWithdrawal: 'No hi ha dret de desistiment.',
+  notAnInvoice: 'Això no és una factura.',
+};
+
+const input = { eventName: 'Quina Musical', seller, notices };
+
+function spansOf(block: LegalBlock): readonly LegalSpan[] {
+  switch (block.type) {
+    case 'heading':
+      return [{ text: block.text }];
+    case 'paragraph':
+      return block.spans;
+    case 'list':
+      return block.items.flat();
+    case 'facts':
+      return block.items.flatMap((fact) => [{ text: fact.label }, ...fact.spans]);
+  }
+}
+
+const textOf = (document: LegalDocument): string =>
+  document.blocks
+    .map((block) =>
+      spansOf(block)
+        .map((s) => s.text)
+        .join(''),
+    )
+    .join('\n');
+
+const hrefsOf = (document: LegalDocument): string[] =>
+  document.blocks.flatMap((block) => spansOf(block).flatMap((s) => (s.href === undefined ? [] : [s.href])));
+
+describe('legalDocuments', () => {
+  it('gives «Qui ven» and then the privacy policy, in Catalan, with the date each text changed', () => {
+    const documents = legalDocuments(input);
+    expect(documents.map((d) => d.id)).toStrictEqual([...LEGAL_DOCUMENT_IDS]);
+    expect(documents.map((d) => d.title)).toStrictEqual(['Qui ven', 'Privadesa']);
+    for (const document of documents) {
+      expect(document.language).toBe('ca');
+      expect(document.updatedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+      expect(Number.isNaN(Date.parse(document.updatedOn))).toBe(false);
+    }
+  });
+
+  it('never has an empty block, an empty span or a doubled space', () => {
+    for (const document of [...legalDocuments(input), ...legalDocuments({ ...input, seller: undefined })]) {
+      for (const block of document.blocks) {
+        const spans = spansOf(block);
+        expect(spans.length).toBeGreaterThan(0);
+        for (const s of spans) expect(s.text).not.toBe('');
+        expect(spans.map((s) => s.text).join('')).not.toMatch(/ {2}/u);
+      }
+    }
+  });
+
+  it('links only to absolute https, mailto and tel addresses', () => {
+    const withUrls = { ...seller, privacyUrl: 'https://example.org/p', legalUrl: 'https://example.org/l' };
+    for (const document of legalDocuments({ ...input, seller: withUrls })) {
+      for (const href of hrefsOf(document)) expect(href).toMatch(/^(?:https:\/\/|mailto:|tel:)\S+$/u);
+    }
+  });
+});
+
+describe('saleTerms', () => {
+  it('names the seller, the event and its notices, and says how refunds work', () => {
+    const document = saleTerms(input);
+    expect(document.blocks[0]).toStrictEqual({
+      type: 'facts',
+      items: [
+        { label: 'Nom', spans: [{ text: seller.name }] },
+        { label: 'NIF', spans: [{ text: seller.taxId }] },
+        { label: 'Adreça', spans: [{ text: seller.address }] },
+        {
+          label: 'Contacte',
+          spans: [
+            { text: seller.email, href: 'mailto:hola@example.org' },
+            { text: ' · ' },
+            { text: '+34 600 00 00 00', href: 'tel:+34600000000' },
+          ],
+        },
+      ],
+    });
+    const text = textOf(document);
+    expect(text).toContain("Venem a l'esdeveniment Quina Musical");
+    expect(text).toContain(`${notices.noWithdrawal} ${notices.ageRestriction}`);
+    expect(text).toContain(notices.notAnInvoice);
+    expect(text).toContain('et tornem els diners pel mateix mitjà');
+  });
+
+  it('leaves the phone out when there is none', () => {
+    const { phone: _phone, ...withoutPhone } = seller;
+    const facts = saleTerms({ ...input, seller: withoutPhone }).blocks[0];
+    expect(facts?.type === 'facts' ? facts.items.at(-1) : undefined).toStrictEqual({
+      label: 'Contacte',
+      spans: [{ text: seller.email, href: 'mailto:hola@example.org' }],
+    });
+  });
+
+  it('says the seller is missing, muted, until an admin fills it in', () => {
+    const document = saleTerms({ ...input, seller: undefined });
+    expect(document.blocks[0]).toStrictEqual({ type: 'paragraph', spans: [{ text: SELLER_MISSING }], note: true });
+    expect(document.blocks.some((block) => block.type === 'facts')).toBe(false);
+  });
+
+  it("links the association's own legal notice only when it has one", () => {
+    expect(hrefsOf(saleTerms(input))).not.toContain('https://example.org/l');
+    expect(hrefsOf(saleTerms({ ...input, seller: { ...seller, legalUrl: 'https://example.org/l' } }))).toContain(
+      'https://example.org/l',
+    );
+  });
+});
+
+describe('privacyPolicy', () => {
+  it('names the seller as controller and as the address for rights', () => {
+    const document = privacyPolicy(seller);
+    const controller = document.blocks.findIndex(
+      (block) => block.type === 'heading' && block.text === 'Responsable del tractament',
+    );
+    expect(document.blocks[controller + 1]?.type).toBe('facts');
+    expect(textOf(document)).toContain(`Escriu a ${seller.email}.`);
+    expect(hrefsOf(document)).toContain('https://www.aepd.es');
+  });
+
+  it('points to the association in general while there is no seller', () => {
+    const document = privacyPolicy(undefined);
+    expect(textOf(document)).toContain("Escriu a l'adreça de contacte de l'associació.");
+    expect(document.blocks.some((block) => block.type === 'paragraph' && block.note === true)).toBe(true);
+  });
+
+  it("links the association's own privacy policy only when it has one", () => {
+    expect(hrefsOf(privacyPolicy(seller))).not.toContain('https://example.org/p');
+    expect(hrefsOf(privacyPolicy({ ...seller, privacyUrl: 'https://example.org/p' }))).toContain(
+      'https://example.org/p',
+    );
+  });
+});

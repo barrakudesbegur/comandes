@@ -32,6 +32,7 @@ export * from './resources/admin.ts';
 export * from './resources/collaborator.ts';
 export * from './resources/customer.ts';
 export * from './resources/event.ts';
+export * from './resources/legal.ts';
 export * from './resources/member.ts';
 export * from './resources/menu.ts';
 export * from './resources/operations.ts';

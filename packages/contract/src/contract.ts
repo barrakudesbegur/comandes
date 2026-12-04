@@ -27,6 +27,7 @@ import {
   deletePushSubscription,
   getEvent,
   getEventBySlug,
+  getLegalTexts,
   getPayLink,
   getMenu,
   getMyCustomer,
@@ -62,6 +63,7 @@ export const contract = {
   events: {
     get: getEvent,
     getBySlug: getEventBySlug,
+    getLegalTexts,
     list: events.listEvents,
     create: events.createEvent,
     getSettings: events.getEventSettings,

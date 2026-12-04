@@ -20,6 +20,7 @@ const PLATFORM: readonly string[] = [
   ...[
     'get',
     'getBySlug',
+    'getLegalTexts',
     'list',
     'create',
     'getSettings',

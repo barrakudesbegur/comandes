@@ -48,6 +48,13 @@ describe('/privadesa', () => {
     for (const recipient of ['Stripe', 'Cloudflare', 'Google', 'Expo']) {
       expect(screen.getAllByText(recipient).length).toBeGreaterThan(0);
     }
+    // The text is `privacyPolicy`'s spans: links and bold runs join the words around them without stray spaces.
+    const rights = screen.getByText(/Escriu a/u);
+    expect(rights.textContent).toContain(`Escriu a ${ORGANIZATION.email}. Si ets client, digues-nos`);
+    const aepd = screen.getByRole('link', { name: 'Agència Espanyola de Protecció de Dades' });
+    expect(aepd.parentElement?.textContent).toMatch(/pots reclamar a l'Agència Espanyola de Protecció de Dades\.$/u);
+    expect(aepd.getAttribute('rel')).toBe('external noopener');
+    expect(screen.getByText(/^Actualitzada el 30 de novembre del 2026\.$/u)).toBeTruthy();
   });
 
   it("says so when the association isn't filled in yet, and still shows the policy", async () => {

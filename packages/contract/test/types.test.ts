@@ -23,6 +23,11 @@ describe('the contract’s types are the domain’s', () => {
     expectTypeOf<Out<typeof contract.PaymentMethod>>().toEqualTypeOf<domain.PaymentMethod>();
   });
 
+  it('for the legal texts', () => {
+    expectTypeOf<Out<typeof contract.LegalDocument>>().toExtend<domain.LegalDocument>();
+    expectTypeOf<Out<typeof contract.LegalBlock>>().toExtend<domain.LegalBlock>();
+  });
+
   it('for the menu', () => {
     expectTypeOf<Out<typeof contract.Availability>>().toExtend<domain.Availability>();
     expectTypeOf<domain.Availability>().toExtend<Out<typeof contract.Availability>>();

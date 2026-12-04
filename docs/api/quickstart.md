@@ -88,6 +88,7 @@ const eventId = event.id;
 - Orders are taken only while `status` is `open`.
 - While `customerOrdering.paused` is true, new orders get `orderingPaused`: show `customerOrdering.message` if there is one.
 - Show `seller` and `notices.noWithdrawal` before paying, `notices.ageRestriction` on entries with alcohol, and `notices.notAnInvoice` on the confirmation. Consumer law asks for them.
+- For the full texts behind a link («Qui ven», «Privadesa»), `GET /events/{eventId}/legal` gives them as blocks to render in your app: `heading`, `paragraph` (runs of `spans`, each maybe `strong` or a link `href`; a `note` one says the seller isn't filled in yet), `list` and `facts` (the seller's name, NIF, address and contact). Join a block's spans as they come: the spacing is in them.
 - Without `stripe`, card payments are off: offer only paying at handover. With it, load Stripe.js with `stripe.publishableKey`. A test environment hands out a test key, so you need no separate configuration.
 
 ## 2. Read the menu

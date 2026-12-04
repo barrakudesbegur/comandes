@@ -7,6 +7,7 @@ import { EventId, PayToken, PushSubscriptionId, StationId, StreamTicket, TableId
 import { CustomerStreamEvent, PublicStreamEvent } from '../realtime/streams.ts';
 import { CustomerIdentity, PushSubscription, PushSubscriptionInput } from '../resources/customer.ts';
 import { PublicEvent, Slug } from '../resources/event.ts';
+import { LegalTexts } from '../resources/legal.ts';
 import { Menu, MenuEntry, MenuEntryPatch } from '../resources/menu.ts';
 import {
   IssuedCustomer,
@@ -65,6 +66,23 @@ export const getEvent = operation({
 })
   .input(z.object({ params: eventParams }))
   .output(PublicEvent);
+
+export const getLegalTexts = operation({
+  method: 'GET',
+  path: '/events/{eventId}/legal',
+  operationId: 'getLegalTexts',
+  summary: 'Get the legal texts',
+  description:
+    'Who sells and the terms of the sale (refunds included), and the privacy policy: what the checkout links to, as ' +
+    'blocks any app renders without leaving. The seller’s details are the event’s `seller`; while there’s none, a ' +
+    '`note` paragraph says so.',
+  tag: 'Events',
+  auth: ['client', 'member', 'secret'],
+  quina: true,
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(LegalTexts);
 
 export const getMenu = operation({
   method: 'GET',

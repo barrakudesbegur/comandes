@@ -132,6 +132,7 @@ describe('openapi.json', () => {
     expect(quina).toEqual(
       [
         'GET /events/{eventId}',
+        'GET /events/{eventId}/legal',
         'GET /events/{eventId}/menu',
         'GET /events/{eventId}/tables',
         'POST /events/{eventId}/customers',

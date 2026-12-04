@@ -1,16 +1,18 @@
 <script lang="ts">
+  import { saleTerms } from '@comandes/domain';
+
   import Icon from '../components/Icon.svelte';
   import CookiePolicy from '../components/legal/CookiePolicy.svelte';
-  import OrganizationFacts from '../components/legal/OrganizationFacts.svelte';
+  import LegalDocument from '../components/legal/LegalDocument.svelte';
   import PrivacyPolicy from '../components/legal/PrivacyPolicy.svelte';
   import { session } from '../lib/event.svelte.ts';
   import { type LegalPage, paths } from '../lib/routes.ts';
 
   /**
    * An event's legal pages: who sells, privacy and cookies. Privacy and cookies are the same texts as the app-wide
-   * pages (`/privadesa`, `/galetes`); only «Qui ven» is the event's own. The legal identity (name, NIF, address,
-   * contact) always comes from the API's event data, never from this file, so the public repo holds none of it and one
-   * change in the API updates every page.
+   * pages (`/privadesa`, `/galetes`); only «Qui ven» is the event's own. «Qui ven» and privacy are `saleTerms` and
+   * `privacyPolicy` in `@comandes/domain`, which the API also serves to quina (`GET /events/{eventId}/legal`). The legal
+   * identity (name, NIF, address, contact) always comes from the API's event data, never from this repo.
    */
   interface Props {
     page: LegalPage;
@@ -38,25 +40,7 @@
   {:else if page === 'galetes'}
     <CookiePolicy />
   {:else if event !== undefined}
-    <article class="card legal-text">
-      <h2 class="h">Qui ven</h2>
-      {#if seller !== undefined}
-        <OrganizationFacts organization={seller} />
-      {:else}
-        <p class="note">Les dades de l'associació encara no hi són. Torna-hi aviat.</p>
-      {/if}
-      <p>Venem a l'esdeveniment {event.name} productes per consumir-hi. Els preus inclouen l'IVA.</p>
-      <p>{event.notices.noWithdrawal} {event.notices.ageRestriction}</p>
-      <p>
-        Pots pagar amb el mòbil (ho gestiona Stripe) o, quan es pot, en rebre la comanda. Si cancel·les una comanda
-        pagada abans que estigui llesta, et tornem els diners pel mateix mitjà.
-      </p>
-      <p>{event.notices.notAnInvoice} Si necessites un justificant, demana'l a la barra.</p>
-      <p>
-        <a href={paths.site('avis-legal')}>Avís legal</a>{#if seller?.legalUrl !== undefined}
-          · <a href={seller.legalUrl} rel="external noopener">Avís legal complet de l'associació</a>{/if}
-      </p>
-    </article>
+    <LegalDocument document={saleTerms({ eventName: event.name, seller, notices: event.notices })} />
   {/if}
 
   <nav class="legal-nav" aria-label="Informació legal">

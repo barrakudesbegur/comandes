@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { MemberId as MemberIdSchema } from '@comandes/contract';
-import { canWorkAt, defaultTableLinkTemplate, type EventId, type MemberId } from '@comandes/domain';
+import { LegalTexts, MemberId as MemberIdSchema } from '@comandes/contract';
+import { canWorkAt, defaultTableLinkTemplate, type EventId, legalDocuments, type MemberId } from '@comandes/domain';
 
 import { newId } from '../../auth/crypto.ts';
 import { audit } from '../../db/audit.ts';
@@ -121,6 +121,16 @@ export const getBySlug = os.events.getBySlug.handler(async ({ context: ctx, inpu
   const event = await getEventBySlug(ctx.env.DB, input.params.slug);
   if (event === undefined) throw new ApiProblem('notFound');
   return publicEvent(ctx, event.id);
+});
+
+/**
+ * The legal texts quina and other apps show before paying, from the same source as the customer app's pages. The seller
+ * and the notices are the public event's, so they follow every edit. Parsed into the contract's shape, whose arrays
+ * aren't readonly like the domain's.
+ */
+export const getLegalTexts = os.events.getLegalTexts.handler(async ({ context: ctx, input }) => {
+  const { name, seller, notices } = await publicEvent(ctx, input.params.eventId);
+  return LegalTexts.parse({ documents: legalDocuments({ eventName: name, seller, notices }) });
 });
 
 export const list = os.events.list.handler(async ({ context: ctx, input }) => {

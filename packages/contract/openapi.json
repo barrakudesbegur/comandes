@@ -3120,6 +3120,211 @@
         "description": "A landmark of the venue map: a prefixed ULID (`lmk_…`). Treat it as opaque.",
         "examples": ["lmk_01mawhdag12w00000000000001"]
       },
+      "LegalBlock": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "heading"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["type", "text"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "paragraph"
+              },
+              "spans": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/LegalSpan"
+                }
+              },
+              "note": {
+                "const": true,
+                "description": "Says something is missing (the seller isn’t filled in yet): show it muted."
+              }
+            },
+            "required": ["type", "spans"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "list"
+              },
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "$ref": "#/components/schemas/LegalSpan"
+                  }
+                },
+                "description": "A bulleted list."
+              }
+            },
+            "required": ["type", "items"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "facts"
+              },
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "spans": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "$ref": "#/components/schemas/LegalSpan"
+                      }
+                    }
+                  },
+                  "required": ["label", "spans"]
+                },
+                "description": "Labels and values: the seller’s name, NIF, address and contact."
+              }
+            },
+            "required": ["type", "items"]
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type"
+        },
+        "description": "One block of a legal text, in reading order. Unknown `type`s are announced before they appear."
+      },
+      "LegalDocument": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "enum": ["sale", "privacy"],
+            "type": "string",
+            "description": "`sale`: who sells and the terms of the sale (refunds included). `privacy`: the privacy policy."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "language": {
+            "enum": ["ca"],
+            "type": "string"
+          },
+          "updatedOn": {
+            "type": "string",
+            "format": "date",
+            "description": "When the text itself last changed. The seller’s details are live."
+          },
+          "blocks": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/LegalBlock"
+            }
+          }
+        },
+        "required": ["id", "title", "language", "updatedOn", "blocks"]
+      },
+      "LegalSpan": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "strong": {
+            "const": true,
+            "description": "Bold."
+          },
+          "href": {
+            "type": "string",
+            "pattern": "^(?:https?:\\/\\/|mailto:|tel:)\\S+$",
+            "description": "A link, always absolute: `https:` (or `http:`), `mailto:` or `tel:`."
+          }
+        },
+        "required": ["text"],
+        "description": "A run of text, maybe bold or a link. Join the spans of a block as they come: spacing is included."
+      },
+      "LegalTexts": {
+        "type": "object",
+        "properties": {
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LegalDocument"
+            }
+          }
+        },
+        "required": ["documents"],
+        "description": "The legal texts to show before paying, in order: who sells and the terms, then the privacy policy. Structured blocks, not HTML or markdown, so any app renders them without a parser. The same texts as the customer app’s «Qui ven» and «Privadesa» pages.",
+        "examples": [
+          {
+            "documents": [
+              {
+                "id": "sale",
+                "title": "Qui ven",
+                "language": "ca",
+                "updatedOn": "2026-12-04",
+                "blocks": [
+                  {
+                    "type": "facts",
+                    "items": [
+                      {
+                        "label": "Nom",
+                        "spans": [
+                          {
+                            "text": "Barrakudes"
+                          }
+                        ]
+                      },
+                      {
+                        "label": "Contacte",
+                        "spans": [
+                          {
+                            "text": "hola@example.org",
+                            "href": "mailto:hola@example.org"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "heading",
+                    "text": "La venda"
+                  },
+                  {
+                    "type": "paragraph",
+                    "spans": [
+                      {
+                        "text": "Els preus inclouen l’IVA."
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
       "LineHandover": {
         "type": "object",
         "properties": {
@@ -11945,6 +12150,120 @@
             "secretKey": []
           }
         ]
+      }
+    },
+    "/events/{eventId}/legal": {
+      "get": {
+        "operationId": "getLegalTexts",
+        "summary": "Get the legal texts",
+        "description": "Who sells and the terms of the sale (refunds included), and the privacy policy: what the checkout links to, as blocks any app renders without leaving. The seller’s details are the event’s `seller`; while there’s none, a `note` paragraph says so.\n\n**Auth:** a client key, or a member session, or a secret key.",
+        "tags": ["Events"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalTexts"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "clientKey": []
+          },
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          },
+          {
+            "secretKey": []
+          }
+        ],
+        "x-comandes-quina": true
       }
     },
     "/events": {

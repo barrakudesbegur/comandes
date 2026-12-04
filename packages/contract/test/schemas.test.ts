@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { cents, type DomainProblem, PROBLEM_CODES, vatRate } from '@comandes/domain';
+import { cents, type DomainProblem, legalDocuments, PROBLEM_CODES, vatRate } from '@comandes/domain';
 
 import {
   assertProblemExtra,
@@ -14,6 +14,7 @@ import {
   idempotencyKeyValue,
   IfMatch,
   Landmark,
+  LegalTexts,
   LineName,
   MemberSocketMessage,
   MenuEntryPatch,
@@ -277,6 +278,46 @@ describe('public event', () => {
     const { stripe: _stripe, seller: _seller, ...rest } = parsed;
     expect(PublicEvent.safeParse(rest).success).toBe(true);
     expect(PublicEvent.safeParse({ ...rest, stripe: null }).success).toBe(false);
+  });
+});
+
+describe('legal texts', () => {
+  const notices = {
+    ageRestriction: 'No venem alcohol a menors.',
+    noWithdrawal: 'Sense desistiment.',
+    notAnInvoice: 'No és una factura.',
+  };
+  const seller = {
+    name: 'Barrakudes',
+    taxId: 'G00000000',
+    address: 'Begur',
+    email: 'hola@example.org',
+    phone: '+34 600 000 000',
+    privacyUrl: 'https://example.org/privadesa',
+    legalUrl: 'https://example.org/avis-legal',
+  };
+
+  it('take what the domain writes, with and without a seller', () => {
+    for (const input of [
+      { eventName: 'Quina', seller, notices },
+      { eventName: 'Quina', seller: undefined, notices },
+    ]) {
+      expect(LegalTexts.safeParse({ documents: legalDocuments(input) }).success).toBe(true);
+    }
+  });
+
+  it('refuse links that aren’t absolute and blocks without text', () => {
+    const document = { id: 'sale', title: 'Qui ven', language: 'ca', updatedOn: '2026-12-04' };
+    const paragraph = (href: string) => ({ type: 'paragraph', spans: [{ text: 'x', href }] });
+    expect(LegalTexts.safeParse({ documents: [{ ...document, blocks: [paragraph('/privadesa')] }] }).success).toBe(
+      false,
+    );
+    expect(
+      LegalTexts.safeParse({ documents: [{ ...document, blocks: [paragraph('javascript:alert(1)')] }] }).success,
+    ).toBe(false);
+    expect(
+      LegalTexts.safeParse({ documents: [{ ...document, blocks: [{ type: 'paragraph', spans: [] }] }] }).success,
+    ).toBe(false);
   });
 });
 
