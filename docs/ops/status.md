@@ -1,6 +1,6 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the second session (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 4 Dec afternoon) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
 ## Live
 
@@ -18,6 +18,18 @@ Written on 30 Nov 2026, at the end of the second session (the first one built ev
 
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
+
+## Done on 4 Dec, afternoon (ca85eca)
+
+Four asks from the user through quina's session (`quina-musical-19`), decided by comandes (plan.md › Decisions log, 4 Dec, tags `legal`, `customer, member`, `illustrations`, `names`):
+- **Legal texts through the API:** `GET /v1/events/{eventId}/legal` (`getLegalTexts`, in quina's subset) serves «Qui ven» and «Privadesa» as structured blocks, from `packages/domain/src/legal.ts`; the customer app's pages render the same blocks (`LegalDocument.svelte`). quina has the shape and the openapi diff (bd23ec2 → 64e6ac4, additive).
+- **The no-under-18 sign** (a circle, «18», a red stroke upper-left to lower-right) replaces every «+18» mark in the customer and member apps; token `ageSign`, reference `design/icons/sign-18.svg`. Members keep «Si dubtes, demana el DNI».
+- **Xarrup:** the classic shot glass the user picked (quina's concept a) for the product and its five spirits; the Jägerbomb's shot in the same glass, solid green. Uploaded straight to both R2 buckets with `wrangler r2 object put … --jurisdiction eu` (checked by hash).
+- **Combinations without «amb»:** «Vodka llimona», «Vodka Red Bull», «Jäger Red Bull». Staging seed rerun (both menus read them, ids kept). **Production's catalog** needs `node apps/api/scripts/production-data.ts` with the user's Access sign-in: started on 4 Dec, waiting for it.
+- **Apple Pay / Google Pay in quina (checked, nothing to fix in comandes):** both `pmc_` have card, Apple Pay and Google Pay on, and `quina.barrakudesbegur.org` is active for both wallets in test and live. quina's production Game links to staging (test mode), where the account's **Default** configuration has Google Pay off: if quina's Elements omit `paymentMethodConfiguration`, Google Pay hides in test mode only. quina is checking its side; the Default configuration is quina's, left alone.
+
+Released: staging and production API + customer app, member web, and EAS updates on `preview` and **`production`**. Apple approved `0.1.0 (5)` for external testing (`BETA_APPROVED`), so the production channel now gets updates: the TestFlight iPhones (runtime `6db7a362…`) and Android production build 5 (`73f0a584…`) take them.
+- **Waiting on the user:** share https://testflight.apple.com/join/3SDTK6Nu in the group chat, then `node ~/.config/comandes/invite-testers.mjs --withdraw` withdraws the 18 team invitations to prova.
 
 ## Done on 4 Dec (18b3e12)
 
