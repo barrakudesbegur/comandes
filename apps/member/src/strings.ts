@@ -261,6 +261,20 @@ export const t = {
     channelOrdersDetail: 'Comandes llestes per portar i avisos de la barra.',
   },
 
+  /** Over-the-air updates and new builds (platform/updates.ts, shell/UpdateBanner.tsx). */
+  updates: {
+    ready: 'Hi ha una versió nova',
+    apply: 'Actualitza',
+    applyHint: "Reinicia l'app amb la versió nova",
+    unsent: "Encara s'envien canvis. Espera un moment.",
+    busy: 'Acaba el que fas i torna-hi.',
+    newBuild: "Instal·la la versió nova de l'app",
+    testflight: 'TestFlight',
+    play: 'Google Play',
+    openTestflight: 'Obre TestFlight',
+    openPlay: 'Obre Google Play',
+  },
+
   dev: {
     gallery: 'Components',
     light: 'Clar',

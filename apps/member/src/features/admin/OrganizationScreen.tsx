@@ -7,6 +7,7 @@ import { organizationQuery } from '@/features/manage/data/queries';
 import type { Organization } from '@/features/manage/data/types';
 import { guardChange } from '@/features/manage/guard';
 import { haptics } from '@/platform/haptics';
+import { useHoldUpdates } from '@/platform/update-holds';
 import { Banner, Button, Card, TextField, toast } from '@/ui';
 
 import { EMAIL_PATTERN } from './format.ts';
@@ -59,6 +60,8 @@ function OrganizationForm({ organization }: { readonly organization: Organizatio
   const [draft, setDraft] = useState<Draft>(() => draftOf(organization));
   const [tried, setTried] = useState(false);
   const [dirty, setDirty] = useState(false);
+  // Unsaved edits: no update reloads the app under them.
+  useHoldUpdates(dirty);
 
   const set = (key: keyof Draft) => (text: string) => {
     setDraft((current) => ({ ...current, [key]: text }));

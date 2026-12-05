@@ -13,6 +13,7 @@ import { useAuthStatus } from '@/auth/session';
 import { ApprovalHost } from '@/features/bar/Approval';
 import { configureNotifications } from '@/platform/push';
 import { noteActivity, useOverTheAirUpdates } from '@/platform/updates';
+import { UpdateBanner } from '@/shell/UpdateBanner';
 import { fontAssets, ThemeProvider, useTheme, type AppTheme } from '@/theme';
 import { DialogHost, ToastHost } from '@/ui';
 
@@ -42,7 +43,7 @@ function navigationTheme(theme: AppTheme): Theme {
  * `/auth` (the OAuth redirect) and `/dev/ui` (the component gallery, dev builds only) are always reachable.
  *
  * The hosts sit above every screen: toasts, `confirm()` dialogs, and a manager's PIN approval (`requestApproval()`
- * from the bar feature), which any screen on a shared device may need.
+ * from the bar feature), which any screen on a shared device may need. So does the banner about a new version.
  */
 function Navigation(): ReactNode {
   const theme = useTheme();
@@ -63,6 +64,7 @@ function Navigation(): ReactNode {
         <Stack.Screen name="dev/ui" />
       </Stack>
       <ApprovalHost />
+      <UpdateBanner />
       <ToastHost />
       <DialogHost />
     </NavigationThemeProvider>

@@ -8,6 +8,7 @@ import { cents, formatEur, parseEur, type Cents } from '@comandes/domain';
 import { errorMessage, isApiError } from '@/api';
 import { fade } from '@/motion';
 import { haptics } from '@/platform/haptics';
+import { useHoldUpdates } from '@/platform/update-holds';
 import { useTheme } from '@/theme';
 import { Banner, Button, Card, Chip, Skeleton, Text, TextField, toast } from '@/ui';
 
@@ -259,7 +260,7 @@ export function FieldGroup({
   );
 }
 
-/** Local form state with a dirty flag. */
+/** Local form state with a dirty flag. Unsaved edits hold updates (no reload under them). */
 export function useForm<T extends object>(
   initial: T,
 ): {
@@ -269,6 +270,7 @@ export function useForm<T extends object>(
   readonly dirty: boolean;
 } {
   const [state, setState] = useState({ values: initial, dirty: false });
+  useHoldUpdates(state.dirty);
   return {
     values: state.values,
     dirty: state.dirty,

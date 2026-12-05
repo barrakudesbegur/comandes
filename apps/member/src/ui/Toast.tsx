@@ -19,6 +19,7 @@ import {
   toast,
   useCurrentToast,
   useIsTopToastLayer,
+  useToastLiftValue,
   useToastOffsetValue,
   type Toast,
 } from './toast-store.ts';
@@ -58,6 +59,7 @@ export function ToastHost({ layered = false, offset: modalOffset }: ToastHostPro
   const top = useIsTopToastLayer(layered);
   const current = useCurrentToast();
   const storeOffset = useToastOffsetValue();
+  const lift = useToastLiftValue();
   const insets = useSafeAreaInsets();
   const shown = top ? current : null;
   return (
@@ -67,7 +69,7 @@ export function ToastHost({ layered = false, offset: modalOffset }: ToastHostPro
         position: 'absolute',
         left: 16,
         right: 16,
-        bottom: (modalOffset ?? storeOffset) + insets.bottom,
+        bottom: (modalOffset ?? storeOffset + lift) + insets.bottom,
         alignItems: 'center',
       }}
     >

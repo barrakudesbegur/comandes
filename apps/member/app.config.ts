@@ -4,50 +4,71 @@ import { z } from 'zod';
 import { dark, light } from '@comandes/theme';
 
 import { withAppleTapToPayAssets } from './plugins/with-apple-tap-to-pay-assets.ts';
+import { EXPO_PROJECT_ID } from './src/platform/expo-project.ts';
 
 /**
  * The member app's Expo config (ADR 0006: one app for iOS, Android and the web).
  *
- * Build-time switches, read from the environment of `expo start`, `eas build`, `eas update` or the web export, and
- * checked here:
+ * Build-time switches, read from the environment of `expo start`, the release scripts (scripts/member/, which load
+ * `variants/<variant>.env`) or the web export, and checked here:
  * - `APP_VARIANT`: `development`, `preview` or `production` (the default). Each is its own app on the phone, with its
  *   own name, ids and icon ground, so the three can sit side by side: «Comandes dev» (green), «Comandes prova»
- *   (orange) and «Comandes» (grape). eas.json sets it per profile.
+ *   (orange) and «Comandes» (grape).
  * - `APPLE_ACCOUNT=personal`: the iPhone build is signed by the personal Apple account, which can't hold the real
  *   bundle id (a bundle id never moves between accounts). Production then uses `….personal` on iOS, its own TestFlight
- *   app «Comandes Barrakudes» with the public link, apart from prova's. It keeps production's name and icon. The
- *   `production-personal` profile sets it (docs/ops/mobile.md).
- * - `EAS_PROJECT_ID` overrides `EAS_PROJECT` below.
- * - `GOOGLE_SERVICES_JSON`: Firebase's `google-services.json` for Android push (FCM), an EAS file variable
- *   (docs/ops/mobile.md › 8). Without it, Android builds get no push.
+ *   app «Comandes Barrakudes» with the public link, apart from prova's. It keeps production's name and icon
+ *   (`variants/production-personal.env`, docs/ops/mobile.md).
+ * - `BUILD_NUMBER`: the build's number, iOS's `buildNumber` and Android's `versionCode` (the release scripts use the
+ *   minutes since 1 Jan 2026 UTC, so it rises on any machine). Absent, prebuild keeps its own (1). The fingerprint
+ *   skips it (`ExpoConfigVersions`), so it never splits a build from its updates.
+ * - `GOOGLE_SERVICES_JSON`: the path to Firebase's `google-services.json` for Android push (FCM), from `.secrets/` or
+ *   the GitHub environment (docs/ops/mobile.md). Without it, Android builds get no push.
  * - `TAP_TO_PAY_IOS=1`, `TAP_TO_PAY_ANDROID=1` (or `TAP_TO_PAY=1` for both): Tap to Pay in that platform's build. iOS
  *   adds the proximity-reader entitlement and the NFC text; Android the NFC permission; either adds Stripe Terminal's
  *   config plugin. Off by default: the personal Apple account can't sign the entitlement (docs/ops/mobile.md), so
- *   iPhone builds keep it off until the organization account has Apple's approval. Set them in the EAS environments.
- *   At runtime the app also asks the API whether Tap to Pay is enabled for this platform and version (W6).
+ *   iPhone builds keep it off until the organization account has Apple's approval. At runtime the app also asks the
+ *   API whether Tap to Pay is enabled for this platform and version (W6).
+ * - `LEGACY_EAS=1`: today's config, exactly, for `eas update` only, until the cut on 28 Dec (docs/plan-expo-cloud.md ›
+ *   Decisions, 6). The builds members installed before the switch take their updates from EAS Update (`u.expo.dev`)
+ *   and are matched by a fingerprint of their config, so this branch gives back what those builds were made from: the
+ *   Expo owner and project id, the `u.expo.dev` URL, no code signing, no build number. fingerprint.config.cjs does the
+ *   same for the one file that changed since. Nothing else may change their fingerprint before the cut; delete the
+ *   branch then.
  *
- * Updates (EAS Update) use the `fingerprint` runtime version: an update reaches only the builds whose native side it
- * matches. Anything that changes the native config must be read the same by the build and by `eas update`, so it
- * lives in the EAS environments, never in eas.json's `env`. The variant's names, ids and icons don't count:
- * fingerprint.config.cjs skips them, so `production-personal` builds take production's updates.
+ * Updates (expo-updates, ADR 0016) come from our own servers, one per environment (apps/updates): prova builds from
+ * `comandes-updates-staging`, production builds from `comandes-updates`. The URL tells them apart, so there's no
+ * channel. Each build checks the update's signature against its environment's certificate (`certs/<variant>/`, keys
+ * `preview-2026` and `production-2026`; the private keys live in `.secrets/updates/`, never here) and refuses anything
+ * else. Rotating a key means a new `keyid` (the fingerprint hashes the path and the key id, not the certificate) and new
+ * builds. Development builds take no updates: they load from Metro.
+ *
+ * The `fingerprint` runtime version: an update reaches only the builds whose native side it matches. Anything that
+ * changes the native config must be read the same by the build and by the update script, so it lives in
+ * `variants/*.env`. The variant's names, ids and icons don't count: fingerprint.config.cjs skips them, so
+ * `production-personal` builds take production's updates. The update URL and certificate do count, so prova's and
+ * production's runtimes differ.
  *
  * The Stripe Terminal SDK is linked into every native build (it's a dependency), so the location and Bluetooth usage
  * texts are always there: App Review rejects a binary that references those APIs without them.
  */
 
-/**
- * The EAS project, once the user has run `eas init` (docs/ops/mobile.md › 2): its id and its owner (the
- * organization's slug). Neither is secret: the id is in every update URL. Empty, the app builds and runs without push
- * tokens or updates.
- */
-const EAS_PROJECT = { id: '617d4c56-3e84-4d89-80dc-2a596791282c', owner: 'barrakudesbegur' };
-
 const flag = z.enum(['', '0', '1']).optional();
 const Env = z.object({
   APP_VARIANT: z.enum(['development', 'preview', 'production']).default('production'),
   APPLE_ACCOUNT: z.enum(['organization', 'personal']).default('organization'),
-  EAS_PROJECT_ID: z.uuid().optional(),
+  // Android's versionCode tops out at 2,100,000,000.
+  BUILD_NUMBER: z
+    .union([
+      z.literal('').transform(() => undefined),
+      z
+        .string()
+        .regex(/^[1-9]\d{0,9}$/u)
+        .transform(Number)
+        .pipe(z.int().max(2_100_000_000)),
+    ])
+    .optional(),
   GOOGLE_SERVICES_JSON: z.string().min(1).optional(),
+  LEGACY_EAS: flag,
   TAP_TO_PAY: flag,
   TAP_TO_PAY_IOS: flag,
   TAP_TO_PAY_ANDROID: flag,
@@ -55,10 +76,12 @@ const Env = z.object({
 const env = Env.parse(process.env);
 
 const variant = env.APP_VARIANT;
-const projectId = env.EAS_PROJECT_ID ?? (EAS_PROJECT.id === '' ? undefined : EAS_PROJECT.id);
+const legacyEas = env.LEGACY_EAS === '1';
 const tapToPayIos = env.TAP_TO_PAY === '1' || env.TAP_TO_PAY_IOS === '1';
 const tapToPayAndroid = env.TAP_TO_PAY === '1' || env.TAP_TO_PAY_ANDROID === '1';
 const tapToPay = tapToPayIos || tapToPayAndroid;
+// `LEGACY_EAS` builds nothing, and today's builds had no number in their config.
+const buildNumber = legacyEas ? undefined : env.BUILD_NUMBER;
 
 const VARIANTS = {
   development: { name: 'Comandes dev', id: 'org.barrakudesbegur.comandes.dev' },
@@ -89,11 +112,43 @@ const LIGHT_GROUND = light.colors.bg;
 const DARK_GROUND = dark.colors.bg;
 const GRAPE = light.colors.primary;
 
+/** The update server and signing certificate of each variant that takes updates (ADR 0016). */
+const UPDATE_SERVERS = {
+  preview: {
+    url: 'https://comandes-updates-staging.barrakudesbegur.org/manifest',
+    certificate: './certs/preview/certificate.pem',
+    keyid: 'preview-2026',
+  },
+  production: {
+    url: 'https://comandes-updates.barrakudesbegur.org/manifest',
+    certificate: './certs/production/certificate.pem',
+    keyid: 'production-2026',
+  },
+} as const;
+
+/** Today's builds' Expo project link, for `LEGACY_EAS` only (the header). */
+const LEGACY_EXPO_OWNER = 'barrakudesbegur';
+
+function updatesConfig(): NonNullable<ExpoConfig['updates']> {
+  // Each cold start opens the update already on the phone at once and looks for a newer one in the background. While
+  // the app is open, src/platform/updates.ts looks every minute and applies a new one at a safe moment.
+  const checks = { checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0 } as const;
+  if (legacyEas) return { url: `https://u.expo.dev/${EXPO_PROJECT_ID}`, ...checks };
+  if (variant === 'development') return checks;
+  const server = UPDATE_SERVERS[variant];
+  return {
+    url: server.url,
+    ...checks,
+    codeSigningCertificate: server.certificate,
+    codeSigningMetadata: { keyid: server.keyid, alg: 'rsa-v1_5-sha256' },
+  };
+}
+
 const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name,
   slug: 'comandes',
-  ...(EAS_PROJECT.owner === '' ? {} : { owner: EAS_PROJECT.owner }),
+  ...(legacyEas ? { owner: LEGACY_EXPO_OWNER } : {}),
   version: '0.1.0',
   orientation: 'default',
   icon: `${ART}/icon-${variant}.png`,
@@ -101,18 +156,12 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   scheme: 'comandes',
   userInterfaceStyle: 'automatic',
   runtimeVersion: { policy: 'fingerprint' },
-  updates: {
-    ...(projectId === undefined ? {} : { url: `https://u.expo.dev/${projectId}` }),
-    // Each cold start opens the update already on the phone at once and looks for a newer one in the background; a
-    // new one applies at the next cold start. src/platform/updates.ts also looks when the app comes back to the
-    // foreground, and applies it only on the event picker, when nobody's using the app.
-    checkAutomatically: 'ON_LOAD',
-    fallbackToCacheTimeout: 0,
-  },
+  updates: updatesConfig(),
   ios: {
     // Icon Composer (iOS 26+): Xcode also makes the iOS 18 light, dark and tinted icons from it.
     icon: `${ART}/ios-${variant}.icon`,
     bundleIdentifier: iosBundleId,
+    ...(buildNumber === undefined ? {} : { buildNumber: String(buildNumber) }),
     supportsTablet: true,
     // Tap to Pay's PIN entry needs iOS 16.4 (docs/ops/infra.md › Stripe Terminal); the SDK's pod wants 16.
     deploymentTarget: '16.4',
@@ -139,6 +188,7 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: androidPackage,
+    ...(buildNumber === undefined ? {} : { versionCode: buildNumber }),
     ...(env.GOOGLE_SERVICES_JSON === undefined ? {} : { googleServicesFile: env.GOOGLE_SERVICES_JSON }),
     adaptiveIcon: {
       foregroundImage: `${ART}/android-foreground.png`,
@@ -149,7 +199,7 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     // one expo-router's Stack uses, has no predictive animation, and with it on, back skips React Native's handlers
     // (expo/expo#39092, react-native#58407), so a gesture leaves the app instead of closing a sheet or popping a
     // screen. Back still pops screens with the stack's own animation. Turning it on changes the native fingerprint:
-    // new store builds, not an EAS Update. Revisit with react-native-screens 5's stack.
+    // new store builds, not an update. Revisit with react-native-screens 5's stack.
     predictiveBackGestureEnabled: false,
     permissions: tapToPayAndroid ? ['android.permission.NFC'] : [],
     // Expo's template and some libraries ask for these; the app needs none of them. No files are read or written
@@ -207,8 +257,8 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
           minSdkVersion: 26,
           // 64-bit ARM only. Every phone the app supports is arm64 (Tap to Pay needs it), and so are the emulators
           // on Apple silicon, so the dev client needs nothing else. The default adds armeabi-v7a, x86 and x86_64:
-          // three more copies of every native library, half of the old 156 MB APK. One list for every variant,
-          // because the fingerprint hashes it and `eas update` never sees APP_VARIANT (docs/ops/mobile.md).
+          // three more copies of every native library, half of the old 156 MB APK. One list for every variant, so
+          // the variants' builds differ only where they must (docs/ops/mobile.md).
           buildArchs: ['arm64-v8a'],
           // R8 (SDK 58's default, stated here so it can't silently go away) and resource shrinking. Stripe Terminal's
           // AARs, Reanimated, Worklets and expo-modules ship their own keep rules; Nitro and MMKV mark theirs with
@@ -250,7 +300,7 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     reactCompiler: true,
   },
   extra: {
-    ...(projectId === undefined ? {} : { eas: { projectId } }),
+    ...(legacyEas ? { eas: { projectId: EXPO_PROJECT_ID } } : {}),
     tapToPay: { ios: tapToPayIos, android: tapToPayAndroid },
   },
 });

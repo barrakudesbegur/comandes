@@ -10,6 +10,7 @@ import { formatEur, type CashBoxId } from '@comandes/domain';
 import { useOptimisticMutation } from '@/api';
 import { useBump } from '@/motion';
 import { haptics } from '@/platform/haptics';
+import { useHoldUpdates } from '@/platform/update-holds';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { useTheme } from '@/theme';
 import {
@@ -93,6 +94,8 @@ function Calculator({ box, eyebrow }: { readonly box: CashBox; readonly eyebrow:
   const [showSmall, setShowSmall] = useState(() => hasSmallCoins(drafts.get(draftKey) ?? NO_COUNTS));
   const save = useOptimisticMutation(countCashBox);
   const total = countTotal(counts);
+  // A count in progress lives only while the app runs: no update reloads the app under it.
+  useHoldUpdates(total > 0);
   const gap = difference(total, box.expectedCents);
   const bump = useBump(total, 0.06);
 

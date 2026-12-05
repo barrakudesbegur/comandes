@@ -66,4 +66,6 @@ export const storageKeys = {
   tapToPayNotice: 'tapToPay.notice',
   /** Nova's menu layout on this device: `cards` or `drawings` (features/selling/menu/menu-layout.ts). */
   menuLayout: 'menu.layout',
+  /** When the app last reloaded for an update (ms): never two within a minute (platform/update-rules.ts). */
+  updatesLastReload: 'updates.lastReload',
 } as const;

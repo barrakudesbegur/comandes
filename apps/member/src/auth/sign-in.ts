@@ -17,6 +17,7 @@ import {
   toApiError,
   type ApiError,
 } from '@/api';
+import { useHoldUpdates } from '@/platform/update-holds';
 
 /**
  * Signing in (ADR 0005): Cloudflare Access is the identity provider, with the authorization-code flow and PKCE. Both
@@ -81,6 +82,8 @@ export function useSignIn(): {
   const issuer = config.data?.issuer ?? FALLBACK.issuer;
   const clientId = config.data?.clientId ?? FALLBACK.clientId;
   const [state, setState] = useState<SignInState>({ kind: 'idle' });
+  // Signing in (Access in the browser, then the code exchange): a reload would lose the code.
+  useHoldUpdates(state.kind === 'working');
   const [request, , promptAsync] = useAuthRequest(
     {
       clientId,

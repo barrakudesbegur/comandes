@@ -28,6 +28,7 @@ import {
   type Order,
 } from '@/api';
 import { haptics } from '@/platform/haptics';
+import { useHoldUpdates } from '@/platform/update-holds';
 import { useDeviceCashBox } from '@/shell/cash-box';
 import { t } from '@/strings';
 import { Button, confirm, Sheet, Text } from '@/ui';
@@ -176,6 +177,9 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
   useEffect(() => {
     if (open) warmTap();
   }, [open]);
+  // Money is being taken (cash and its change, a card, Tap to Pay, Stripe's app, a QR): no update reloads the app
+  // until the sheet closes. The Sheet holds too; this one stays whatever the Sheet does.
+  useHoldUpdates(open);
   const me = useQuery(meQuery()).data;
   const collaborators = useQuery(sellingCollaboratorsQuery(eventId)).data ?? [];
   const roster = useQuery(sellingRosterQuery(eventId)).data ?? [];

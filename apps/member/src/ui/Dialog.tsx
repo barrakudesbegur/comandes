@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeOut, ReduceMotion, useReducedMotion, ZoomIn } fro
 import { boxShadow } from '@comandes/theme';
 
 import { springs } from '@/motion';
+import { useHoldUpdates } from '@/platform/update-holds';
 import { t } from '@/strings';
 import { useTheme, withAlpha } from '@/theme';
 
@@ -50,6 +51,8 @@ export function Dialog({
   const reduced = useReducedMotion();
   const cardRef = useRef<ComponentRef<typeof Animated.View>>(null);
   useInitialFocusOnWeb(cardRef, open);
+  // A question is waiting for an answer: no update reloads the app under it.
+  useHoldUpdates(open);
   if (!open) return null;
   const scrim = theme.name === 'dark' ? withAlpha(colors.bg, 0.74) : withAlpha(colors.text, 0.42);
   return (

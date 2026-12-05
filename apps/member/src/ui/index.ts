@@ -72,5 +72,5 @@ export { TAB_BAR_CLEARANCE, TAB_BAR_HEIGHT, TabBar, type TabItem } from './TabBa
 export { Text, type TextTone } from './Text.tsx';
 export { SearchField, TextField } from './TextField.tsx';
 export { ToastHost, useToastOffset } from './Toast.tsx';
-export { toast, type ToastOptions } from './toast-store.ts';
+export { setToastLift, toast, useToastOffsetValue, type ToastOptions } from './toast-store.ts';
 export { textStyle, variants as textVariants, type TextVariant } from './typography.ts';

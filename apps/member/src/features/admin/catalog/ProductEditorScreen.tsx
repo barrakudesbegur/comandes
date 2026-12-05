@@ -19,6 +19,7 @@ import type { Product } from '@/features/manage/data/types';
 import { guardChange } from '@/features/manage/guard';
 import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
+import { useHoldUpdates } from '@/platform/update-holds';
 import { cardColor, categoryTone, useTheme } from '@/theme';
 import {
   Banner,
@@ -105,6 +106,8 @@ function Editor({
   const [draft, setDraft] = useState<ProductDraft>(() => draftOf(product, categoryId ?? categories[0]?.id));
   const [errors, setErrors] = useState<DraftErrors>({});
   const [dirty, setDirty] = useState(product === undefined);
+  // Unsaved edits: no update reloads the app under them.
+  useHoldUpdates(dirty);
 
   const change = (update: (current: ProductDraft) => ProductDraft): void => {
     setDraft(update);

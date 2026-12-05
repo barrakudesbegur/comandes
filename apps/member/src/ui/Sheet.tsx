@@ -39,6 +39,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { boxShadow } from '@comandes/theme';
 
 import { springs } from '@/motion';
+import { useHoldUpdates } from '@/platform/update-holds';
 import { t } from '@/strings';
 import { useTheme, withAlpha } from '@/theme';
 
@@ -150,6 +151,8 @@ export function Sheet({
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const reduced = useReducedMotion();
+  // A sheet is a step in progress (a charge, a handover, a refund, an edit): no update reloads the app under it.
+  useHoldUpdates(open);
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState<{ step: SheetStep | undefined; direction: StepDirection }>({
     step,

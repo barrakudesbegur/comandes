@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeInDown, FadeOut, ReduceMotion, useReducedMotion }
 import { boxShadow } from '@comandes/theme';
 
 import { springs } from '@/motion';
+import { useHoldUpdates } from '@/platform/update-holds';
 import { t } from '@/strings';
 import { useTheme, withAlpha } from '@/theme';
 import { IconButton, Text, ToastHost, useInitialFocusOnWeb } from '@/ui';
@@ -69,6 +70,8 @@ export function BarModal({
   const reduced = useReducedMotion();
   const cardRef = useRef<ComponentRef<typeof Animated.View>>(null);
   useInitialFocusOnWeb(cardRef, open);
+  // A name being picked, a PIN typed, a counter sale: no update reloads the app under it.
+  useHoldUpdates(open);
   if (!open) return null;
   const scrim = withAlpha(colors.bg, 0.72);
   const label = accessibilityLabel ?? title;

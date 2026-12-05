@@ -16,6 +16,7 @@ import { AppState, Platform } from 'react-native';
 import { z } from 'zod';
 
 import { logFailure, meQuery, toApiError } from '@/api';
+import { holdUpdates, useHoldUpdates } from '@/platform/update-holds';
 
 import { terminalQuery } from '../data/queries.ts';
 import { sellingApi } from '../data/source.ts';
@@ -367,6 +368,8 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
   /** Apple's screen for this intent (the card or the phone, and the PIN when the bank asks for it), then the bank. */
   const processIntent = async (intent: PaymentIntent.Type, hooks: TapCollectHooks | undefined): Promise<TapCard> => {
     collectingRef.current = { hooks, sawInput: false, read: false };
+    // A card is being read and charged: no update reloads the app until the bank answers.
+    const release = holdUpdates();
     try {
       const processed = await sdk.processPaymentIntent({ paymentIntent: intent });
       if (processed.error !== undefined) throw tapError(processed.error);
@@ -378,6 +381,7 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
       return card;
     } finally {
       collectingRef.current = undefined;
+      release();
     }
   };
 
@@ -411,6 +415,9 @@ function Controller({ eventId, children }: TapToPayProviderProps): ReactNode {
     connectedRef.current = false;
     await connect(false).catch(() => undefined);
   };
+
+  // Apple configuring the phone for Tap to Pay (3.9.1) can take minutes; a reload would start it over.
+  useHoldUpdates(status.kind === 'connecting' && status.progress !== undefined);
 
   const shown: TapStatus = gate ?? (info === undefined ? { kind: 'idle' } : status);
   const value: TapToPay = {

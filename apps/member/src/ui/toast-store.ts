@@ -123,6 +123,25 @@ export function useToastOffsetValue(): number {
   return useSyncExternalStore(subscribeOffset, readOffset, readOffset);
 }
 
+/**
+ * More lift for the root's toasts while a banner floats where they'd sit («Hi ha una versió nova»,
+ * shell/UpdateBanner.tsx): its height and the gap above it. 0 without one.
+ */
+let lift = 0;
+
+export function setToastLift(value: number): void {
+  lift = value;
+  for (const listener of offsetListeners) listener();
+}
+
+function readLift(): number {
+  return lift;
+}
+
+export function useToastLiftValue(): number {
+  return useSyncExternalStore(subscribeOffset, readLift, readLift);
+}
+
 // Which host draws ----------------------------------------------------------------------------------------------
 
 /**

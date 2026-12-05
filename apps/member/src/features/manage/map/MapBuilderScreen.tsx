@@ -10,6 +10,7 @@ import { boxShadow } from '@comandes/theme';
 
 import { queryClient, useOptimisticMutation } from '@/api';
 import { haptics } from '@/platform/haptics';
+import { useHoldUpdates } from '@/platform/update-holds';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
@@ -177,6 +178,8 @@ function Builder({ eventId, eyebrow, saved, mode, onMode, onReload }: BuilderPro
   const history = state.history;
   const draft = history.present;
   const dirty = draft !== state.base;
+  // The draft lives only while the app runs: no update reloads the app while it's unsaved.
+  useHoldUpdates(dirty);
   const setHistory = (next: History<Draft>): void => {
     setState((current) => {
       const updated = { ...current, history: next };
