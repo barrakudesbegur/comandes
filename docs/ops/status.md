@@ -23,8 +23,13 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 The user approved Paycomet (through Banco Sabadell) as a second online provider, chosen per event, with Stripe kept. The plan, owner and milestones: `docs/plan-paycomet.md`; the research: `docs/research/2026-12-04-stripe-vs-sumup-fees.md`. Waiting on Sabadell for a sandbox and a production terminal.
 
-- **P0–P4 done and committed (5 Dec, not pushed yet):** 9adfbee (contract and domain, ADR 0015), 9b0148d (member app and docs), 5155eb2 (customer app), 4ac2a48 (API). `npm run check` green: 1,526 tests. The decisions are in plan.md › Decisions log, 5 Dec.
-- **Next (P5):** fix the `/code-review` findings (four in the API's PAYCOMET refunds and polling, one in the cart, one in the mock; the agents are on them). Then push, deploy staging with Stripe still the provider, and send the openapi diff (a36df6a → new head) to `quina-musical-19`.
+- **P0–P5 so far (5 Dec), pushed (38a1317):**
+  - **Commits:** P0 9adfbee (contract, domain, ADR 0015); 9b0148d (member app, docs); 5155eb2 (customer app); 4ac2a48 (API).
+  - **Review:** `/code-review` found six issues: five bugs and a rule break in the mock. All were real and are fixed with tests (ae3eed7 API, a73387c cart and mock). `npm run check` is green: 1,544 tests.
+  - **Decisions:** plan.md › Decisions log, 5 Dec.
+- **Staging deployed (5 Dec):** the API (version 194d4fed, migration 0009 applied) and the member web build (a736f061). PAYCOMET is off there until Sabadell's sandbox terminal: «assaig» shows `stripe` and no `paycomet`. quina-musical-19 has the openapi diff (a36df6a → a73387c).
+- **Production not deployed yet:** the permission check refused `npm run deploy:production` in this session, so it waits for the user. PAYCOMET would be off there too (no secrets), and the guard found no open event.
+- **Next:** Sabadell's sandbox terminal (the user). Then set staging's four secrets (secrets.md), the panel's notification URL and the form CSS, run the sandbox checklist (plan-paycomet.md › "To check in the sandbox"), and the switch drill.
 - **To try it before Sabadell's sandbox:** the API's local fake PAYCOMET page (`PAYCOMET_API_TOKEN=fake`, `PUBLIC_ORIGIN=https://localhost:8787`, `wrangler dev --local-protocol https`; docs/ops/secrets.md), or the customer app's mock (`npm run dev:mock -w @comandes/customer`, `/quina-2026?mock=paycomet`).
 - **quina (P6):** built by `quina-musical-19`, quina's ordering session, as the user chose. It starts with the user's design pass, once it's free of the 4 Dec batch. `quina-musical-ce` sent it our wire shape and our answers (5 Dec). Nothing in quina parses our responses strictly, so our deploys don't wait for it. Send the openapi diff to `quina-musical-19` after the staging push. If it isn't listed, tell the user.
 
