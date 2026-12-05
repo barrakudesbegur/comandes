@@ -19,6 +19,20 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
+## Hotfixes reach every phone (5 Dec, evening)
+
+The user's rule: a hotfix during the event must reach every phone as soon as possible, without anyone refreshing. quina found phones keeping the old Xarrup.
+- **Illustrations are content-addressed** (35e198e): `<name>.<12 hex of SHA-256>.<ext>`, served `immutable`; legacy keys `no-cache`. A new drawing is a product save, which reaches open menus live.
+- **comandes' customer app updates itself** (8fb7082): `/version.json`, reloads at a safe moment.
+- **`menu.category_updated`** (9aa17bc): a category's icon or name reaches open phones live too.
+- **Staging:** all of it is live (API 03d9ce9d, member web c1b2ab99), and the seed moved the menus to hashed keys. quina-musical-19 has the shapes and the diff.
+- **Production: not deployed yet.** `npm run deploy:production` refuses because the untracked `.claude/settings.json` (the user's `/permissions` rules) makes the tree dirty, and `--allow-dirty` was refused by the permission check. The user chooses: move it to `.claude/settings.local.json` (ignored), commit it, or deploy by hand.
+- **Then, on production:**
+  1. `npm run deploy:production` and `npm run deploy:member-web:production`;
+  2. `npm run eas -- workflow:run .eas/workflows/production.yml --ref main` in apps/member, after the API, because admin uploads need it;
+  3. `node apps/api/scripts/production-data.ts` with the user's sign-in, which moves production's menus to hashed keys and replaces the old Xarrup on open phones.
+- **Customer first-load JS:** 119,9 of 120 KB. Next: lazy legal pages (about 114,6 KB), after a router focus fix.
+
 ## In progress: Paycomet for online payments (from 5 Dec)
 
 The user approved Paycomet (through Banco Sabadell) as a second online provider, chosen per event, with Stripe kept. The plan, owner and milestones: `docs/plan-paycomet.md`; the research: `docs/research/2026-12-04-stripe-vs-sumup-fees.md`. Waiting on Sabadell for a sandbox and a production terminal.
