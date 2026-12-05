@@ -26,11 +26,10 @@ The user's rule: a hotfix during the event must reach every phone as soon as pos
 - **comandes' customer app updates itself** (8fb7082): `/version.json`, reloads at a safe moment.
 - **`menu.category_updated`** (9aa17bc): a category's icon or name reaches open phones live too.
 - **Staging:** all of it is live (API 03d9ce9d, member web c1b2ab99), and the seed moved the menus to hashed keys. quina-musical-19 has the shapes and the diff.
-- **Production: not deployed yet.** `npm run deploy:production` refuses because the untracked `.claude/settings.json` (the user's `/permissions` rules) makes the tree dirty, and `--allow-dirty` was refused by the permission check. The user chooses: move it to `.claude/settings.local.json` (ignored), commit it, or deploy by hand.
-- **Then, on production:**
-  1. `npm run deploy:production` and `npm run deploy:member-web:production`;
-  2. `npm run eas -- workflow:run .eas/workflows/production.yml --ref main` in apps/member, after the API, because admin uploads need it;
-  3. `node apps/api/scripts/production-data.ts` with the user's sign-in, which moves production's menus to hashed keys and replaces the old Xarrup on open phones.
+- **Production (5 Dec):**
+  - **Deployed:** the API (0411520d) and member web (57d9a4de). The user moved their `/permissions` rules to `.claude/settings.local.json` (ignored), so the tree is clean.
+  - **Phones:** the EAS workflow can't run, because the free plan's CI/CD minutes are spent until 1 Jan (mobile.md). The member app update was published from the laptop instead: `update:preview` (f7337d75 iOS, plus Android), and `update:production` (0c8be2d6 iOS, 9c636814 Android), with runtimes matching the installed builds.
+  - **Still to do: `node apps/api/scripts/production-data.ts` with the user's sign-in.** The first attempt timed out after 10 minutes, unsigned, and changed nothing. Until it runs, production's menus keep legacy drawing keys, now served `no-cache`, and phones holding the old Xarrup keep it until their cached copy expires (a day at most).
 - **Customer first-load JS:** 119,9 of 120 KB. Next: lazy legal pages (about 114,6 KB), after a router focus fix.
 
 ## In progress: Paycomet for online payments (from 5 Dec)
