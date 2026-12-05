@@ -32,20 +32,23 @@ The user's rule: a hotfix during the event must reach every phone as soon as pos
   - **Menus moved:** `production-data.ts` ran with the user's sign-in (5 Dec). It uploaded 60 files and updated 14 products and 1 category. «Quina Musical» (draft) has all 45 drawing URLs hashed, and Xarrup is `product-xarrup.120ece3673d7.svg`, `immutable`. The closed «Assaig» keeps legacy URLs, served `no-cache`. quina-musical-19 knows it's live.
 - **Customer first-load JS:** 119,9 of 120 KB. Next: lazy legal pages (about 114,6 KB), after a router focus fix.
 
-## Exploring: how much of Expo's cloud to keep (5 Dec)
+## In progress: off Expo's cloud (from 5 Dec)
 
-An exploration, not a decision to leave (the user). Recommendation: `docs/research/2026-12-05-leaving-expo-services.md`, with the three detailed reports in `docs/research/2026-12-05-expo/`. **Nothing is implemented until the user chooses.**
-- In short:
-  - keep EAS Update, Expo Push and Expo's cloud builds through 27 Dec;
-  - download the credentials now;
-  - upload to the stores ourselves;
-  - rehearse our own build on prova;
-  - in January, builds, releases and variables move to the Mac and GitHub Actions;
-  - updates and push are optional, at the next native release.
-- Fixed in the docs:
-  - deploy.md's emergency update needs **two** restarts, not one;
-  - mobile.md: December native builds don't need a paid plan, since 10 iOS and 12 Android builds are left.
-- Proposed, independent of Expo: the member app applies a just-downloaded update right after a cold start, if untouched, so one restart is enough.
+The user asked for the definitive plan with nothing put off for time, and approved it: `docs/plan-expo-cloud.md`, ADR 0016. Research: `docs/research/2026-12-05-leaving-expo-services.md` and `docs/research/2026-12-05-expo/`. Ops: `docs/ops/mobile.md` (rewritten), deploy.md, runbook.md, rehearsal.md (drills 11–13), secrets.md, infra.md.
+
+- **Built and committed (5 Dec):** X0 4e603ee; X1/X3/X5 9fc9462; X4 7af2e81; X6 3cc7442; X2 a9d015a. `npm run check` green: 1,808 tests.
+  - `apps/updates`: deployed on comandes-updates-staging and comandes-updates (EU R2 and D1); `PUBLISH_TOKEN` set by the user.
+  - API: direct APNs/FCM push, `PUSH_SENDER=direct` on staging (deployed e757beb3 with migration 0010), `expo` on production until the staging device checklist. `APNS_PRIVATE_KEY` and `FCM_SERVICE_ACCOUNT` set on both by the user.
+  - Gate 1 passed: a Durable Object alarm reaches APNs over HTTP/2.
+  - Gate 2 passed: `LEGACY_EAS=1` reproduces the four installed runtimes (iOS `6db7a362…`, Android `73f0a584…`).
+  - Signing material downloaded from Expo into `.secrets/`; update keys in `.secrets/updates/`. **The user still has to back up** the production update key, the keystores and the `.p12` to their password manager.
+- **Next:**
+  1. Prova builds from our scripts, uploaded (TestFlight internal, Play internal); then Simulator/emulator checks (gate 5): update applies, patch applies, tampered manifest refused, push arrives and routes, stale notice clears.
+  2. `! scripts/github-secrets.sh` (the user), then push main: CI prova takes over.
+  3. Production builds (TestFlight external «Membres Barrakudes», Play production), `PUSH_SENDER=direct` on production, the JS update through both servers.
+  4. Borrowed-iPhone session; members install; `--announce-new-build` once the stores approve.
+  5. The cut on Mon 28 Dec (plan › The cut).
+- **Waiting on the user:** delete the two unused non-EU D1s `comandes-updates-staging` and `comandes-updates` (asked 5 Dec).
 
 ## In progress: Paycomet for online payments (from 5 Dec)
 
@@ -178,7 +181,7 @@ Still to check, from the first session:
 
 ## Waiting on the user
 
-- Expo: download the credentials (`npm run eas -- credentials`, interactive, `docs/research/2026-12-05-expo/builds.md` › Q4), and choose which of the January steps in `docs/research/2026-12-05-leaving-expo-services.md` to do.
+- Off Expo's cloud: back up the production update key, the keystores and the `.p12` (`.secrets/updates/production/`, `.secrets/android/`, `.secrets/ios/`) to the password manager; run `! scripts/github-secrets.sh`; confirm deleting the two unused non-EU update D1s.
 - The Stripe **live** restricted key and the publishable key (`docs/ops/secrets.md`), then the live webhook and the live payment-method configuration.
 - Apple's answer to the Tap to Pay entitlement request (sent 1 Dec from the personal team; mobile.md › 5d), then the reply asking for distribution. Apple's organization account, for the app's own bundle id later.
 - The organizers' answers: Red Bull alone at 2,00 € but +1,00 € in a combinat? Vermut? Any more spirits? The Nutella bikini at 3,50 €?
