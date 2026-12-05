@@ -26,8 +26,11 @@
     "deploy:guard": "node scripts/deploy.ts guard production",
     "deploy:dry-run": "node scripts/deploy.ts all production --dry-run",
     "eas": "cd apps/member && npx --yes eas-cli@27.11.0",
-    "update:preview": "npm run eas -- update --channel preview --environment preview",
-    "update:production": "node scripts/deploy.ts guard production && npm run eas -- update --channel production --environment production"
+    "update:preview": "node scripts/member/update.ts publish --channel preview",
+    "update:production": "node scripts/member/update.ts publish --channel production",
+    "member:build": "node scripts/member/build.ts",
+    "member:fingerprint": "node scripts/member/fingerprint.ts",
+    "member:updates": "node scripts/member/update.ts"
   },
   "devDependencies": {
     "@comandes/theme": "*",
