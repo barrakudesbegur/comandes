@@ -42,6 +42,10 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
       setPaycometDown: (down: boolean) => {
         server.setPaycometDown(down);
       },
+      /** The customer's stream opens `ms` late on this tab: a page shows before its orders arrive. */
+      slowCustomerStream: (ms: number) => {
+        server.slowCustomerStream(ms);
+      },
       /** Lands «Pagar»'s notifications now (with `?mock=manual` they wait for this). */
       paycometNotify: (ref?: string) => {
         server.paycometNotify(ref);

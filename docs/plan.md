@@ -350,3 +350,4 @@ Agents add one line per decision the spec didn't settle: the date, the workstrea
   - **Pay links** may use PAYCOMET even with Stripe off.
   - **Reports:** label phone rows by provider only once PAYCOMET took a payment.
   - **Local fake:** `PAYCOMET_API_TOKEN=fake` on a local Worker on https://localhost.
+- 2026-12-05 · api · Paycomet, from `/code-review` (all four findings verified real and fixed with tests). Every PAYCOMET attempt not yet succeeded is polled, failed ones included, since an OK after a KO wins. A PAYCOMET refund records `paycometTried` in the room before its first call, and from then on always asks `/info` before calling again: PAYCOMET has no idempotency key. The outbox re-reads the order before deciding a refund is done. A pay QR's PAYCOMET page extends its pay token to the page's expiry plus 10 minutes, never shortening it, so the customer can come back to the pay page. Capping the page instead would leave seconds to pay.

@@ -1,3 +1,16 @@
+import { z } from 'zod';
+
+import {
+  Availability,
+  CustomerId as CustomerIdSchema,
+  CustomerToken as CustomerTokenSchema,
+  Order as OrderSchema,
+  OrderCreated as OrderCreatedSchema,
+  OrderId as OrderIdSchema,
+  PaymentId as PaymentIdSchema,
+  StockItemId as StockItemIdSchema,
+  Tables as TablesSchema,
+} from '@comandes/contract';
 import {
   adjustedCount,
   allocateOrderNumber,
@@ -158,18 +171,61 @@ function freshState(): State {
   };
 }
 
+/**
+ * What `#save()` keeps in sessionStorage between this tab's page loads (the pretend PAYCOMET page is a full page load
+ * too). Storage is a boundary: it's read through this, and anything else (another version's, or a hand edit) starts
+ * afresh.
+ */
+const SavedState = z.object({
+  seq: z.int(),
+  lastNumber: z.int().exactOptional(),
+  tables: TablesSchema,
+  stockItems: z.array(
+    z.object({
+      id: StockItemIdSchema,
+      name: z.string(),
+      remaining: z.int().min(0).exactOptional(),
+      initial: z.int().min(0).exactOptional(),
+    }),
+  ),
+  taken: z.record(z.string(), z.array(z.object({ stockItemId: StockItemIdSchema, quantity: z.int().min(1) }))),
+  orders: z.array(OrderSchema),
+  customers: z.array(z.object({ id: CustomerIdSchema, token: CustomerTokenSchema })),
+  crowdReady: z.array(z.int()),
+  crowdPreparing: z.array(z.int()),
+  payLinks: z.array(z.object({ token: z.string(), orderId: z.string() })),
+  idempotency: z.record(z.string(), OrderCreatedSchema),
+  paycomet: z.boolean(),
+  paycometDown: z.boolean(),
+  attempts: z.array(
+    z.object({
+      ref: z.string().regex(/^[A-Za-z0-9]{1,20}$/u),
+      paymentId: PaymentIdSchema,
+      orderId: OrderIdSchema,
+      payToken: z.string().exactOptional(),
+      amountCents: z.int().min(1),
+      outcome: z.enum(['ok', 'ko', 'superseded']).exactOptional(),
+      notifyAt: z.number().exactOptional(),
+      notified: z.boolean().exactOptional(),
+    }),
+  ),
+});
+
 function load(): State {
+  let raw: unknown;
   try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    // Our own JSON from this tab's earlier page load; anything off starts afresh.
-    if (raw !== null) {
-      const saved = { ...freshState(), ...(JSON.parse(raw) as Partial<State>), menu: mockMenu() };
-      return { ...saved, event: withPaycomet(mockEvent(), saved.paycomet) };
-    }
+    raw = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null');
   } catch {
-    // Fall through.
+    return freshState();
   }
-  return freshState();
+  const saved = SavedState.safeParse(raw);
+  if (!saved.success) return freshState();
+  return {
+    ...freshState(),
+    ...saved.data,
+    menu: mockMenu(),
+    event: withPaycomet(mockEvent(), saved.data.paycomet),
+  };
 }
 
 export class MockServer {
@@ -393,10 +449,8 @@ export class MockServer {
       this.state.menu = {
         ...this.state.menu,
         entries: this.state.menu.entries.map((entry) => {
-          const availability: unknown = Object.entries(stock).find(([id]) => id === entry.id)?.[1];
-          return typeof availability === 'object' && availability !== null && 'kind' in availability
-            ? { ...entry, availability: availability as MenuEntry['availability'] } // Our own saved value, kind checked.
-            : entry;
+          const availability = Availability.safeParse(Object.entries(stock).find(([id]) => id === entry.id)?.[1]);
+          return availability.success ? { ...entry, availability: availability.data } : entry;
         }),
       };
     } catch {
@@ -846,6 +900,19 @@ export class MockServer {
     return attempt.payToken === undefined
       ? `/${EVENT_SLUG}/comanda/${attempt.orderId}${query}`
       : `/${EVENT_SLUG}/pagar/${attempt.payToken}${query}`;
+  }
+
+  /**
+   * How long the customer's stream takes to open on this tab (`__mock.slowCustomerStream(ms)`), as on a crowded
+   * network: the page then shows before the customer's orders arrive.
+   */
+  customerStreamDelayMs(): number {
+    const ms = Number(sessionStorage.getItem('comandes-mock-stream-delay'));
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+
+  slowCustomerStream(ms: number): void {
+    sessionStorage.setItem('comandes-mock-stream-delay', String(ms));
   }
 
   /** Lands every «Pagar» notification still on its way now (`__mock.paycometNotify()`), or just `ref`'s. */

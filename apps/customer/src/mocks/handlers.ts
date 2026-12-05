@@ -121,7 +121,8 @@ export function handlers(server: MockServer) {
     http.get(`${BASE}/events/:eventId/stream`, ({ request }) => sseResponse((send) => server.onPublic(send), request)),
     http.get<PathParams, DefaultBodyType, string | ReadableStream>(
       `${BASE}/events/:eventId/customers/me/stream`,
-      ({ request }) => {
+      async ({ request }) => {
+        await delay(server.customerStreamDelayMs());
         const token = bearer(request);
         const customer = server.customerByToken(token);
         if (customer !== undefined) return sseResponse((send) => server.onCustomer(customer.id, send), request);

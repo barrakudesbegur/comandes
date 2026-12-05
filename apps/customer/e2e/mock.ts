@@ -13,6 +13,7 @@ interface MockControls {
   setPaycomet: (on: boolean, silent?: boolean) => void;
   setPaycometDown: (down: boolean) => void;
   paycometNotify: (ref?: string) => void;
+  slowCustomerStream: (ms: number) => void;
 }
 
 /** Turns the mock's timers off for the page, so the test moves the bar by hand. */

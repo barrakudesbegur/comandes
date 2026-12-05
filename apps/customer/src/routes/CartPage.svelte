@@ -14,11 +14,19 @@
   import SaleTerms from '../components/SaleTerms.svelte';
   import Sticker from '../components/Sticker.svelte';
   import TableSheet from '../components/TableSheet.svelte';
-  import { api, ApiProblem, newIdempotencyKey, type OrderCreateInput } from '../lib/api/index.ts';
+  import { api, ApiProblem, newIdempotencyKey, type Order, type OrderCreateInput } from '../lib/api/index.ts';
   import { lineProblemText } from '../lib/availability.ts';
   import { cart } from '../lib/cart.svelte.ts';
   import { cartLineName, orderLines, priceCart, repricedLines } from '../lib/cart.ts';
-  import { readCheckout, writeCheckout } from '../lib/checkout.ts';
+  import {
+    afterRefusedRetry,
+    checkoutOrder,
+    checkoutOutcome,
+    type CheckoutStep,
+    nextCheckoutStep,
+    readCheckout,
+    writeCheckout,
+  } from '../lib/checkout.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
@@ -193,7 +201,23 @@
     const input = body('payNow');
     const signature = JSON.stringify(input);
     if (pending?.signature === signature && pending.clientSecret !== undefined) return pending.clientSecret;
-    const stale = pending?.orderId === undefined ? undefined : customer.order(pending.orderId);
+    let stale: Order | undefined;
+    try {
+      stale = await previousOrder();
+    } catch (error) {
+      // What became of the order placed before can't be told (offline): placing another could make two.
+      placeFailed(error);
+      return undefined;
+    }
+    // The cart's PAYCOMET order, paid before Stripe's form took over: its page, never a second order for it.
+    if (
+      stale !== undefined &&
+      checkoutOutcome(stale) === 'paid' &&
+      pending?.signature === JSON.stringify({ ...input, paymentProvider: 'paycomet' })
+    ) {
+      alreadyPaid(stale.id);
+      return undefined;
+    }
     if (stale?.status === 'awaitingPayment') void customer.cancel(stale).catch(() => undefined);
     const key = pending?.signature === signature ? pending.key : newIdempotencyKey();
     pending = { signature, key };
@@ -225,10 +249,38 @@
   }
 
   /**
+   * The order the cart placed before, as it is now: from the customer's stream, or read from the API when the page
+   * has just loaded (Back from the bank's page) and the stream hasn't brought it yet (lib/checkout.ts).
+   */
+  function previousOrder(): Promise<Order | undefined> {
+    const eventId = session.event?.id;
+    const token = customer.token;
+    return checkoutOrder(
+      pending?.orderId,
+      (orderId) => customer.order(orderId),
+      eventId === undefined || token === undefined
+        ? undefined
+        : async (orderId) => {
+            const order = await api.getOrder(eventId, orderId, token);
+            customer.receive(order);
+            return order;
+          },
+    );
+  }
+
+  /** The cart's order was paid meanwhile (on the bank's page, before Back): its page, never a second order. */
+  function alreadyPaid(orderId: string): void {
+    keepRedirect(undefined);
+    cart.clear();
+    haptics.success();
+    router.navigate(`${paths.order(slug, orderId)}?pagat=1`, { replace: true });
+  }
+
+  /**
    * «Pagar» with PAYCOMET (ADR 0015): places the order with `paymentProvider: 'paycomet'` and returns the bank's
    * page. A second «Pagar» for an order that still waits (Back from the bank's page, or a reload) asks for another try
-   * on it, with a new key per try, instead of placing another. If the API says to pay with Stripe, nothing was created
-   * and Stripe's form takes over.
+   * on it, with a new key per try, instead of placing another; one that was paid meanwhile shows its page. If the API
+   * says to pay with Stripe, nothing was created and Stripe's form takes over.
    */
   async function startRedirect(): Promise<string | undefined> {
     const current = session.event;
@@ -237,22 +289,35 @@
     remember();
     const input: OrderCreateInput = { ...body('payNow'), paymentProvider: 'paycomet' };
     const signature = JSON.stringify(input);
-    const previous = pending?.orderId === undefined ? undefined : customer.order(pending.orderId);
-    if (pending?.signature === signature && previous?.status === 'awaitingPayment' && customer.token !== undefined) {
-      try {
-        return (await api.paymentRedirect(current.id, previous.id, newIdempotencyKey(), customer.token)).url;
-      } catch (error) {
-        // Expired or cancelled just now: a new order, below. Anything else stops here.
-        if (!(error instanceof ApiProblem && error.code === 'invalidTransition')) {
-          redirectFailed(error);
-          return undefined;
-        }
-      }
-    } else if (previous?.status === 'awaitingPayment') {
-      void customer.cancel(previous).catch(() => undefined);
+    let step: CheckoutStep<Order>;
+    try {
+      step = nextCheckoutStep(pending, signature, await previousOrder(), newIdempotencyKey);
+    } catch (error) {
+      // What became of the order placed before can't be told (offline): placing another could make two.
+      placeFailed(error);
+      return undefined;
     }
-    // The same key only to retry a placing that never got an answer; an order that came and went needs a new one.
-    const key = pending?.signature === signature && pending.orderId === undefined ? pending.key : newIdempotencyKey();
+    if (step.kind === 'paid') {
+      alreadyPaid(step.order.id);
+      return undefined;
+    }
+    const token = customer.token;
+    if (step.kind === 'retry' && token !== undefined) {
+      try {
+        return (await api.paymentRedirect(current.id, step.order.id, newIdempotencyKey(), token)).url;
+      } catch (error) {
+        const next = afterRefusedRetry(error);
+        if (next === 'paid') alreadyPaid(step.order.id);
+        else if (next === 'stop') redirectFailed(error);
+        // Expired or cancelled just now: a new order, below, with a new key.
+        if (next !== 'place') return undefined;
+      }
+    }
+    if (step.kind === 'place' && step.cancel !== undefined) void customer.cancel(step.cancel).catch(() => undefined);
+    return placeRedirect(input, signature, step.kind === 'place' ? step.key : newIdempotencyKey());
+  }
+
+  async function placeRedirect(input: OrderCreateInput, signature: string, key: string): Promise<string | undefined> {
     keepRedirect({ signature, key });
     try {
       const created = await customer.place(input, key);

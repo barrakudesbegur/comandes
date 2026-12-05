@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { Order } from './api/index.ts';
+import { ApiProblem, type Order } from './api/index.ts';
 import { readJson, writeJson } from './storage.ts';
 
 /**
@@ -54,4 +54,71 @@ export function checkoutOutcome(order: Pick<Order, 'status'> | undefined): 'paid
   if (order.status === 'cancelled' || order.status === 'expired') return 'closed';
   if (order.status === 'awaitingPayment') return 'open';
   return 'paid';
+}
+
+/**
+ * The checkout's order as it is now. Right after a reload (Back from the bank's page) the customer's stream may not
+ * have brought it yet: then it's read from the API (`fetchOrder`), so a «Pagar» never takes it for gone and places a
+ * second order for the same cart, which could be paid twice. `undefined`: there's none, or it isn't this phone's
+ * (no token, or the API doesn't know it). Anything else that fails is thrown: placing an order then could make two.
+ */
+export async function checkoutOrder<O>(
+  orderId: string | undefined,
+  loaded: (orderId: string) => O | undefined,
+  fetchOrder: ((orderId: string) => Promise<O>) | undefined,
+): Promise<O | undefined> {
+  if (orderId === undefined) return undefined;
+  const known = loaded(orderId);
+  if (known !== undefined || fetchOrder === undefined) return known;
+  try {
+    return await fetchOrder(orderId);
+  } catch (error) {
+    if (error instanceof ApiProblem && error.code === 'notFound') return undefined;
+    throw error;
+  }
+}
+
+/** What the cart's «Pagar» with PAYCOMET does, given the order it placed before as it is now. */
+export type CheckoutStep<O> =
+  /** The same cart, and its order still waits for its payment: another try on it. */
+  | { readonly kind: 'retry'; readonly order: O }
+  /** It's paid already: never place another. */
+  | { readonly kind: 'paid'; readonly order: O }
+  /** A new order with `key`; the old one, still waiting for a cart that changed, is cancelled first. */
+  | { readonly kind: 'place'; readonly key: string; readonly cancel?: O };
+
+export function nextCheckoutStep<O extends Pick<Order, 'status'>>(
+  checkout: Checkout | undefined,
+  signature: string,
+  previous: O | undefined,
+  newKey: () => string,
+): CheckoutStep<O> {
+  switch (checkoutOutcome(previous)) {
+    case 'paid':
+      if (previous !== undefined) return { kind: 'paid', order: previous };
+      break;
+    case 'open':
+      if (previous === undefined) break;
+      return checkout?.signature === signature
+        ? { kind: 'retry', order: previous }
+        : { kind: 'place', key: newKey(), cancel: previous };
+    case 'closed':
+    case 'unknown':
+      break;
+  }
+  // No order (or it's gone): the same key only to retry a placing that never got an answer. An order that came and
+  // went needs a new one, or the API would answer with that old order again.
+  const retrying = checkout?.signature === signature && checkout.orderId === undefined;
+  return { kind: 'place', key: retrying ? checkout.key : newKey() };
+}
+
+/**
+ * After `invalidTransition` on another try: `place` if the order expired or was cancelled meanwhile (a new order is
+ * fine), `paid` if it moved on because it was paid, `stop` when the answer doesn't say.
+ */
+export function afterRefusedRetry(error: unknown): 'place' | 'paid' | 'stop' {
+  if (!(error instanceof ApiProblem) || error.problem?.code !== 'invalidTransition') return 'stop';
+  const status = error.problem.orderStatus;
+  if (status === 'expired' || status === 'cancelled') return 'place';
+  return status === 'awaitingPayment' ? 'stop' : 'paid';
 }

@@ -236,3 +236,25 @@ describe('a pay QR on the pretend PAYCOMET page', () => {
     expect(server.payLinkRedirect('pt_nope')).toEqual({ code: 'notFound' });
   });
 });
+
+describe('the mock’s state between page loads', () => {
+  it('comes back as it was saved', () => {
+    const server = new MockServer();
+    server.setPaycomet(true);
+    const created = placed(server.createOrder(beers(server), '"one"', undefined));
+    const again = new MockServer();
+    expect(again.order(created.order.id)).toEqual(created.order);
+    expect(again.state.attempts).toEqual(server.state.attempts);
+    expect(again.state.event.paycomet).toEqual({ livemode: false });
+  });
+
+  it('starts afresh from saved state it can’t read', () => {
+    for (const raw of ['not json', '{"orders":"nope"}', JSON.stringify({ seq: 'x' }), 'null']) {
+      sessionStorage.setItem('comandes-mock', raw);
+      const server = new MockServer();
+      expect(server.state.orders).toEqual([]);
+      expect(server.state.seq).toBe(100);
+      expect(server.state.event.paycomet).toBeUndefined();
+    }
+  });
+});

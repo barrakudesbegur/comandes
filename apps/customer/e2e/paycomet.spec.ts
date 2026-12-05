@@ -122,6 +122,9 @@ test('pays a pay QR on PAYCOMET’s page and comes back to the pay page', async 
     return host.__mock?.seedPayLink() ?? '';
   });
   await page.goto(`/quina-2026/pagar/${token}`);
+  // The page shows the event cached by the last load first (still Stripe's form, with a button of the same name),
+  // then the one just read, with `paycomet`.
+  await expect(page.getByText(/a la pàgina segura del Banc Sabadell/u)).toBeVisible();
   await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
   await page.getByRole('button', { name: 'Fallar' }).click();
   await expect(page).toHaveURL(new RegExp(`/pagar/${token}$`, 'u'));
@@ -134,4 +137,24 @@ test('pays a pay QR on PAYCOMET’s page and comes back to the pay page', async 
   await mock(page, 'paycometNotify');
   await expect(page.getByText('Pagada!', { exact: true })).toBeVisible();
   await expect(page.getByText('Pagada. Gràcies!')).toBeVisible();
+});
+
+test('«Pagar» on a reloaded cart before its orders load tries the same order again, never a second one', async ({
+  page,
+}) => {
+  await cartWithPaycomet(page);
+  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  await expect(page.getByRole('button', { name: 'Pagar' })).toBeVisible();
+  const first = page.url();
+  // Back to the cart as a fresh page load, with the customer's stream slow to bring the orders.
+  await mock(page, 'slowCustomerStream', 5000);
+  await page.goto('/quina-2026/cistella');
+  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  await expect(page.getByRole('button', { name: 'Pagar' })).toBeVisible();
+  expect(page.url()).not.toBe(first);
+  const open = await page.evaluate(() => {
+    const host: Window & { __mock?: { server: { state: { orders: { status: string }[] } } } } = window;
+    return host.__mock?.server.state.orders.filter((order) => order.status !== 'cancelled').length;
+  });
+  expect(open).toBe(1);
 });
