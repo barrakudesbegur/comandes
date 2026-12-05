@@ -52,6 +52,8 @@ curl -sI https://equip-comandes-staging.barrakudesbegur.org/auth | grep -iE 'con
 npx wrangler deployments list --env staging --cwd apps/api
 ```
 
+**Open customer pages pick a deploy up by themselves.** The customer app compares its build with `/version.json` when its stream reconnects (a deploy resets the connections), when the page becomes visible, and every 5 minutes. It then reloads at a safe moment: never mid-payment, mid-typing or offline, keeping the URL and the cart. Expect open pages on the new build within about 30 s of a deploy, and 5 minutes at most. Drawings are content-addressed, so a new drawing reaches open menus as soon as its product is saved (runbook.md).
+
 ## The guard: no deploys while an event is open
 
 A deploy (or a rollback, or a `secret put`) makes a new version. Durable Objects then adopt the new code:

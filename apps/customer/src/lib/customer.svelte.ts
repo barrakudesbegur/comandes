@@ -23,6 +23,7 @@ import { applyCustomerEvent, NO_ORDERS, orderList, type OrdersState, upsertOrder
 import { isStandalone } from './push.ts';
 import { customerToken, readJson, writeJson } from './storage.ts';
 import { toast } from './toasts.svelte.ts';
+import { streamReconnected } from './updater.ts';
 
 /**
  * This phone's customer at the open event: its token, its orders (live from the customer stream), and what it does
@@ -173,6 +174,8 @@ class Customer {
         this.orders = applyCustomerEvent(this.orders, event);
       },
       onState: (state) => {
+        // Back after a drop: a deploy drops every stream at once, so a newer build is likeliest now.
+        if (state === 'open' && this.connection === 'retrying') streamReconnected();
         this.connection = state;
       },
       onFatal: (status) => {

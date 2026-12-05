@@ -32,6 +32,7 @@
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
   import { announce, toast } from '../lib/toasts.svelte.ts';
+  import { holdUpdatesWhile } from '../lib/updater.ts';
 
   /**
    * The pay page, from a member's pay QR: what the order still owes, and the same way to pay as the checkout: the
@@ -185,6 +186,12 @@
       if (eventId !== undefined) void load(eventId);
     }, 2500);
   }
+
+  /**
+   * No update reload (lib/updater.ts) while paying, celebrating, or until the payment shows on the balance: the return
+   * from the bank's page isn't kept on the phone, so a reload would show the balance and its «Pagar» again.
+   */
+  holdUpdatesWhile(() => busy || celebrating || record !== undefined || (paid && (link?.balanceCents ?? 0) > 0));
 
   const vatCents = 0;
   const total = $derived(link === undefined ? 0 : sumCents(link.lines.map((line) => line.totalCents)));

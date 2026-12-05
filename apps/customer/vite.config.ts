@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -114,6 +115,36 @@ function rootFiles(): Plugin {
   };
 }
 
+/**
+ * The build's id, so open pages notice a newer deploy and reload into it (src/lib/version.ts, src/lib/updater.ts): a
+ * hash of the built index.html, which names every first-load file by its content hash, so any change to the app
+ * changes it, and nothing else does. index.html carries it in `<meta name="comandes-build">`, and `/version.json` (never
+ * cached: public/_headers) says it with those files, which a page fetches before it reloads. Not in the bundle itself:
+ * a CSS-only change keeps the script's name, and a year-cached script with another id inside would reload forever.
+ */
+function buildVersion(): Plugin {
+  return {
+    name: 'comandes-build-version',
+    apply: 'build',
+    generateBundle: {
+      // After Vite's own, which writes index.html into the bundle.
+      order: 'post',
+      handler(_options, bundle) {
+        const html = bundle['index.html'];
+        if (html?.type !== 'asset' || typeof html.source !== 'string' || !html.source.includes('</head>')) {
+          this.error('index.html is not in the bundle yet: the build id needs it');
+        }
+        const build = createHash('sha256').update(html.source).digest('hex').slice(0, 16);
+        const files = [...html.source.matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/gu)].flatMap((match) =>
+          match[1] === undefined ? [] : [match[1]],
+        );
+        html.source = html.source.replace('</head>', `  <meta name="comandes-build" content="${build}">\n  </head>`);
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: `${JSON.stringify({ build, files })}\n` });
+      },
+    },
+  };
+}
+
 /** `wrangler dev` (apps/api), whose PUBLIC_ORIGIN this is. */
 const API_ORIGIN = 'http://localhost:8787';
 
@@ -123,6 +154,7 @@ export default defineConfig(({ mode }) => ({
     themeTokens(),
     preloadFonts(),
     rootFiles(),
+    buildVersion(),
     svelte(),
     ...(mode === 'mock' ? [msw({ mode: 'worker-only' })] : []),
   ],

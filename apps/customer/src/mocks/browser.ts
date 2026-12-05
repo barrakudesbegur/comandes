@@ -1,7 +1,7 @@
 import { setupWorker } from 'msw/browser';
 import { mount } from 'svelte';
 
-import { handlers } from './handlers.ts';
+import { deploy, handlers, mockBuild } from './handlers.ts';
 import MockPaycometPage from './MockPaycometPage.svelte';
 import { MockServer } from './server.ts';
 
@@ -15,6 +15,11 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
   const server = new MockServer();
   const worker = setupWorker(...handlers(server));
   await worker.start({ onUnhandledFrame: 'bypass', quiet: true });
+  // The page's own build, as a built index.html carries it (vite.config.ts › buildVersion): the one deployed now.
+  const meta = document.createElement('meta');
+  meta.name = 'comandes-build';
+  meta.content = mockBuild();
+  document.head.append(meta);
   Object.assign(window, {
     __mock: {
       server,
@@ -57,6 +62,8 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
       /** quina's cloud reprices an entry with a price label: `reprice('Cartró normal', 900, 'Des de la Quina 5')`. */
       reprice: (name: string, priceCents: number, priceLabel: string | null) =>
         server.reprice(name, priceCents, priceLabel),
+      /** A hotfix goes out: a new build, and every stream drops. Open pages reload into it at their next safe moment. */
+      deploy: () => deploy(),
       reset: () => {
         server.reset();
       },

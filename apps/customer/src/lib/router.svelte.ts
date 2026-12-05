@@ -3,6 +3,7 @@ import { prefersReducedMotion } from 'svelte/motion';
 
 import { matchRoute, paths, type Route } from './routes.ts';
 import { savedTable } from './storage.ts';
+import { reloadOnPageChange } from './updater.ts';
 
 /**
  * A small history router. Page changes run inside a View Transition where the browser has them (Chrome, Safari 18+)
@@ -76,6 +77,8 @@ class Router {
       const direction = state.index < this.#index ? 'back' : 'forward';
       this.#index = state.index;
       const sameScreen = location.pathname === this.#path;
+      // A newer build waiting (lib/updater.ts): Back opens the page from it, at its scroll.
+      if (!sameScreen && reloadOnPageChange(scrolls[state.key] ?? 0)) return;
       this.#apply(direction, sameScreen ? window.scrollY : (scrolls[state.key] ?? 0), sameScreen);
     });
     document.addEventListener('click', (event) => {
@@ -95,6 +98,8 @@ class Router {
     if (replace) history.replaceState(state, '', url);
     else history.pushState(state, '', url);
     this.#index = state.index;
+    // A newer build waiting (lib/updater.ts): the new page opens from it. Not for a sheet on the same page.
+    if (!sameScreen && reloadOnPageChange(0)) return;
     this.#apply(options.direction ?? 'forward', sameScreen ? window.scrollY : 0, sameScreen);
   }
 

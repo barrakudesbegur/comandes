@@ -6,6 +6,7 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 import { installFonts } from './lib/fonts.ts';
 import { registerServiceWorker } from './lib/push.ts';
+import { startUpdates } from './lib/updater.ts';
 
 installFonts();
 
@@ -21,4 +22,8 @@ if (import.meta.env.MODE === 'mock') {
 }
 
 registerServiceWorker();
-if (!mockPage) mount(App, { target });
+if (!mockPage) {
+  // Before the app: its pages read what an update reload kept for them.
+  startUpdates();
+  mount(App, { target });
+}

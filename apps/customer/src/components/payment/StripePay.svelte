@@ -13,6 +13,7 @@
 
   import { logFailure, stripeErrorMessage } from '../../lib/errors.ts';
   import { bodyFontUrl } from '../../lib/fonts.ts';
+  import { holdUpdatesWhile } from '../../lib/updater.ts';
 
   /**
    * Paying on the phone with Stripe.js, in the deferred-intent flow (api.md › Paying from the customer's phone):
@@ -70,6 +71,9 @@
   let cardElements: StripeElements | undefined = $state.raw();
   let express: StripeExpressCheckoutElement | undefined;
   let card: StripePaymentElement | undefined;
+  /** Apple Pay's or Google Pay's sheet is open over the page: no update reload in place (lib/updater.ts). */
+  let walletOpen = false;
+  holdUpdatesWhile(() => walletOpen);
   const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 
   /** `#rrggbb` colours mixed in sRGB, `weight` of the first (CSS `color-mix`, which Stripe's frames don't take). */
@@ -212,8 +216,15 @@
         loaded = true;
       });
       express.on('click', (event) => {
-        if (disabled) event.reject();
-        else event.resolve();
+        if (disabled) {
+          event.reject();
+          return;
+        }
+        walletOpen = true;
+        event.resolve();
+      });
+      express.on('cancel', () => {
+        walletOpen = false;
       });
       express.on('confirm', (event) => {
         const elements = expressElements;
@@ -228,6 +239,7 @@
           try {
             if (!(await confirm(elements))) event.paymentFailed({ reason: 'fail' });
           } finally {
+            walletOpen = false;
             onBusy(false);
           }
         })();

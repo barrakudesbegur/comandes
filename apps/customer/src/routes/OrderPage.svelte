@@ -49,6 +49,7 @@
   import { paths } from '../lib/routes.ts';
   import { readItem, writeItem } from '../lib/storage.ts';
   import { announce, toast } from '../lib/toasts.svelte.ts';
+  import { holdUpdatesWhile } from '../lib/updater.ts';
 
   interface Props {
     orderId: string;
@@ -330,6 +331,10 @@
       toast(errorMessage(error), 'error');
     }
   }
+
+  // No update reload in place (lib/updater.ts) while paying, celebrating, waiting for the bank's payment, or asking
+  // for notifications: a page change, or the plain order page, comes soon after.
+  holdUpdatesWhile(() => paying || celebrating || notifyBusy || back === 'confirming');
 
   const cancelNote = $derived(
     order === undefined || order.money.paidCents === 0

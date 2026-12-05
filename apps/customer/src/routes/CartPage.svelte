@@ -1,3 +1,17 @@
+<script lang="ts" module>
+  import { z } from 'zod';
+
+  /** The form, kept across an update reload (lib/updater.ts): the page comes back as it was left. */
+  const Draft = z.object({
+    handover: z.enum(['pickup', 'delivery']),
+    destination: z.enum(['table', 'place']),
+    place: z.string(),
+    name: z.string(),
+    choice: z.enum(['payNow', 'atHandover']),
+    fellBack: z.boolean(),
+  });
+</script>
+
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { flip } from 'svelte/animate';
@@ -40,6 +54,7 @@
   import { paths } from '../lib/routes.ts';
   import { readItem, writeItem } from '../lib/storage.ts';
   import { announce, toast } from '../lib/toasts.svelte.ts';
+  import { holdUpdatesWhile, keepForUpdate, takeKept } from '../lib/updater.ts';
 
   const event = $derived(session.event);
   const slug = $derived(session.slug ?? '');
@@ -48,12 +63,17 @@
   const vatCents = $derived(sumCents(priced.vat.map((row) => row.vatCents)));
   const tableLabel = $derived(session.tableLabel(session.tableId));
 
-  let handover = $state<'pickup' | 'delivery'>(session.tableId === undefined ? 'pickup' : 'delivery');
-  let destination = $state<'table' | 'place'>(session.tableId === undefined ? 'place' : 'table');
-  let place = $state('');
-  let name = $state(readItem('name') ?? '');
+  const draft = Draft.safeParse(takeKept('cart')).data;
+  let handover = $state<'pickup' | 'delivery'>(
+    draft?.handover ?? (session.tableId === undefined ? 'pickup' : 'delivery'),
+  );
+  let destination = $state<'table' | 'place'>(
+    draft?.destination ?? (session.tableId === undefined ? 'place' : 'table'),
+  );
+  let place = $state(draft?.place ?? '');
+  let name = $state(draft?.name ?? readItem('name') ?? '');
   let choice = $state<'payNow' | 'atHandover'>(
-    onlineProvider(session.event, false) === undefined ? 'atHandover' : 'payNow',
+    draft?.choice ?? (onlineProvider(session.event, false) === undefined ? 'atHandover' : 'payNow'),
   );
   let busy = $state(false);
   let tablesOpen = $state(false);
@@ -84,9 +104,12 @@
     });
   });
 
-  // A table chosen in the sheet makes it the destination.
+  // A table chosen in the sheet makes it the destination. Only a change: «No soc a cap taula» stays across a reload.
+  let shownTable = session.tableId;
   $effect(() => {
-    if (session.tableId !== undefined) destination = 'table';
+    const table = session.tableId;
+    if (table !== undefined && table !== shownTable) destination = 'table';
+    shownTable = table;
   });
 
   const balances = $derived(openUnpaidBalances(customer.list));
@@ -109,7 +132,7 @@
    * Set when the API said to pay with Stripe instead (`paymentProviderChanged`): this checkout stays on Stripe's form,
    * even while the event still offers PAYCOMET (it couldn't start a payment).
    */
-  let fellBack = $state(false);
+  let fellBack = $state(draft?.fellBack ?? false);
   /** Who takes «Pagar ara» now (ADR 0015): it follows a manager's switch, read from the event as it is. */
   const liveProvider = $derived(onlineProvider(event, fellBack));
   /** The provider when paying started: a switch meanwhile can't swap the form out from under a payment. */
@@ -165,6 +188,14 @@
   let pending: { signature: string; key: string; orderId?: string; clientSecret?: string } | undefined = readCheckout(
     session.slug ?? '',
   );
+
+  /**
+   * No update reload in place while paying, nor after a declined card: Stripe's order and its PaymentIntent are only
+   * in `pending`, and a reload would place a second order (the first would hold its stock until it expires). Leaving the
+   * page drops them anyway, so a page change still reloads. PAYCOMET's are on the phone (lib/checkout.ts).
+   */
+  holdUpdatesWhile(() => busy || pending?.clientSecret !== undefined);
+  keepForUpdate('cart', () => ({ handover, destination, place, name, choice, fellBack }));
 
   /** PAYCOMET's pending order, also on the phone. */
   function keepRedirect(value: { signature: string; key: string; orderId?: string } | undefined): void {

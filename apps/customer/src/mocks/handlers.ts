@@ -59,6 +59,27 @@ function bearer(request: Request): string | undefined {
   return /^Bearer (\S+)$/u.exec(request.headers.get('Authorization') ?? '')?.[1];
 }
 
+/** The streams open now, to drop them all as a deploy does (`deploy()`). */
+const openStreams = new Set<() => void>();
+
+const BUILD_KEY = 'comandes-mock-build';
+
+/** The build deployed now, as `/version.json` says it: `mock-1` until `deploy()`. Kept across this tab's page loads. */
+export function mockBuild(): string {
+  return sessionStorage.getItem(BUILD_KEY) ?? 'mock-1';
+}
+
+/**
+ * A hotfix goes out (`__mock.deploy()`): `/version.json` names a new build, and every stream drops, as when a deploy
+ * restarts the Worker's Durable Objects. Open pages then reload into it (src/lib/updater.ts). Returns its id.
+ */
+export function deploy(): string {
+  const build = `mock-${String(Number(mockBuild().slice('mock-'.length)) + 1)}`;
+  sessionStorage.setItem(BUILD_KEY, build);
+  for (const drop of openStreams) drop();
+  return build;
+}
+
 function sseResponse(
   subscribe: (send: (event: { seq: number }) => void) => () => void,
   request: Request,
@@ -66,8 +87,23 @@ function sseResponse(
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | undefined;
   let keepAlive: ReturnType<typeof setInterval> | undefined;
+  let close: (() => void) | undefined;
+  const stop = () => {
+    unsubscribe?.();
+    clearInterval(keepAlive);
+    if (close !== undefined) openStreams.delete(close);
+  };
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      close = () => {
+        stop();
+        try {
+          controller.close();
+        } catch {
+          // Closed already.
+        }
+      };
+      openStreams.add(close);
       controller.enqueue(encoder.encode('retry: 1000\n\n'));
       unsubscribe = subscribe((event) => {
         try {
@@ -83,15 +119,9 @@ function sseResponse(
           clearInterval(keepAlive);
         }
       }, 20_000);
-      request.signal.addEventListener('abort', () => {
-        unsubscribe?.();
-        clearInterval(keepAlive);
-      });
+      request.signal.addEventListener('abort', stop);
     },
-    cancel() {
-      unsubscribe?.();
-      clearInterval(keepAlive);
-    },
+    cancel: stop,
   });
   return new HttpResponse(stream, {
     headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' },
@@ -206,6 +236,10 @@ export function handlers(server: MockServer) {
         { status: 201 },
       );
     }),
+    // The deployed build (vite.config.ts › buildVersion): its files are the dev server's, nothing to fetch first.
+    http.get('/version.json', () =>
+      HttpResponse.json({ build: mockBuild(), files: [] }, { headers: { 'Cache-Control': 'no-cache' } }),
+    ),
     // Stripe's side, for the mock payer: what the webhook would do once Stripe.js confirms.
     http.post('/__mock/stripe/confirm', async ({ request }) => {
       await delay(700);

@@ -12,6 +12,9 @@
 /manifest.webmanifest
   Cache-Control: no-cache
   Content-Type: application/manifest+json
+# The deployed build, which open pages ask for to reload into a newer one (src/lib/updater.ts).
+/version.json
+  Cache-Control: no-cache
 
 # Apple Pay's domain verification (Stripe's file, the same for every Stripe account): served as plain text.
 /.well-known/apple-developer-merchantid-domain-association

@@ -17,6 +17,7 @@ import type { StreamHandle } from './api/sse.ts';
 import { menuNameOf } from './availability.ts';
 import { applyBoardEvent, type BoardState, EMPTY_BOARD } from './ready-board.ts';
 import { lastEvent, readJson, savedTable, writeJson } from './storage.ts';
+import { streamReconnected } from './updater.ts';
 
 /**
  * The event the phone is looking at: its public info, menu and tables, kept live by the public stream (ordering
@@ -182,6 +183,8 @@ class EventSession {
           this.#apply(streamed);
         },
         onState: (state) => {
+          // Back after a drop: a deploy drops every stream at once, so a newer build is likeliest now.
+          if (state === 'open' && this.connection === 'retrying') streamReconnected();
           this.connection = state;
         },
       });

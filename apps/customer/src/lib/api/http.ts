@@ -118,11 +118,28 @@ async function problemFrom(response: Response): Promise<Error> {
   return problem;
 }
 
+/** Changes on their way to the API now: a page doesn't reload for an update before they land (lib/updater.ts). */
+export const inFlight = { mutations: 0 };
+
 /** Calls the API and checks the answer with `schema` (`undefined` for an empty 204). */
 export async function request<S extends z.ZodType>(
   schema: S | undefined,
   path: string,
   options: RequestOptions = {},
+): Promise<z.output<S>> {
+  const mutation = options.method !== undefined && options.method !== 'GET';
+  if (mutation) inFlight.mutations += 1;
+  try {
+    return await send(schema, path, options);
+  } finally {
+    if (mutation) inFlight.mutations -= 1;
+  }
+}
+
+async function send<S extends z.ZodType>(
+  schema: S | undefined,
+  path: string,
+  options: RequestOptions,
 ): Promise<z.output<S>> {
   const headers = new Headers({ Accept: 'application/json' });
   if (options.body !== undefined) headers.set('Content-Type', 'application/json');

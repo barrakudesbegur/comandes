@@ -91,7 +91,8 @@ test('cancels an order before it is ready', async ({ page }) => {
 test('while the bar is full, the menu shows but nothing can be ordered', async ({ page }) => {
   await fillCart(page);
   await mock(page, 'setPaused', true);
-  await expect(page.getByText('La barra està plena, torna-ho a provar en uns minuts')).toBeVisible();
+  // The banner on the page: screen readers' announcer (outside <main>) says the same words a moment later.
+  await expect(page.getByRole('main').getByText('La barra està plena, torna-ho a provar en uns minuts')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ara no es pot demanar' })).toHaveAttribute('aria-disabled', 'true');
   await mock(page, 'setPaused', false);
   await expect(page.getByRole('button', { name: /Demanar i pagar 10,00/u })).toBeVisible();
