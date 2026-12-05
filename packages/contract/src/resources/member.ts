@@ -202,16 +202,54 @@ export const PinInput = component(
   { strategy: 'input' },
 );
 
-export const PushTokenInput = component(
-  'PushTokenInput',
+export const DevicePushToken = component(
+  'DevicePushToken',
   z.object({
+    provider: z
+      .enum(['apns', 'fcm'])
+      .meta({ description: '`apns`: Apple’s push service. `fcm`: Firebase Cloud Messaging.' }),
     token: z
       .string()
-      .regex(/^Expo(?:nent)?PushToken\[[\w-]+\]$/u)
-      .meta({ examples: ['ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]'] }),
-    platform: DevicePlatform,
+      .min(32)
+      .max(4096)
+      .meta({ description: 'The token the phone’s own push service gave it. APNs: hex. FCM: opaque.' }),
+    appId: z
+      .string()
+      .regex(/^[A-Za-z][\w.]*$/u)
+      .max(255)
+      .meta({
+        description: 'The app’s bundle id or package name: the APNs topic.',
+        examples: ['org.barrakudesbegur.comandes'],
+      }),
+    apnsEnvironment: z.enum(['production', 'development']).exactOptional().meta({
+      description: 'APNs only: `development` for development-signed builds, which push through Apple’s sandbox.',
+    }),
   }),
-  { strategy: 'input', description: 'This device’s Expo push token.' },
+  {
+    strategy: 'input',
+    description: 'This device’s own push token, sent straight to Apple or Google (docs/plan-expo-cloud.md).',
+  },
+);
+
+export const PushTokenInput = component(
+  'PushTokenInput',
+  z
+    .object({
+      token: z
+        .string()
+        .regex(/^Expo(?:nent)?PushToken\[[\w-]+\]$/u)
+        .exactOptional()
+        .meta({
+          description: 'The Expo push token. Optional: goes away when Expo Push does.',
+          examples: ['ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]'],
+        }),
+      platform: DevicePlatform,
+      device: DevicePushToken.exactOptional(),
+    })
+    .refine((input) => input.token !== undefined || input.device !== undefined, {
+      error: 'Send `token`, `device` or both',
+    }),
+  { strategy: 'input', description: 'This device’s push tokens: Expo’s, its own, or both.' },
 );
 
 export const ActivityEntry = component(

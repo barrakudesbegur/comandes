@@ -32,6 +32,8 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
+# The public certificates update signatures are checked against (docs/plan-expo-cloud.md). Their keys stay in .secrets/.
+!certs/*/certificate.pem
 
 # local env files
 .env*.local

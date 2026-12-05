@@ -1991,6 +1991,36 @@
         "enum": ["ios", "android", "web"],
         "type": "string"
       },
+      "DevicePushToken": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "enum": ["apns", "fcm"],
+            "type": "string",
+            "description": "`apns`: Apple’s push service. `fcm`: Firebase Cloud Messaging."
+          },
+          "token": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 4096,
+            "description": "The token the phone’s own push service gave it. APNs: hex. FCM: opaque."
+          },
+          "appId": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^[A-Za-z][\\w.]*$",
+            "description": "The app’s bundle id or package name: the APNs topic.",
+            "examples": ["org.barrakudesbegur.comandes"]
+          },
+          "apnsEnvironment": {
+            "enum": ["production", "development"],
+            "type": "string",
+            "description": "APNs only: `development` for development-signed builds, which push through Apple’s sandbox."
+          }
+        },
+        "required": ["provider", "token", "appId"],
+        "description": "This device’s own push token, sent straight to Apple or Google (docs/plan-expo-cloud.md)."
+      },
       "ETag": {
         "type": "string",
         "pattern": "^\"[1-9]\\d{0,9}\"$",
@@ -7648,14 +7678,18 @@
           "token": {
             "type": "string",
             "pattern": "^Expo(?:nent)?PushToken\\[[\\w-]+\\]$",
+            "description": "The Expo push token. Optional: goes away when Expo Push does.",
             "examples": ["ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]"]
           },
           "platform": {
             "$ref": "#/components/schemas/DevicePlatform"
+          },
+          "device": {
+            "$ref": "#/components/schemas/DevicePushToken"
           }
         },
-        "required": ["token", "platform"],
-        "description": "This device’s Expo push token."
+        "required": ["platform"],
+        "description": "This device’s push tokens: Expo’s, its own, or both."
       },
       "RateLimit": {
         "type": "object",
@@ -11659,7 +11693,7 @@
       "put": {
         "operationId": "setPushToken",
         "summary": "Register this device’s push token",
-        "description": "The Expo push token for this device. Pushes carry `MemberPushData`.\n\n**Auth:** a member session.",
+        "description": "This device’s push tokens: its Expo push token, its own APNs or FCM token, or both. Pushes carry `MemberPushData`.\n\n**Auth:** a member session.",
         "tags": ["Me"],
         "parameters": [
           {
