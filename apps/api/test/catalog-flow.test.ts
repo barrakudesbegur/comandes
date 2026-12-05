@@ -24,21 +24,25 @@ import { call, createEvent, expectStatus, field, fillOrganization, type Member, 
 const ESTRELLA = { one: 'Estrella', other: 'Estrelles' };
 const GERRA = { one: 'Gerra', other: 'Gerres' };
 
-/** Every log entry the room has, oldest first. */
-async function logEntries(eventId: string): Promise<{ readonly type: string; readonly id?: string }[]> {
+/** Every log entry the room has, oldest first, as stored. */
+async function storedLog(eventId: string): Promise<unknown[]> {
   return runInDurableObject(roomFor(env, eventIdOf(eventId)), (_room: EventRoom, state) => {
     const rows = state.storage.sql.exec('SELECT entries FROM log ORDER BY seq').toArray();
     return rows.flatMap((row) => {
       const entries = row['entries'];
       if (typeof entries !== 'string') return [];
       const parsed: unknown = JSON.parse(entries);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.map((entry: unknown) => {
-        const audit = field(entry, 'audit');
-        const target = audit === undefined ? undefined : field(audit, 'target', 'id');
-        return { type: text(entry, 'type'), ...(typeof target === 'string' ? { id: target } : {}) };
-      });
+      return Array.isArray(parsed) ? parsed.map((entry: unknown) => entry) : [];
     });
+  });
+}
+
+/** Every log entry the room has, oldest first: its type, and the id its audit is about. */
+async function logEntries(eventId: string): Promise<{ readonly type: string; readonly id?: string }[]> {
+  return (await storedLog(eventId)).map((entry) => {
+    const audit = field(entry, 'audit');
+    const target = audit === undefined ? undefined : field(audit, 'target', 'id');
+    return { type: text(entry, 'type'), ...(typeof target === 'string' ? { id: target } : {}) };
   });
 }
 
@@ -365,34 +369,70 @@ describe('the catalog flowing into the menus', () => {
     expect(await entryOf(owner, open.id, open.beerEntry)).not.toHaveProperty('tone');
   });
 
-  it('renames the menus’ copy of a category at the events that aren’t closed, and nowhere else', async () => {
+  it('renames the menus’ copy of a category at the events that aren’t closed, and sends it live there', async () => {
     const { owner, categoryId, draft, open, closed } = await threeEvents();
     const menuOf = async (eventId: string) => {
       const result = await call(`/events/${eventId}/menu`, { headers: owner.auth });
       expectStatus(result, 200);
       return field(result.body, 'categories');
     };
+    const save = async (iconKey: string) => {
+      const result = await call(`/categories/${categoryId}`, {
+        method: 'PUT',
+        headers: creating(owner),
+        json: { name: 'Begudes', sortOrder: 0, tone: 'drink', iconKey },
+      });
+      expectStatus(result, 200);
+      return result.body;
+    };
+    const logLengths = async () =>
+      Promise.all([draft, open, closed].map(async (event) => (await storedLog(event.id)).length));
     const closedBefore = await menuOf(closed.id);
-    const openLog = (await logEntries(open.id)).length;
-    const renamed = await call(`/categories/${categoryId}`, {
-      method: 'PUT',
-      headers: creating(owner),
-      json: { name: 'Begudes', sortOrder: 0, tone: 'drink', iconKey: 'icon-copa.svg' },
-    });
-    expectStatus(renamed, 200);
-    for (const event of [draft, open]) {
-      expect(await menuOf(event.id)).toEqual([
+    const [draftLog = 0, openLog = 0, closedLog = 0] = await logLengths();
+
+    const renamed = await save('icon-copa.svg');
+    const category = { id: categoryId, name: 'Begudes', sortOrder: 0, tone: 'drink', icon: field(renamed, 'icon') };
+    const message = { type: 'menu.category_updated', category };
+    for (const [event, from] of [
+      [draft, draftLog],
+      [open, openLog],
+    ] as const) {
+      expect(await menuOf(event.id)).toEqual([category]);
+      // To members, and to customers, who see entries in it; the audit keeps why.
+      expect((await storedLog(event.id)).slice(from)).toMatchObject([
         {
-          id: categoryId,
-          name: 'Begudes',
-          sortOrder: 0,
-          tone: 'drink',
-          icon: field(renamed.body, 'icon'),
+          type: 'menu.category_updated',
+          members: message,
+          public: message,
+          audit: { action: 'menu.edit', target: { kind: 'category', id: categoryId }, reason: 'catalog' },
         },
       ]);
     }
     expect(await menuOf(closed.id)).toEqual(closedBefore);
-    // Nothing goes out on the streams for it: the apps read it with the menu.
-    expect((await logEntries(open.id)).length).toBe(openLog);
+
+    // The same category again changes nothing and sends nothing; the closed event never hears of it.
+    const before = await logLengths();
+    await save('icon-copa.svg');
+    expect(await logLengths()).toEqual(before);
+    expect(before[2]).toBe(closedLog);
+
+    // A new icon for a category customers see no entry in reaches members only.
+    for (const entryId of [open.beerEntry, open.combinatEntry]) {
+      const hidden = await call(`/events/${open.id}/menu/entries/${entryId}`, {
+        method: 'PATCH',
+        headers: owner.auth,
+        json: { customerVisible: false },
+      });
+      expectStatus(hidden, 200);
+    }
+    const hiddenFrom = (await storedLog(open.id)).length;
+    const redrawn = await save('icon-cervesa.3f9a1c0b7d22.svg');
+    const [sent] = (await storedLog(open.id)).slice(hiddenFrom);
+    expect(sent).toMatchObject({
+      type: 'menu.category_updated',
+      members: { category: { id: categoryId, icon: field(redrawn, 'icon') } },
+    });
+    expect(sent).not.toHaveProperty('public');
+    expect(field(redrawn, 'icon', 'url')).not.toBe(field(renamed, 'icon', 'url'));
   });
 });

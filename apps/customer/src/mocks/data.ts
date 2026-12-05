@@ -55,7 +55,8 @@ function art(name: string): Illustration {
   return { url: absolute(url), mediaType: 'image/svg+xml' };
 }
 
-function icon(name: string): Illustration {
+/** A drawing from design/icons, by its name (`icon-cervesa`). */
+export function icon(name: string): Illustration {
   const url = icons[`../../../../design/icons/${name}.svg`];
   if (url === undefined) throw new Error(`No icon ${name}`);
   return { url: absolute(url), mediaType: 'image/svg+xml' };

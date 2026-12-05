@@ -100,6 +100,22 @@ describe('reading the API strictly', () => {
     expect(client.getQueryData(keys.event.menu(EVENT_ID))).toStrictEqual(menu());
   });
 
+  it('reads the menu again when a category comes in a shape it can’t read', () => {
+    const client = new QueryClient();
+    const strict = strictSocketMessage({
+      type: 'menu.category_updated',
+      seq: 78,
+      prevSeq: 77,
+      at: '2026-12-27T20:00:00.000Z',
+      category: { id: 'cat_newer', name: 'Begudes' },
+    });
+    expect(strict).toStrictEqual({ kind: 'skip', seq: 78, refetch: 'menu' });
+    client.setQueryData(keys.event.menu(EVENT_ID), menu());
+    applySocketMessage(client, EVENT_ID, strict);
+    expect(client.getQueryState(keys.event.menu(EVENT_ID))?.isInvalidated).toBe(true);
+    expect(client.getQueryData(keys.event.liveCursor(EVENT_ID))).toStrictEqual({ seq: 78 });
+  });
+
   it('follows the seq of a message type it doesn’t know', () => {
     const client = new QueryClient();
     const strict = strictSocketMessage({ type: 'something.new', seq: 77, prevSeq: 76, at: '2026-12-27T20:00:00.000Z' });

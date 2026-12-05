@@ -94,6 +94,7 @@ The public stream needs no credential, so `EventSource` can open it directly, fr
 | `event.updated` | `event` | Opened, closed or reopened, or customer ordering paused or resumed. Also when a manager changes the event's settings, such as who takes payments on customers' phones (ADR 0015): `event` doesn't say what changed, so read `GET /events/{eventId}` again for `paycomet` and `stripe`. |
 | `menu.entry_updated` | `entry` | A menu entry as it is now: prices, availability, sold-out options. Entries hidden from customers are never sent. |
 | `menu.entry_removed` | `menuEntryId` | Taken off the menu. |
+| `menu.category_updated` | `category` | A category the menu holds, as it is now: its name, order, tone or icon changed in the catalog. Replace yours by id; ignore an id you don't hold. Categories with no entry customers see are never sent. |
 | `ready_board.updated` | `readyBoard`, `change` | A pickup number is `preparing` (placed, or «ready» undone), became `ready` (chime and highlight it), or is `gone` (collected, cancelled, or brought to the customer instead). |
 | `venue_map.updated` | `version` | The venue map was saved, or copied from another event: tables, labels, landmarks or areas may have changed. |
 
@@ -150,6 +151,24 @@ Nor does it carry the tables. `GET /events/{eventId}/tables` answers the venue m
 
 ```json
 { "type": "menu.entry_removed", "seq": 1243, "at": "2026-12-27T20:07:00.000Z", "menuEntryId": "ent_01mawhdag21g00000000000002" }
+```
+
+```json
+{
+  "type": "menu.category_updated",
+  "seq": 1245,
+  "at": "2026-12-27T20:09:00.000Z",
+  "category": {
+    "id": "cat_01mawhdag31800000000000003",
+    "name": "Begudes",
+    "sortOrder": 1,
+    "tone": "drink",
+    "icon": {
+      "url": "https://comandes.barrakudesbegur.org/v1/illustrations/icon-refresc.3f9a1c0b7d22.svg",
+      "mediaType": "image/svg+xml"
+    }
+  }
+}
 ```
 
 ## A customer's stream
@@ -224,6 +243,7 @@ Upgrade: websocket
 | `order.upserted` | `order`, `change` | An order as it is now. Drop it from open lists once it's closed. `change` says what happened (`type`), and who did it (`memberId`, `identification`). |
 | `menu.entry_updated` | `entry` | A menu entry as it is now. |
 | `menu.entry_removed` | `menuEntryId` | Taken off the menu. |
+| `menu.category_updated` | `category` | A category the menu holds, as it is now: its name, order, tone or icon changed. Replace yours by id; ignore an id you don't hold. |
 | `event.updated` | `event` | The event's settings or state changed. |
 | `changed` | `resource`, `change` | Something to fetch again over REST: `stations`, `venueMap`, `assignments`, `cashBoxes`, `unmatchedPayments`, `managers` or `devices`. |
 

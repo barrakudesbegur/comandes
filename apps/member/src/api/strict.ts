@@ -195,6 +195,7 @@ export function strictSocketMessage(raw: unknown): StrictSocketMessage {
     }
     case 'menu.entry_updated':
     case 'menu.entry_removed':
+    case 'menu.category_updated':
       return { kind: 'skip', seq, refetch: 'menu' };
     case 'event.updated':
       return { kind: 'skip', seq, refetch: 'event' };

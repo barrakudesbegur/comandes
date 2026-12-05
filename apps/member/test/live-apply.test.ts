@@ -10,7 +10,7 @@ import {
 
 import { keys } from '../src/api/keys.ts';
 import { applyLiveMessage, readCursor, REFRESH_DELAY_MS, upsertOrder } from '../src/api/live-apply.ts';
-import type { Order } from '../src/api/types.ts';
+import type { Category, Menu, Order } from '../src/api/types.ts';
 
 const eventId = exampleId('event');
 const at = '2026-12-27T20:00:00.000Z';
@@ -241,6 +241,41 @@ describe('the live socket into the cache', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('replaces a category saved in the catalog in the cached menu, and leaves out one it hasn’t got', () => {
+    const client = new QueryClient();
+    client.setQueryData(keys.event.liveCursor(eventId), { seq: 1 });
+    const illustration = (name: string) => ({
+      url: `https://comandes.barrakudesbegur.org/v1/illustrations/${name}.svg`,
+      mediaType: 'image/svg+xml' as const,
+    });
+    const begudes: Category = {
+      id: exampleId('category', 1),
+      name: 'Begudes',
+      sortOrder: 1,
+      tone: 'drink',
+      icon: illustration('icon-refresc'),
+    };
+    const menjar: Category = { id: exampleId('category', 2), name: 'Menjar', sortOrder: 2, tone: 'food' };
+    client.setQueryData<Menu>(keys.event.menu(eventId), { categories: [begudes, menjar], entries: [] });
+
+    const redrawn: Category = { ...begudes, icon: illustration('icon-aigua') };
+    const message = MemberSocketMessage.parse({
+      type: 'menu.category_updated',
+      seq: 2,
+      prevSeq: 1,
+      at,
+      category: redrawn,
+    });
+    expect(applyLiveMessage(client, eventId, message)).toBe('applied');
+    expect(client.getQueryData<Menu>(keys.event.menu(eventId))?.categories).toStrictEqual([redrawn, menjar]);
+    expect(readCursor(client, eventId)).toBe(2);
+
+    const unknown: Category = { id: exampleId('category', 3), name: 'Cartrons', sortOrder: 3 };
+    applyLiveMessage(client, eventId, { type: 'menu.category_updated', seq: 3, prevSeq: 2, at, category: unknown });
+    expect(client.getQueryData<Menu>(keys.event.menu(eventId))?.categories).toStrictEqual([redrawn, menjar]);
+    expect(readCursor(client, eventId)).toBe(3);
   });
 
   it('patches the manager tools’ list of entries too', () => {

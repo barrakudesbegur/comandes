@@ -550,6 +550,7 @@ describe('the event log', () => {
     expect(ENTRY_AUDIENCES['order.unready'].webhook).toBe('order.updated');
     expect(ENTRY_AUDIENCES['menu.entry_created'].webhook).toBe('menu.entry_updated');
     expect(ENTRY_AUDIENCES['payment.created'].webhook).toBeUndefined();
+    expect(ENTRY_AUDIENCES['menu.category_updated']).toEqual({ members: true, customer: false, public: true });
     const webhooks = new Set(
       Object.values(ENTRY_AUDIENCES).flatMap((audience) => (audience.webhook === undefined ? [] : [audience.webhook])),
     );

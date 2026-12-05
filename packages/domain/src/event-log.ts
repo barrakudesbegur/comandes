@@ -16,6 +16,8 @@ export const EVENT_LOG_ENTRY_TYPES = [
   'menu.entry_created',
   'menu.entry_updated',
   'menu.entry_removed',
+  // A category the menu holds, changed in the catalog (name, order, tone, icon)
+  'menu.category_updated',
   'station.created',
   'station.updated',
   'station.removed',
@@ -127,6 +129,8 @@ export const ENTRY_AUDIENCES: Readonly<Record<EventLogEntryType, EntryAudience>>
   'menu.entry_created': { members: true, customer: false, public: true, webhook: 'menu.entry_updated' },
   'menu.entry_updated': { members: true, customer: false, public: true, webhook: 'menu.entry_updated' },
   'menu.entry_removed': { members: true, customer: false, public: true },
+  // Public only while customers see an entry in it (the API decides per entry). No webhook: quina reads the stream.
+  'menu.category_updated': { members: true, customer: false, public: true },
   'station.created': MEMBERS_ONLY,
   'station.updated': MEMBERS_ONLY,
   'station.removed': MEMBERS_ONLY,

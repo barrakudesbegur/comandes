@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { Category, MenuEntry } from '@comandes/contract';
 import type { EventStatus, MenuEntryId } from '@comandes/domain';
 
-import { defineCommand } from '../../room/framework.ts';
-import type { MenuEntryDoc } from '../../room/state.ts';
+import { type CommandContext, defineCommand } from '../../room/framework.ts';
+import type { CategoryDoc, MenuEntryDoc } from '../../room/state.ts';
 import { CatalogProduct, emitEntry } from './entries.ts';
 
 /**
@@ -29,14 +29,16 @@ import { CatalogProduct, emitEntry } from './entries.ts';
  * - **A closed event**: nothing (the Worker doesn't call it either).
  * - **Categories** (`PUT /categories/{id}`, the seed): the menu keeps its own copy of each category its entries use.
  *   A saved category the room has is brought in line (name, order, tone, icon), so a renamed one («Refrescs» →
- *   «Begudes») reads the same everywhere. It isn't sent on any stream: the apps read categories with the menu, and
- *   see it the next time they do. One the room hasn't got is left out: entries bring theirs.
+ *   «Begudes») reads the same everywhere, and a new icon reaches open phones as `menu.category_updated`: the member
+ *   socket, the public stream if customers see an entry in it, and the audit (reason `catalog`). No webhook. One the
+ *   room hasn't got is left out: entries bring theirs.
  *
- * The same product again changes nothing: an entry that comes out the same writes nothing and emits nothing. One
- * that changed is written and goes out as `menu.entry_updated`, as any edit to it does: the member socket, the
- * public stream if customers see it, the webhook, and the audit (reason `catalog`).
+ * The same product or category again changes nothing: one that comes out the same writes nothing and emits nothing.
+ * An entry that changed is written and goes out as `menu.entry_updated`, as any edit to it does: the member socket,
+ * the public stream if customers see it, the webhook, and the audit (reason `catalog`).
  *
- * Rows written: per entry that changed, its row; plus the log row once if any did. Nothing when nothing changed.
+ * Rows written: per entry or category that changed, its row; plus the log row once if any did. Nothing when nothing
+ * changed.
  */
 
 type Product = z.output<typeof CatalogProduct>;
@@ -205,6 +207,36 @@ const FLOWING_FIELDS = [
 /** Fields the audit shows by value; the rest (lists) by name only. */
 const SHOWN_FIELDS: ReadonlySet<string> = new Set(['name', 'description', 'lineName', 'tone']);
 
+/** What the catalog owns on a category: all of it but the id. The audit shows each by value, the icon by name only. */
+const CATEGORY_FIELDS = ['name', 'sortOrder', 'tone', 'icon'] as const;
+
+/**
+ * Brings the menu's copy of a category in line, and announces it when it changed: to members, and on the public
+ * stream when customers see an entry in it (as `menuView` shows them only those categories).
+ */
+function followCategory(ctx: CommandContext<unknown>, before: CategoryDoc, category: CategoryDoc): void {
+  const changed = CATEGORY_FIELDS.filter((field) => canonical(before[field]) !== canonical(category[field]));
+  if (changed.length === 0) return;
+  ctx.room.putCategory(category);
+  const shown = changed.filter((field) => field !== 'icon');
+  const message = { type: 'menu.category_updated', category };
+  const seen = [...ctx.room.entries().values()].some(
+    (entry) => entry.customerVisible && entry.categoryId === category.id,
+  );
+  ctx.emit({
+    type: 'menu.category_updated',
+    members: message,
+    ...(seen ? { public: message } : {}),
+    audit: {
+      action: 'menu.edit',
+      target: { kind: 'category', id: category.id },
+      before: Object.fromEntries(shown.map((field) => [field, before[field]])),
+      after: { ...Object.fromEntries(shown.map((field) => [field, category[field]])), fields: changed },
+      reason: 'catalog',
+    },
+  });
+}
+
 /**
  * `menu.followCatalog`: the Worker's, after a catalog save. Takes the products as saved (with their drawings'
  * URLs); answers the entries it changed.
@@ -219,9 +251,11 @@ export const followCatalog = defineCommand({
     const reach = reachAt(ctx.room.status);
     const updated: MenuEntryId[] = [];
     if (reach === undefined) return { updated };
-    // A row only for one that changed (`putCategory` skips the same doc).
     const known = ctx.room.categories();
-    for (const category of input.categories ?? []) if (known.has(category.id)) ctx.room.putCategory(category);
+    for (const category of input.categories ?? []) {
+      const before = known.get(category.id);
+      if (before !== undefined) followCategory(ctx, before, category);
+    }
     const products = new Map(input.products.map((product) => [product.id, product]));
     for (const before of ctx.room.entries().values()) {
       const product = products.get(before.productId);

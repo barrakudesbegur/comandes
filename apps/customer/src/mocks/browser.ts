@@ -62,6 +62,8 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
       /** quina's cloud reprices an entry with a price label: `reprice('Cartró normal', 900, 'Des de la Quina 5')`. */
       reprice: (name: string, priceCents: number, priceLabel: string | null) =>
         server.reprice(name, priceCents, priceLabel),
+      /** A manager saves a category: a new name or icon, live on open menus: `editCategory('Begudes', { icon: 'icon-aigua' })`. */
+      editCategory: (name: string, changes: { name?: string; icon?: string }) => server.editCategory(name, changes),
       /** A hotfix goes out: a new build, and every stream drops. Open pages reload into it at their next safe moment. */
       deploy: () => deploy(),
       reset: () => {

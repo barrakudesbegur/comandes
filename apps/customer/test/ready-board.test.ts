@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { applyBoardEvent, EMPTY_BOARD, gridColumns, otherNumbers } from '../src/lib/ready-board.ts';
+import { id } from './fixtures.ts';
 
 const at = '2026-12-27T21:00:00.000Z';
 const event = { status: 'open' as const, customerOrdering: { paused: false } };
@@ -88,6 +89,12 @@ describe('the ready board', () => {
 
   it('leaves the board as it is when the venue map is saved', () => {
     const next = applyBoardEvent(start, { type: 'venue_map.updated', seq: 6, at, version: 2 });
+    expect(next).toEqual({ ...start, seq: 6 });
+  });
+
+  it('leaves the board as it is when a category changes', () => {
+    const category = { id: id('category', 1), name: 'Begudes', sortOrder: 1 };
+    const next = applyBoardEvent(start, { type: 'menu.category_updated', seq: 6, at, category });
     expect(next).toEqual({ ...start, seq: 6 });
   });
 

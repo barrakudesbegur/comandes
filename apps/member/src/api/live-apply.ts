@@ -5,7 +5,7 @@ import { isId, OPEN_ORDER_STATUSES, type EventId } from '@comandes/domain';
 import { keys, type LiveResource } from './keys.ts';
 import { forgetUnreadableOrder } from './outdated.ts';
 import type { StrictSocketMessage } from './strict.ts';
-import type { Collaborator, Event, Menu, MenuEntry, MemberSocketMessage, Order, StockItem } from './types.ts';
+import type { Category, Collaborator, Event, Menu, MenuEntry, MemberSocketMessage, Order, StockItem } from './types.ts';
 
 /**
  * How the member WebSocket's messages land in the query cache. Pure (no socket, no React Native), so it's unit
@@ -193,6 +193,11 @@ function upsertEntryList(entries: readonly MenuEntry[], entry: MenuEntry): MenuE
   return next;
 }
 
+/** The menu with a category replaced by id, as the socket sent it; one the menu hasn't got is left out. */
+function replaceCategory(menu: Menu, category: Category): Menu {
+  return { ...menu, categories: menu.categories.map((held) => (held.id === category.id ? category : held)) };
+}
+
 /**
  * Lists the socket doesn't carry, refetched a moment after what they're made of changed: the metrics (every order
  * moves them) and the managers' list of open orders. Changes within `REFRESH_DELAY_MS` share one refetch, so a busy
@@ -279,6 +284,12 @@ export function applyLiveMessage(
       );
       client.setQueryData<MenuEntry[]>(keys.event.menuEntries(eventId), (entries) =>
         entries?.filter((entry) => entry.id !== message.menuEntryId),
+      );
+      break;
+    case 'menu.category_updated':
+      // Saved in the catalog: a new icon shows on the menu's chips and cards at once.
+      client.setQueryData<Menu>(keys.event.menu(eventId), (menu) =>
+        menu === undefined ? undefined : replaceCategory(menu, message.category),
       );
       break;
     case 'event.updated': {

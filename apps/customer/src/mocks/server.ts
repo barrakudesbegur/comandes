@@ -53,7 +53,7 @@ import type {
   Tables,
 } from '../lib/api/index.ts';
 import { MOCK_PAYCOMET_ORIGIN } from '../lib/paycomet.ts';
-import { EVENT_ID, EVENT_SLUG, mockEvent, mockId, mockMenu, mockStockItems, mockTables } from './data.ts';
+import { EVENT_ID, EVENT_SLUG, icon, mockEvent, mockId, mockMenu, mockStockItems, mockTables } from './data.ts';
 
 /**
  * An in-memory comandes for `vite --mode mock` and the e2e tests: it prices and checks orders with the same domain
@@ -404,6 +404,26 @@ export class MockServer {
     };
     this.#emitEntry(next);
     this.#save();
+    return true;
+  }
+
+  /**
+   * A manager saves a category in the catalog: a new name or icon (from design/icons), sent as `menu.category_updated`
+   * (`__mock.editCategory('Begudes', { icon: 'icon-aigua' })`). Only a category the menu holds, as the API does.
+   */
+  editCategory(name: string, changes: { readonly name?: string; readonly icon?: string }): boolean {
+    const found = this.state.menu.categories.find((category) => category.name.toLowerCase() === name.toLowerCase());
+    if (found === undefined) return false;
+    const category = {
+      ...found,
+      ...(changes.name === undefined ? {} : { name: changes.name }),
+      ...(changes.icon === undefined ? {} : { icon: icon(changes.icon) }),
+    };
+    this.state.menu = {
+      ...this.state.menu,
+      categories: this.state.menu.categories.map((held) => (held.id === found.id ? category : held)),
+    };
+    this.#emitPublic({ type: 'menu.category_updated', seq: this.#nextSeq(), at: now(), category });
     return true;
   }
 

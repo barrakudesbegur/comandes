@@ -5,7 +5,7 @@ import { ORDER_WEBHOOK_EVENT_TYPES } from '@comandes/domain';
 import { MenuEntryId, Seq, Timestamp, Version } from '../primitives.ts';
 import { component } from '../registry.ts';
 import { CustomerOrdering, EventStatus } from '../resources/event.ts';
-import { MenuEntry } from '../resources/menu.ts';
+import { Category, MenuEntry } from '../resources/menu.ts';
 import { Order } from '../resources/order.ts';
 
 /**
@@ -56,6 +56,16 @@ export const PublicStreamEvent = component(
       entry: MenuEntry.meta({ description: 'The entry as it is now. Entries hidden from customers are never sent.' }),
     }),
     z.object({ type: z.literal('menu.entry_removed'), seq: Seq, at, menuEntryId: MenuEntryId }),
+    z.object({
+      type: z.literal('menu.category_updated'),
+      seq: Seq,
+      at,
+      category: Category.meta({
+        description:
+          'The category as it is now, whenever its name, order, tone or icon changes: replace yours by id; ignore an ' +
+          'id you don’t hold.',
+      }),
+    }),
     z.object({
       type: z.literal('ready_board.updated'),
       seq: Seq,

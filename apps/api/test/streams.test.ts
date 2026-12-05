@@ -6,6 +6,7 @@ import { parseId } from '@comandes/domain';
 
 import { setPaymentsGatewayForTests } from '../src/features/payments/gateway.ts';
 import { roomFor } from '../src/room/stub.ts';
+import { addEntry, createCategory, createProduct, createStation, creating } from './event-fixtures.ts';
 import {
   admin,
   call,
@@ -258,6 +259,47 @@ describe('the public SSE stream', () => {
     await fresh.close();
     const tables = await call(`/events/${event.id}/tables`, { headers: owner.auth });
     expect(field(tables.body, 'version')).toBe(2);
+  });
+
+  it('sends a category’s new icon to members and customers, and again to a client back from before it', async () => {
+    const owner = await admin();
+    await fillOrganization(owner);
+    const event = await createEvent(owner);
+    const categoryId = await createCategory(owner);
+    const water = { name: 'Aigua', categoryId, variants: [{ name: 'Aigua', defaultPriceCents: 150 }] };
+    const product = await createProduct(owner, water);
+    await addEntry(owner, event.id, { productId: product.id, stationId: await createStation(owner, event.id) });
+    expectStatus(await call(`/events/${event.id}/open`, { method: 'POST', headers: owner.auth }), 200);
+    const openPublic = async (headers: Record<string, string> = {}) =>
+      new SseReader(await exports.default.fetch(new Request(`${ORIGIN}/v1/events/${event.id}/stream`, { headers })));
+    const reader = await openPublic();
+    const snapshot = await reader.next();
+    const socket = await openSocket(event.id, owner);
+    const { seq } = (await socket.next()) as { seq: number }; // A snapshot, as the first test checks.
+
+    const saved = await call(`/categories/${categoryId}`, {
+      method: 'PUT',
+      headers: creating(owner),
+      json: { name: 'Begudes', iconKey: 'icon-aigua.3f9a1c0b7d22.svg' },
+    });
+    expectStatus(saved, 200);
+    const url = text(saved.body, 'icon', 'url');
+    expect(url).toContain('icon-aigua.3f9a1c0b7d22.svg');
+    const expected = { type: 'menu.category_updated', category: { id: categoryId, name: 'Begudes', icon: { url } } };
+    const update = await reader.next();
+    expect(update).toMatchObject({ id: snapshot.id + 1, data: expected });
+    expect(await socket.next()).toMatchObject({ ...expected, seq: update.id, prevSeq: seq });
+    await reader.close();
+    socket.ws.close(1000, 'bye');
+
+    // Back from before it: the public stream and the member socket catch up with it from the log.
+    const caughtUp = await openPublic({ 'last-event-id': String(snapshot.id) });
+    expect(await caughtUp.next()).toMatchObject({ id: update.id, data: expected });
+    await caughtUp.close();
+    const resumed = await openSocket(event.id, owner, seq);
+    expect(await resumed.next()).toMatchObject({ type: 'resumed', seq });
+    expect(await resumed.next()).toMatchObject({ ...expected, seq: update.id, prevSeq: seq });
+    resumed.ws.close(1000, 'bye');
   });
 
   it('works with ?ticket= for EventSource, and refuses expired or foreign tickets', async () => {

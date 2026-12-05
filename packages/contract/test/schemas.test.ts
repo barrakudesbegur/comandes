@@ -483,6 +483,20 @@ describe('realtime', () => {
     expect(MemberSocketMessage.safeParse({ type: 'resumed', seq: 5, at: T }).success).toBe(true);
   });
 
+  it('send a changed category whole, as the menu holds it, to customers and members', () => {
+    const category = {
+      id: exampleId('category'),
+      name: 'Begudes',
+      sortOrder: 1,
+      tone: 'drink',
+      icon: { url: 'https://comandes.barrakudesbegur.org/v1/illustrations/icon-copa.svg', mediaType: 'image/svg+xml' },
+    };
+    const updated = { type: 'menu.category_updated', seq: 7, at: T, category };
+    expect(PublicStreamEvent.parse(updated)).toEqual(updated);
+    expect(MemberSocketMessage.parse({ ...updated, prevSeq: 5 })).toEqual({ ...updated, prevSeq: 5 });
+    expect(PublicStreamEvent.safeParse({ ...updated, category: { id: category.id } }).success).toBe(false);
+  });
+
   it('keep tokens out of cookie sessions', () => {
     const base = {
       accessExpiresAt: T,

@@ -15,6 +15,7 @@ import {
 } from './api/index.ts';
 import type { StreamHandle } from './api/sse.ts';
 import { menuNameOf } from './availability.ts';
+import { withCategory } from './menu.ts';
 import { applyBoardEvent, type BoardState, EMPTY_BOARD } from './ready-board.ts';
 import { lastEvent, readJson, savedTable, writeJson } from './storage.ts';
 import { streamReconnected } from './updater.ts';
@@ -251,6 +252,9 @@ class EventSession {
         if (menu !== undefined) {
           this.menu = { ...menu, entries: menu.entries.filter((entry) => entry.id !== streamed.menuEntryId) };
         }
+        break;
+      case 'menu.category_updated':
+        if (menu !== undefined) this.menu = withCategory(menu, streamed.category);
         break;
       case 'ready_board.updated':
         break;

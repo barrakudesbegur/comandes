@@ -3436,6 +3436,7 @@
               "menu.entry_created",
               "menu.entry_updated",
               "menu.entry_removed",
+              "menu.category_updated",
               "station.created",
               "station.updated",
               "station.removed",
@@ -3865,6 +3866,31 @@
               }
             },
             "required": ["type", "seq", "prevSeq", "at", "menuEntryId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "menu.category_updated"
+              },
+              "seq": {
+                "$ref": "#/components/schemas/Seq"
+              },
+              "prevSeq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "The `seq` of the previous message on this socket."
+              },
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "category": {
+                "$ref": "#/components/schemas/Category",
+                "description": "The category as the menu holds it now (as in `Menu.categories`): its name, order, tone or icon changed. Replace yours by id, and ignore an id you don’t hold."
+              }
+            },
+            "required": ["type", "seq", "prevSeq", "at", "category"]
           },
           {
             "type": "object",
@@ -5196,6 +5222,7 @@
               "menu.entry_created",
               "menu.entry_updated",
               "menu.entry_removed",
+              "menu.category_updated",
               "station.created",
               "station.updated",
               "station.removed",
@@ -5357,6 +5384,7 @@
               "menu.entry_created",
               "menu.entry_updated",
               "menu.entry_removed",
+              "menu.category_updated",
               "station.created",
               "station.updated",
               "station.removed",
@@ -7433,6 +7461,25 @@
               }
             },
             "required": ["type", "seq", "at", "menuEntryId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "menu.category_updated"
+              },
+              "seq": {
+                "$ref": "#/components/schemas/Seq"
+              },
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "category": {
+                "$ref": "#/components/schemas/Category",
+                "description": "The category as it is now, whenever its name, order, tone or icon changes: replace yours by id; ignore an id you don’t hold."
+              }
+            },
+            "required": ["type", "seq", "at", "category"]
           },
           {
             "type": "object",

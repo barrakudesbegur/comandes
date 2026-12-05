@@ -7,7 +7,7 @@ import { component } from '../registry.ts';
 import { Collaborator } from '../resources/collaborator.ts';
 import { Event } from '../resources/event.ts';
 import { Identification } from '../resources/member.ts';
-import { Menu, MenuEntry } from '../resources/menu.ts';
+import { Category, Menu, MenuEntry } from '../resources/menu.ts';
 import { Order } from '../resources/order.ts';
 import { StockItem } from '../resources/stock.ts';
 
@@ -87,6 +87,15 @@ export const MemberSocketMessage = component(
     }),
     z.object({ type: z.literal('menu.entry_updated'), ...delta, entry: MenuEntry }),
     z.object({ type: z.literal('menu.entry_removed'), ...delta, menuEntryId: MenuEntryId }),
+    z.object({
+      type: z.literal('menu.category_updated'),
+      ...delta,
+      category: Category.meta({
+        description:
+          'The category as the menu holds it now (as in `Menu.categories`): its name, order, tone or icon changed. ' +
+          'Replace yours by id, and ignore an id you don’t hold.',
+      }),
+    }),
     z.object({ type: z.literal('event.updated'), ...delta, event: Event }),
     z.object({
       type: z.literal('stock_item.updated'),

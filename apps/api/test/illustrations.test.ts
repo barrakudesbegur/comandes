@@ -191,14 +191,17 @@ describe('a changed drawing reaching the menus', () => {
       expect(menu.xarrup?.illustration?.url).toBe(`${origin}/v1/illustrations/${drawing}`);
       expect(menu.begudes?.icon?.url).toBe(`${origin}/v1/illustrations/${icon}`);
     }
-    // Phones swap it live: `menu.entry_updated` went out for the entry (member socket, public stream, webhook).
+    // Phones swap them live: `menu.category_updated` went out for the icon (member socket, public stream), and
+    // `menu.entry_updated` for the entry (member socket, public stream, webhook).
+    const begudesId = legacy.begudes?.id;
+    if (begudesId === undefined) throw new Error('No Begudes');
     expect((await logEntries(draft.id)).slice(logged.draft)).toEqual([
+      { type: 'menu.category_updated', id: begudesId },
       { type: 'menu.entry_updated', id: draft.entryId },
     ]);
-    expect((await logEntries(open.id)).slice(logged.open)).toContainEqual({
-      type: 'menu.entry_updated',
-      id: open.entryId,
-    });
+    const openAdded = (await logEntries(open.id)).slice(logged.open);
+    expect(openAdded).toContainEqual({ type: 'menu.category_updated', id: begudesId });
+    expect(openAdded).toContainEqual({ type: 'menu.entry_updated', id: open.entryId });
     // The closed event is history: as it was, and nothing logged.
     expect(await menuOf(owner, closed.id)).toEqual(closedBefore);
     expect(await logEntries(closed.id)).toHaveLength(logged.closed);
