@@ -42,13 +42,14 @@ flowchart LR
     DO[(EventRoom<br/>one Durable Object per event<br/>SQLite)]
     D1[(D1<br/>members · catalog · events · clients)]
     R2[(R2<br/>photos · exports · archives)]
+    UP[Update Workers<br/>signed phone updates · R2 · D1]
   end
   QC[quina cloud]
   ST[Stripe]
   PC[PAYCOMET<br/>Banco Sabadell]
   AC[Cloudflare Access<br/>Google · email code]
   GS[Google Sheets]
-  EP[Expo Push]
+  AP[APNs · FCM]
   MA -- REST · WebSocket --> W
   CA -- REST · SSE --> W
   RB -- SSE --> W
@@ -60,7 +61,8 @@ flowchart LR
   W -- webhooks --> QC
   QC -- Web Push --> QP
   W -- Web Push --> CA
-  W -- push --> EP --> MA
+  DO -- push --> AP --> MA
+  MA -- updates --> UP
   MA -- Tap to Pay SDK --> ST
   CA -- Stripe.js --> ST
   QP -- Stripe.js --> ST
@@ -80,6 +82,7 @@ flowchart LR
   - It keeps the event log (`seq`) that feeds the member WebSockets (hibernated), the SSE streams and the webhook outbox.
   - Its alarms handle webhook retries, the expiry of orders paid now, the sheet refresh every 5 minutes, and closing tasks.
 - **D1** holds what spans events. **R2** holds files.
+- **The update Workers** (`apps/updates`, one per environment) serve the member app's over-the-air updates, signed on the laptop (ADR 0016). They're apart from the API, so an API deploy never touches the hotfix path.
 - Everything is created in the EU jurisdiction, on the same account as quina-musical, on **Workers Paid**.
 - **No deploys while an event is open**, because a deploy drops the hibernated sockets.
 
@@ -123,6 +126,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
   - Expo Router;
   - TanStack Query v5, with persisted mutations to ride out brief drops (ADR 0007);
   - expo-auth-session with PKCE against Access, expo-secure-store and expo-notifications;
+  - expo-updates against our own update server, with signed updates (ADR 0016); builds and store uploads by our own scripts, on the Mac and in GitHub Actions;
   - `@stripe/stripe-terminal-react-native` 6.x, in native builds only, behind a runtime switch;
   - react-native-svg, gesture-handler and reanimated for the venue map;
   - the web build through react-native-web.
@@ -164,7 +168,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 - The template's charts and formatting update from that data.
 
 **Push**
-- **Member app:** Expo Push.
+- **Member app:** the event's room sends straight to Apple (APNs) and Google (FCM), in Expo's payload format (ADR 0016). Expo Push stays the standby until 28 Dec.
 - **Customer app:** Web Push with comandes' VAPID keys.
 - **The quina player app:** gets its pushes from quina's cloud, which acts on comandes' webhooks. comandes never pushes to it.
 

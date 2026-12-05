@@ -14,8 +14,11 @@ Everything is on the same Cloudflare account and the same Stripe account as quin
 |---|---|---|---|---|
 | `comandes-staging` | `d4190d7d-90c7-4e6d-8726-e2c446737364` | `eu` | EEUR | `--env staging` |
 | `comandes-production` | `d03e378f-66ee-4578-9c35-97d32512742c` | `eu` | EEUR | `--env production` |
+| `comandes-staging-updates` | `69350ca0-1bd0-4c14-a083-9c5dc0b8b80a` | `eu` | EEUR | the prova update Worker (`apps/updates`, `--env staging`) |
+| `comandes-production-updates` | `90c55716-17f2-485d-af13-77b0b609375a` | `eu` | EEUR | the production update Worker (`apps/updates`, `--env production`) |
 
-- Both are empty (no tables yet). Read replication is off.
+- The API's two were empty on 30 Nov (no tables yet). Read replication is off on all four.
+- The update Workers' two, made on 5 Dec, hold one table, `clients`: each phone's last check, keyed by a random id per install (not personal data). They have no jurisdiction set, unlike the API's.
 - With a jurisdiction set, Cloudflare ignores location hints and picked Eastern Europe (EEUR). The data stays in the EU either way.
 - Local development uses wrangler's local D1, which needs no remote database.
 
@@ -25,8 +28,11 @@ Everything is on the same Cloudflare account and the same Stripe account as quin
 |---|---|---|---|
 | `comandes-staging-files` | `eu` | EEUR | none: no `r2.dev` URL, no custom domain |
 | `comandes-production-files` | `eu` | EEUR | none: no `r2.dev` URL, no custom domain |
+| `comandes-updates-staging` | `eu` | EEUR | none: no `r2.dev` URL, no custom domain |
+| `comandes-updates` | `eu` | EEUR | none: no `r2.dev` URL, no custom domain |
 
-- Files go in and out only through the Worker.
+- Files go in and out only through their Worker.
+- The update buckets (5 Dec) hold the phones' updates: `assets/`, `updates/`, `embedded/`, `launch/`, `patches/` and `pointers/` (`apps/updates/src/records.ts`).
 - An EU-jurisdiction bucket needs `"jurisdiction": "eu"` on its binding, and `-J eu` on every `wrangler r2` command (`npx wrangler r2 bucket info comandes-staging-files -J eu`). Without it, wrangler looks in the default jurisdiction and says the bucket doesn't exist.
 
 **For `apps/api/wrangler.jsonc`** (its owner fills these in; the names there on 30 Nov were placeholders that don't match):
@@ -50,6 +56,32 @@ None of these has a DNS record yet (checked 30 Nov), so a Worker Custom Domain c
 | `comandes-staging.barrakudesbegur.org` | staging, the same, with Stripe in test mode |
 | `equip-comandes.barrakudesbegur.org` | the member app's web build, production |
 | `equip-comandes-staging.barrakudesbegur.org` | the member app's web build, staging |
+| `comandes-updates.barrakudesbegur.org` | the production phones' update server (5 Dec) |
+| `comandes-updates-staging.barrakudesbegur.org` | the prova phones' update server (5 Dec) |
+
+The two update hostnames were made as Custom Domains by each Worker's first deploy, on 5 Dec. They're baked into the phone builds, so they can't change without new builds on every phone.
+
+### Cloudflare: the update Workers
+
+The member app's over-the-air update servers (ADR 0016, `docs/plan-expo-cloud.md` › The update Worker's API), one Worker per environment, from `apps/updates`. They speak Expo's update protocol to the unchanged `expo-updates` in the app.
+
+| Worker | Hostname | D1 | R2 | Signing key id | Serves |
+|---|---|---|---|---|---|
+| `comandes-updates-staging` | `comandes-updates-staging.barrakudesbegur.org` | `comandes-staging-updates` | `comandes-updates-staging` | `preview-2026` | prova builds |
+| `comandes-updates` | `comandes-updates.barrakudesbegur.org` | `comandes-production-updates` | `comandes-updates` | `production-2026` | production builds |
+
+- **Separate from the API** on purpose: an API deploy or rollback never touches the hotfix path. They have no Durable Object, no `workers.dev` URL and no preview URLs.
+- **Phones use** `GET /manifest` and `GET /assets/:hash`. The release scripts use `/admin/*`, with the `PUBLISH_TOKEN` secret ([secrets.md](secrets.md#publish_token-the-update-workers)).
+- **They hold no signing key.** Each checks every upload against its environment's certificate (`apps/member/certs/`, bundled into the Worker).
+- **Deploy:** `npm run deploy:<staging|production> -w @comandes/updates`, which applies the D1 migration first (deploy.md).
+- **Cost:** the Workers, R2 and D1 fit in Cloudflare's free allowances.
+
+### Phones: Apple's and Google's push
+
+The API sends members' pushes straight to APNs and FCM (ADR 0016; mobile.md › Push), with Expo Push as the standby until 28 Dec.
+- **APNs:** the key `VDYG8U4D2F` on the personal Apple team `QWUV9H4A3G`, «Sandbox & Production», team scoped (mobile.md › 5). Hosts `api.push.apple.com` and, for development-signed builds, `api.sandbox.push.apple.com`. Cloudflare reaches them over HTTP/2 from a Durable Object alarm (checked 5 Dec), but local `wrangler dev` can't.
+- **FCM v1:** the Firebase project `comandes-play`, service account `expo-fcm@comandes-play.iam.gserviceaccount.com` (mobile.md › 8).
+- The secrets: `APNS_PRIVATE_KEY` and `FCM_SERVICE_ACCOUNT` ([secrets.md](secrets.md#apns_private_key)). Both are free.
 
 ### Cloudflare: Workers plan
 
@@ -254,6 +286,17 @@ npx wrangler r2 bucket dev-url get comandes-staging-files -J eu   # check: publi
 ```
 Undo: `npx wrangler r2 bucket delete <name> -J eu` (empty it first); `npx wrangler d1 delete <name>`.
 
+**The update Workers' D1 and R2**, both in the EU jurisdiction, like the API's (the D1 logs each phone's random install id). Put a new D1's id in `apps/updates/wrangler.jsonc`, then deploy, which applies the migration:
+```sh
+npx wrangler d1 create comandes-staging-updates --jurisdiction eu
+npx wrangler d1 create comandes-production-updates --jurisdiction eu
+npx wrangler r2 bucket create comandes-updates-staging --jurisdiction eu
+npx wrangler r2 bucket create comandes-updates --jurisdiction eu
+npm run deploy:staging -w @comandes/updates
+npm run deploy:production -w @comandes/updates
+```
+A new bucket starts empty: the phones then get no updates until the next publish, and no patches from their builds' bundles until `node scripts/member/build.ts --record-embedded <out dir>` records them again. The Worker needs its `PUBLISH_TOKEN` again only if the Worker itself was deleted.
+
 **The Zero Trust list** (dashboard: Zero Trust › Reusable components › Lists › Create manual list)
 - Name `comandes-external`, type **User Emails**, no entries, the description above. Save.
 - Its id is in the URL of its edit page (`…/one/reusable-components/lists/<id>`).
@@ -316,8 +359,9 @@ No sign-in, two-factor, CAPTCHA or terms screen came up during this setup. These
       - the shared drive's own settings: "Allow people outside barrakudesbegur.org to access files" on.
    4. The drive's id is the last part of its URL (`https://drive.google.com/drive/folders/<id>`). It goes into `GOOGLE_SHARED_DRIVE_ID`.
 7. **The Access client secret:** not needed, because Comandes is a public client with PKCE. If a confidential client is ever wanted (only the Worker exchanges codes, so it could hold one), press **Reset secret** on the app's page, copy it once, and `npx wrangler secret put ACCESS_OIDC_CLIENT_SECRET --env production --cwd apps/api`. That would also need code to send it.
-8. **An Expo access token**, only if the Expo project turns on enhanced push security (secrets.md › `EXPO_ACCESS_TOKEN`).
+8. **An Expo access token**, only if the Expo project turns on enhanced push security (secrets.md › `EXPO_ACCESS_TOKEN`). Not worth it: Expo Push goes at the cut on 28 Dec.
 9. **PAYCOMET:** the sandbox and production terminals from Sabadell (`docs/plan-paycomet.md` › What the user does), then each terminal's four secrets (secrets.md › PAYCOMET) and its panel settings (PAYCOMET above).
+10. **The phones' secrets** (5 Dec): `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT` and the update Workers' `PUBLISH_TOKEN` are set (`scripts/worker-secrets-phones.sh`). Still to run: `! scripts/github-secrets.sh` for the GitHub environments `member-prova` and `member-release` (secrets.md › The phones' release secrets). At the cut, a new APNs key (secrets.md › `APNS_PRIVATE_KEY`).
 
 ## Open points for the lead
 

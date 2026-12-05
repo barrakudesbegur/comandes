@@ -1,6 +1,6 @@
 # Secrets
 
-Every secret Comandes' Workers need, how to make each one, and the command that sets it. For the API Worker, the list is `secrets.required` in `apps/api/wrangler.jsonc`, and `apps/api/.dev.vars.example` has the same names (checked 30 Nov 2026): keep the three in step. The Zero Trust token lives in a Worker of its own, [`comandes-access-sync`](#the-zero-trust-list-worker-comandes-access-sync).
+Every secret Comandes' Workers need, how to make each one, and the command that sets it. For the API Worker, the list is `secrets.required` in `apps/api/wrangler.jsonc`, and `apps/api/.dev.vars.example` has the same names (checked 30 Nov 2026): keep the three in step. The Zero Trust token lives in a Worker of its own, [`comandes-access-sync`](#the-zero-trust-list-worker-comandes-access-sync). The phones' update servers have one secret, [`PUBLISH_TOKEN`](#publish_token-the-update-workers), and the phones' builds and updates have their own set, in `.secrets/` and two GitHub environments ([below](#the-phones-release-secrets-github-environments)).
 
 No value is ever written here or anywhere in git. Resource ids and URLs are in [infra.md](infra.md).
 
@@ -12,7 +12,7 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 - **Deploys don't check secrets:** `secrets.required` is only at the top level of `wrangler.jsonc`. The API parses its env with Zod (`src/env.ts`): `SESSION_PEPPER` and `PIN_PEPPER` must be there, and any other secret that's missing or `disabled` switches its integration off. If the Worker doesn't exist yet, the first `secret put` asks whether to create it: answer yes, or deploy first.
 - Some values don't exist yet (the Stripe keys, the Expo token). Until then the lead sets the word `disabled`.
 - **In Claude Code's `!` mode, wrangler can't ask for the value.** Copy the value to the clipboard, then run the `pbpaste |` command shown, which also clears the clipboard. In a normal terminal you can drop `pbpaste |` and paste at wrangler's prompt instead.
-- **Each `secret put` deploys a new version of the Worker**, with the same effect on the `EventRoom` as a deploy (deploy.md › The guard). Never change a secret while an event is open.
+- **Each `secret put` deploys a new version of the Worker**, with the same effect on the `EventRoom` as a deploy (deploy.md › The guard). Never change a secret while an event is open. The update Workers are the exception: they have no `EventRoom`.
 - Check what's set: `npx wrangler secret list --env production --cwd apps/api` (names only).
 - Locally, the same names go in the gitignored `apps/api/.dev.vars`, with test-mode values. `PAYCOMET_API_TOKEN=fake` on a dev Worker on localhost uses the API's local fake PAYCOMET page instead of a terminal.
 
@@ -34,7 +34,9 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 | `GOOGLE_SERVICE_ACCOUNT_KEY` | the `comandes-sheets` key, JSON (in `.secrets/google-sheets-key.json`) | **lead** (the key exists) | set |
 | `GOOGLE_SHARED_DRIVE_ID` | where the report copies go: `0ALn5Zkat2uZEUk9PVA` | **lead** | set |
 | `GOOGLE_SHEETS_TEMPLATE_ID` | the report template: `1_EkaJD9___wSo-ZU3NaaKzSZdeK_CGiiG4TTmCVg9eg` | **lead** | set |
-| `EXPO_ACCESS_TOKEN` | Expo Push with enhanced security | **user** | `disabled` |
+| `EXPO_ACCESS_TOKEN` | Expo Push with enhanced security. Goes at the cut (28 Dec) | **user** | `disabled` |
+| `APNS_PRIVATE_KEY` | the APNs key (the `.p8`, Key ID `VDYG8U4D2F`): member push straight to Apple (ADR 0016) | **user**, with `scripts/worker-secrets-phones.sh` | set 5 Dec, both environments |
+| `FCM_SERVICE_ACCOUNT` | the FCM v1 service account's JSON key: member push straight to Google | **user**, with the same script | set 5 Dec, both environments |
 | `SEED_TOKEN` | lets `npm run seed:staging` load the test data | **lead** (generated). **Staging only, never production** | set |
 | `REVIEW_SIGN_IN_PASSWORD` | the review account's password, for Apple's and Google's reviewers (ADR 0009) | **user** (generated, then typed into App Store Connect). Production only | not set |
 | `PAYCOMET_API_TOKEN` | PAYCOMET's REST API key (ADR 0015) | **user** (PAYCOMET's panel) | not set |
@@ -47,6 +49,16 @@ The main Worker doesn't read any `ZERO_TRUST_*`: those belong to `comandes-acces
 `STRIPE_PAYMENT_METHOD_CONFIGURATION` is a Worker secret (not sensitive, but kept out of the public repo): production's still has to be created ([below](#stripe_payment_method_configuration-a-var-not-a-secret)).
 
 `PAYCOMET_LIVEMODE` is a var in `apps/api/wrangler.jsonc`, not a secret: `false` on staging (the sandbox terminal), `true` on production. Clients get it as `paycomet.livemode`.
+
+`PUSH_SENDER`, `APNS_TEAM_ID` (`QWUV9H4A3G`) and `APNS_KEY_ID` (`VDYG8U4D2F`) are vars in `apps/api/wrangler.jsonc` too: Apple's ids aren't secret. `PUSH_SENDER` is `direct` on staging and `expo` on production until staging's device checklist passes (mobile.md › Push).
+
+**The update Workers** (`comandes-updates-staging`, `comandes-updates`):
+
+| Secret | What | Who sets it | 5 Dec |
+|---|---|---|---|
+| `PUBLISH_TOKEN` | the release scripts' bearer for `/admin/*`: uploads, records, pointers, the phones' log | **user**, with `scripts/worker-secrets-phones.sh` | set on both |
+
+**The phones' builds and updates** read their keys from `.secrets/` on the laptop, and from the GitHub environments `member-prova` and `member-release` in Actions, set by the user with `scripts/github-secrets.sh` ([below](#the-phones-release-secrets-github-environments)).
 
 **The Zero Trust list Worker** (`comandes-access-sync` for production; `comandes-access-sync-staging` gets none, so it stays off):
 
@@ -229,13 +241,43 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
 - Staging got the three Google secrets in one version, with `wrangler secret bulk` from stdin (the key read from its file, never printed). Production can do the same, or run the three `secret put` lines above.
 
 ### `EXPO_ACCESS_TOKEN`
-- **What:** an Expo access token, sent as `Authorization: Bearer …` to Expo's push API. Expo requires it once **Enhanced Security for Push Notifications** is on in the project's settings on expo.dev, which is recommended: without it, anyone who learns a member's push token can send them pushes.
-- **User creates it:** expo.dev › the Barrakudes account (or organization) › Settings › Access tokens › create a **robot** token with only the access it needs, named `comandes push`. Copy it once. One token can serve both environments.
+- **What:** an Expo access token, sent as `Authorization: Bearer …` to Expo's push API. Expo requires it once **Enhanced Security for Push Notifications** is on in the project's settings on expo.dev: without it, anyone who learns a member's Expo push token can send them pushes. Expo Push is only the standby until the cut on 28 Dec, when this secret goes (mobile.md › Transition), so it stays `disabled`.
+- **User creates it,** if ever: expo.dev › the Barrakudes account (or organization) › Settings › Access tokens › create a **robot** token with only the access it needs, named `comandes push`. Copy it once. One token can serve both environments.
 - **User sets it:**
   ```sh
   ! pbpaste | tr -d '\n' | npx wrangler secret put EXPO_ACCESS_TOKEN --env staging --cwd apps/api
   ! pbpaste | tr -d '\n' | npx wrangler secret put EXPO_ACCESS_TOKEN --env production --cwd apps/api && pbcopy < /dev/null
   ```
+
+### `APNS_PRIVATE_KEY`
+- **What:** the APNs authentication key, the `.p8` file (a PKCS#8 PEM), Key ID `VDYG8U4D2F` on the personal team `QWUV9H4A3G`, «Sandbox & Production», team scoped. The API signs an ES256 provider token with it and sends members' pushes straight to Apple (ADR 0016, mobile.md › Push). One key serves every app of the team, so it's the same on staging and production. Its ids are the vars `APNS_KEY_ID` and `APNS_TEAM_ID`.
+- **The file:** `.secrets/apns-AuthKey_VDYG8U4D2F.p8` (gitignored, 600). Apple lets you download a key only once, so keep this copy.
+- **Missing, `disabled` or not a PKCS#8 PEM:** iPhones push through Expo (until the cut), and Workers Logs say why, never the value.
+- **User sets it** (with `FCM_SERVICE_ACCOUNT` and the update Workers' `PUBLISH_TOKEN`; it prints names only, and each value goes from its file straight to wrangler):
+  ```sh
+  ! scripts/worker-secrets-phones.sh
+  ```
+  **Set on 5 Dec**, on both environments. Alone:
+  ```sh
+  ! npx wrangler secret put APNS_PRIVATE_KEY --env staging --cwd apps/api < .secrets/apns-AuthKey_VDYG8U4D2F.p8
+  ! npx wrangler secret put APNS_PRIVATE_KEY --env production --cwd apps/api < .secrets/apns-AuthKey_VDYG8U4D2F.p8
+  ```
+- **Replace it at the cut** (28 Dec), because Expo holds a copy. The user, about 2 minutes, outside any event:
+  1. developer.apple.com › Certificates, Identifiers & Profiles › Keys › **+** › name `comandes APNs 2`, tick **Apple Push Notifications service (APNs)** › Configure › «Sandbox & Production», team scoped › Continue › Register.
+  2. **Download** the `.p8` (only once) into `.secrets/apns-AuthKey_<NEW KEY ID>.p8`, `chmod 600`, and note the Key ID.
+  3. The lead: the new id in `APNS_KEY_ID` (every environment of `apps/api/wrangler.jsonc`) and in `scripts/worker-secrets-phones.sh`; then the two `secret put` lines above with the new file, and deploy both environments. Pushes may fail for the minute between the secret and the deploy.
+  4. Check a push arrives on an iPhone, then revoke `VDYG8U4D2F` in the same Keys page.
+
+### `FCM_SERVICE_ACCOUNT`
+- **What:** the JSON key of `expo-fcm@comandes-play.iam.gserviceaccount.com`, the service account with only the Firebase Cloud Messaging API Admin role in the project `comandes-play`. The API trades it for an OAuth token and sends members' pushes straight to Google (FCM v1). The same on staging and production.
+- **The file:** `.secrets/fcm-service-account.json` (gitignored, 600).
+- **Missing, `disabled` or not a service account key:** Android phones push through Expo (until the cut), and Workers Logs say why.
+- **User sets it** with `! scripts/worker-secrets-phones.sh` (above). **Set on 5 Dec**, on both environments. Alone:
+  ```sh
+  ! npx wrangler secret put FCM_SERVICE_ACCOUNT --env staging --cwd apps/api < .secrets/fcm-service-account.json
+  ! npx wrangler secret put FCM_SERVICE_ACCOUNT --env production --cwd apps/api < .secrets/fcm-service-account.json
+  ```
+- **Rotate it at the cut,** because Expo holds a copy: mobile.md › 8 has the `gcloud` commands.
 
 ### `REVIEW_SIGN_IN_PASSWORD`
 - **What:** the password of the review account `revisio@comandes.invalid`, which app store reviewers sign in with through «Accés de revisió» (ADR 0009, app-review.md). Missing or `disabled`: `POST /v1/auth/review-session` answers 404 and the app hides the link. At least 24 characters.
@@ -272,6 +314,54 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
 - **Copy the value last,** as with Stripe's key: `pbpaste` sends whatever the clipboard holds.
 - **Check:** `npx wrangler secret list --env staging --cwd apps/api` lists the four names. Then, in the member app, a manager's «Pagaments en línia» offers «Banc Sabadell» (PAYCOMET). If it doesn't, one of the four is missing or malformed: Workers Logs says which, never the value.
 - **Turn it off** without touching the others: `! printf disabled | npx wrangler secret put PAYCOMET_API_TOKEN --env <env> --cwd apps/api`. An event still on PAYCOMET then pays with Stripe. On the night, switch the event to Stripe in the app instead (runbook.md › Pagaments en línia): no new version, and the payments in flight are still recorded.
+
+## The update Workers
+
+### `PUBLISH_TOKEN` (the update Workers)
+- **What:** the bearer token the release scripts send to the update Worker's `/admin/*` (uploads, update records, pointers, `GET /admin/clients`). One per environment: `comandes-updates-staging` for prova, `comandes-updates` for production. At least 32 characters.
+- **It can't ship code.** The Worker checks every write: an asset's SHA-256, each manifest's signature against the environment's certificate, that every asset an update names exists. The signing keys never reach the Worker. A leaked token can still fill R2 or point phones at an older signed update, so keep it secret all the same.
+- **Missing, empty or too short:** every `/admin/*` call answers 503 `publishingDisabled` (logged), and phones are still served. It isn't in `secrets.required`, because wrangler would then refuse the Worker's first deploy, and it can only be set once the Worker exists.
+- **The files:** `.secrets/updates/preview/publish-token` (staging) and `.secrets/updates/production/publish-token` (production), gitignored, 600. The scripts read them on the laptop. In GitHub Actions they're `UPDATES_PUBLISH_TOKEN` in `member-prova` and `member-release` ([below](#the-phones-release-secrets-github-environments)).
+- **User sets it**, after each Worker's first deploy, with `! scripts/worker-secrets-phones.sh` ([`APNS_PRIVATE_KEY`](#apns_private_key)). **Set on 5 Dec**, on both. Alone:
+  ```sh
+  ! npx wrangler secret put PUBLISH_TOKEN --env staging --cwd apps/updates < .secrets/updates/preview/publish-token
+  ! npx wrangler secret put PUBLISH_TOKEN --env production --cwd apps/updates < .secrets/updates/production/publish-token
+  ```
+- **Check:** `node scripts/member/update.ts status --channel production` answers (a wrong token gets 401 `unauthorized`).
+- **Rotate it** (staging shown; production the same with `production`): a new token into the file, then the Worker, then GitHub. The update Worker has no Durable Object, so this is fine while an event is open, but not in the middle of a publish.
+  ```sh
+  ! openssl rand -base64 48 | tr -d '\n' > .secrets/updates/preview/publish-token && chmod 600 .secrets/updates/preview/publish-token
+  ! npx wrangler secret put PUBLISH_TOKEN --env staging --cwd apps/updates < .secrets/updates/preview/publish-token
+  ! scripts/github-secrets.sh
+  ```
+
+## The phones' release secrets (GitHub environments)
+
+The member app's builds and updates (mobile.md › Releases, Credentials) read their secrets from files on the laptop, or from environment variables in GitHub Actions. Nothing goes to a Worker. Where each lives (never its value):
+
+| What | On the laptop (gitignored) | GitHub secret |
+|---|---|---|
+| App Store Connect API key `3JV8WF5B4S` | `~/.appstoreconnect/private_keys/AuthKey_3JV8WF5B4S.p8`; the issuer id in `.secrets/asc-issuer-id` | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` |
+| iOS distribution certificate | `.secrets/ios/dist-cert-7FBB50C97F1A0B7AEB203E7EB098363E.p12`, its password in the `.json` beside it | `IOS_DIST_P12_BASE64`, `IOS_DIST_P12_PASSWORD` |
+| App Store profiles | `.secrets/ios/profiles/<bundle id>.app_store.mobileprovision` | `IOS_PROFILE_BASE64`: prova's in `member-prova`, `….personal`'s in `member-release` |
+| Android upload keystores | `.secrets/android/<package>.jks`, the passwords and alias in the `.json` beside it | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`: `….preview`'s in `member-prova`, `org.barrakudesbegur.comandes`'s in `member-release` |
+| Play service account | `.secrets/play-service-account.json` | `PLAY_SERVICE_ACCOUNT` |
+| Firebase's `google-services.json` | `.secrets/google-services.json` | `GOOGLE_SERVICES_JSON_BASE64` |
+| Update publish tokens | `.secrets/updates/<preview\|production>/publish-token` | `UPDATES_PUBLISH_TOKEN`: staging's in `member-prova`, production's in `member-release` |
+| Update signing keys | `.secrets/updates/<preview\|production>/private-key.pem` (and `public-key.pem`) | `UPDATES_SIGNING_KEY`: **preview's only**, in `member-prova` |
+| Expo token, for the legacy EAS publish until 28 Dec | `.secrets/expo-token` (optional; not there on 5 Dec) | `EXPO_TOKEN` in `member-prova`, only while the file exists |
+
+- **The production update signing key never leaves the laptop.** It's backed up in the user's password manager, with both keystores and the `.p12`. If it's lost, the production builds take no more updates until new builds go out with a new key.
+- **The two environments:**
+  - `member-prova`: deployments from `main` only, no reviewer. Used by `member-prova.yml`.
+  - `member-release`: deployments from `main` and `v*` tags, with the user as the required reviewer. Used by `member-release.yml`. No update signing key: the script deletes one if it was ever set there.
+- **User sets them all**, with their own `gh` login (a repo admin), from the repo root:
+  ```sh
+  ! scripts/github-secrets.sh
+  ```
+  It checks every file first and changes nothing if one is missing. It creates or updates both environments and their rules, sets every secret from `.secrets/` and `~/.appstoreconnect/`, hands values to `gh` on standard input, and prints names only. **Not run yet on 5 Dec** (the repo had no environments), so `member-prova` and `member-release` can't build or publish until it is.
+- **Rerun it** after changing or rotating any of these files: it overwrites.
+- **Another Mac:** copy `.secrets/` and `~/.appstoreconnect/private_keys/` (mode 600).
 
 ## The Zero Trust list Worker (`comandes-access-sync`)
 
@@ -339,3 +429,6 @@ Never while an event is open: each `secret put` deploys a new version.
 - Cloudflare token: roll it in the Dashboard, then set it on `comandes-access-sync` (`--name comandes-access-sync`).
 - Google: create a new key, set it, then delete the old key with gcloud.
 - `SESSION_PEPPER`, `PIN_PEPPER` and the VAPID pair: see their entries; rotating them has visible effects.
+- APNs and FCM: at the cut on 28 Dec, since Expo holds copies ([`APNS_PRIVATE_KEY`](#apns_private_key), [`FCM_SERVICE_ACCOUNT`](#fcm_service_account)).
+- `PUBLISH_TOKEN`: [its entry](#publish_token-the-update-workers). It's the one secret that may change while an event is open.
+- The phones' release files: replace the file, then rerun `! scripts/github-secrets.sh`. The update signing keys can't simply rotate: a new key needs a new key id and new builds on every phone (`apps/member/app.config.ts`).

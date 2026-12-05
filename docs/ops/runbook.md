@@ -17,14 +17,16 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] PAYCOMET's production terminal: its four secrets on production (secrets.md › PAYCOMET), and in its panel the notification URL, the form's CSS, Apple Pay, Google Pay and Bizum, and the relaxed per-IP filters (infra.md › PAYCOMET). If Sabadell is late, the Quina runs on Stripe and nothing else changes.
 - [ ] A live 1 € payment and refund with each provider, by Sun 20 Dec (rehearsal.md › Before: a live 1 € test with each provider).
 - [ ] The event exists as a draft: menu with prices and VAT, stations, venue map, managers, members invited.
-- [ ] Phones: production builds installed (Play; on iPhones the TestFlight link, or [the ad hoc build from Expo](#installing-on-iphones-from-expo-while-testflight-isnt-ready) while TestFlight's review is pending). See mobile.md.
+- [ ] Phones: the new production builds installed, from Play or, on iPhones, [the TestFlight link](#installing-on-iphones-testflight). `node scripts/member/update.ts status --channel production` lists each member's phone. Anyone still on an old build (made on EAS) installs the new one: after 28 Dec it gets no updates. See mobile.md.
+- [ ] Production push on `PUSH_SENDER=direct`, after staging's device checklist (mobile.md › Push), and the push drill passed at the rehearsal.
 - [ ] iPhone members who'll take cards: invited to Stripe as **Terminal Operator**, with the Stripe Terminal app installed ([Stripe Terminal app on iPhones](#stripe-terminal-app-on-iphones)).
-- [ ] After the rehearsal: fixes only, deployed by 24 Dec. **From opening to closing: no deploys, no `secret put`, no EAS updates.**
+- [ ] After the rehearsal: fixes only, deployed by 24 Dec. **From opening to closing: no deploys, no `secret put`, no phone updates.**
 
 ## Muntatge: the setup checklist (26 Dec, and again before doors)
 
 **Devices**
 - [ ] Every member's phone: the app installed and signed in; a PIN set (managers); notifications allowed; above 80% charge, with a power bank for each member on the floor.
+- [ ] Every phone on the newest update: open the app for a minute on a working connection. Tech checks with `node scripts/member/update.ts status --channel production` (each phone on the update marked `← newest`).
 - [ ] Every phone that takes cards: Tap to Pay set up, and one €0.50 test payment, refunded. Android: Developer options off, no screen recorder or overlay apps running.
 - [ ] Bar tablets: enrolled as **shared devices** for their station by a manager; plugged in; auto-lock off; volume up; dark theme if the tent is dark; screen pinning (Android) or Guided Access (iPad) on.
 - [ ] Ready-board screens: a browser on `https://comandes.barrakudesbegur.org/<event slug>/llestes`, full screen, sleep off, plugged in. Tap once so the chime can play.
@@ -55,7 +57,8 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 ## Abans d'obrir: two hours before doors
 
 - [ ] Tech: `npm run deploy:guard` passes (no event open yet) and nothing is waiting to deploy. `npx wrangler deployments list --env production --cwd apps/api` shows the version you expect.
-- [ ] Tech: the Cloudflare dashboard › Workers & Pages › `comandes` › Observability shows no errors in the last hour.
+- [ ] Tech: the Cloudflare dashboard › Workers & Pages › `comandes` › Observability shows no errors in the last hour, and no «APNs refused a push» or «FCM refused a push» beyond the odd one.
+- [ ] Tech: `node scripts/member/update.ts status --channel production` shows no `!!!` line, and every phone on the newest update.
 - [ ] The duty manager opens the event. From now on, no deploys.
 - [ ] A member places a test order on their phone → the bar view rings → "Llest" → cancel it (unpaid, so any member can).
 - [ ] quina's console sees the event and the card entries.
@@ -66,6 +69,7 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 |---|---|---|---|
 | Tech | errors, latency, the `EventRoom` | Cloudflare › Workers & Pages › `comandes` › **Observability** (Logs, filtered to errors) and **Metrics** (requests, errors, CPU, Durable Objects); or `npx wrangler tail --env production --cwd apps/api --status error --format pretty` | errors keep coming for 2 minutes, or `/v1/health` fails |
 | Tech | the webhook to quina and Stripe's webhooks | Stripe Dashboard › Webhooks › the endpoint's deliveries; Admin › API clients › quina › recent deliveries | deliveries fail |
+| Tech | members' pushes | Observability › Logs, searching «APNs» and «FCM»; or `npx wrangler tail --env production --cwd apps/api --search APNs --format pretty` (and `--search FCM`) | «unreachable» or «refused» keeps coming, or members say «a punt» notices stopped ([Phones](#phones-push-and-updates)) |
 | The duty manager | card payments | Stripe Dashboard (live) › **Payments**: failed and incomplete ones; Terminal › Readers. On PAYCOMET: its panel's operations, and customers back with «No s'ha pogut pagar» | several failures in a few minutes |
 | The duty manager | the queue | the profile (the photo at the top right) › "Xifres": orders waiting, the average time to ready, stock left | the wait passes 15 minutes: pause customer orders |
 | The bar | the connection state in the bar view's header, the queue | the tablet | offline for more than a minute |
@@ -87,31 +91,48 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
   - **The web app.** On a laptop, Administració › Catàleg › the product › «Canviar» on the drawing, then save the product.
 
   Never `wrangler r2 object put` over a key that's already there. No menu hears of it, and a hashed key is cached for a year.
-- **Something is badly broken after a change:** Tech rolls back (deploy.md › Rolling back). Never deploy during the night unless a rollback can't fix it (deploy.md › Emergencies).
+- **Something is badly broken after a change:** Tech rolls back (deploy.md › Rolling back). Never deploy during the night unless a rollback can't fix it (deploy.md › Emergencies). A bad phone update: [Phones](#phones-push-and-updates) below.
 
-## Installing on iPhones from Expo (while TestFlight isn't ready)
+## Phones: push and updates
 
-Until TestFlight's public link works (it needs Apple's review, mobile.md › 5b), iPhones install the production app as an **ad hoc** build from Expo. It's two links, in this order: the profile first, then the build. A build only installs on the iPhones registered **before** it was made.
+Members' pushes go from the API straight to Apple and Google (`PUSH_SENDER=direct`), with Expo Push as the standby until 28 Dec. Updates come from our update server, `comandes-updates`. mobile.md has how both work.
 
-**1. Each member registers their iPhone (once)**
-1. On the iPhone, in **Safari** (not inside WhatsApp's own browser): https://expo.dev/register-device/cebff649-cbf1-4153-af3a-b4763f9bf371
-2. Follow the page: it downloads a profile. Then Settings › «Profile Downloaded» (just under their name) › Install, and type the iPhone's passcode.
-3. That's all for now: the profile only tells us the iPhone's id. Nothing is installed yet, and the app isn't on the phone. They tell Tech they're registered.
+**Pushes stopped** (members get no «a punt» notices, or the logs keep saying «APNs unreachable», «APNs refused a push», «FCM unreachable» or «FCM refused a push»)
+1. The floor keeps working from «Per portar», which is live over the socket, not a push. The bar view doesn't need pushes either. Tell the floor in the group chat.
+2. Tech checks it isn't one phone: notifications allowed, not in Focus mode, the app signed in.
+3. If it's a whole platform, or everyone: the duty manager decides, with Tech, to **switch to Expo Push** (only until 28 Dec). It helps when our own path to Apple or Google fails; if Apple or Google itself is down (their status pages), Expo can't get through either, so don't. It's a deploy while the event is open, so the apps reconnect once (ADR 0007):
+   1. In `apps/api/wrangler.jsonc` › `env.production.vars`, set `"PUSH_SENDER": "expo"`, and commit it.
+   2. `COMANDES_DEPLOY_DURING_EVENT=<slug> npm run deploy:production`.
+   3. The event's room picks the new version up within about 5 minutes (deploy.md › The guard). Then every push goes through Expo, which every phone also registered with.
+4. Back to `direct` after the event, once Tech knows what failed. During it, only if Expo fails too.
 
-**2. Tech builds for the registered iPhones** (each time new phones have registered)
-1. `cd ~/.config/comandes/tools && node adhoc.mjs`: registers the new iPhones with Apple and makes the install profile with all of them.
-2. `set -a; source ~/.config/comandes/eas.env; set +a; npm run eas -- build --profile production-personal-adhoc --platform ios --non-interactive` (about 5 minutes on EAS, plus the queue).
-3. Share the build's page in the group: https://expo.dev/accounts/barrakudesbegur/projects/comandes/builds/ followed by the build id (`npm run eas -- build:list` shows the latest).
+**The update server is down** (`curl -s https://comandes-updates.barrakudesbegur.org/manifest` doesn't answer `400` with `badHeaders`, or `update.ts status` fails)
+- Nothing to do at the event: phones keep running what they have. A failed check is silent, and a cold start opens the update already on the phone.
+- What's lost is the fast path for an emergency update. The phones on old builds still get updates through EAS.
+- If a deploy of the update Worker broke it: `npx wrangler rollback --env production --cwd apps/updates`. It has no Durable Object, so this is allowed while the event is open. Otherwise check Cloudflare's status.
 
-**3. Each member installs the app**
-1. On the iPhone, in Safari: the build link › «Install» › confirm. «Comandes» appears on the home screen. No Expo account and no code needed.
-2. If iOS says it can't open it: Settings › Privacy & Security › **Developer Mode** › On, restart, and open it again.
-3. Open «Comandes» and sign in with their Barrakudes account.
+**A bad update** (phones misbehave right after one, or `update.ts status` shows a `!!!` line)
+1. Tech rolls it back, one platform per command:
+   ```sh
+   node scripts/member/update.ts rollback --channel production --platform android
+   node scripts/member/update.ts rollback --channel production --platform ios
+   ```
+   Or `rollback-to-embedded`, to send phones back to their build's own bundle. These don't need the guard's override.
+2. Open phones take the rollback within about 1–2 minutes, at a safe moment, like any update. Members don't restart.
+3. Phones on the old builds (until 28 Dec): `npm run eas -- update:rollback`.
 
-**If it goes wrong**
-- **«Unable to install» or nothing happens:** that iPhone registered after the build. Tech builds again (step 2), then they install from the new link.
-- **It asks for a code:** that's TestFlight's «Redeem», the wrong place. Use the Expo build link instead.
-- **Updates:** the installed app takes Comandes's updates by itself, like the Play and TestFlight ones. When TestFlight works, they can install from there over it.
+**Who runs what:** `node scripts/member/update.ts status --channel production`. For each platform: the phones on each update, `← newest` on the one served, and when each was last seen. It lags by up to a minute, and lists only phones on the new builds.
+
+## Installing on iPhones: TestFlight
+
+Members install «Comandes Barrakudes» on iPhones from TestFlight's public link (mobile.md › 5b): https://testflight.apple.com/join/3SDTK6Nu
+1. On the iPhone, open the link. It offers **TestFlight** from the App Store first: install it.
+2. Open the link again › «Accept» › «Install». «Comandes» appears on the home screen.
+3. Open it and sign in with their Barrakudes account.
+
+- **The organizer's ad hoc build** (installed from Expo before the link worked): install from the link over it, same as above. It keeps taking updates until 28 Dec, then none.
+- **It asks for a code** («Redeem»): they opened TestFlight instead of the link. Open the link itself.
+- **Updates** arrive by themselves, as on Play. A new build shows in TestFlight; TestFlight's automatic updates install it, or «Update» there.
 
 ## Stripe Terminal app on iPhones
 

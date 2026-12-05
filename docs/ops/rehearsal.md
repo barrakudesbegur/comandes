@@ -19,12 +19,13 @@ Once PAYCOMET's production terminal is set up (infra.md › PAYCOMET), on produc
 
 - **The event:** an admin creates "Assaig" copied from the Quina event (menu, stations, venue map), so the same table QRs work. A manager sets a few entries to test prices: one drink at €0.50, one food at €1.00, one alcoholic drink at €0.50, one entry "Limitat a 2". Sets «Pagaments en línia» › «Banc Sabadell». Opens it.
 - **People and devices:**
-  - **M1, M2:** members with personal phones, one iPhone and one Android (the Play build).
+  - **M1, M2:** members with personal phones, one iPhone (the TestFlight build) and one Android (the Play build). Both on the new builds, on our update server: `node scripts/member/update.ts status --channel production` lists them.
   - **MG:** a manager, with a phone.
   - **The bar tablet,** enrolled as a shared device for the bar.
   - **C1, C2:** two phones acting as customers. One iPhone with Apple Pay, one Android with Google Pay.
-  - **Tech** with the laptop: Cloudflare, Stripe Dashboard (live), PAYCOMET's panel (the production terminal), `wrangler tail`.
+  - **Tech** with the laptop: Cloudflare, Stripe Dashboard (live), PAYCOMET's panel (the production terminal), `wrangler tail`, and `.secrets/` with the production update key (for 11).
   - **quina:** the player app, and quina's console pointed at the Assaig event.
+- **For the phone drills (11–13):** production on `PUSH_SENDER=direct`; a harmless, visible text change committed on main and not yet published, one that can stay (a label's wording, say); a clean working tree on the laptop.
 - **Money:** a €20 float in the bar's box, and €10 with M1. A Sabadell terminal.
 - Floor members get their assigned tables (M1: tables 1–5).
 
@@ -167,7 +168,59 @@ While orders are being paid (runbook.md › Pagaments en línia).
 7. 16 minutes after step 1, C2 pays on that page.
 - Expect: the toast and haptic on each switch; after the first, «Pagar ara» shows Stripe's buttons with no reload (or «Paga aquí mateix», if a phone hadn't heard yet); C1's PAYCOMET payment counts; every payment is recorded once, in Stripe or PAYCOMET as it was taken; Tap to Pay unchanged; step 5's Stripe payment counts after the switch back; step 6 goes to PAYCOMET's page. Step 7: the order had expired, so the payment comes back by itself, whole, as «Pagat de més», and PAYCOMET's panel shows the refund. If PAYCOMET's page refuses to pay by then (its form expired), note it: the late payment is then covered by the sandbox tests only.
 
-## 11. Refund everything, then close
+## 11. The hotfix drill, timed
+
+The emergency path for the phones, end to end: does a fix reach every open phone in about 2 minutes, with nobody restarting? (deploy.md › Phone updates.) MG agrees first, as on the night.
+
+1. M1, M2, MG and the bar tablet have the app open on Assaig. Tech: `node scripts/member/update.ts status --channel production` shows each on the same update, marked `← newest`. Note how many phones it lists.
+2. Everyone keeps working. M1 has the charge sheet open on an order; M2 is typing a note on a line; the bar marks tickets; MG locks their phone.
+3. Tech publishes the text change, and notes the time it prints «Published.»:
+   ```sh
+   COMANDES_DEPLOY_DURING_EVENT=<Assaig's slug> npm run update:production -- --message "Simulacre: <the change>"
+   ```
+   The guard names the open events it found: it must be Assaig alone.
+4. Tech runs `update.ts status --channel production` every 30 s, and notes when each phone shows the new update.
+5. After a minute, M1 closes the sheet and M2 saves the note. After 3 minutes, MG unlocks their phone and leaves it untouched.
+6. Then the rollback path, timed the same way: `node scripts/member/update.ts rollback --channel production --platform android`, and once the Android phones are back on the previous update, publish the change again (step 3), so every phone ends on it.
+
+- Expect:
+  - a phone left idle (the bar tablet between tickets) runs the change within about 2 minutes, with no restart;
+  - M1's and M2's phones show «Hi ha una versió nova», and apply only after the sheet closes or the note is saved and 20 s pass untouched, or at once with «Actualitza». Nothing typed or unsent is lost, and nothing reloads mid-payment;
+  - MG's phone applies it about 20 s after being unlocked;
+  - `status` shows every phone on the new update within about 3 minutes of «Published.» (it lags by up to a minute), with no `!!!` line;
+  - the Android rollback reaches the Android phones the same way, and the iPhones don't move.
+- Record: the minutes from «Published.» to the last open phone, to MG's, and for the rollback. Note any phone still on an old build (not in `status`) and how it got the fix: within minutes if it already ran JavaScript from 5 Dec on, or after two restarts.
+
+## 12. The push drill
+
+On `PUSH_SENDER=direct` (mobile.md › Push).
+
+1. M1 and M2 lock their phones.
+2. C1 orders a drink and a food to table 1 (M1's), «Portar-m'ho». The bar marks the drink «Llest», then, a minute later, the food.
+3. C2 orders a drink to a table nobody has. The bar marks it «Llest».
+4. M1 taps table 1's notice.
+5. M2 takes the unassigned table's order («M'ho emporto»). Then M1 opens the app.
+6. MG sets an entry «Limitat a 6», and M1 sells one.
+
+- Expect, each within a few seconds:
+  - M1 gets «Part de la N llesta», then «Comanda N llesta», which replaces it: one notice, not two;
+  - M1 and M2 both get the unassigned table's notice;
+  - the tap opens the order in «Per portar»;
+  - once M2 has taken that order, its notice leaves M1's notification centre when M1's app is open;
+  - MG gets «Queden poques: …», «En queden 5.»;
+  - Tech: no «APNs refused a push» or «FCM refused a push» in the logs.
+
+## 13. The push switch drill: `direct` → `expo` → `direct`
+
+The kill switch for push, until 28 Dec (runbook.md › Phones: push and updates). Each switch is a deploy while Assaig is open: MG agrees first, and the apps reconnect once.
+
+1. Tech sets `"PUSH_SENDER": "expo"` in `apps/api/wrangler.jsonc` › `env.production.vars`, commits it, and deploys with `COMANDES_DEPLOY_DURING_EVENT=<Assaig's slug> npm run deploy:production`. Note the time.
+2. Every minute, the bar marks a ticket «Llest» for a table of M1's, until M1's phone gets the notice. Note the time.
+3. Tech sets `direct` back, commits, deploys the same way, and repeats step 2.
+- Expect: the reconnect is brief and nothing is lost (ADR 0007); pushes keep arriving on both platforms, through Expo after the first switch and directly after the second; Workers Logs show no «APNs» or «FCM» lines while on `expo`. The room takes the new version within about 5 minutes (deploy.md › The guard).
+- Record: the minutes from each deploy to the first push through the other sender.
+
+## 14. Refund everything, then close
 
 1. **Before closing,** MG refunds every payment still standing: card ones through the app (by amount), "Datàfon" ones on the terminal, cash ones from the box (hand the coins back).
 2. Stripe Dashboard and PAYCOMET's panel: every Assaig payment refunded. (Stripe keeps its fees, a few cents each, and PAYCOMET may too.)
@@ -197,4 +250,7 @@ While orders are being paid (runbook.md › Pagaments en línia).
 | 8 | Ready board, rush, guard | | |
 | 9 | Plan B drill | | |
 | 10 | Switch drill, late payment refunded | | |
-| 11 | Refunds and closing | | |
+| 11 | Hotfix drill: minutes to the last open phone, to the locked one, and for the rollback | | |
+| 12 | Push drill: replaced notices, tap routing, cleared notice, low stock | | |
+| 13 | Push switch drill: minutes to the first push each way | | |
+| 14 | Refunds and closing | | |

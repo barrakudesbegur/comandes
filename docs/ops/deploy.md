@@ -9,8 +9,11 @@ How Comandes gets to Cloudflare, how to undo a deploy, and the CI checks around 
 | The API (`/v1`), the customer app, the ready board | `comandes-staging` · `comandes` | `comandes-staging.barrakudesbegur.org` · `comandes.barrakudesbegur.org` | `apps/api/wrangler.jsonc` | `npm run deploy:staging` · `npm run deploy:production` |
 | The member app's web build | `comandes-equip-staging` · `comandes-equip` | `equip-comandes-staging.barrakudesbegur.org` · `equip-comandes.barrakudesbegur.org` | `apps/member-web/wrangler.jsonc` | `npm run deploy:member-web:staging` · `npm run deploy:member-web:production` |
 | The Zero Trust list Worker | `comandes-access-sync` | none (service binding only) | `apps/access-sync/` (W3, not written yet) | see [Before the first deploy](#before-the-first-deploy) |
+| The phones' update servers (ADR 0016) | `comandes-updates-staging` · `comandes-updates` | `comandes-updates-staging.barrakudesbegur.org` · `comandes-updates.barrakudesbegur.org` | `apps/updates/wrangler.jsonc` | `npm run deploy:staging -w @comandes/updates` · `npm run deploy:production -w @comandes/updates` |
 
-All of them run `scripts/deploy.ts`. Run them from the repo root, logged in with `npx wrangler login` (wrangler's OAuth). The same script runs in GitHub Actions with an API token ([From GitHub Actions](#from-github-actions)).
+The API and the member web build run `scripts/deploy.ts`. Run them from the repo root, logged in with `npx wrangler login` (wrangler's OAuth). The same script runs in GitHub Actions with an API token ([From GitHub Actions](#from-github-actions)).
+
+**The update Workers** deploy with their own workspace scripts, which apply their D1 migration first (`wrangler d1 migrations apply DB --remote`), then `wrangler deploy --env …`. They have no guard and no Durable Object: a deploy or rollback there never touches an event's room, and phones just retry at their next check. Check one with `curl -s https://comandes-updates.barrakudesbegur.org/manifest`: a `400` with `badHeaders` means it answers (a phone sends the protocol's headers).
 
 Use the root scripts, not `npm run deploy:* -w @comandes/api`: the API workspace's own scripts skip the migrations and the guard.
 
@@ -34,7 +37,7 @@ Use the root scripts, not `npm run deploy:* -w @comandes/api`: the API workspace
 - `npm run deploy:dry-run`: builds both, then `wrangler deploy --dry-run` for both Workers, with production's config. No guard, no migrations, no upload, no credentials. CI runs it.
 - `node scripts/deploy.ts all <env>`: both, the API first.
 
-Order on a release day: the API first (it may add what the web build calls), then the member web build. EAS updates for the phones come last (mobile.md), and [never while an event is open](#phone-updates-never-while-an-event-is-open).
+Order on a release day: the API first (it may add what the web build calls), then the member web build. Updates for the phones come last (mobile.md), and [never while an event is open](#phone-updates-never-while-an-event-is-open).
 
 ## Before the first deploy
 
@@ -75,7 +78,7 @@ These are the same rows `GET /v1/events?status=open` returns: the API reads the 
 
 Reading D1 with wrangler needs nothing but the credentials the deploy already has, works on a laptop and in Actions, and fails closed.
 
-**The phones' release workflow is the exception** (30 Nov, the lead's call). It runs on Expo's servers, which hold no Cloudflare credentials, so `GET /v1/health` now also answers `openEvents`, the count of open events (only the count, nothing else about them), and `apps/member/.eas/workflows/production.yml` refuses when it's above 0 or unreadable. Deploys keep the D1 check above.
+**The phones' release workflow is the exception** (30 Nov, the lead's call). `GET /v1/health` also answers `openEvents`, the count of open events (only the count, nothing else about them). `.github/workflows/member-release.yml` refuses when it's above 0 or unreadable, so its environment needs no Cloudflare credentials. It was made for EAS Workflows, which ran on Expo's servers. Deploys and `npm run update:production` keep the D1 check above.
 
 **Emergencies.** If a fix can't wait until the event closes:
 1. Prefer a [rollback](#rolling-back) to the last good version. It has the same effect on the `EventRoom`, but it's known code.
@@ -87,27 +90,44 @@ Reading D1 with wrangler needs nothing but the credentials the deploy already ha
 
 ## Phone updates: never while an event is open
 
-**Hard rule: no EAS update goes to the `production` channel while an event is open.** That includes a one-line fix, a text change and `eas update:rollback`, which publishes too. The only exception is the emergency below.
+**Hard rule: no update goes to the production phones while an event is open.** That includes a one-line fix and a text change. The only exception is the emergency below.
 
-**Why.** The app never swaps code under a member's finger. It applies a downloaded update at the next cold start, or after 8 s without a touch on the event picker (`apps/member/src/platform/updates.ts`). So during an event an update lands at random:
-- each phone switches whenever it happens to restart;
-- for the rest of the night, members run two versions side by side;
-- a bad update hits at the worst moment, and the only fix is another update.
+**Why.** An open phone now takes an update within a minute or two, at a safe moment: never mid-payment, mid-typing or with something unsent (mobile.md › [How a phone takes an update](mobile.md#how-a-phone-takes-an-update)). That's what makes the emergency path fast. But during an event:
+- for a minute or two, members run two versions side by side, and the bar tablets reload;
+- a bad update reaches every open phone within minutes, at the worst moment, and the fix is another update.
 
 **How it's enforced.** Publish to production only with:
 ```sh
 npm run update:production -- --message "<what changed>"
 ```
 - It runs the deploys' guard first (`node scripts/deploy.ts guard production`) and refuses while any event is open, or when it can't tell.
-- Never call `npm run eas -- update --channel production` directly.
-- The release workflow (`apps/member/.eas/workflows/production.yml`, on a `v*` tag or by hand; mobile.md › [Releases](mobile.md#releases)) checks first too, on Expo's servers, through `openEvents` on `GET /v1/health`, and releases nothing while an event is open or when it can't tell.
-- `npm run update:preview -- --message "…"` publishes to the staging builds, with no guard.
+- It refuses uncommitted changes, so every update names a commit.
+- It runs on the laptop only: the production update signing key never leaves it. Never publish with `npm run eas -- update` by hand either: the script does the EAS side for the old builds until 28 Dec (mobile.md › [Transition](mobile.md#transition-until-28-dec)).
+- The release workflow (`.github/workflows/member-release.yml`, on a `v*` tag or by hand; mobile.md › [Releases](mobile.md#releases)) builds only and never publishes updates. It runs the guard too, through `openEvents` on `GET /v1/health`, before it builds anything.
+- `npm run update:preview -- --message "…"` publishes to the staging builds, with no guard. `member-prova` does it on every push to main.
 
-**Emergency.** As for deploys, a manager agrees first. Then:
+**Emergency.** As for deploys, a manager agrees first. Then, from a clean tree with the fix committed:
 ```sh
 COMANDES_DEPLOY_DURING_EVENT=<slug> npm run update:production -- --message "<what changed>"
 ```
-Tell the members to close the app fully and reopen it **twice**, a few seconds apart, on a working connection. The first reopen still opens the old version and downloads the fix in the background. The second runs it. (A phone that came back to the foreground at least 15 minutes after the publish may already have the fix downloaded, but don't count on it.) Until a member does both, they keep running the old version. If the native path is stuck, the member web build updates on deploy and works on any phone.
+How it reaches the phones, with nobody restarting:
+- **Phones on the new builds, open:** each checks within 60 s, downloads a small patch, and applies it at the next safe moment, 20 s without a touch. About **1–2 minutes**. Meanwhile the banner says «Hi ha una versió nova»; a member can tap «Actualitza» to take it at once. It still waits for unsent changes and for open sheets, dialogs or a payment.
+- **In the background or locked:** once the member brings the app back and leaves it untouched for 20 s.
+- **Closed:** right after the next cold start, before the first touch.
+- **Phones on the old builds** (made on EAS, until they install the new one; until 28 Dec) get it through EAS. Those already running JavaScript from 5 Dec or later behave the same as above. Any still on older JavaScript need two full restarts: close the app and reopen it **twice**, a few seconds apart, on a working connection. The first reopen downloads the fix; the second runs it.
+- **Who has it:** `node scripts/member/update.ts status --channel production` lists the phones on each update. It lags by up to a minute, and doesn't list the old builds.
+
+If the native path is stuck, the member web build updates on deploy and works on any phone.
+
+**A bad update.** Undo it with a rollback, which reaches the phones the same way, in about 1–2 minutes. One platform per command:
+```sh
+node scripts/member/update.ts rollback --channel production --platform <ios|android>               # the update before the current one
+node scripts/member/update.ts rollback --channel production --platform <ios|android> --to <update id>   # a given one (update.ts list shows them)
+node scripts/member/update.ts rollback-to-embedded --channel production --platform <ios|android>   # back to the build's own bundle
+```
+- They don't run the guard: they're how a bad update is undone, at an event too. Use them only for that.
+- `status` flags an update that crashes at launch with `!!!`: expo-updates already went back to the previous one on those phones. Roll back anyway, so no phone takes it again.
+- The old builds, until 28 Dec: `npm run eas -- update:rollback` (it asks which).
 
 ## Rolling back
 
@@ -121,7 +141,13 @@ npx wrangler rollback <version-id> --env production --cwd apps/api --message "<w
 
 # The member web build
 npx wrangler rollback --config apps/member-web/wrangler.jsonc --env production
+
+# The phones' update server: its code only. The updates themselves (R2) and its D1 stay
+npx wrangler deployments list --env production --cwd apps/updates
+npx wrangler rollback --env production --cwd apps/updates
 ```
+
+A rollback of the update Worker is allowed while an event is open: it has no Durable Object, and phones keep running what they have until it answers again. A bad *update* is undone with `update.ts rollback` instead ([above](#phone-updates-never-while-an-event-is-open)).
 
 Know before you roll back:
 - **Migrations stay.** A rollback doesn't touch D1. The old code meets the new schema, which is why migrations only ever add (expand first; remove in a later release, once no live version reads the old shape).
@@ -223,5 +249,7 @@ It installs, runs `node scripts/deploy.ts <target> <environment>` (so production
   - oasdiff 1.41.0 is downloaded from its GitHub release and checked against its SHA-256. To update it, change `OASDIFF_VERSION` and `OASDIFF_SHA256` (from the release's `checksums.txt`).
   - Pull requests from forks get a read-only token, so they get the summary and annotations but no comment.
 - npm's cache (`~/.npm`, keyed on `package-lock.json`) is restored by `actions/setup-node` in every job.
+
+The phones' workflows, `member-prova.yml` and `member-release.yml`, are in mobile.md › [Releases](mobile.md#releases).
 
 Check the workflows locally with `actionlint` (Homebrew), which also runs shellcheck on the scripts.

@@ -34,7 +34,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - `kind` is `personal` or `shared`.
 - A personal device belongs to its member's session.
 - A shared device is enrolled by a manager for one event and one station, and expires when that event closes. It can be revoked at any time.
-- It can hold an Expo push token.
+- It can hold push tokens: its own, from Apple (APNs) or Google (FCM), and an Expo one until 28 Dec (ADR 0016).
 
 **Event** (the registry entry; its contents live in its Durable Object)
 - `id`, `slug` (used in links), `name`, planned dates
@@ -427,7 +427,7 @@ stateDiagram-v2
 
 ## Notifications
 
-| What happens | Members (Expo push / live socket) | Customer app (Web Push + stream) | Webhooks |
+| What happens | Members (push / live socket) | Customer app (Web Push + stream) | Webhooks |
 |---|---|---|---|
 | Order placed | sound in the bar view of its stations | — | `order.placed` |
 | Order ready | delivery: its table's assigned members, or everyone if none | "ready" (pickup: come and collect) | `order.ready` |

@@ -15,7 +15,7 @@ Apple's and Google's reviewers need a username and a password, and can't sign in
 ## Rules
 
 - **Keep «Demostració» open.** Closing it ends the account's invitation, and the review sign-in then answers 403. To reopen: an admin reopens the event and invites `revisio@comandes.invalid` again (Persones › Convidar algú).
-- **The guards don't count it.** `scripts/deploy.ts` and `GET /v1/health` › `openEvents` (which production.yml reads) leave out the slug `demostracio`, so a deploy only reconnects a reviewer.
+- **The guards don't count it.** `scripts/deploy.ts` (which `npm run update:production` runs too) and `GET /v1/health` › `openEvents` (which `.github/workflows/member-release.yml` reads) leave out the slug `demostracio`, so a deploy or a phone update only reconnects or reloads a reviewer.
 - **It's not real.** Its sales go to its own Google Sheet (like any open event), not to a real event's. Reviewers are asked to pay in cash, since card payments go to the live Stripe account.
 - **Never make the account a manager or an admin.** A manager's member picker lists everyone comandes knows, with their photos; the sign-in refuses an admin outright.
 - **Off:** set `REVIEW_SIGN_IN_PASSWORD` to `disabled` (secrets.md). The link disappears from the app the next time it loads the sign-in config.

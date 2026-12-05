@@ -58,8 +58,8 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "comandes-updates-staging",
-          "database_id": "0dd43d05-92f7-4e65-8be2-a1a64140d5b2",
+          "database_name": "comandes-staging-updates",
+          "database_id": "69350ca0-1bd0-4c14-a083-9c5dc0b8b80a",
           "migrations_dir": "migrations",
         },
       ],
@@ -72,8 +72,8 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "comandes-updates",
-          "database_id": "cd1f6d54-bda7-417a-a254-a6ff57e1d8f9",
+          "database_name": "comandes-production-updates",
+          "database_id": "90c55716-17f2-485d-af13-77b0b609375a",
           "migrations_dir": "migrations",
         },
       ],

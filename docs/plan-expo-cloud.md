@@ -72,7 +72,7 @@ We use none of Expo's services, and there's no Expo login anywhere in the releas
    - With `direct`, a device with its own token gets Apple or Google directly. A device with only an Expo token still goes through Expo.
    - `expo` is the kill switch until the cut.
    - The payloads copy Expo's format, so the app's tap routing doesn't change.
-8. **Phones on today's builds** see a banner, «Hi ha una versió nova de l'app», linking to TestFlight or Play. They detect it from their update URL. After the cut they get no updates until they install.
+8. **Phones on today's builds** see a banner, «Instal·la la versió nova de l'app», linking to TestFlight or Play. They detect it from their update URL. After the cut they get no updates until they install.
 9. **The ad hoc iPhone build retires.** TestFlight's public link now works: build 5 is `BETA_APPROVED`, checked 5 Dec. The organizer installs from the link.
 10. **Patches** are made on the laptop at publish time, with Homebrew's `bsdiff` (classic BSDIFF40, the format the app's `bspatch` reads):
     - from each build's embedded bundle, extracted from the uploaded binary;
@@ -125,7 +125,7 @@ Each gate must pass before the next step. Each fallback keeps the event safe.
 | 1 | APNs probe from the staging room's alarm | `403 MissingProviderToken` with an `apns-id` | iPhones stay on Expo Push; Android goes direct. Then try Cloudflare Containers |
 | 2 | The legacy branch's fingerprints | Equal the four installed runtimes | Publish to EAS from a worktree at today's commit with the JS changes cherry-picked |
 | 3 | Deploy both update Workers, then the API to staging (`PUSH_SENDER=direct` once the user has set the secrets) | Conformance tests green; a phone-like smoke test passes against staging | — |
-| 4 | Prova builds from our pipeline: iOS to TestFlight internal, Android to Play internal | Play and Apple accept them; the embedded runtime equals the fingerprint; `aps-environment` is production; FCM is configured | Build the same config on EAS's cloud (quota left) |
+| 4 | Prova builds from our pipeline: iOS to TestFlight internal, Android to Play internal | Play and Apple accept them; the embedded runtime equals the fingerprint; `aps-environment` is production; FCM is configured | Phones stay on today's builds, which keep taking updates through EAS until the cut. (EAS's cloud can't build the new config as is: it needs `extra.eas.projectId`, which would move the fingerprint, and its build counter is far below our numbers.) |
 | 5 | Simulator (development-signed, APNs sandbox) and Android emulator (Google Play image) | An update arrives and applies at a safe moment; a patch applies; a tampered manifest is refused; push arrives, routes on tap and clears when taken | Fix and repeat |
 | 6 | Production builds: iOS to TestFlight's external group, Android to Play's production track. A JS update through both servers. Production API with `PUSH_SENDER=direct` | Store approval; the borrowed-iPhone session passes on production APNs and a TestFlight build | Phones stay on today's builds and EAS; Expo push stays on |
 | 7 | Members install. The update Worker's log shows who has moved | Every active member's phone on the new build | Stragglers keep getting EAS updates until the cut, with a banner asking them to install |
