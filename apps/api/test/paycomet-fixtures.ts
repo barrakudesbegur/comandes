@@ -33,6 +33,11 @@ export interface FakePaycomet extends PaycometPayments {
   failForms: boolean;
   /** `unclear`: the refund goes through at PAYCOMET but the answer is lost; `refused`: PAYCOMET says no for good. */
   failRefunds: 'unclear' | 'refused' | false;
+  /**
+   * What the next refund calls do, one each, before `failRefunds`: `ok`, `unclear`, `refused`, or `down` (PAYCOMET
+   * unreachable: nothing happens there).
+   */
+  readonly refundOutcomes: ('ok' | 'unclear' | 'refused' | 'down')[];
 }
 
 export function fakePaycomet(): FakePaycomet {
@@ -43,6 +48,7 @@ export function fakePaycomet(): FakePaycomet {
     statuses: new Map(),
     failForms: false,
     failRefunds: false,
+    refundOutcomes: [],
     createForm(input) {
       if (fake.failForms) return Promise.reject(new PaycometApiError(503, undefined, 'PAYCOMET is down', true));
       fake.forms.push(input);
@@ -53,12 +59,14 @@ export function fakePaycomet(): FakePaycomet {
       return Promise.resolve(fake.statuses.get(ref) ?? { state: 'pending', refundedCents: [] });
     },
     refund(input) {
-      if (fake.failRefunds === 'refused') {
+      const outcome = fake.refundOutcomes.shift() ?? (fake.failRefunds === false ? 'ok' : fake.failRefunds);
+      if (outcome === 'down') return Promise.reject(new PaycometApiError(503, undefined, 'PAYCOMET is down', false));
+      if (outcome === 'refused') {
         return Promise.reject(new PaycometApiError(422, 1027, 'Total refunds cannot exceed original payment', false));
       }
       const status = fake.statuses.get(input.ref) ?? { state: 'succeeded', refundedCents: [] };
       fake.statuses.set(input.ref, { ...status, refundedCents: [...status.refundedCents, input.amountCents] });
-      if (fake.failRefunds === 'unclear') {
+      if (outcome === 'unclear') {
         return Promise.reject(new PaycometApiError(0, undefined, 'The operation was aborted due to timeout', true));
       }
       fake.refunds.push(input);

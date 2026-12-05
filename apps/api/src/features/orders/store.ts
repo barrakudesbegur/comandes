@@ -115,6 +115,11 @@ export const RefundDoc = RefundSchema.extend({
   retryAt: z.int().exactOptional(),
   /** A PAYCOMET refund its notification (TransactionType 2) has already been matched to. */
   paycometNotified: z.boolean().exactOptional(),
+  /**
+   * A PAYCOMET refund the outbox has asked PAYCOMET for at least once, written before the call: from then on it asks
+   * `/info` before any other try, since PAYCOMET has no idempotency key.
+   */
+  paycometTried: z.boolean().exactOptional(),
 });
 export type RefundDoc = z.output<typeof RefundDoc>;
 
@@ -358,6 +363,7 @@ export function refundView(refund: RefundDoc): RefundView {
     attempts: _attempts,
     retryAt: _retryAt,
     paycometNotified: _paycometNotified,
+    paycometTried: _paycometTried,
     ...view
   } = refund;
   return view;

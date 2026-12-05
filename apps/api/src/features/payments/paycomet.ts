@@ -437,15 +437,16 @@ interface Poll {
 }
 
 /**
- * The attempts to ask about: PAYCOMET's, not yet succeeded or failed here (a cancelled one may still be paid on its
- * page), with poll times left. One poll catches up every time already passed.
+ * The attempts to ask about: PAYCOMET's, not yet succeeded here, with poll times left. A cancelled one may still be
+ * paid on its page, and so may a failed one: a card refused, then another paid on the same page, whose notification
+ * may be lost (an `OK` wins over a `KO`). One poll catches up every time already passed.
  */
 function polls(room: RoomState): Poll[] {
   const found: Poll[] = [];
   for (const order of orders(room).values()) {
     for (const payment of order.payments) {
       if (payment.provider !== 'paycomet' || payment.paycometOrder === undefined) continue;
-      if (payment.status !== 'pending' && payment.status !== 'cancelled') continue;
+      if (payment.status === 'succeeded') continue;
       const delay = PAYCOMET_POLL_DELAYS_MS[payment.polls ?? 0];
       if (delay === undefined) continue;
       found.push({ order, payment, ref: payment.paycometOrder, dueAt: ms(payment.createdAt) + delay });

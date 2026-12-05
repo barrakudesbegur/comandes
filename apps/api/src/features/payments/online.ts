@@ -40,8 +40,8 @@ import {
  * still owes: a pending one for exactly that amount is handed out again; otherwise a new one is created (in
  * `prepare`) and any older pending one is cancelled, so a customer never pays twice by reloading.
  *
- * A pay token (`ptk_`, stored hashed in `pay_tokens`) reaches only its order, only to pay it, for 15 minutes; once
- * that balance is paid the link is spent.
+ * A pay token (`ptk_`, stored hashed in `pay_tokens`) reaches only its order, only to pay it, for 15 minutes (longer
+ * once PAYCOMET's page is started from it: `PAY_LINK_RETURN_GRACE_MS`); once that balance is paid the link is spent.
  *
  * On PAYCOMET's page instead (ADR 0015): `POST …/payment-redirect`, for the order's customer or a pay token, "creates
  * or reuses" an attempt (`./paycomet.ts`) the same way. Only while the event's provider is PAYCOMET; otherwise
@@ -50,6 +50,12 @@ import {
  */
 
 export const PAY_LINK_TTL_MS = 15 * 60 * 1000;
+
+/**
+ * How long a pay token outlives the PAYCOMET page started from it: the customer comes back from that page to the pay
+ * page, which needs the token (and so does its stream). Starting a page extends the token to its expiry plus this.
+ */
+export const PAY_LINK_RETURN_GRACE_MS = 10 * 60 * 1000;
 
 interface OnlinePlan {
   readonly amountCents: Cents;
@@ -431,6 +437,15 @@ export const payLinkRedirect = defineCommand({
   run(ctx) {
     if (ctx.caller.kind !== 'pay') throw new ApiProblem('unauthorized');
     const { doc } = payLinkOrder(ctx.room, ctx.caller.tokenHash, ctx.nowMs);
-    return runRedirect(ctx, doc, true);
+    const view = runRedirect(ctx, doc, true);
+    // The page may outlive the token (made up to 15 minutes ago): keep the token until after the page, never shorten it.
+    const until = new Date(ms(view.expiresAt) + PAY_LINK_RETURN_GRACE_MS).toISOString();
+    ctx.sql.exec(
+      'UPDATE pay_tokens SET expires_at = ? WHERE token_hash = ? AND expires_at < ?',
+      until,
+      ctx.caller.tokenHash,
+      until,
+    );
+    return view;
   },
 });

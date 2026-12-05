@@ -194,7 +194,12 @@ Customers' payments on PAYCOMET's own page, while an event's online provider is 
 | Sandbox | test (`PAYCOMET_LIVEMODE` `false`) | `comandes-staging` | `https://comandes-staging.barrakudesbegur.org/v1/paycomet/notifications` | waiting on Sabadell |
 | Production | live (`PAYCOMET_LIVEMODE` `true`) | `comandes` | `https://comandes.barrakudesbegur.org/v1/paycomet/notifications` | waiting on Sabadell |
 
-Local development has no terminal: `PAYCOMET_API_TOKEN=fake` on localhost uses the API's local fake PAYCOMET page.
+Local development has no terminal, so the API has a fake PAYCOMET page instead:
+1. In `apps/api/.dev.vars`, set `PAYCOMET_API_TOKEN=fake`, any terminal number (digits), any account code and password, and `PUBLIC_ORIGIN=https://localhost:8787`. `PaymentRedirect.url` must be https, so the fake refuses to start on http.
+2. Build the customer app (`npm run build -w @comandes/customer`), then run `npx wrangler dev --local-protocol https --cwd apps/api`. Accept the self-signed certificate once.
+3. Switch the event to «Banc Sabadell» in the member app. «Pagar ara» then opens `https://localhost:8787/v1/paycomet/fake/{ref}`, which shows the amount, «Pagar» and «Fallar». Each button sends a properly signed notification through the real handler, then goes to the return route.
+
+The fake works only with `ENVIRONMENT=local` on a localhost origin. On staging or production the API switches PAYCOMET off and logs an error, and the fake's routes answer 404.
 
 **The API's side**
 - **REST:** `https://rest.paycomet.com`, with the key in the `PAYCOMET-API-TOKEN` header: `/v1/form` makes the payment page for one try, `/v1/payments/{order}/info` reads its state, `/v1/payments/{order}/refund` refunds (whole or in part).

@@ -21,8 +21,10 @@ import { applyStripeRefund } from './stripe.ts';
  * - Stripe refunds, recorded `pending` without a Stripe id: `refund` with our `ref_` id as the idempotency key.
  * - PaymentIntents to cancel (an order cancelled or expired, a Tap to Pay abandoned): `cancelIntent`.
  * - PAYCOMET refunds (ADR 0015), recorded `pending`: PAYCOMET's `refund`, with the payment's authorization code.
- *   PAYCOMET has no idempotency key, so before trying again it asks `/info` whether the refund already went through,
- *   and never refunds without knowing. A refund PAYCOMET refuses for good is marked failed at once.
+ *   PAYCOMET has no idempotency key, so the room records that a refund is being tried (`paycometTried`) before the
+ *   first call, and from then on asks `/info` whether it already went through before any other: a result that never
+ *   landed (an eviction, a failed write) can't make it refund twice. A refund PAYCOMET refuses for good is marked
+ *   failed at once.
  * Each outcome comes back as a system command (`payments.outboxResult`), so it's written and announced like any
  * other change. A failure is retried with backoff; after the last try the refund is marked failed (its money is
  * still owed back, and shows as such) and the cancel is dropped (a payment that still succeeds is refunded as
@@ -96,8 +98,19 @@ export function alreadyRefunded(order: OrderDoc, refund: RefundDoc, status: Payc
   return atPaycomet > done;
 }
 
+/** The refund as the room has it now (an earlier job of this run may have changed its order), if still pending. */
+function pendingNow(room: RoomState, job: PaycometRefundJob): { order: OrderDoc; refund: RefundDoc } | undefined {
+  const order = findOrder(room, job.order.id);
+  const refund = order?.refunds.find((candidate) => candidate.id === job.refund.id);
+  return order === undefined || refund?.status !== 'pending' ? undefined : { order, refund };
+}
+
 async function runPaycometRefund(host: AlarmHost, job: PaycometRefundJob): Promise<void> {
-  const { order, refund, payment } = job;
+  // Not the run's snapshot: two refunds of one amount on one payment must each be counted against PAYCOMET's.
+  const now = pendingNow(host.room, job);
+  if (now === undefined) return;
+  const { order, refund } = now;
+  const payment = order.payments.find((candidate) => candidate.id === refund.paymentId);
   const retry = (error: string, final = false) =>
     host.system('payments.outboxResult', {
       kind: 'refundRetry',
@@ -113,7 +126,7 @@ async function runPaycometRefund(host: AlarmHost, job: PaycometRefundJob): Promi
   const ref = payment?.paycometOrder;
   if (ref === undefined) return retry('The payment has no PAYCOMET reference', true);
   let authCode = payment?.authCode;
-  const tried = (refund.attempts ?? 0) > 0;
+  const tried = refund.paycometTried === true || (refund.attempts ?? 0) > 0;
   if (authCode === undefined || tried) {
     let status: PaycometStatus;
     try {
@@ -125,6 +138,11 @@ async function runPaycometRefund(host: AlarmHost, job: PaycometRefundJob): Promi
     authCode ??= status.authCode;
   }
   if (authCode === undefined) return retry('PAYCOMET has no authorization code for the payment');
+  if (!tried) {
+    await host.system('payments.outboxResult', { kind: 'paycometRefundTried', orderId: order.id, refundId: refund.id });
+    // Only once that's written: whatever happens to this call's result, the next try asks PAYCOMET first.
+    if (pendingNow(host.room, job)?.refund.paycometTried !== true) return;
+  }
   try {
     await gateway.refund({ ref, amountCents: refund.amountCents, authCode });
   } catch (error) {
@@ -289,6 +307,8 @@ export const outboxResult = defineCommand({
     z.object({ kind: z.literal('cancelRetry'), orderId: OrderIdSchema, paymentId: PaymentIdSchema, error: z.string() }),
     /** A PAYCOMET refund went through (its answer, or `/info` after an unclear try). */
     z.object({ kind: z.literal('paycometRefund'), orderId: OrderIdSchema, refundId: RefundIdSchema }),
+    /** A PAYCOMET refund is about to be asked for, for the first time. */
+    z.object({ kind: z.literal('paycometRefundTried'), orderId: OrderIdSchema, refundId: RefundIdSchema }),
   ]),
   access: { callers: [] },
   run(ctx, input) {
@@ -333,6 +353,12 @@ export const outboxResult = defineCommand({
           return { changed: true };
         }
         putOrder(ctx.room, replaceRefund(doc, { ...refund, attempts, retryAt: next }));
+        return { changed: true };
+      }
+      case 'paycometRefundTried': {
+        const refund = refundById(doc, input.refundId);
+        if (refund?.status !== 'pending' || refund.paycometTried === true) return { changed: false };
+        putOrder(ctx.room, replaceRefund(doc, { ...refund, paycometTried: true }));
         return { changed: true };
       }
       case 'paycometRefund': {
