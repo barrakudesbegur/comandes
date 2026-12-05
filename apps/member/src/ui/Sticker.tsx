@@ -7,7 +7,7 @@ import { dropShadow } from '@comandes/theme';
 import type { IllustrationKey } from '@/art/illustrations';
 import { opaque, useTheme } from '@/theme';
 
-import { imageSource, stickerSource, type StickerSource } from './illustration.ts';
+import { imageSource, PLACEHOLDER, stickerSource, type StickerSource } from './illustration.ts';
 
 export interface StickerProps {
   /** A bundled key, a resolved source (`entrySticker(…)`), a catalog illustration (`{ url }`), or an imported asset. */
@@ -52,7 +52,13 @@ export function Sticker({
   style,
 }: StickerProps): ReactNode {
   const theme = useTheme();
-  const resolved = imageSource(toSource(source));
+  const picked = toSource(source);
+  const resolved = imageSource(picked);
+  // A drawing from the server (a hashed key) that this phone hasn't cached yet, offline: the placeholder, not a hole.
+  const fallback =
+    picked.kind === 'remote'
+      ? { placeholder: imageSource(PLACEHOLDER), placeholderContentFit: 'contain' as const }
+      : {};
   const sticker = theme.shadows.sticker;
   const box: ViewStyle = {
     width: size,
@@ -87,6 +93,7 @@ export function Sticker({
       ) : null}
       <Image
         source={resolved}
+        {...fallback}
         contentFit="contain"
         style={[{ width: size, height: size }, fade]}
         cachePolicy="memory-disk"

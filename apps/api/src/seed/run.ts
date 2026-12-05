@@ -1,7 +1,15 @@
 import { z } from 'zod';
 
 import { MenuEntry, ProductInput } from '@comandes/contract';
-import { type CategoryId, type EventId, newTableId, parseId, type ProductId, type RequestId } from '@comandes/domain';
+import {
+  type CategoryId,
+  type EventId,
+  illustrationFileName,
+  newTableId,
+  parseId,
+  type ProductId,
+  type RequestId,
+} from '@comandes/domain';
 
 import { createWebhookEndpointWithSecret, newKeys, rotateWebhookEndpointSecret } from '../api/procedures/admin.ts';
 import { eventDoc, organizationView } from '../api/views.ts';
@@ -33,7 +41,7 @@ import { getOrganization, putOrganization } from '../db/organization.ts';
 import { all } from '../db/sql.ts';
 import type { Config } from '../env.ts';
 import { catalogToEvents } from '../features/menu/catalog-to-events.ts';
-import { ILLUSTRATION_KEY_PATTERN, ILLUSTRATION_PREFIX, illustrationFor, mediaTypeOf } from '../files/illustrations.ts';
+import { hashedKeyFor, ILLUSTRATION_PREFIX, illustrationFor, mediaTypeOf } from '../files/illustrations.ts';
 import { forgetCachedOrigins } from '../http/cors.ts';
 import { entryFromProduct } from '../room/menu-entries.ts';
 import type { MenuEntryDoc, StationDoc } from '../room/state.ts';
@@ -56,10 +64,12 @@ import {
   TABLE_LABELS,
 } from './quina.ts';
 import {
+  drawingKey,
   entryChange,
   findCategory,
   findProduct,
   isNamed,
+  type KeyFor,
   keyOf,
   productBody,
   sameProduct,
@@ -77,6 +87,9 @@ import {
  *   owns flows into every event's entries as a catalog save does (`catalogToEvents`); a menu entry keeps its id,
  *   availability and sold-out options; the card entries (quina prices them) otherwise only move to «Cartrons»;
  * - events, quina's client, its keys and its webhook endpoint are kept as they are (by slug, name or URL).
+ * Each file goes into R2 under its hashed key (`product-xarrup.3f9a1c0b7d22.svg`), which is what the catalog names
+ * (sync.ts › drawingKey), and under its plain name too, for what still names that (legacy keys: older member app
+ * builds), served as mutable. A changed drawing is a new key, so its product is saved and the menus get the new URL.
  * It answers what quina needs (event ids, entry ids, keys, its webhook endpoint); each secret (the secret key, the
  * proof key, the webhook signing secret) only when it was just made or rotated. Proof key and signing secret are
  * sealed in D1, as the admin procedures keep them.
@@ -119,9 +132,9 @@ async function productsById(db: D1Database, ids: readonly ProductId[], origin: s
 /**
  * The catalog as quina.ts has it: categories by name or a former one (their name, order, tone and icon updated),
  * products by name or a former one (updated when they differ, brought back if archived), the retired products
- * archived, and the retired categories merged away.
+ * archived, and the retired categories merged away. Drawings by the keys `keyFor` gives (sync.ts › drawingKey).
  */
-async function syncCatalog(db: D1Database, config: Config, now: string) {
+async function syncCatalog(db: D1Database, config: Config, now: string, keyFor: KeyFor) {
   const counts: CatalogCounts = {
     categoriesCreated: 0,
     categoriesUpdated: 0,
@@ -133,14 +146,17 @@ async function syncCatalog(db: D1Database, config: Config, now: string) {
   const active = await listCategories(db, config.publicOrigin);
   const anyCategory = await all(db, IdRow, 'SELECT id, name FROM categories');
   const categoryIds = new Map<string, CategoryId>();
+  const iconKeys = new Map<string, string>();
   for (const [index, category] of CATEGORIES.entries()) {
+    const found = findCategory(category, active);
+    const iconKey = category.icon === undefined ? undefined : drawingKey(category.icon, found?.icon, keyFor);
+    if (iconKey !== undefined) iconKeys.set(category.key, iconKey);
     const input = {
       name: category.name,
       sortOrder: index,
       tone: category.tone,
-      ...(category.icon === undefined ? {} : { iconKey: category.icon }),
+      ...(iconKey === undefined ? {} : { iconKey }),
     };
-    const found = findCategory(category, active);
     const archived = findCategory(category, anyCategory);
     let id: CategoryId;
     if (found !== undefined) {
@@ -149,7 +165,7 @@ async function syncCatalog(db: D1Database, config: Config, now: string) {
         found.name === category.name &&
         found.sortOrder === index &&
         found.tone === category.tone &&
-        keyOf(found.icon) === category.icon;
+        keyOf(found.icon) === iconKey;
       if (!same) {
         await updateCategory(db, id, input, now);
         counts.categoriesUpdated += 1;
@@ -174,7 +190,11 @@ async function syncCatalog(db: D1Database, config: Config, now: string) {
     const categoryId = categoryIds.get(product.category);
     if (categoryId === undefined) throw new Error(`No category ${product.category}`);
     const found = findProduct(product, saved);
-    const { body } = productBody(product, categoryId, found, { sortOrder: index, mint: (kind) => newId(kind) });
+    const { body } = productBody(product, categoryId, found, {
+      sortOrder: index,
+      mint: (kind) => newId(kind),
+      keyFor,
+    });
     // Parsed, not cast: the plain ids and cents become the contract's branded ones.
     const input = { ...ProductInput.parse(body), sortOrder: index };
     if (found === undefined) {
@@ -210,7 +230,7 @@ async function syncCatalog(db: D1Database, config: Config, now: string) {
       if ((await deleteCategory(db, id)) === 'deleted') counts.categoriesDeleted += 1;
     }
   }
-  return { categoryIds, productIds, retiredIds, counts };
+  return { categoryIds, iconKeys, productIds, retiredIds, counts };
 }
 
 interface MenuCounts {
@@ -388,18 +408,24 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
   // The seller: a fake one, only if nobody filled it in.
   if ((await getOrganization(db)) === undefined) await putOrganization(db, FAKE_ORGANIZATION, undefined, now);
 
-  // Illustrations and icons, into R2.
-  let uploaded = 0;
-  for (const [key, body] of Object.entries(input.files)) {
-    const mediaType = mediaTypeOf(key);
-    if (!ILLUSTRATION_KEY_PATTERN.test(key) || mediaType === undefined) continue;
-    await env.FILES.put(`${ILLUSTRATION_PREFIX}${key}`, body, { httpMetadata: { contentType: mediaType } });
-    uploaded += 1;
+  // Illustrations and icons, into R2: under their hashed keys, and their plain names (legacy keys) too.
+  const uploadedKeys = new Map<string, string>();
+  for (const [name, body] of Object.entries(input.files)) {
+    const fileName = illustrationFileName(name);
+    const mediaType = mediaTypeOf(name);
+    if (fileName === undefined || mediaType === undefined) continue;
+    const bytes = new TextEncoder().encode(body);
+    const key = await hashedKeyFor(fileName, bytes);
+    if (key === undefined) continue;
+    for (const stored of [key, fileName]) {
+      await env.FILES.put(`${ILLUSTRATION_PREFIX}${stored}`, bytes, { httpMetadata: { contentType: mediaType } });
+    }
+    uploadedKeys.set(fileName, key);
   }
 
   // The catalog.
-  const catalog = await syncCatalog(db, config, now);
-  const { categoryIds, productIds } = catalog;
+  const catalog = await syncCatalog(db, config, now, (fileName) => uploadedKeys.get(fileName));
+  const { categoryIds, iconKeys, productIds } = catalog;
 
   // quina's API client: the card entries' price and availability, and reading orders to catch up.
   const cardProductIds = CARD_PRODUCTS.map((key) => {
@@ -489,7 +515,7 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
   const roomCategories = CATEGORIES.flatMap((category, index) => {
     const id = categoryIds.get(category.key);
     if (id === undefined) return [];
-    const icon = illustrationFor(config.publicOrigin, category.icon);
+    const icon = illustrationFor(config.publicOrigin, iconKeys.get(category.key));
     return [
       { id, name: category.name, sortOrder: index, tone: category.tone, ...(icon === undefined ? {} : { icon }) },
     ];
@@ -615,7 +641,7 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
   return {
     environment: config.environment,
     apiBase: `${config.publicOrigin}/v1`,
-    uploadedIllustrations: uploaded,
+    uploadedIllustrations: uploadedKeys.size,
     catalog: catalog.counts,
     menus,
     stock,

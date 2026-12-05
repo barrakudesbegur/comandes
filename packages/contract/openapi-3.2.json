@@ -2765,9 +2765,9 @@
       },
       "IllustrationKey": {
         "type": "string",
-        "pattern": "^[a-z0-9][a-z0-9-]{0,62}\\.(?:svg|png|webp)$",
-        "description": "An uploaded illustration’s key, e.g. `product-cervesa.svg`.",
-        "examples": ["product-cervesa.svg"]
+        "pattern": "^[a-z0-9][a-z0-9-]{0,62}(?:\\.[0-9a-f]{12})?\\.(?:svg|png|webp)$",
+        "description": "An uploaded illustration’s key: its name, the first 12 hex characters of the SHA-256 of its file, and its extension, e.g. `product-cervesa.3f9a1c0b7d22.svg`. A key without the hash (`product-cervesa.svg`) is still taken, but the file behind it may change.",
+        "examples": ["product-cervesa.3f9a1c0b7d22.svg"]
       },
       "InternalProblem": {
         "type": "object",

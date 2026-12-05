@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { AUDIT_OUTCOMES, MENU_ENTRY_SCOPE_FIELDS } from '@comandes/domain';
+import { AUDIT_OUTCOMES, ILLUSTRATION_KEY_PATTERN, MENU_ENTRY_SCOPE_FIELDS } from '@comandes/domain';
 
 import {
   ApiClientId,
@@ -38,16 +38,16 @@ import { CategoryTone, Illustration, LineName } from './menu.ts';
 
 // Catalog --------------------------------------------------------------------------------------------------------
 
-/** An uploaded illustration, by its key in the illustration store (`PUT /illustrations/{key}`, outside the contract). */
-export const IllustrationKey = component(
-  'IllustrationKey',
-  z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}\.(?:svg|png|webp)$/u),
-  {
-    description: 'An uploaded illustration’s key, e.g. `product-cervesa.svg`.',
-    examples: ['product-cervesa.svg'],
-    strategy: 'input',
-  },
-);
+/**
+ * An uploaded illustration, by its key in the illustration store (`PUT /illustrations/{key}`, outside the contract):
+ * hashed (`product-cervesa.3f9a1c0b7d22.svg`), or legacy, without the hash (`product-cervesa.svg`).
+ */
+export const IllustrationKey = component('IllustrationKey', z.string().regex(ILLUSTRATION_KEY_PATTERN), {
+  description:
+    'An uploaded illustration’s key: its name, the first 12 hex characters of the SHA-256 of its file, and its extension, e.g. `product-cervesa.3f9a1c0b7d22.svg`. A key without the hash (`product-cervesa.svg`) is still taken, but the file behind it may change.',
+  examples: ['product-cervesa.3f9a1c0b7d22.svg'],
+  strategy: 'input',
+});
 
 export const CategoryInput = component(
   'CategoryInput',

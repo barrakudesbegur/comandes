@@ -4,10 +4,16 @@ import { ApiError, apiBase, transport } from '@/api';
 import { readTokens } from '@/auth/tokens';
 import { usingFake } from '@/features/manage/data/backend';
 
+import { illustrationKey } from './format.ts';
+
 /**
  * Uploading an illustration (`PUT /v1/illustrations/{key}`, outside the contract: the raw file is the body). Admins
  * only. The web build sends its session cookie with `Comandes-CSRF: 1`; native builds send the bearer token. The
- * product then names it by its key (`illustrationKey`) when it's saved.
+ * product then names it by its key (`illustrationKey`) when it's saved, and that save takes the new drawing to every
+ * menu that isn't closed.
+ *
+ * The key carries the file's hash (`cervesa-canya.3f9a1c0b7d22.svg`, see `uploadKey`), which the API checks: a new
+ * drawing is a new key, so no phone keeps an old one under it.
  *
  * Picking a file is the web's `<input type="file">`: admin is used on a laptop. Native builds show a hint instead.
  */
@@ -29,6 +35,18 @@ export function pickIllustrationFile(): Promise<File | null> {
     });
     input.click();
   });
+}
+
+/**
+ * The key a picked file is uploaded under: a name from `parts`, and the SHA-256 of its bytes (Web Crypto: picking
+ * files is web-only). Undefined for a file that isn't an SVG, PNG or WebP.
+ */
+export async function uploadKey(
+  parts: readonly string[],
+  file: Blob & { readonly name: string },
+): Promise<string | undefined> {
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return illustrationKey(parts, file.name, digest);
 }
 
 function mediaTypeOf(key: string): string {

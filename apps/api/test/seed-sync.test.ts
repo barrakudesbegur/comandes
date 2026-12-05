@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { CATEGORIES, PRODUCTS, RETIRED_CATEGORIES, type SeedProduct, STOCK_ITEMS } from '../src/seed/quina.ts';
 import {
+  drawingKey,
   entryChange,
   findCategory,
   findProduct,
+  keyOf,
   productBody,
   type SavedEntry,
   type SavedProduct,
@@ -338,5 +340,51 @@ describe('the catalog sync', () => {
       kind: 'patch',
       patch: { categoryId: 'cat_2' },
     });
+  });
+
+  it('names each drawing by the hashed key it was uploaded under, and keeps a saved one when none was', () => {
+    expect(keyOf(url('product-xarrup.3f9a1c0b7d22.svg'))).toBe('product-xarrup.3f9a1c0b7d22.svg');
+    expect(keyOf({ url: 'https://comandes.example/v1/illustrations/product-xarrup.svg?v=1#a' })).toBe(
+      'product-xarrup.svg',
+    );
+    const uploaded = (fileName: string) => `${fileName.replace(/\.svg$/u, '')}.0123456789ab.svg`;
+    expect(drawingKey('product-xarrup.svg', url('product-xarrup.svg'), uploaded)).toBe(
+      'product-xarrup.0123456789ab.svg',
+    );
+    // Nothing uploaded in this run: the saved key, if it's of the same file; else the file name (a legacy key).
+    expect(drawingKey('product-xarrup.svg', url('product-xarrup.3f9a1c0b7d22.svg'), undefined)).toBe(
+      'product-xarrup.3f9a1c0b7d22.svg',
+    );
+    expect(drawingKey('product-xarrup.svg', url('product-xarrup.svg'), () => undefined)).toBe('product-xarrup.svg');
+    expect(drawingKey('product-xarrup.svg', url('product-clara.3f9a1c0b7d22.svg'), undefined)).toBe(
+      'product-xarrup.svg',
+    );
+    expect(drawingKey('product-xarrup.svg', undefined, undefined)).toBe('product-xarrup.svg');
+
+    // A product saved with legacy keys differs once its files are uploaded hashed: it's saved, every drawing moving.
+    const combinat = seedProduct('combinat');
+    const created = saved(productBody(combinat, 'cat_1', undefined).body);
+    const legacy = saved(productBody(combinat, 'cat_1', created).body);
+    const hashed = productBody(combinat, 'cat_1', legacy, { keyFor: uploaded }).body;
+    expect(sameProduct(hashed, legacy)).toBe(false);
+    const keys = [
+      hashed.illustrationKey,
+      ...hashed.variants.map((variant) => variant.illustrationKey),
+      ...hashed.optionGroups.flatMap((group) => group.options.map((option) => option.illustrationKey)),
+      ...hashed.combinations.map((combination) => combination.illustrationKey),
+    ].filter((key) => key !== undefined);
+    expect(keys.length).toBeGreaterThan(10);
+    expect(keys.every((key) => key.endsWith('.0123456789ab.svg'))).toBe(true);
+    // The same ids: only the drawings changed.
+    expect(hashed.combinations.map((combination) => combination.id)).toEqual(
+      legacy.combinations.map((combination) => combination.id),
+    );
+    // Saved so, a run that uploads nothing keeps the hashed keys; one with the same files has nothing to change.
+    const after = saved(hashed);
+    expect(sameProduct(productBody(combinat, 'cat_1', after).body, after)).toBe(true);
+    expect(sameProduct(productBody(combinat, 'cat_1', after, { keyFor: uploaded }).body, after)).toBe(true);
+    // Its entry, made before, differs in its drawings: the product's save brings them (follow-catalog.ts).
+    const place = { stationId: 'sta_barra', categoryId: 'cat_1', sortOrder: 3 };
+    expect(entryChange(entryOf(legacy, place), after, place)).toEqual({ kind: 'replace' });
   });
 });

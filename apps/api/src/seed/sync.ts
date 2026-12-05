@@ -1,14 +1,21 @@
+import { illustrationFileName } from '@comandes/domain';
+
 import type { SeedCategory, SeedProduct, SeedStockItem, SeedVariant } from './quina.ts';
 
 /**
  * Bringing the catalog and the menus (their illustrations and line names too) in line with src/seed/quina.ts, for the seed (local and staging, writing D1 and
  * the rooms itself) and for scripts/production-data.ts (production, through the admin API). Plain data only, with no
- * runtime imports, so the script can load it as it is.
+ * runtime imports but @comandes/domain's, so the script can load it as it is.
  *
  * Things are found by name: a product, variant, option group or option by its name in quina.ts or one of its
  * `formerNames`, case aside. What's found keeps its id (and so the orders and menu entries that name it), and is
  * updated; what isn't is added; what quina.ts no longer lists is archived by the catalog's own rule (a product saved
  * without a variant or option archives it).
+ *
+ * Drawings: quina.ts names each by its file (`product-xarrup.svg`), and the catalog by its hashed key
+ * (`product-xarrup.3f9a1c0b7d22.svg`, @comandes/domain › illustration-key.ts). `keyFor` gives the key a file was
+ * uploaded under in this run; see `drawingKey`. A changed file is a new key, so the product that shows it differs,
+ * is saved, and the save carries the new URL to every menu that isn't closed.
  */
 
 export interface Illustrated {
@@ -144,11 +151,34 @@ export interface ProductBody {
 
 export type IdKind = 'variant' | 'optionGroup' | 'option';
 
-/** The key an illustration's URL ends in: `…/v1/illustrations/product-cervesa.svg` → `product-cervesa.svg`. */
+/**
+ * The key an illustration's URL ends in: `…/v1/illustrations/product-cervesa.3f9a1c0b7d22.svg` →
+ * `product-cervesa.3f9a1c0b7d22.svg` (a query or fragment left out).
+ */
 export function keyOf(illustration: { readonly url: string } | undefined): string | undefined {
   if (illustration === undefined) return undefined;
-  const key = illustration.url.slice(illustration.url.lastIndexOf('/') + 1);
+  const path = illustration.url.replace(/[?#].*$/u, '');
+  const key = path.slice(path.lastIndexOf('/') + 1);
   return key === '' ? undefined : key;
+}
+
+/** The hashed key a file was uploaded under in this run (`product-xarrup.svg` → `product-xarrup.3f9a….svg`). */
+export type KeyFor = (fileName: string) => string | undefined;
+
+/**
+ * The key for a drawing quina.ts names by its file: the one it was uploaded under in this run; else the one saved,
+ * when it's of the same file (a run that uploads nothing keeps the keys it finds); else the file name itself (a
+ * legacy key).
+ */
+export function drawingKey(
+  fileName: string,
+  saved: { readonly url: string } | undefined,
+  keyFor: KeyFor | undefined,
+): string {
+  const uploaded = keyFor?.(fileName);
+  if (uploaded !== undefined) return uploaded;
+  const current = keyOf(saved);
+  return current !== undefined && illustrationFileName(current) === fileName ? current : fileName;
 }
 
 function fold(name: string): string {
@@ -202,40 +232,35 @@ function nameShape(lineName: SavedLineName | undefined) {
 /**
  * The whole product as quina.ts wants it, keeping the ids `saved` has for the same variants, groups and options.
  * `mint` gives new ones an id up front (the seed, which writes D1 itself); without it they go without one, the API makes
- * them, and a combination naming them waits for a second save (`ready` is false until then).
+ * them, and a combination naming them waits for a second save (`ready` is false until then). Drawings get their keys
+ * by `drawingKey`, with `keyFor`.
  */
 export function productBody(
   product: SeedProduct,
   categoryId: string,
   saved: SavedProduct | undefined,
-  options: { readonly sortOrder?: number; readonly mint?: (kind: IdKind) => string } = {},
+  options: { readonly sortOrder?: number; readonly mint?: (kind: IdKind) => string; readonly keyFor?: KeyFor } = {},
 ): { readonly body: ProductBody; readonly ready: boolean } {
-  const { mint } = options;
+  const { mint, keyFor } = options;
   const id = (kind: IdKind, found: { readonly id: string } | undefined) => {
     const value = found?.id ?? mint?.(kind);
     return value === undefined ? {} : { id: value };
   };
+  const drawing = (fileName: string | undefined, found: Illustrated | undefined) =>
+    fileName === undefined ? undefined : drawingKey(fileName, found?.illustration, keyFor);
   const forms: readonly SeedVariant[] = product.variants ?? [{ key: product.key, name: product.name }];
-  const variants = forms.map((variant) =>
-    withLineName(
-      withKey(
-        {
-          ...id(
-            'variant',
-            saved?.variants.find((candidate) => isNamed(variant, candidate.name)),
-          ),
-          name: variant.name,
-          defaultPriceCents: product.priceCents,
-        },
-        variant.illustration,
-      ),
-      variant.lineName,
-    ),
-  );
   // A product with one form keeps its only variant, whatever it was called (it's named like the product).
   const only = forms.length === 1 && saved?.variants.length === 1 ? saved.variants[0] : undefined;
-  const first = variants[0];
-  if (only !== undefined && first !== undefined) variants[0] = { ...first, id: only.id };
+  const variants = forms.map((variant) => {
+    const found = saved?.variants.find((candidate) => isNamed(variant, candidate.name)) ?? only;
+    return withLineName(
+      withKey(
+        { ...id('variant', found), name: variant.name, defaultPriceCents: product.priceCents },
+        drawing(variant.illustration, found),
+      ),
+      variant.lineName,
+    );
+  });
   const optionGroups = (product.groups ?? []).map((group) => {
     const savedGroup = saved?.optionGroups.find((candidate) => isNamed(group, candidate.name));
     return {
@@ -243,22 +268,16 @@ export function productBody(
       name: group.name,
       min: group.min,
       ...(group.max === undefined ? {} : { max: group.max }),
-      options: group.options.map((option) =>
-        withLineName(
+      options: group.options.map((option) => {
+        const found = savedGroup?.options.find((candidate) => isNamed(option, candidate.name));
+        return withLineName(
           withKey(
-            {
-              ...id(
-                'option',
-                savedGroup?.options.find((candidate) => isNamed(option, candidate.name)),
-              ),
-              name: option.name,
-              defaultPriceDeltaCents: option.deltaCents,
-            },
-            option.illustration,
+            { ...id('option', found), name: option.name, defaultPriceDeltaCents: option.deltaCents },
+            drawing(option.illustration, found),
           ),
           option.lineName,
-        ),
-      ),
+        );
+      }),
     };
   });
   // Combinations name options (and a variant) by their keys in quina.ts.
@@ -289,25 +308,26 @@ export function productBody(
     }
     // The saved combination of the same pick keeps its id, so saving the same product again changes no entry.
     const pick = [...ids].sort().join(',');
-    const savedId = saved?.combinations.find(
+    const found = saved?.combinations.find(
       (candidate) => candidate.variantId === variantId && [...candidate.optionIds].sort().join(',') === pick,
-    )?.id;
+    );
     return [
       {
-        ...(savedId === undefined ? {} : { id: savedId }),
+        ...(found?.id === undefined ? {} : { id: found.id }),
         ...(variantId === undefined ? {} : { variantId }),
         optionIds: ids,
-        illustrationKey: combination.illustration,
+        illustrationKey: drawingKey(combination.illustration, found?.illustration, keyFor),
         ...(combination.lineName === undefined ? {} : { lineName: combination.lineName }),
       },
     ];
   });
+  const productKey = drawing(product.illustration, saved);
   const body: ProductBody = {
     name: product.name,
     ...(product.description === undefined ? {} : { description: product.description }),
     categoryId,
     alcohol: product.alcohol ?? false,
-    ...(product.illustration === undefined ? {} : { illustrationKey: product.illustration }),
+    ...(productKey === undefined ? {} : { illustrationKey: productKey }),
     ...(product.lineName === undefined ? {} : { lineName: product.lineName }),
     ...(product.tone === undefined ? {} : { tone: product.tone }),
     ...(options.sortOrder === undefined ? {} : { sortOrder: options.sortOrder }),

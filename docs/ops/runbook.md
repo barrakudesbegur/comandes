@@ -82,6 +82,11 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - **A refund nobody asked for, «Pagat de més»:** whatever a phone payment brought beyond what its order owed goes back by itself: all of it if the order had expired, the extra if it was paid twice. Nothing to do.
 - **A brief drop** (the offline banner for seconds): keep working. The app queues what you do and sends it once (ADR 0007).
 - **Card payments taken in Stripe's own app** whose note didn't match: a manager attaches them from the unmatched card payments list.
+- **A drawing or icon needs fixing:** every phone gets the fix within seconds, with no refresh, but only by one of these two routes:
+  - **The script.** Put the fixed file in `design/illustrations/` or `design/icons/` under its same name, and Tech runs `node apps/api/scripts/production-data.ts` with an admin's sign-in. It uploads each file under a key carrying the file's hash (`product-xarrup.3f9a1c0b7d22.svg`), then saves every product and category that shows a changed one. That save sends the new URL to every menu that isn't closed as `menu.entry_updated`, and phones swap the image. Watch out: a run also puts back `src/seed/quina.ts`'s prices on everything but the cards. If a price was changed in the app tonight, use the web app instead.
+  - **The web app.** On a laptop, Administració › Catàleg › the product › «Canviar» on the drawing, then save the product.
+
+  Never `wrangler r2 object put` over a key that's already there. No menu hears of it, and a hashed key is cached for a year.
 - **Something is badly broken after a change:** Tech rolls back (deploy.md › Rolling back). Never deploy during the night unless a rollback can't fix it (deploy.md › Emergencies).
 
 ## Installing on iPhones from Expo (while TestFlight isn't ready)

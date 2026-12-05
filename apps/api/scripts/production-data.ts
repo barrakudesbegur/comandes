@@ -10,7 +10,9 @@
 //    make the first one (docs/ops/production.md › The first admin).
 // 2. The organization, from .secrets/organization-production.json ({ name, taxId, address, email }), which git
 //    ignores: the repo is public and the NIF stays out of it. Without the file, the organization is left as it is.
-// 3. The illustrations and icons from design/.
+// 3. The illustrations and icons from design/, each under its hashed key (`product-xarrup.3f9a1c0b7d22.svg`: the
+//    first 12 hex characters of its SHA-256), which the catalog names, and under its plain name too (`product-xarrup.svg`,
+//    a legacy key, served as mutable) for what still names that.
 // 4. The catalog: src/seed/quina.ts's categories and products, the organizers' menu and prices. A category saved under
 //    a former name is renamed (keeping its id, so its entries stay in it; the menus' copies follow); a retired one's
 //    products (archived ones too) move into the one it was merged into, and it's deleted, once the menus moved too.
@@ -23,7 +25,8 @@
 // slug, name or URL and kept. The catalog and the menus follow quina.ts (the same rules as the seed, src/seed/sync.ts):
 // - products, variants, option groups and options are found by name (or a `formerNames` one) and keep their ids;
 //   what differs (names, prices, options, combinations, illustrations) is updated, what's missing added, and the
-//   retired products archived and taken off the menus;
+//   retired products archived and taken off the menus. A changed drawing is a new key, so whatever shows it differs
+//   and is saved: that's how a fixed drawing reaches the menus (and phones) during an event;
 // - saving a product makes what the catalog owns (names, descriptions, drawings, line names, variants, options,
 //   combinations) flow into its entry at every event that isn't closed, keeping the entry's id (domain.md › Menu
 //   entry). An entry that still differs from its product in those is caught up by saving the product again, as it
@@ -47,6 +50,8 @@ import { parseArgs } from 'node:util';
 
 import { z } from 'zod';
 
+import { hashedIllustrationKey } from '@comandes/domain';
+
 import {
   CARD_PRODUCTS,
   CATEGORIES,
@@ -60,10 +65,12 @@ import {
   STOCK_ITEMS,
 } from '../src/seed/quina.ts';
 import {
+  drawingKey,
   entryChange,
   findCategory,
   findProduct,
   isNamed,
+  type KeyFor,
   keyOf,
   productBody,
   sameProduct,
@@ -246,11 +253,11 @@ let accessToken: string | undefined;
 
 const Problem = z.looseObject({ title: z.string().optional(), detail: z.string().optional() });
 
-async function request(method: string, path: string, body?: unknown, raw?: { type: string; data: string }) {
+async function request(method: string, path: string, body?: unknown, raw?: { type: string; data: Uint8Array }) {
   const headers = new Headers();
   if (accessToken !== undefined) headers.set('authorization', `Bearer ${accessToken}`);
   if (method !== 'GET') headers.set('idempotency-key', randomUUID());
-  let payload: string | undefined;
+  let payload: string | Uint8Array | undefined;
   if (raw !== undefined) {
     headers.set('content-type', raw.type);
     payload = raw.data;
@@ -432,19 +439,25 @@ async function organization(): Promise<'set' | 'unchanged' | 'missing'> {
   return 'set';
 }
 
-async function illustrations(): Promise<number> {
-  let uploaded = 0;
+/**
+ * Every drawing and icon in design/, under its hashed key and its plain name. Answers the hashed key of each file
+ * name, which the catalog then names (src/seed/sync.ts › drawingKey).
+ */
+async function illustrations(): Promise<Map<string, string>> {
+  const keys = new Map<string, string>();
   for (const folder of ['illustrations', 'icons']) {
     const dir = join(root, 'design', folder);
     for (const name of readdirSync(dir).filter((file) => file.endsWith('.svg'))) {
-      await request('PUT', `/illustrations/${name}`, undefined, {
-        type: 'image/svg+xml',
-        data: readFileSync(join(dir, name), 'utf8'),
-      });
-      uploaded += 1;
+      const data = readFileSync(join(dir, name));
+      const key = hashedIllustrationKey(name, await crypto.subtle.digest('SHA-256', data));
+      if (key === undefined) throw new Error(`design/${folder}/${name}: not a name a key can have`);
+      for (const stored of [key, name]) {
+        await request('PUT', `/illustrations/${stored}`, undefined, { type: 'image/svg+xml', data });
+      }
+      keys.set(name, key);
     }
   }
-  return uploaded;
+  return keys;
 }
 
 interface Counts {
@@ -457,17 +470,18 @@ interface Counts {
  * The categories by name, or a former one: missing ones added, their name, order, tone and icon brought in line (the
  * API sends a change to the menus' copies at every event that isn't closed).
  */
-async function categories(counts: Counts): Promise<Map<string, string>> {
+async function categories(counts: Counts, keyFor: KeyFor): Promise<Map<string, string>> {
   const existing = await call(z.looseObject({ categories: z.array(Category) }), 'GET', '/categories');
   const ids = new Map<string, string>();
   for (const [index, category] of CATEGORIES.entries()) {
+    const found = findCategory(category, existing.categories);
+    const iconKey = category.icon === undefined ? undefined : drawingKey(category.icon, found?.icon, keyFor);
     const input = {
       name: category.name,
       sortOrder: index,
       tone: category.tone,
-      ...(category.icon === undefined ? {} : { iconKey: category.icon }),
+      ...(iconKey === undefined ? {} : { iconKey }),
     };
-    const found = findCategory(category, existing.categories);
     if (found === undefined) {
       ids.set(category.key, (await call(Category, 'POST', '/categories', input)).id);
       counts.created += 1;
@@ -477,7 +491,7 @@ async function categories(counts: Counts): Promise<Map<string, string>> {
       found.name === category.name &&
       found.sortOrder === index &&
       found.tone === category.tone &&
-      keyOf(found.icon) === category.icon;
+      keyOf(found.icon) === iconKey;
     if (!same) {
       await call(Category, 'PUT', `/categories/${found.id}`, input);
       counts.updated += 1;
@@ -494,7 +508,7 @@ type SavedProduct = z.output<typeof Product>;
  * quina.ts (variants, options, prices, combinations, illustrations), archived ones brought back, and the retired ones
  * archived. Returns the products as saved, by key, and the retired products' ids.
  */
-async function products(categoryIds: Map<string, string>, counts: Counts) {
+async function products(categoryIds: Map<string, string>, counts: Counts, keyFor: KeyFor) {
   const existing = [...(await all(Product, '/products')), ...(await all(Product, '/products?archived=true'))];
   const saved = new Map<string, SavedProduct>();
   /** The products saved over an existing one: what they own has flowed into the menus already. */
@@ -505,11 +519,11 @@ async function products(categoryIds: Map<string, string>, counts: Counts) {
     const found = findProduct(product, existing);
     let current: SavedProduct;
     if (found === undefined) {
-      current = await call(Product, 'POST', '/products', productBody(product, categoryId, undefined).body);
+      current = await call(Product, 'POST', '/products', productBody(product, categoryId, undefined, { keyFor }).body);
       counts.created += 1;
     } else {
       current = found.archived ? await call(Product, 'PATCH', `/products/${found.id}`, { archived: false }) : found;
-      const { body } = productBody(product, categoryId, current);
+      const { body } = productBody(product, categoryId, current, { keyFor });
       if (found.archived || !sameProduct(body, current)) {
         current = await call(Product, 'PUT', `/products/${current.id}`, body);
         flowed.add(current.id);
@@ -517,7 +531,7 @@ async function products(categoryIds: Map<string, string>, counts: Counts) {
       }
     }
     // Combinations name variants and options, which have ids only once saved: a second save adds them.
-    const second = productBody(product, categoryId, current);
+    const second = productBody(product, categoryId, current, { keyFor });
     if (!second.ready) throw new Error(`${product.name}: a combination names something the product lacks`);
     if (!sameProduct(second.body, current)) {
       current = await call(Product, 'PUT', `/products/${current.id}`, second.body);
@@ -594,6 +608,7 @@ async function event(
     readonly flowed: Set<string>;
   },
   categoryIds: Map<string, string>,
+  keyFor: KeyFor,
 ) {
   const existing = (await all(Event, '/events')).find((candidate) => candidate.slug === seed.slug);
   const created =
@@ -640,7 +655,7 @@ async function event(
     if (entryChange(entry, saved, { stationId, sortOrder: index, categoryId: saved.categoryId }).kind !== 'replace') {
       continue;
     }
-    const { body } = productBody(product, categoryId, saved);
+    const { body } = productBody(product, categoryId, saved, { keyFor });
     catalog.saved.set(product.key, await call(Product, 'PUT', `/products/${saved.id}`, body));
     catalog.flowed.add(saved.id);
     counts.resaved += 1;
@@ -843,12 +858,14 @@ try {
       ? `Organization: not set (no ${organizationPath}).`
       : `Organization: ${seller === 'set' ? 'saved' : 'already up to date'}.`,
   );
-  const uploaded = await illustrations();
+  const drawings = await illustrations();
+  const uploaded = drawings.size;
+  const keyFor: KeyFor = (fileName) => drawings.get(fileName);
   say(`Illustrations and icons: ${String(uploaded)} uploaded.`);
   const categoryCounts: Counts = { created: 0, updated: 0, archived: 0 };
-  const categoryIds = await categories(categoryCounts);
+  const categoryIds = await categories(categoryCounts, keyFor);
   const productCounts: Counts = { created: 0, updated: 0, archived: 0 };
-  const catalog = await products(categoryIds, productCounts);
+  const catalog = await products(categoryIds, productCounts, keyFor);
   say(
     `Catalog: ${String(categoryIds.size)} categories (${String(categoryCounts.created)} added, ` +
       `${String(categoryCounts.updated)} updated), ${String(catalog.saved.size)} products ` +
@@ -857,7 +874,7 @@ try {
   );
   const events = [];
   for (const seed of EVENTS) {
-    const { counts, ...done } = await event(seed, catalog, categoryIds);
+    const { counts, ...done } = await event(seed, catalog, categoryIds, keyFor);
     events.push(done);
     say(
       `Event ${done.name} (${done.slug}, ${done.id}): ${done.status}, ${String(done.entries.length)} menu entries ` +

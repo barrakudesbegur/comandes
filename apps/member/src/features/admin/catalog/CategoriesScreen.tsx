@@ -14,16 +14,16 @@ import { haptics } from '@/platform/haptics';
 import { cardColor, categoryTone, useTheme } from '@/theme';
 import { Button, Card, Glyph, Icon, IconButton, PressableScale, Sheet, Text, TextField, toast } from '@/ui';
 
-import { keyOfUrl } from '../format.ts';
+import { categoryIconKey, iconNameOf, keyOfUrl } from '../format.ts';
 import { createCategory, deleteCategory, updateCategory } from '../mutations.ts';
 import { FieldGroup, Loaded } from '../parts.tsx';
 import { AdminPage } from '../shell.tsx';
 import { a } from '../strings.ts';
 
-/** The icon a category's URL names (`…/icon-cervesa.svg`), when it's a bundled token icon. */
+/** The icon a category's URL names (`…/icon-cervesa.3f9a1c0b7d22.svg`), when it's a bundled token icon. */
 function iconKeyOf(category: Category): IconKey | undefined {
-  const key = category.icon === undefined ? undefined : keyOfUrl(category.icon.url)?.replace(/\.svg$/u, '');
-  return ICON_KEYS.find((candidate) => candidate === key);
+  const name = iconNameOf(category.icon === undefined ? undefined : keyOfUrl(category.icon.url));
+  return ICON_KEYS.find((candidate) => candidate === name);
 }
 
 /** A category's icon, as its key, to send it back unchanged. */
@@ -189,7 +189,7 @@ function CategorySheet({
     sortOrder: category?.sortOrder ?? nextOrder,
     ...(tone === undefined ? {} : { tone }),
     ...(icon !== undefined
-      ? { iconKey: `${icon}.svg` }
+      ? { iconKey: categoryIconKey(icon, keepIcon) }
       : !iconTouched && keepIcon !== undefined
         ? { iconKey: keepIcon }
         : {}),

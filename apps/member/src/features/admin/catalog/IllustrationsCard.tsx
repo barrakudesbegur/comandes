@@ -9,7 +9,6 @@ import { haptics } from '@/platform/haptics';
 import { useTheme } from '@/theme';
 import { Banner, Button, Card, Chip, Divider, IconButton, Pill, Sticker, Text, toast } from '@/ui';
 
-import { illustrationKey } from '../format.ts';
 import { a } from '../strings.ts';
 import {
   canPickFiles,
@@ -17,6 +16,7 @@ import {
   pickIllustrationFile,
   previewUrl,
   uploadIllustration,
+  uploadKey,
 } from '../upload.ts';
 import {
   lineNameKey,
@@ -372,13 +372,14 @@ function ArtRow({
       toast.error(a.product.tooBig);
       return;
     }
-    const key = illustrationKey(keyParts, file.name);
-    if (key === undefined) {
-      toast.error(a.product.uploadFailed);
-      return;
-    }
     setBusy(true);
     try {
+      // Named by its hash: a new drawing is a new key (upload.ts).
+      const key = await uploadKey(keyParts, file);
+      if (key === undefined) {
+        toast.error(a.product.uploadFailed);
+        return;
+      }
       await uploadIllustration(key, file);
       const url = previewUrl(file);
       onChange(url === undefined ? { key } : { key, url });

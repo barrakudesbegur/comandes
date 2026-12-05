@@ -1,3 +1,5 @@
+import { hashedIllustrationKey, ILLUSTRATION_KEY_PATTERN, illustrationFileName } from '@comandes/domain';
+
 /**
  * Small formatting helpers for admin, free of React Native: dates as people type and read them here
  * («27/12/2026 21:00», in the device's time zone), slugs and keys.
@@ -57,8 +59,16 @@ export function slugify(text: string): string {
 
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
-/** An illustration key for an upload: `product-cervesa.svg`, `variant-refresc-nestea.png`… (IllustrationKey's pattern). */
-export function illustrationKey(parts: readonly string[], fileName: string): string | undefined {
+/**
+ * An illustration key for an upload, hashed (@comandes/domain › illustration-key.ts): a name from `parts`, the first
+ * 12 hex characters of the file's SHA-256 (`sha256`, its digest), and the file's extension:
+ * `cervesa-canya.3f9a1c0b7d22.svg`. A new file is a new key, so phones never keep an old drawing under it.
+ */
+export function illustrationKey(
+  parts: readonly string[],
+  fileName: string,
+  sha256: ArrayBuffer | Uint8Array,
+): string | undefined {
   const extension = /\.(svg|png|webp)$/iu.exec(fileName)?.[1]?.toLowerCase();
   if (extension === undefined) return undefined;
   const stem = parts
@@ -66,14 +76,32 @@ export function illustrationKey(parts: readonly string[], fileName: string): str
     .filter((part) => part !== '')
     .join('-')
     .slice(0, 50);
-  const stamp = Date.now().toString(36).slice(-5);
-  return `${stem === '' ? 'dibuix' : stem}-${stamp}.${extension}`;
+  return hashedIllustrationKey(`${stem === '' ? 'dibuix' : stem}.${extension}`, sha256);
 }
 
-/** The key an illustration URL names: `…/illustrations/product-cervesa.svg` → `product-cervesa.svg`. */
+/**
+ * The key an illustration URL names: `…/illustrations/product-cervesa.3f9a1c0b7d22.svg` →
+ * `product-cervesa.3f9a1c0b7d22.svg`, and a legacy `…/product-cervesa.svg` → `product-cervesa.svg`.
+ */
 export function keyOfUrl(url: string): string | undefined {
-  const match = /([a-z0-9][a-z0-9-]{0,62}\.(?:svg|png|webp))(?:[?#].*)?$/u.exec(url);
-  return match?.[1];
+  const path = url.replace(/[?#].*$/u, '');
+  const key = path.slice(path.lastIndexOf('/') + 1);
+  return ILLUSTRATION_KEY_PATTERN.test(key) ? key : undefined;
+}
+
+/**
+ * The key to save for a category's bundled icon (`icon-copa`): the category's own key when it's of that same file
+ * (a hashed one stays hashed), else the icon's file name (a legacy key, kept current on the server).
+ */
+export function categoryIconKey(icon: string, current: string | undefined): string {
+  const fileName = `${icon}.svg`;
+  return current !== undefined && illustrationFileName(current) === fileName ? current : fileName;
+}
+
+/** The bundled icon a category's key is of: `icon-copa.3f9a1c0b7d22.svg` or `icon-copa.svg` → `icon-copa`. */
+export function iconNameOf(key: string | undefined): string | undefined {
+  const fileName = key === undefined ? undefined : illustrationFileName(key);
+  return fileName?.endsWith('.svg') === true ? fileName.slice(0, -'.svg'.length) : undefined;
 }
 
 export const ORIGIN_PATTERN = /^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?$/u;
