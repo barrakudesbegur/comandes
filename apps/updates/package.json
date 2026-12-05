@@ -1,0 +1,30 @@
+{
+  "name": "@comandes/updates",
+  "version": "0.0.0",
+  "private": true,
+  "description": "comandes-updates: the member app's over-the-air update server, a Worker per environment that speaks Expo's update protocol (v1) from R2, with signed manifests, bsdiff patches and a D1 log of each phone's version (ADR 0016).",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "types": "wrangler types",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "typecheck": "wrangler types --check && tsc -p tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --max-warnings 0 --fix",
+    "format": "prettier --write . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
+    "format:check": "prettier --check . --ignore-path ../../.gitignore --ignore-path ../../.prettierignore",
+    "test": "vitest run",
+    "migrate:staging": "wrangler d1 migrations apply DB --remote --env staging",
+    "migrate:production": "wrangler d1 migrations apply DB --remote --env production",
+    "deploy:staging": "npm run migrate:staging && wrangler deploy --env staging",
+    "deploy:production": "npm run migrate:production && wrangler deploy --env production"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.1",
+    "wrangler": "4.169.1"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

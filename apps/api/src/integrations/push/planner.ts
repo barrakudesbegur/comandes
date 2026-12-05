@@ -32,18 +32,22 @@ import { customerTexts, type Destination, memberTexts, type PushText } from './t
  * are W2a's: order entries carry the whole order for members (`order.upserted`) and for its customer, and stock
  * changes carry `stockAudit` (./stock.ts).
  *
- * Members (Expo Push, `MemberPushData`):
+ * Members (Expo Push, or APNs and FCM straight: ADR 0016; `MemberPushData`), every push a visible notice:
  * - `order.placed` → the devices of the stations still preparing it (the bar view), but not the one that placed it.
  *   That leaves out stations that prepare nothing, and an order on the spot that was handed over at once;
  * - `order.ready`, for a delivery → the members assigned to its table, or everyone on the floor when nobody is;
  *   on the spot → the member who placed it, who is waiting at the bar (it's handed over by itself);
  * - `order.ticket_ready` that leaves a delivery still placed (a part ready while the rest is prepared, ADR 0010) → the
  *   same members as `order.ready`, with the delivery to bring, named by its lines' line names (ADR 0011);
- * - `order.taken` → the same members, but the one who took it, as a silent push so the app clears its notice;
  * - `order.handover_changed`, a pickup a member brings instead (ADR 0014) → the same members, but the one who
  *   switched it, while something of it is ready and nobody carries it: «La 23 va a la taula B3». With nothing ready,
  *   the usual ready pushes follow, now for a delivery;
  * - stock down to 5, or sold out → the event's managers.
+ * Each carries a collapse id, `order:<id>` or `stock:<menu entry id>`: on a phone, a later notice about the same
+ * order (or dish) replaces the earlier one («Part de la 12 llesta», then «Comanda 12 llesta»).
+ * No silent pushes: `order.taken` once sent one so the app would clear its «ready» notice, but iPhone builds can't
+ * receive background pushes (`enableBackgroundRemoteNotifications: false`) and the app never acted on it. The app
+ * clears a stale notice itself once the order is taken or handed over (docs/plan-expo-cloud.md).
  * Customers (Web Push, the customer app's service worker): ready (the whole order, or a part while the rest is
  * prepared), brought to them instead of collected («Te la portem a la taula B3»), on its way («De camí»), cancelled
  * or rejected.
@@ -64,8 +68,14 @@ export interface WebPushPayload {
 }
 
 export type PushJob =
-  /** `text` absent: a silent push, data only. */
-  | { readonly kind: 'member'; readonly target: MemberTarget; readonly data: MemberPushData; readonly text?: PushText }
+  | {
+      readonly kind: 'member';
+      readonly target: MemberTarget;
+      readonly data: MemberPushData;
+      readonly text: PushText;
+      /** A later push with the same id replaces this one on the phone (`apns-collapse-id`, FCM's `tag`). */
+      readonly collapseId: string;
+    }
   | { readonly kind: 'customer'; readonly customerId: CustomerIdType; readonly payload: WebPushPayload }
   | { readonly kind: 'customerOrderClosed'; readonly customerId: CustomerIdType };
 
@@ -162,6 +172,7 @@ function deliveryTarget(order: PushOrder, context: PlanContext, exceptMemberId?:
 
 function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): PushJob[] {
   const base = { eventId: context.eventId, orderId: order.id };
+  const collapseId = `order:${order.id}`;
   switch (entry.type) {
     case 'order.placed': {
       const preparing = order.tickets.filter((ticket) => ticket.status !== 'ready');
@@ -177,6 +188,7 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
           },
           data: { kind: 'order.placed', ...base },
           text: memberTexts.orderPlaced(order.number, destinationOf(order)),
+          collapseId,
         },
       ];
     }
@@ -189,6 +201,7 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
             target: { kind: 'members', memberIds: [order.placedBy.memberId] },
             data: { kind: 'order.ready', ...base },
             text: memberTexts.onTheSpotReady(),
+            collapseId,
           },
         ];
       }
@@ -199,6 +212,7 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
           target: deliveryTarget(order, context),
           data: { kind: 'order.ready', ...base },
           text: memberTexts.orderReady(order.number, destinationOf(order)),
+          collapseId,
         },
       ];
     case 'order.ticket_ready':
@@ -210,6 +224,7 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
           target: deliveryTarget(order, context),
           data: { kind: 'order.ready', ...base },
           text: memberTexts.partReady(order.number, destinationOf(order), readyPart(order, entry.at)),
+          collapseId,
         },
       ];
     case 'order.handover_changed': {
@@ -221,18 +236,10 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
           target: deliveryTarget(order, context, order.handover.fromPickup?.memberId),
           data: { kind: 'order.ready', ...base },
           text: memberTexts.pickupBrought(order.number, destination, broughtAfterWaiting(order)),
+          collapseId,
         },
       ];
     }
-    case 'order.taken':
-      if (order.handover.kind !== 'delivery') return [];
-      return [
-        {
-          kind: 'member',
-          target: deliveryTarget(order, context, order.taken?.memberId),
-          data: { kind: 'order.taken', ...base },
-        },
-      ];
     default:
       return [];
   }
@@ -334,6 +341,7 @@ export function planPushes(entry: LogEntry, context: PlanContext): readonly Push
             notification === 'lowStock'
               ? memberTexts.stockLow(menuEntry.name, menuEntry.availability.remaining)
               : memberTexts.stockSoldOut(menuEntry.name),
+          collapseId: `stock:${menuEntry.id}`,
         });
       }
     }

@@ -276,6 +276,7 @@ describe('pushes for a pickup brought', () => {
         target: { kind: 'members', memberIds: [member(RUNNER), member(MEMBER)], exceptMemberId: member(MEMBER) },
         data: { kind: 'order.ready', eventId: EVENT, orderId: ORDER },
         text: { title: 'La 23 va a la taula B3', body: 'Ningú l’ha vinguda a buscar. Porta-la.' },
+        collapseId: `order:${ORDER}`,
       },
       {
         kind: 'customer',
@@ -306,8 +307,8 @@ describe('pushes for a pickup brought', () => {
         },
       },
     ]);
-    // The take in the same step: the members' silent push, but no «De camí» to replace «Te la portem».
+    // The take in the same step: no «De camí» to replace «Te la portem», and nothing for members (no silent pushes).
     const took = planPushes(broughtEntry('order.taken', at, taken), context);
-    expect(took.map((job) => job.kind)).toEqual(['member']);
+    expect(took).toEqual([]);
   });
 });

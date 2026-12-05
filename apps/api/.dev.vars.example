@@ -32,6 +32,11 @@ GOOGLE_SHEETS_TEMPLATE_ID=disabled
 # Expo Push (the member app), with enhanced push security.
 EXPO_ACCESS_TOKEN=disabled
 
+# Member push straight to Apple and Google (ADR 0016), when PUSH_SENDER=direct (wrangler.jsonc): the APNs key (the .p8,
+# a PKCS#8 PEM) and the FCM service account's JSON key, each on one line. Local workerd can't reach APNs (no HTTP/2).
+APNS_PRIVATE_KEY=disabled
+FCM_SERVICE_ACCOUNT=disabled
+
 # The seed's token (`npm run seed:local`): POST /v1/internal/seed answers only with it, and never in production.
 SEED_TOKEN=dev-only-seed-token-0123456789abcdef
 STRIPE_PAYMENT_METHOD_CONFIGURATION=disabled

@@ -473,6 +473,48 @@ export async function upsertExpoPushToken(
   ]);
 }
 
+// Devices' own push tokens (ADR 0016) ----------------------------------------------------------------------------
+
+export interface DevicePushTokenInput {
+  readonly deviceId: DeviceId;
+  readonly memberId?: MemberId;
+  readonly provider: 'apns' | 'fcm';
+  readonly token: string;
+  /** The bundle id or package: the APNs topic. */
+  readonly appId: string;
+  /** APNs only. */
+  readonly apnsEnvironment?: 'production' | 'development';
+}
+
+/**
+ * One row per device: a new token replaces the device's old one. A token that was another device's (a restored
+ * backup, another sign-in on the same phone) moves here: it's unique, and the last device to send it has it.
+ */
+export async function upsertDevicePushToken(db: D1Database, input: DevicePushTokenInput, now: string): Promise<void> {
+  await db.batch([
+    db.prepare('DELETE FROM device_push_tokens WHERE token = ? AND device_id <> ?').bind(input.token, input.deviceId),
+    db
+      .prepare(
+        `INSERT INTO device_push_tokens (device_id, provider, token, app_id, apns_environment, member_id, created_at,
+           updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (device_id) DO UPDATE SET provider = excluded.provider, token = excluded.token,
+           app_id = excluded.app_id, apns_environment = excluded.apns_environment, member_id = excluded.member_id,
+           updated_at = excluded.updated_at`,
+      )
+      .bind(
+        input.deviceId,
+        input.provider,
+        input.token,
+        input.appId,
+        input.provider === 'apns' ? (input.apnsEnvironment ?? 'production') : null,
+        orNull(input.memberId),
+        now,
+        now,
+      ),
+  ]);
+}
+
 export async function deleteExpoPushToken(db: D1Database, deviceId: DeviceId): Promise<void> {
   await run(db, 'DELETE FROM expo_push_tokens WHERE device_id = ?', [deviceId]);
 }

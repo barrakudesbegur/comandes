@@ -5,6 +5,9 @@ import { z } from 'zod';
  * answered with a ticket; then, at least 15 minutes later, `POST /--/api/v2/push/getReceipts` with at most 1000
  * ticket ids. `DeviceNotRegistered`, in a ticket or a receipt, means the app was uninstalled or the token changed:
  * the token is deleted. With Enhanced Push Security on, the project's access token goes in `Authorization`.
+ *
+ * Since ADR 0016 it carries only devices without their own token, or every device with `PUSH_SENDER=expo` (the kill
+ * switch), until the cut on 28 Dec.
  */
 
 export const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
@@ -22,8 +25,6 @@ export interface ExpoMessage {
   readonly data?: Record<string, unknown>;
   readonly sound?: 'default';
   readonly priority?: 'default' | 'normal' | 'high';
-  /** iOS background delivery, for data-only (silent) pushes. */
-  readonly _contentAvailable?: boolean;
   /** Seconds Expo and the platforms keep trying to deliver it. */
   readonly ttl?: number;
 }

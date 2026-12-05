@@ -133,6 +133,7 @@ describe('which pushes an entry makes', () => {
         target: { kind: 'stations', stationIds: [STATION], exceptDeviceId: DEVICE },
         data: { kind: 'order.placed', eventId: EVENT, orderId: ORDER },
         text: { title: 'Comanda 12', body: 'Per portar a 🌵' },
+        collapseId: `order:${ORDER}`,
       },
     ]);
     // An order on the spot that was handed over at the counter: nobody needs telling.
@@ -166,6 +167,7 @@ describe('which pushes an entry makes', () => {
         target: { kind: 'stations', stationIds: [kitchen], exceptDeviceId: DEVICE },
         data: { kind: 'order.placed', eventId: EVENT, orderId: ORDER },
         text: { title: 'Comanda nova', body: 'Ara · Ho esperen a la barra' },
+        collapseId: `order:${ORDER}`,
       },
     ]);
   });
@@ -188,6 +190,7 @@ describe('which pushes an entry makes', () => {
         target: { kind: 'members', memberIds: [MEMBER] },
         data: { kind: 'order.ready', eventId: EVENT, orderId: ORDER },
         text: { title: 'Ja està llesta', body: 'La comanda que esperes és a punt.' },
+        collapseId: `order:${ORDER}`,
       },
     ]);
   });
@@ -200,6 +203,7 @@ describe('which pushes an entry makes', () => {
         target: { kind: 'members', memberIds: [RUNNER] },
         data: { kind: 'order.ready', eventId: EVENT, orderId: ORDER },
         text: { title: 'Comanda 12 llesta', body: 'Porta-la a 🌵' },
+        collapseId: `order:${ORDER}`,
       },
     ]);
     expect(customerJobs(jobs)).toEqual([
@@ -240,6 +244,7 @@ describe('which pushes an entry makes', () => {
         target: { kind: 'members', memberIds: [RUNNER] },
         data: { kind: 'order.ready', eventId: EVENT, orderId: ORDER },
         text: { title: 'Part de la 12 llesta', body: 'Porta-la a 🌵' },
+        collapseId: `order:${ORDER}`,
       },
     ]);
     expect(customerJobs(jobs)[0]).toMatchObject({
@@ -286,18 +291,12 @@ describe('which pushes an entry makes', () => {
     });
   });
 
-  it('taken: «De camí» for the customer, a silent push for the others', () => {
+  it('taken: «De camí» for the customer, and no push for the members (no silent pushes: ADR 0016)', () => {
     const jobs = planPushes(
       entry('order.taken', { status: 'ready', taken: { memberId: RUNNER, at: '2026-12-27T21:00:00.000Z' } }),
       context,
     );
-    expect(memberJobs(jobs)).toEqual([
-      {
-        kind: 'member',
-        target: { kind: 'members', memberIds: [RUNNER], exceptMemberId: RUNNER },
-        data: { kind: 'order.taken', eventId: EVENT, orderId: ORDER },
-      },
-    ]);
+    expect(memberJobs(jobs)).toEqual([]);
     expect(customerJobs(jobs)[0]).toMatchObject({
       payload: { title: 'De camí', body: 'La teva comanda 12 ja és de camí.' },
     });
@@ -367,6 +366,7 @@ describe('which pushes an entry makes', () => {
         target: { kind: 'managers' },
         data: { kind: 'stock.low', eventId: EVENT, menuEntryId: entryId },
         text: { title: 'Queden poques: Pizza', body: 'En queden 3.' },
+        collapseId: `stock:${entryId}`,
       },
     ]);
   });

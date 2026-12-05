@@ -268,7 +268,7 @@ export default defineConfig(
 
   // The Workers log through console (Workers observability).
   {
-    files: ['apps/api/src/**/*.ts', 'apps/access-sync/src/**/*.ts'],
+    files: ['apps/api/src/**/*.ts', 'apps/access-sync/src/**/*.ts', 'apps/updates/src/**/*.ts'],
     rules: { 'no-console': 'off' },
   },
 

@@ -79,6 +79,15 @@ const EnvSchema = z.object({
   GOOGLE_SHARED_DRIVE_ID: optionalSecret,
   GOOGLE_SHEETS_TEMPLATE_ID: optionalSecret,
   EXPO_ACCESS_TOKEN: optionalSecret,
+  // Member push (ADR 0016): `expo` (the default, and the kill switch) or `direct`. Read leniently (pushConfig): a
+  // typo here falls back to Expo with an error in the log instead of failing every request.
+  PUSH_SENDER: z.string().optional(),
+  // Plain vars (wrangler.jsonc): the Apple team and the APNs key's id. Neither is secret.
+  APNS_TEAM_ID: optionalSecret,
+  APNS_KEY_ID: optionalSecret,
+  // Secrets: the APNs key (the `.p8`, a PKCS#8 PEM) and the FCM service account's JSON key.
+  APNS_PRIVATE_KEY: optionalSecret,
+  FCM_SERVICE_ACCOUNT: optionalSecret,
   SEED_TOKEN: optionalSecret.pipe(z.string().min(32).optional()),
   REVIEW_SIGN_IN_PASSWORD: optionalSecret.pipe(
     z.string().min(24, 'REVIEW_SIGN_IN_PASSWORD must be at least 24 characters').optional(),
@@ -131,6 +140,41 @@ export interface WebPushConfig {
   readonly subject: string;
 }
 
+/** Apple's push service, with token-based auth (src/integrations/push/apns.ts). */
+export interface ApnsConfig {
+  /** The Apple developer team: the provider token's `iss`. */
+  readonly teamId: string;
+  /** The APNs key's id: the provider token's `kid`. */
+  readonly keyId: string;
+  /** The key itself, a PKCS#8 PEM (Apple's `.p8`). */
+  readonly privateKey: string;
+}
+
+/** Firebase Cloud Messaging HTTP v1, as a service account (src/integrations/push/fcm.ts). */
+export interface FcmConfig {
+  readonly projectId: string;
+  readonly clientEmail: string;
+  /** A PKCS#8 PEM. */
+  readonly privateKey: string;
+  readonly privateKeyId?: string;
+  /** Where the signed assertion is traded for an access token. */
+  readonly tokenUri: string;
+}
+
+export const PUSH_SENDERS = ['expo', 'direct'] as const;
+export type PushSender = (typeof PUSH_SENDERS)[number];
+
+/**
+ * Member push (ADR 0016). With `direct`, a device that registered its own token gets Apple or Google straight from
+ * the room's alarm, when that provider is set up here; every other device goes through Expo Push. `expo` sends
+ * everything through Expo: the kill switch until the cut on 28 Dec.
+ */
+export interface PushConfig {
+  readonly sender: PushSender;
+  readonly apns?: ApnsConfig;
+  readonly fcm?: FcmConfig;
+}
+
 export interface Config {
   readonly environment: Environment;
   /** This Worker's own origin, e.g. `https://comandes.barrakudesbegur.org`. */
@@ -154,6 +198,7 @@ export interface Config {
     readonly templateId?: string;
   };
   readonly expoAccessToken?: string;
+  readonly push: PushConfig;
   /** `POST /auth/dev-session` exists only here. */
   readonly devLogin: boolean;
   /** `POST /internal/seed` answers only with this token, and never in production. */
@@ -266,6 +311,89 @@ function paycometConfig(value: z.output<typeof EnvSchema>): PaycometConfig | und
   };
 }
 
+/** An Apple team or key id: ten capitals and digits. */
+const APPLE_ID = /^[A-Z0-9]{10}$/u;
+const PKCS8_PEM = /-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----/u;
+
+/** A PEM pasted with its newlines written as `\n` still imports. */
+function pem(value: string): string {
+  return value.replaceAll('\\n', '\n').trim();
+}
+
+function apnsConfig(value: z.output<typeof EnvSchema>): ApnsConfig | undefined {
+  const { APNS_TEAM_ID: teamId, APNS_KEY_ID: keyId, APNS_PRIVATE_KEY: privateKey } = value;
+  if (teamId === undefined || keyId === undefined || privateKey === undefined) return undefined;
+  if (!APPLE_ID.test(teamId) || !APPLE_ID.test(keyId)) {
+    console.error('APNS_TEAM_ID or APNS_KEY_ID is not an Apple id (10 capitals and digits): APNs is off.');
+    return undefined;
+  }
+  const key = pem(privateKey);
+  if (!PKCS8_PEM.test(key)) {
+    console.error('APNS_PRIVATE_KEY is not a PKCS#8 PEM (the .p8 from Apple): APNs is off.');
+    return undefined;
+  }
+  return { teamId, keyId, privateKey: key };
+}
+
+const FcmServiceAccount = z.object({
+  project_id: z.string().regex(/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/u),
+  client_email: z.email(),
+  private_key: z.string().transform(pem).pipe(z.string().regex(PKCS8_PEM)),
+  private_key_id: z.string().min(1).optional(),
+  token_uri: z.url({ protocol: /^https$/u }),
+});
+
+function fcmConfig(value: z.output<typeof EnvSchema>): FcmConfig | undefined {
+  const json = value.FCM_SERVICE_ACCOUNT;
+  if (json === undefined) return undefined;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    console.error('FCM_SERVICE_ACCOUNT is not JSON: FCM is off.');
+    return undefined;
+  }
+  const parsed = FcmServiceAccount.safeParse(raw);
+  if (!parsed.success) {
+    // Only the paths: the values include the private key.
+    const fields = parsed.error.issues.map((issue) => issue.path.join('.')).join(', ');
+    console.error(`FCM_SERVICE_ACCOUNT is not a service account key (${fields}): FCM is off.`);
+    return undefined;
+  }
+  const account = parsed.data;
+  return {
+    projectId: account.project_id,
+    clientEmail: account.client_email,
+    privateKey: account.private_key,
+    ...(account.private_key_id === undefined ? {} : { privateKeyId: account.private_key_id }),
+    tokenUri: account.token_uri,
+  };
+}
+
+/**
+ * The push sender and the providers set up here. Logged once per isolate (this runs once per env): an unknown sender,
+ * and `direct` without a provider's credentials, whose devices then keep pushing through Expo.
+ */
+function pushConfig(value: z.output<typeof EnvSchema>): PushConfig {
+  const requested = value.PUSH_SENDER?.trim() ?? '';
+  let sender: PushSender = 'expo';
+  if (requested === 'direct') sender = 'direct';
+  else if (requested !== '' && requested !== 'expo') {
+    console.error(`PUSH_SENDER is «${requested}», not expo or direct: pushing through Expo.`);
+  }
+  const apns = apnsConfig(value);
+  const fcm = fcmConfig(value);
+  if (sender === 'direct' && apns === undefined) {
+    console.warn(
+      'PUSH_SENDER=direct, but APNs isn’t set up (APNS_TEAM_ID, APNS_KEY_ID, APNS_PRIVATE_KEY): iPhones push through Expo.',
+    );
+  }
+  if (sender === 'direct' && fcm === undefined) {
+    console.warn('PUSH_SENDER=direct, but FCM isn’t set up (FCM_SERVICE_ACCOUNT): Android phones push through Expo.');
+  }
+  return { sender, ...(apns === undefined ? {} : { apns }), ...(fcm === undefined ? {} : { fcm }) };
+}
+
 export function config(env: Env): Config {
   const cached = cache.get(env);
   if (cached !== undefined) return cached;
@@ -313,6 +441,7 @@ export function config(env: Env): Config {
         }
       : {}),
     ...(value.EXPO_ACCESS_TOKEN === undefined ? {} : { expoAccessToken: value.EXPO_ACCESS_TOKEN }),
+    push: pushConfig(value),
     ...(value.SEED_TOKEN === undefined || value.ENVIRONMENT === 'production' ? {} : { seedToken: value.SEED_TOKEN }),
     ...(value.REVIEW_SIGN_IN_PASSWORD === undefined ? {} : { reviewSignInPassword: value.REVIEW_SIGN_IN_PASSWORD }),
   };

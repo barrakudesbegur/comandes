@@ -15,12 +15,14 @@ import { verifyPin } from '../../auth/pins.ts';
 import { issueSession, sessionCookies } from '../../auth/sessions.ts';
 import { audit } from '../../db/audit.ts';
 import {
+  type DevicePushTokenInput,
   getDevice,
   insertApproval,
   insertDevice,
   listDevices,
   revokeDevice,
   revokeSession,
+  upsertDevicePushToken,
   upsertExpoPushToken,
 } from '../../db/devices.ts';
 import { getEvent, listEvents } from '../../db/events.ts';
@@ -82,13 +84,38 @@ export const setPin = os.me.setPin.handler(async ({ context: ctx, input }) => {
   );
 });
 
+/** An APNs device token: hex (expo-notifications sends it lowercase). */
+const APNS_TOKEN = /^[0-9a-f]{64,200}$/u;
+
+/**
+ * Stores this device's Expo token, its own token (ADR 0016), or both. The member is the signed-in one on a personal
+ * device, and nobody on a shared one: a shared device's pushes are its station's.
+ */
 export const setPushToken = os.me.setPushToken.handler(async ({ context: ctx, input }) => {
   const actor = await requireMember(ctx, { requireActing: false });
-  await upsertExpoPushToken(
-    ctx.env.DB,
-    { token: input.body.token, deviceId: actor.device.id, ...(actor.shared ? {} : { memberId: actor.member.id }) },
-    nowIso(ctx),
-  );
+  const { token, device } = input.body;
+  const owner = actor.shared ? {} : { memberId: actor.member.id };
+  const now = nowIso(ctx);
+  let native: DevicePushTokenInput | undefined;
+  if (device !== undefined) {
+    const deviceToken = device.provider === 'apns' ? device.token.toLowerCase() : device.token;
+    // It goes into APNs's URL path, so only hex gets that far.
+    if (device.provider === 'apns' && !APNS_TOKEN.test(deviceToken)) {
+      throw new ApiProblem('validation', { issues: [{ path: ['device', 'token'], message: 'Not an APNs token' }] });
+    }
+    native = {
+      deviceId: actor.device.id,
+      ...owner,
+      provider: device.provider,
+      token: deviceToken,
+      appId: device.appId,
+      ...(device.provider === 'apns' && device.apnsEnvironment !== undefined
+        ? { apnsEnvironment: device.apnsEnvironment }
+        : {}),
+    };
+  }
+  if (token !== undefined) await upsertExpoPushToken(ctx.env.DB, { token, deviceId: actor.device.id, ...owner }, now);
+  if (native !== undefined) await upsertDevicePushToken(ctx.env.DB, native, now);
 });
 
 export const listActivity = os.me.listActivity.handler(async ({ context: ctx, input }) => {

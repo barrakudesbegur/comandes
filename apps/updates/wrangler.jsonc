@@ -1,0 +1,83 @@
+{
+  // comandes-updates: the member app's over-the-air update server (ADR 0016, docs/plan-expo-cloud.md › The update
+  // Worker's API). One Worker per environment, each on its own custom domain, speaking Expo's update protocol v1 to
+  // the unchanged `expo-updates` client:
+  //   staging    → comandes-updates-staging.barrakudesbegur.org, for prova builds (the preview certificate);
+  //   production → comandes-updates.barrakudesbegur.org, for production builds (the production certificate).
+  // A separate Worker from the API, so an API deploy or rollback never touches the hotfix path.
+  //
+  // R2 (EU) holds the assets, the signed update records, the embedded updates, the launch index, the patches and the
+  // pointers (src/records.ts › keys). D1 holds one row per phone (EAS-Client-ID, a random per-install id): what it
+  // last asked for. The Worker holds no signing key: it checks every manifest and directive against the
+  // environment's certificate (apps/member/certs/, bundled through the `.pem` rule below) and SIGNING_KEY_ID.
+  //
+  // The top level is local development and the tests (local R2 and D1: the ids are placeholders). It uses the preview
+  // certificate; the tests pass their own with SIGNING_CERTIFICATE, which only `local` honours (src/env.ts).
+  // `staging` and `production` repeat every binding, because Wrangler doesn't inherit them.
+  //
+  // Secret (docs/ops/secrets.md), set with `--cwd apps/updates --env <staging|production>`:
+  //   PUBLISH_TOKEN, the release scripts' `Authorization: Bearer` for /admin/*. It isn't in `secrets.required`,
+  //   because Wrangler then refuses a new Worker's first deploy, and the secret can only be set once the Worker
+  //   exists. Missing, empty or shorter than 32 characters: every /admin/* call gets 503 `publishingDisabled`
+  //   (logged), and phones are still served.
+  // Deploy: `npm run deploy:<staging|production> -w @comandes/updates`. It applies the D1 migrations first
+  // (`npm run migrate:<staging|production> -w @comandes/updates`, i.e. `wrangler d1 migrations apply DB --remote
+  // --env <env>`). New migration: `npx wrangler d1 migrations create DB <name> --cwd apps/updates`.
+  // After changing this file, run `npm run types -w @comandes/updates`.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // Not "comandes-updates": that's production's Worker, and a bare `wrangler deploy` of this config must never reach it.
+  "name": "comandes-updates-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": false,
+  "preview_urls": false,
+  "upload_source_maps": true,
+  "observability": { "enabled": true },
+  "dev": { "port": 8788 },
+
+  // The certificates are imported as text (src/env.ts), so the Worker and the app read the same files.
+  "rules": [{ "type": "Text", "globs": ["**/*.pem"], "fallthrough": true }],
+
+  "vars": { "ENVIRONMENT": "local", "SIGNING_KEY_ID": "preview-2026" },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "comandes-updates-dev",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "r2_buckets": [{ "binding": "UPDATES", "bucket_name": "comandes-updates-dev", "jurisdiction": "eu" }],
+
+  "env": {
+    "staging": {
+      "name": "comandes-updates-staging",
+      "routes": [{ "pattern": "comandes-updates-staging.barrakudesbegur.org", "custom_domain": true }],
+      "vars": { "ENVIRONMENT": "staging", "SIGNING_KEY_ID": "preview-2026" },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "comandes-updates-staging",
+          "database_id": "0dd43d05-92f7-4e65-8be2-a1a64140d5b2",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "r2_buckets": [{ "binding": "UPDATES", "bucket_name": "comandes-updates-staging", "jurisdiction": "eu" }],
+    },
+    "production": {
+      "name": "comandes-updates",
+      "routes": [{ "pattern": "comandes-updates.barrakudesbegur.org", "custom_domain": true }],
+      "vars": { "ENVIRONMENT": "production", "SIGNING_KEY_ID": "production-2026" },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "comandes-updates",
+          "database_id": "cd1f6d54-bda7-417a-a254-a6ff57e1d8f9",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "r2_buckets": [{ "binding": "UPDATES", "bucket_name": "comandes-updates", "jurisdiction": "eu" }],
+    },
+  },
+}
