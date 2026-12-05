@@ -41,7 +41,7 @@ The user asked for the definitive plan with nothing put off for time, and approv
   - API: direct APNs/FCM push, `PUSH_SENDER=direct` on staging (deployed e757beb3 with migration 0010), `expo` on production until the staging device checklist. `APNS_PRIVATE_KEY` and `FCM_SERVICE_ACCOUNT` set on both by the user.
   - Gate 1 passed: a Durable Object alarm reaches APNs over HTTP/2.
   - Gate 2 passed: `LEGACY_EAS=1` reproduces the four installed runtimes (iOS `6db7a362…`, Android `73f0a584…`).
-  - Signing material downloaded from Expo into `.secrets/`; update keys in `.secrets/updates/`. **The user still has to back up** the production update key, the keystores and the `.p12` to their password manager.
+  - Signing material downloaded from Expo into `.secrets/`; update keys in `.secrets/updates/`. Backed up by the user to Proton Pass on 5 Dec (4 entries: both update keys, the Android keystores, the iOS distribution certificate).
 - **Prova on our pipeline (5 Dec):** iOS `0.1.0 (487453)` on TestFlight internal (runtime `dda1837e…`), Android `487465` on Play internal (runtime `5050290c…`), both tagged `native/preview/…`, embedded bundles recorded. Gate 4 passed (Apple and Google accepted our signing).
 - **Gate 5, updates (5 Dec):** an Android emulator (signed release APK) and an iPhone Simulator (Release build) on the prova runtimes each verified the signature («Manifest code signing signature verified successfully»), downloaded our update and applied it by themselves: 38 s from publish to running on Android, about a minute on iOS. An update older than the build's own bundle is ignored, as the protocol says. Still to do on a device: push (needs a signed-in member) and a real JS change shipped as a patch.
 - **Production (5 Dec):** API 1aefeb7c (migration 0010; `PUSH_SENDER` still `expo`) and member web deployed, no event open.
@@ -190,7 +190,7 @@ Still to check, from the first session:
 
 ## Waiting on the user
 
-- Off Expo's cloud: back up the production update key, the keystores and the `.p12` (`.secrets/updates/production/`, `.secrets/android/`, `.secrets/ios/`) to the password manager; confirm deleting the two unused non-EU update D1s.
+- Off Expo's cloud: confirm deleting the two unused non-EU update D1s.
 - The Stripe **live** restricted key and the publishable key (`docs/ops/secrets.md`), then the live webhook and the live payment-method configuration.
 - Apple's answer to the Tap to Pay entitlement request (sent 1 Dec from the personal team; mobile.md › 5d), then the reply asking for distribution. Apple's organization account, for the app's own bundle id later.
 - The organizers' answers: Red Bull alone at 2,00 € but +1,00 € in a combinat? Vermut? Any more spirits? The Nutella bikini at 3,50 €?
