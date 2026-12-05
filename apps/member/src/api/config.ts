@@ -6,7 +6,7 @@ import { z } from 'zod';
  * Where the API is, and how this build authenticates to it.
  *
  * - `EXPO_PUBLIC_API_ORIGIN` names the origin (`https://comandes-staging.barrakudesbegur.org`). Release builds must
- *   set it (eas.json profiles, the web deploy).
+ *   set it (`variants/*.env`, the web deploy).
  * - Without it, a dev build talks to `wrangler dev` on port 8787: on the web at localhost, on a phone at the Metro
  *   host's address, so a device on the same Wi-Fi reaches the laptop.
  *

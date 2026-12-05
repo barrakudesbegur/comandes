@@ -34,7 +34,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - `kind` is `personal` or `shared`.
 - A personal device belongs to its member's session.
 - A shared device is enrolled by a manager for one event and one station, and expires when that event closes. It can be revoked at any time.
-- It can hold push tokens: its own, from Apple (APNs) or Google (FCM), and an Expo one until 28 Dec (ADR 0016).
+- It can hold its own push token, from Apple (APNs) or Google (FCM) (ADR 0016).
 
 **Event** (the registry entry; its contents live in its Durable Object)
 - `id`, `slug` (used in links), `name`, planned dates

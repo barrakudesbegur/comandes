@@ -17,15 +17,8 @@ declare namespace NodeJS {
      * iPhone connection (sandbox only), so Apple's configuration progress (3.9.1) shows on film. Never in production.
      */
     readonly EXPO_PUBLIC_TAP_TO_PAY_TEST_UPDATE?: string;
-    /**
-     * Updates published to EAS for the builds made before the switch (ADR 0016), until the cut on 28 Dec: `1` once
-     * the new builds are in the stores, so those phones ask their member to install it (src/platform/new-build.ts).
-     */
-    readonly EXPO_PUBLIC_NEW_BUILD_AVAILABLE?: string;
     /** app.config.ts only (build time): iOS's `buildNumber` and Android's `versionCode`. */
     readonly BUILD_NUMBER?: string;
-    /** app.config.ts only: `1` gives today's config to `eas update`, until the cut on 28 Dec. */
-    readonly LEGACY_EAS?: string;
     /** app.config.ts only (build time): `1` adds Stripe Terminal's plugin and the Tap to Pay entitlement. */
     readonly TAP_TO_PAY?: string;
     /** app.config.ts only (build time): `1` turns Tap to Pay on in the iPhone build alone (W6). */

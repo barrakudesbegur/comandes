@@ -125,7 +125,10 @@ export const MemberSocketMessage = component(
 );
 export type MemberSocketMessage = z.output<typeof MemberSocketMessage>;
 
-/** The `data` of an Expo push to the member app. Open the screen it points to. */
+/**
+ * The `data` of a push to the member app (APNs or FCM, ADR 0016). Open the screen it points to. `order.taken` is no
+ * longer sent: the member app still names it, so it stays in the union until the app drops it.
+ */
 export const MemberPushData = component(
   'MemberPushData',
   z.discriminatedUnion('kind', [
@@ -139,8 +142,8 @@ export const MemberPushData = component(
   {
     description:
       '`order.placed`: a new order for my station’s bar view. `order.ready`: a ready delivery for my tables (or ' +
-      'everyone’s, when nobody has them). `order.taken`: another member took one I was told about. `stock.low` and ' +
-      '`stock.soldOut`: for the event’s managers.',
+      'everyone’s, when nobody has them). `order.taken`: no longer sent. `stock.low` and `stock.soldOut`: for the ' +
+      'event’s managers.',
   },
 );
 export type MemberPushData = z.output<typeof MemberPushData>;

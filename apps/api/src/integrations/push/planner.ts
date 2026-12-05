@@ -32,7 +32,7 @@ import { customerTexts, type Destination, memberTexts, type PushText } from './t
  * are W2a's: order entries carry the whole order for members (`order.upserted`) and for its customer, and stock
  * changes carry `stockAudit` (./stock.ts).
  *
- * Members (Expo Push, or APNs and FCM straight: ADR 0016; `MemberPushData`), every push a visible notice:
+ * Members (APNs and FCM, straight: ADR 0016; `MemberPushData`), every push a visible notice:
  * - `order.placed` → the devices of the stations still preparing it (the bar view), but not the one that placed it.
  *   That leaves out stations that prepare nothing, and an order on the spot that was handed over at once;
  * - `order.ready`, for a delivery → the members assigned to its table, or everyone on the floor when nobody is;

@@ -25,7 +25,7 @@ Once PAYCOMET's production terminal is set up (infra.md › PAYCOMET), on produc
   - **C1, C2:** two phones acting as customers. One iPhone with Apple Pay, one Android with Google Pay.
   - **Tech** with the laptop: Cloudflare, Stripe Dashboard (live), PAYCOMET's panel (the production terminal), `wrangler tail`, and `.secrets/` with the production update key (for 11).
   - **quina:** the player app, and quina's console pointed at the Assaig event.
-- **For the phone drills (11–13):** production on `PUSH_SENDER=direct`; a harmless, visible text change committed on main and not yet published, one that can stay (a label's wording, say); a clean working tree on the laptop.
+- **For the phone drills (11–12):** a harmless, visible text change committed on main and not yet published, one that can stay (a label's wording, say); a clean working tree on the laptop.
 - **Money:** a €20 float in the bar's box, and €10 with M1. A Sabadell terminal.
 - Floor members get their assigned tables (M1: tables 1–5).
 
@@ -189,11 +189,11 @@ The emergency path for the phones, end to end: does a fix reach every open phone
   - MG's phone applies it about 20 s after being unlocked;
   - `status` shows every phone on the new update within about 3 minutes of «Published.» (it lags by up to a minute), with no `!!!` line;
   - the Android rollback reaches the Android phones the same way, and the iPhones don't move.
-- Record: the minutes from «Published.» to the last open phone, to MG's, and for the rollback. Note any phone still on an old build (not in `status`) and how it got the fix: within minutes if it already ran JavaScript from 5 Dec on, or after two restarts.
+- Record: the minutes from «Published.» to the last open phone, to MG's, and for the rollback. A phone missing from `status` is on an old build (made on EAS), which gets no updates: it installs the new one.
 
 ## 12. The push drill
 
-On `PUSH_SENDER=direct` (mobile.md › Push).
+Straight to Apple and Google (mobile.md › Push).
 
 1. M1 and M2 lock their phones.
 2. C1 orders a drink and a food to table 1 (M1's), «Portar-m'ho». The bar marks the drink «Llest», then, a minute later, the food.
@@ -210,17 +210,7 @@ On `PUSH_SENDER=direct` (mobile.md › Push).
   - MG gets «Queden poques: …», «En queden 5.»;
   - Tech: no «APNs refused a push» or «FCM refused a push» in the logs.
 
-## 13. The push switch drill: `direct` → `expo` → `direct`
-
-The kill switch for push, until 28 Dec (runbook.md › Phones: push and updates). Each switch is a deploy while Assaig is open: MG agrees first, and the apps reconnect once.
-
-1. Tech sets `"PUSH_SENDER": "expo"` in `apps/api/wrangler.jsonc` › `env.production.vars`, commits it, and deploys with `COMANDES_DEPLOY_DURING_EVENT=<Assaig's slug> npm run deploy:production`. Note the time.
-2. Every minute, the bar marks a ticket «Llest» for a table of M1's, until M1's phone gets the notice. Note the time.
-3. Tech sets `direct` back, commits, deploys the same way, and repeats step 2.
-- Expect: the reconnect is brief and nothing is lost (ADR 0007); pushes keep arriving on both platforms, through Expo after the first switch and directly after the second; Workers Logs show no «APNs» or «FCM» lines while on `expo`. The room takes the new version within about 5 minutes (deploy.md › The guard).
-- Record: the minutes from each deploy to the first push through the other sender.
-
-## 14. Refund everything, then close
+## 13. Refund everything, then close
 
 1. **Before closing,** MG refunds every payment still standing: card ones through the app (by amount), "Datàfon" ones on the terminal, cash ones from the box (hand the coins back).
 2. Stripe Dashboard and PAYCOMET's panel: every Assaig payment refunded. (Stripe keeps its fees, a few cents each, and PAYCOMET may too.)
@@ -252,5 +242,4 @@ The kill switch for push, until 28 Dec (runbook.md › Phones: push and updates)
 | 10 | Switch drill, late payment refunded | | |
 | 11 | Hotfix drill: minutes to the last open phone, to the locked one, and for the rollback | | |
 | 12 | Push drill: replaced notices, tap routing, cleared notice, low stock | | |
-| 13 | Push switch drill: minutes to the first push each way | | |
-| 14 | Refunds and closing | | |
+| 13 | Refunds and closing | | |

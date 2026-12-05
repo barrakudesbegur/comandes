@@ -150,6 +150,14 @@ describe('privacyPolicy', () => {
     expect(document.blocks.some((block) => block.type === 'paragraph' && block.note === true)).toBe(true);
   });
 
+  it('names who delivers the app’s notices: Apple and Google, straight from us (ADR 0016)', () => {
+    const text = textOf(privacyPolicy(seller));
+    expect(text).toContain("els avisos de l'app Comandes als mòbils Android");
+    expect(text).toContain("Apple: els avisos de l'app Comandes als iPhone.");
+    expect(text).toContain('Cloudflare, Google i Apple ho fan per encàrrec nostre');
+    expect(text).not.toContain('Expo');
+  });
+
   it("links the association's own privacy policy only when it has one", () => {
     expect(hrefsOf(privacyPolicy(seller))).not.toContain('https://example.org/p');
     expect(hrefsOf(privacyPolicy({ ...seller, privacyUrl: 'https://example.org/p' }))).toContain(

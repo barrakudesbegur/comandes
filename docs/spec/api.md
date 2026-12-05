@@ -119,7 +119,7 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 | `GET /auth/config` | Access's OIDC issuer and client id. |
 | `POST /auth/session` | Exchanges an Access ID token for comandes' own tokens and registers the device. Refused if the email isn't an active member or an accepted invitation. |
 | `POST /auth/refresh` · `POST /auth/logout` | Refresh the tokens · log out. |
-| `GET /me` · `PUT /me/pin` · `PUT /me/push-token` | My profile and the events I can work at · set my PIN · register this device's push tokens: its own (APNs or FCM, ADR 0016), and its Expo one until 28 Dec. |
+| `GET /me` · `PUT /me/pin` · `PUT /me/push-token` | My profile and the events I can work at · set my PIN · register this device's own push token (APNs or FCM, ADR 0016). |
 | `GET /me/activity?eventId=…` | Actions done in my name on shared devices. |
 | `POST /events/{eventId}/shared-devices` (manager) | Enrolls the calling device as a shared device for a station, and returns its credential. |
 | `DELETE /devices/{deviceId}` (manager, admin) | Revokes a device. |

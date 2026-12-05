@@ -168,7 +168,7 @@ export function nativeTag(channel: Channel, platform: Platform, fingerprint: str
 
 /** Everything app.config.ts and the native builds read as a switch: only the variant file and the scripts set them. */
 const APP_INPUT =
-  /^(?:APP_VARIANT|APPLE_ACCOUNT|EAS_PROJECT_ID|TAP_TO_PAY(?:_IOS|_ANDROID)?|LEGACY_EAS|BUILD_NUMBER|EXPO_UPDATES_FINGERPRINT_OVERRIDE|GOOGLE_SERVICES_JSON|EXPO_PUBLIC_\w+)$/u;
+  /^(?:APP_VARIANT|APPLE_ACCOUNT|TAP_TO_PAY(?:_IOS|_ANDROID)?|BUILD_NUMBER|EXPO_UPDATES_FINGERPRINT_OVERRIDE|GOOGLE_SERVICES_JSON|EXPO_PUBLIC_\w+)$/u;
 
 /** The release secrets (secrets.ts). Read by these scripts only: no child process gets them. */
 export const SECRET_VARIABLES = [

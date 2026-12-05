@@ -25,7 +25,6 @@
     "deploy:member-web:production": "node scripts/deploy.ts member-web production",
     "deploy:guard": "node scripts/deploy.ts guard production",
     "deploy:dry-run": "node scripts/deploy.ts all production --dry-run",
-    "eas": "cd apps/member && npx --yes eas-cli@27.11.0",
     "update:preview": "node scripts/member/update.ts publish --channel preview",
     "update:production": "node scripts/member/update.ts publish --channel production",
     "member:build": "node scripts/member/build.ts",

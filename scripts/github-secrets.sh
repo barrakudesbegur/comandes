@@ -7,8 +7,7 @@
 #
 # - member-prova: deployments from main only, no reviewer. The preview set: the prova upload keystore, the distribution
 #   certificate and prova's App Store profile, the App Store Connect key, the Play key, google-services.json, the prova
-#   update server's publish token, the preview update signing key, and EXPO_TOKEN while .secrets/expo-token exists
-#   (the legacy EAS publish, until the cut on 28 Dec; without it the workflow skips that publish).
+#   update server's publish token and the preview update signing key.
 # - member-release: deployments from main and `v*` tags, with the gh user as the required reviewer. The production
 #   set, with no update signing key: production updates are signed on the laptop only.
 #
@@ -26,7 +25,6 @@ DIST_CERT=.secrets/ios/dist-cert-7FBB50C97F1A0B7AEB203E7EB098363E
 PROFILES=.secrets/ios/profiles
 PLAY_SERVICE_ACCOUNT_FILE=.secrets/play-service-account.json
 GOOGLE_SERVICES_FILE=.secrets/google-services.json
-EXPO_TOKEN_FILE=.secrets/expo-token
 
 # Prova: the `preview` variant on both platforms.
 PROVA_KEYSTORE=.secrets/android/org.barrakudesbegur.comandes.preview
@@ -207,11 +205,6 @@ put_keystore member-prova "$PROVA_KEYSTORE"
 put_base64 member-prova IOS_PROFILE_BASE64 "$PROVA_PROFILE"
 put_file member-prova UPDATES_PUBLISH_TOKEN "$PROVA_UPDATES/publish-token"
 put_file member-prova UPDATES_SIGNING_KEY "$PROVA_UPDATES/private-key.pem"
-if [ -s "$EXPO_TOKEN_FILE" ]; then
-  put_file member-prova EXPO_TOKEN "$EXPO_TOKEN_FILE"
-else
-  echo "  (EXPO_TOKEN skipped: no $EXPO_TOKEN_FILE, so prova skips the legacy EAS publish)"
-fi
 
 echo 'member-release secrets:'
 put_shared member-release

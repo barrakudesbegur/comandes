@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { dark, light } from '@comandes/theme';
 
 import { withAppleTapToPayAssets } from './plugins/with-apple-tap-to-pay-assets.ts';
-import { EXPO_PROJECT_ID } from './src/platform/expo-project.ts';
 
 /**
  * The member app's Expo config (ADR 0006: one app for iOS, Android and the web).
@@ -28,12 +27,6 @@ import { EXPO_PROJECT_ID } from './src/platform/expo-project.ts';
  *   config plugin. Off by default: the personal Apple account can't sign the entitlement (docs/ops/mobile.md), so
  *   iPhone builds keep it off until the organization account has Apple's approval. At runtime the app also asks the
  *   API whether Tap to Pay is enabled for this platform and version (W6).
- * - `LEGACY_EAS=1`: today's config, exactly, for `eas update` only, until the cut on 28 Dec (docs/plan-expo-cloud.md ›
- *   Decisions, 6). The builds members installed before the switch take their updates from EAS Update (`u.expo.dev`)
- *   and are matched by a fingerprint of their config, so this branch gives back what those builds were made from: the
- *   Expo owner and project id, the `u.expo.dev` URL, no code signing, no build number. fingerprint.config.cjs does the
- *   same for the one file that changed since. Nothing else may change their fingerprint before the cut; delete the
- *   branch then.
  *
  * Updates (expo-updates, ADR 0016) come from our own servers, one per environment (apps/updates): prova builds from
  * `comandes-updates-staging`, production builds from `comandes-updates`. The URL tells them apart, so there's no
@@ -68,7 +61,6 @@ const Env = z.object({
     ])
     .optional(),
   GOOGLE_SERVICES_JSON: z.string().min(1).optional(),
-  LEGACY_EAS: flag,
   TAP_TO_PAY: flag,
   TAP_TO_PAY_IOS: flag,
   TAP_TO_PAY_ANDROID: flag,
@@ -76,12 +68,10 @@ const Env = z.object({
 const env = Env.parse(process.env);
 
 const variant = env.APP_VARIANT;
-const legacyEas = env.LEGACY_EAS === '1';
 const tapToPayIos = env.TAP_TO_PAY === '1' || env.TAP_TO_PAY_IOS === '1';
 const tapToPayAndroid = env.TAP_TO_PAY === '1' || env.TAP_TO_PAY_ANDROID === '1';
 const tapToPay = tapToPayIos || tapToPayAndroid;
-// `LEGACY_EAS` builds nothing, and today's builds had no number in their config.
-const buildNumber = legacyEas ? undefined : env.BUILD_NUMBER;
+const buildNumber = env.BUILD_NUMBER;
 
 const VARIANTS = {
   development: { name: 'Comandes dev', id: 'org.barrakudesbegur.comandes.dev' },
@@ -126,14 +116,10 @@ const UPDATE_SERVERS = {
   },
 } as const;
 
-/** Today's builds' Expo project link, for `LEGACY_EAS` only (the header). */
-const LEGACY_EXPO_OWNER = 'barrakudesbegur';
-
 function updatesConfig(): NonNullable<ExpoConfig['updates']> {
   // Each cold start opens the update already on the phone at once and looks for a newer one in the background. While
   // the app is open, src/platform/updates.ts looks every minute and applies a new one at a safe moment.
   const checks = { checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0 } as const;
-  if (legacyEas) return { url: `https://u.expo.dev/${EXPO_PROJECT_ID}`, ...checks };
   if (variant === 'development') return checks;
   const server = UPDATE_SERVERS[variant];
   return {
@@ -148,7 +134,6 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name,
   slug: 'comandes',
-  ...(legacyEas ? { owner: LEGACY_EXPO_OWNER } : {}),
   version: '0.1.0',
   orientation: 'default',
   icon: `${ART}/icon-${variant}.png`,
@@ -300,7 +285,6 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     reactCompiler: true,
   },
   extra: {
-    ...(legacyEas ? { eas: { projectId: EXPO_PROJECT_ID } } : {}),
     tapToPay: { ios: tapToPayIos, android: tapToPayAndroid },
   },
 });

@@ -37,10 +37,9 @@
     // Whether the PAYCOMET terminal moves real money (PublicEvent.paycomet.livemode). Its four secrets are in
     // .dev.vars; locally PAYCOMET_API_TOKEN=fake gives a pretend PAYCOMET page (src/integrations/paycomet/fake.ts).
     "PAYCOMET_LIVEMODE": "false",
-    // Member push (ADR 0016): `expo`, or `direct` to APNs and FCM. Local workerd has no HTTP/2, so it can't reach APNs
-    // (src/integrations/push/apns.ts): Expo here. The Apple team and the APNs key's id aren't secret
-    // (docs/ops/mobile.md); the key itself is the APNS_PRIVATE_KEY secret.
-    "PUSH_SENDER": "expo",
+    // Member push goes straight to APNs and FCM (ADR 0016). Local workerd has no HTTP/2, so it can't reach APNs
+    // (src/integrations/push/apns.ts). The Apple team and the APNs key's id aren't secret (docs/ops/mobile.md); the
+    // key itself is the APNS_PRIVATE_KEY secret, and FCM's is FCM_SERVICE_ACCOUNT.
     "APNS_TEAM_ID": "QWUV9H4A3G",
     "APNS_KEY_ID": "VDYG8U4D2F",
   },
@@ -64,7 +63,6 @@
       "GOOGLE_SERVICE_ACCOUNT_KEY",
       "GOOGLE_SHARED_DRIVE_ID",
       "GOOGLE_SHEETS_TEMPLATE_ID",
-      "EXPO_ACCESS_TOKEN",
       "APNS_PRIVATE_KEY",
       "FCM_SERVICE_ACCOUNT",
       "SEED_TOKEN",
@@ -128,9 +126,7 @@
         "TAP_TO_PAY_PLATFORMS": "android,ios",
         // PAYCOMET's sandbox terminal (docs/ops/secrets.md): no real money.
         "PAYCOMET_LIVEMODE": "false",
-        // Straight to APNs and FCM (ADR 0016) for devices with their own token, once APNS_PRIVATE_KEY and
-        // FCM_SERVICE_ACCOUNT are set; until then, and for every other device, through Expo. `expo` is the kill switch.
-        "PUSH_SENDER": "direct",
+        // Member push, straight to APNs and FCM (ADR 0016), with the APNS_PRIVATE_KEY and FCM_SERVICE_ACCOUNT secrets.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",
       },
@@ -170,9 +166,7 @@
         "TAP_TO_PAY_PLATFORMS": "android,ios",
         // PAYCOMET's production terminal (docs/ops/secrets.md): real money.
         "PAYCOMET_LIVEMODE": "true",
-        // Through Expo until staging's device checklist passes on direct (docs/plan-expo-cloud.md › Steps); then
-        // `direct`, with `expo` as the kill switch until the cut on 28 Dec.
-        "PUSH_SENDER": "expo",
+        // As in staging.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",
       },

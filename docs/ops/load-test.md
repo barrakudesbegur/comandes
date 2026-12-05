@@ -160,7 +160,7 @@ All of these are in apps/api, and were sent to the API agent with these numbers.
 ## Not covered
 
 - **Stripe:** `payNow`, pay QR and Tap to Pay, with their webhooks and refunds.
-- **Sending pushes:** Web Push and Expo Push are off locally (the outbox still plans them). Google Sheets is off too.
+- **Sending pushes:** Web Push and the member app's push (APNs, FCM) are off locally (the outbox still plans them). Google Sheets is off too.
 - **D1:** sessions, stream tickets and its own idempotency records. Free allows 5 million rows read and 100,000 rows written a day there too.
 - **The network:** between phones and Cloudflare, and between the Worker and the room. Locally they share one isolate.
 - **The member app's own list requests:** the script relies on the WebSocket, as the app does once it's open.

@@ -17,8 +17,8 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] PAYCOMET's production terminal: its four secrets on production (secrets.md › PAYCOMET), and in its panel the notification URL, the form's CSS, Apple Pay, Google Pay and Bizum, and the relaxed per-IP filters (infra.md › PAYCOMET). If Sabadell is late, the Quina runs on Stripe and nothing else changes.
 - [ ] A live 1 € payment and refund with each provider, by Sun 20 Dec (rehearsal.md › Before: a live 1 € test with each provider).
 - [ ] The event exists as a draft: menu with prices and VAT, stations, venue map, managers, members invited.
-- [ ] Phones: the new production builds installed, from Play or, on iPhones, [the TestFlight link](#installing-on-iphones-testflight). `node scripts/member/update.ts status --channel production` lists each member's phone. Anyone still on an old build (made on EAS) installs the new one: after 28 Dec it gets no updates. See mobile.md.
-- [ ] Production push on `PUSH_SENDER=direct`, after staging's device checklist (mobile.md › Push), and the push drill passed at the rehearsal.
+- [ ] Phones: the new production builds installed, from Play or, on iPhones, [the TestFlight link](#installing-on-iphones-testflight). `node scripts/member/update.ts status --channel production` lists each member's phone. Anyone still on an old build (made on EAS) installs the new one: it gets no updates or pushes. See mobile.md.
+- [ ] Production push checked on a phone of each platform, and the push drill passed at the rehearsal (mobile.md › Push).
 - [ ] iPhone members who'll take cards: invited to Stripe as **Terminal Operator**, with the Stripe Terminal app installed ([Stripe Terminal app on iPhones](#stripe-terminal-app-on-iphones)).
 - [ ] After the rehearsal: fixes only, deployed by 24 Dec. **From opening to closing: no deploys, no `secret put`, no phone updates.**
 
@@ -95,20 +95,16 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 
 ## Phones: push and updates
 
-Members' pushes go from the API straight to Apple and Google (`PUSH_SENDER=direct`), with Expo Push as the standby until 28 Dec. Updates come from our update server, `comandes-updates`. mobile.md has how both work.
+Members' pushes go from the API straight to Apple and Google. Updates come from our update server, `comandes-updates`. mobile.md has how both work.
 
 **Pushes stopped** (members get no «a punt» notices, or the logs keep saying «APNs unreachable», «APNs refused a push», «FCM unreachable» or «FCM refused a push»)
 1. The floor keeps working from «Per portar», which is live over the socket, not a push. The bar view doesn't need pushes either. Tell the floor in the group chat.
 2. Tech checks it isn't one phone: notifications allowed, not in Focus mode, the app signed in.
-3. If it's a whole platform, or everyone: the duty manager decides, with Tech, to **switch to Expo Push** (only until 28 Dec). It helps when our own path to Apple or Google fails; if Apple or Google itself is down (their status pages), Expo can't get through either, so don't. It's a deploy while the event is open, so the apps reconnect once (ADR 0007):
-   1. In `apps/api/wrangler.jsonc` › `env.production.vars`, set `"PUSH_SENDER": "expo"`, and commit it.
-   2. `COMANDES_DEPLOY_DURING_EVENT=<slug> npm run deploy:production`.
-   3. The event's room picks the new version up within about 5 minutes (deploy.md › The guard). Then every push goes through Expo, which every phone also registered with.
-4. Back to `direct` after the event, once Tech knows what failed. During it, only if Expo fails too.
+3. If it's a whole platform, or everyone: Tech reads why in Workers Logs. If Apple or Google itself is down (their status pages), wait: there's no other way to the phones. If they refuse our key, a new one (secrets.md › `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT`) is a `secret put` while the event is open, so the apps reconnect once (ADR 0007): only if the duty manager agrees.
 
 **The update server is down** (`curl -s https://comandes-updates.barrakudesbegur.org/manifest` doesn't answer `400` with `badHeaders`, or `update.ts status` fails)
 - Nothing to do at the event: phones keep running what they have. A failed check is silent, and a cold start opens the update already on the phone.
-- What's lost is the fast path for an emergency update. The phones on old builds still get updates through EAS.
+- What's lost is the fast path for an emergency update.
 - If a deploy of the update Worker broke it: `npx wrangler rollback --env production --cwd apps/updates`. It has no Durable Object, so this is allowed while the event is open. Otherwise check Cloudflare's status.
 
 **A bad update** (phones misbehave right after one, or `update.ts status` shows a `!!!` line)
@@ -119,7 +115,6 @@ Members' pushes go from the API straight to Apple and Google (`PUSH_SENDER=direc
    ```
    Or `rollback-to-embedded`, to send phones back to their build's own bundle. These don't need the guard's override.
 2. Open phones take the rollback within about 1–2 minutes, at a safe moment, like any update. Members don't restart.
-3. Phones on the old builds (until 28 Dec): `npm run eas -- update:rollback`.
 
 **Who runs what:** `node scripts/member/update.ts status --channel production`. For each platform: the phones on each update, `← newest` on the one served, and when each was last seen. It lags by up to a minute, and lists only phones on the new builds.
 
@@ -130,7 +125,7 @@ Members install «Comandes Barrakudes» on iPhones from TestFlight's public link
 2. Open the link again › «Accept» › «Install». «Comandes» appears on the home screen.
 3. Open it and sign in with their Barrakudes account.
 
-- **The organizer's ad hoc build** (installed from Expo before the link worked): install from the link over it, same as above. It keeps taking updates until 28 Dec, then none.
+- **The organizer's ad hoc build** (installed from Expo before the link worked): install from the link over it, same as above. It gets no updates any more.
 - **It asks for a code** («Redeem»): they opened TestFlight instead of the link. Open the link itself.
 - **Updates** arrive by themselves, as on Play. A new build shows in TestFlight; TestFlight's automatic updates install it, or «Update» there.
 

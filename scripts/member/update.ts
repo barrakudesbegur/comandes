@@ -2,7 +2,7 @@
  * Over-the-air updates for the member app, on our own update Workers (ADR 0016, docs/plan-expo-cloud.md):
  *
  *   node scripts/member/update.ts publish --channel <preview|production> --message "<text>"
- *        [--platform ios|android|all] [--no-legacy] [--announce-new-build] [--dry-run] [--allow-dirty]
+ *        [--platform ios|android|all] [--dry-run] [--allow-dirty]
  *   node scripts/member/update.ts rollback --channel <c> --platform <p> [--runtime <r>] [--to <update id>]
  *   node scripts/member/update.ts rollback-to-embedded --channel <c> --platform <p> [--runtime <r>]
  *   node scripts/member/update.ts status --channel <c>
@@ -15,10 +15,8 @@
  * (`runtimeversion:resolve`), the public config as `extra.expoClient`, the manifest (signed on this machine and
  * checked against apps/member/certs/), the missing assets, bsdiff patches to the new bundle from the last five
  * updates and every build's embedded bundle, the update record, and last the pointer, so phones never see half an
- * update. Then a phone-like smoke test, and, until the cut on 28 Dec, the same update on EAS for the phones on the
- * builds made before the switch (`LEGACY_EAS=1`; `--no-legacy` skips it, `--announce-new-build` makes those phones
- * ask their member to install the new build). A failure on our Worker doesn't hold the legacy publish back; the run
- * still fails, loudly. `--dry-run` does everything before the first upload and prints what it would upload.
+ * update. Then a phone-like smoke test. `--dry-run` does everything before the first upload and prints what it would
+ * upload.
  *
  * rollback republishes the update before the current one (or `--to`) under a new id and time: phones only load a
  * newer `createdAt`. Rolling back twice goes back two updates (lib/history.ts). rollback-to-embedded sends phones back to their build's own bundle (a signed directive). Neither
@@ -44,7 +42,6 @@ import {
   isChannel,
   isPlatform,
   manifestUrl,
-  MEMBER_DIR,
   nativeTag,
   PLATFORMS,
   ReleaseError,
@@ -54,7 +51,7 @@ import {
   type Channel,
   type Platform,
 } from './lib/config.ts';
-import { appConfig, exportUpdate, fingerprint, runtimeVersion, variantEnv } from './lib/expo.ts';
+import { appConfig, exportUpdate, runtimeVersion, variantEnv } from './lib/expo.ts';
 import { remoteTagExists, revision } from './lib/git.ts';
 import { rollbackMessage, rollbackTarget } from './lib/history.ts';
 import {
@@ -67,16 +64,14 @@ import {
   type UpdateFile,
 } from './lib/manifest.ts';
 import { makePatch, patchBases, patchTools, type Base, type PatchTools } from './lib/patches.ts';
-import { capture, log, onInterrupt, run, step, warn } from './lib/proc.ts';
+import { log, onInterrupt, run, step, warn } from './lib/proc.ts';
 import { publishToken, Scratch, signingKeyPem } from './lib/secrets.ts';
 import { smokeTestDirective, smokeTestUpdate, type PatchBase } from './lib/smoke.ts';
 import { ago, summariseClients } from './lib/status.ts';
 import { UpdatesClient } from './lib/worker.ts';
 
-const EAS_CLI = 'eas-cli@27.11.0';
-
 const USAGE = `Usage:
-  node scripts/member/update.ts publish --channel <${CHANNELS.join('|')}> --message "<text>" [--platform ios|android|all] [--no-legacy] [--announce-new-build] [--dry-run] [--allow-dirty]
+  node scripts/member/update.ts publish --channel <${CHANNELS.join('|')}> --message "<text>" [--platform ios|android|all] [--dry-run] [--allow-dirty]
   node scripts/member/update.ts rollback --channel <c> --platform <${PLATFORMS.join('|')}> [--runtime <r>] [--to <update id>]
   node scripts/member/update.ts rollback-to-embedded --channel <c> --platform <p> [--runtime <r>]
   node scripts/member/update.ts status --channel <c>
@@ -193,8 +188,6 @@ async function readBases(
 interface PublishOptions {
   readonly message: string;
   readonly platforms: readonly Platform[];
-  readonly legacy: boolean;
-  readonly announceNewBuild: boolean;
   readonly allowDirty: boolean;
 }
 
@@ -377,85 +370,6 @@ async function publishPlatform(
   await smoke(ctx, client, record, { smokeBase, embedded, tools });
 }
 
-const EasUpdates = z.array(
-  z.looseObject({ id: z.string(), platform: z.string(), runtimeVersion: z.string(), group: z.string().optional() }),
-);
-/** `eas build:list --json`: each build's runtime is `runtime.version` (checked against eas-cli 27.11.0's output). */
-const EasBuilds = z.array(z.looseObject({ runtime: z.looseObject({ version: z.string() }).nullish() }));
-
-/** The same update on EAS for the phones on today's builds (plan › Decisions 6), until the cut on 28 Dec. */
-function publishLegacy(ctx: Context, platform: Platform, options: PublishOptions): void {
-  const variant = variantFor(ctx.channel, platform);
-  const env = variantEnv(variant, {
-    LEGACY_EAS: '1',
-    ...(options.announceNewBuild ? { EXPO_PUBLIC_NEW_BUILD_AVAILABLE: '1' } : {}),
-  });
-  step(
-    `${platform}: the legacy update on EAS (LEGACY_EAS=1${options.announceNewBuild ? ', announcing the new build' : ''})`,
-  );
-  const legacyRuntime = fingerprint(platform, env);
-  const args = [
-    '--yes',
-    EAS_CLI,
-    'update',
-    '--channel',
-    ctx.channel,
-    '--environment',
-    ctx.channel,
-    '--platform',
-    platform,
-    '--message',
-    options.message,
-    '--clear-cache',
-    '--json',
-  ];
-  if (ctx.dryRun) {
-    log(`  would run in apps/member: npx ${args.join(' ')}`);
-    log(`  for runtime ${legacyRuntime} (today's builds').`);
-    return;
-  }
-  const published = EasUpdates.parse(JSON.parse(capture('npx', args, { cwd: MEMBER_DIR, env })));
-  for (const update of published) {
-    log(`  EAS update ${update.id}: ${update.platform}, runtime ${update.runtimeVersion}`);
-  }
-  const runtimes = new Set(published.map((update) => update.runtimeVersion));
-  if (!runtimes.has(legacyRuntime)) {
-    warn(`EAS computed ${[...runtimes].join(', ')}, not the legacy fingerprint ${legacyRuntime}.`);
-  }
-  const builds = EasBuilds.parse(
-    JSON.parse(
-      capture(
-        'npx',
-        [
-          '--yes',
-          EAS_CLI,
-          'build:list',
-          '--platform',
-          platform,
-          '--channel',
-          ctx.channel,
-          '--status',
-          'finished',
-          '--limit',
-          '50',
-          '--json',
-          '--non-interactive',
-        ],
-        { cwd: MEMBER_DIR, env },
-      ),
-    ),
-  );
-  const built = new Set(builds.map((build) => build.runtime?.version));
-  const reached = [...runtimes].filter((runtime) => built.has(runtime));
-  if (reached.length === 0) {
-    warn(
-      `No EAS ${ctx.channel} ${platform} build has runtime ${[...runtimes].join(', ')}: this legacy update reaches no phone.`,
-    );
-  } else {
-    log(`  it reaches EAS's ${ctx.channel} ${platform} builds on ${reached.join(', ')}.`);
-  }
-}
-
 async function publish(channel: Channel, options: PublishOptions, dryRun: boolean): Promise<void> {
   const rev = revision();
   if (rev.dirty) {
@@ -494,23 +408,8 @@ async function publish(channel: Channel, options: PublishOptions, dryRun: boolea
     console.error(
       `Publishing to ${channel} (${options.platforms.join(', ')}) at ${short(rev.commit)}${dryRun ? ', dry run' : ''}: «${options.message}»`,
     );
-    // A failure on our Worker doesn't hold back the legacy publish: phones on today's builds need the fix all the
-    // same. It's reported, and the run fails, after it.
-    const failures: string[] = [];
     for (const platform of options.platforms) {
-      try {
-        await publishPlatform(ctx, client, key, tools, platform, options, rev.commit);
-      } catch (error) {
-        if (!(error instanceof ReleaseError) || dryRun || !options.legacy) throw error;
-        failures.push(`${platform}: ${error.message}`);
-        warn(`${platform} on ${ctx.origin} failed; the legacy publish still goes out.\n${error.message}`);
-      }
-    }
-    if (options.legacy) {
-      for (const platform of options.platforms) publishLegacy(ctx, platform, options);
-    }
-    if (failures.length > 0) {
-      throw new ReleaseError(`Published to EAS, but not to ${ctx.origin}:\n${failures.join('\n')}`);
+      await publishPlatform(ctx, client, key, tools, platform, options, rev.commit);
     }
     console.error(dryRun ? '\nDry run done: nothing was uploaded.' : '\nPublished.');
   } finally {
@@ -680,15 +579,12 @@ function isCommand(value: unknown): value is Command {
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    allowNegative: true,
     options: {
       channel: { type: 'string' },
       platform: { type: 'string' },
       message: { type: 'string' },
       runtime: { type: 'string' },
       to: { type: 'string' },
-      legacy: { type: 'boolean', default: true },
-      'announce-new-build': { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       'allow-dirty': { type: 'boolean', default: false },
     },
@@ -713,8 +609,6 @@ async function main(): Promise<void> {
       {
         message,
         platforms: platform === 'all' ? PLATFORMS : [platform],
-        legacy: values.legacy,
-        announceNewBuild: values['announce-new-build'],
         allowDirty: values['allow-dirty'],
       },
       values['dry-run'],

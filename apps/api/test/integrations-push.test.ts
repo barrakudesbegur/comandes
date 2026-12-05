@@ -9,7 +9,6 @@ import { type MemberId, parseId, type TableId } from '@comandes/domain';
 import { app } from '../src/app.ts';
 import { setPaymentsGatewayForTests } from '../src/features/payments/gateway.ts';
 import { OUTBOX_META_KEY } from '../src/integrations/outbox-state.ts';
-import { checkReceipts, EXPO_PUSH_URL, EXPO_RECEIPTS_URL, sendExpo } from '../src/integrations/push/expo.ts';
 import { runPush } from '../src/integrations/push/outbox.ts';
 import { planPushes, type PushJob } from '../src/integrations/push/planner.ts';
 import { stockAudit, stockNotifications } from '../src/integrations/push/stock.ts';
@@ -34,7 +33,7 @@ import {
   text,
   unique,
 } from './helpers.ts';
-import { appendEntries, type Captured, inRoom, stubFetch } from './integrations-host.ts';
+import { apnsKey, appendEntries, type Captured, inRoom, stubFetch } from './integrations-host.ts';
 import {
   customerOrder,
   fakeStripe,
@@ -48,8 +47,8 @@ import {
 } from './order-fixtures.ts';
 
 /**
- * Pushes: which entries make which (the planner), Expo batching, tickets and receipts, Web Push with real VAPID
- * encryption, customers' subscriptions, and the push outbox end to end on W2a's real log entries.
+ * Pushes: which entries make which (the planner), Web Push with real VAPID encryption, customers' subscriptions, and
+ * the push outbox end to end on W2a's real log entries. APNs and FCM themselves: integrations-push-direct.test.ts.
  */
 
 afterEach(() => {
@@ -372,48 +371,6 @@ describe('which pushes an entry makes', () => {
   });
 });
 
-describe('Expo Push', () => {
-  it('sends in batches of 100, keeps the tickets, and drops tokens Expo says are gone', async () => {
-    const captured = stubFetch('https://exp.host/', (request) => {
-      if (request.url === EXPO_RECEIPTS_URL) {
-        const ids = z.object({ ids: z.array(z.string()) }).parse(JSON.parse(request.body)).ids;
-        return Response.json({
-          data: Object.fromEntries(
-            ids.map((id) => [
-              id,
-              id === 'ticket-7'
-                ? { status: 'error', message: 'gone', details: { error: 'DeviceNotRegistered' } }
-                : { status: 'ok' },
-            ]),
-          ),
-        });
-      }
-      const messages = z.array(z.object({ to: z.string() })).parse(JSON.parse(request.body));
-      return Response.json({
-        data: messages.map((message, index) =>
-          message.to === 'ExponentPushToken[dead]'
-            ? { status: 'error', message: 'not registered', details: { error: 'DeviceNotRegistered' } }
-            : { status: 'ok', id: `ticket-${String(index)}` },
-        ),
-      });
-    });
-    const messages = Array.from({ length: 230 }, (_, index) => ({
-      to: index === 3 ? 'ExponentPushToken[dead]' : `ExponentPushToken[t${String(index)}]`,
-      title: 'Comanda 12',
-      body: 'Per recollir',
-    }));
-    const outcome = await sendExpo(messages, 'expo-test-token');
-    const sends = captured.filter((request) => request.url === EXPO_PUSH_URL);
-    expect(sends.map((request) => z.array(z.unknown()).parse(JSON.parse(request.body)).length)).toEqual([100, 100, 30]);
-    expect(sends[0]?.headers.get('authorization')).toBe('Bearer expo-test-token');
-    expect(outcome.invalidTokens).toEqual(['ExponentPushToken[dead]']);
-    expect(outcome.tickets).toHaveLength(229);
-
-    const gone = await checkReceipts(outcome.tickets.slice(0, 10), 'expo-test-token');
-    expect(gone).toEqual([outcome.tickets.find((ticket) => ticket.id === 'ticket-7')?.token]);
-  });
-});
-
 async function keyPair(algorithm: SubtleCryptoGenerateKeyAlgorithm, usages: string[]): Promise<CryptoKeyPair> {
   const pair = await crypto.subtle.generateKey(algorithm, true, usages);
   if (!('privateKey' in pair)) throw new Error('Expected a key pair');
@@ -674,78 +631,94 @@ describe('Web Push', () => {
 });
 
 describe('the push outbox', () => {
+  const APPLE = 'https://api.push.apple.com/3/device/';
+  const ApnsBody = z.object({
+    aps: z.object({ alert: z.object({ title: z.string(), body: z.string() }) }),
+    body: z.record(z.string(), z.unknown()),
+  });
+
   async function registerToken(who: { readonly auth: Record<string, string> }, token: string) {
-    const result = await call('/me/push-token', { method: 'PUT', headers: who.auth, json: { token, platform: 'ios' } });
+    const result = await call('/me/push-token', {
+      method: 'PUT',
+      headers: who.auth,
+      json: { platform: 'ios', device: { provider: 'apns', token, appId: 'org.barrakudesbegur.comandes' } },
+    });
     expect(result.status).toBeLessThan(300);
+  }
+
+  /** The pushes Apple got for one token. */
+  function toPhone(captured: readonly Captured[], token: string) {
+    return captured
+      .filter((request) => request.url === APPLE + token)
+      .map((request) => ApnsBody.parse(JSON.parse(request.body)));
+  }
+
+  /**
+   * Runs the push outbox twice from just before `seq`, with APNs set up: the tests' env has no push credentials, so
+   * the room's own alarm, which already ran, sent nothing.
+   */
+  async function pushFrom(eventId: string, seq: number) {
+    const { apns } = await apnsKey();
+    await inRoom(
+      eventId,
+      async (host) => {
+        host.sql.exec(
+          'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+          OUTBOX_META_KEY,
+          JSON.stringify({ endpoints: {}, push: { seq } }),
+        );
+        await runPush(host, Date.now());
+        await runPush(host, Date.now());
+      },
+      { push: { apns } },
+    );
   }
 
   it('tells the runner a delivery for their table is ready, once, from W2a’s real entries', async () => {
     const night = await openNight();
     const runner = await devLogin(`${unique('runner')}@barrakudesbegur.org`);
-    await registerToken(runner, 'ExponentPushToken[runner-phone]');
+    const phone = 'a7'.repeat(32);
+    await registerToken(runner, phone);
     const assigned = await call(`/events/${night.eventId}/assignments`, {
       method: 'PUT',
       headers: night.owner.auth,
       json: { memberId: runner.id, tableIds: [night.tableId] },
     });
     expectStatus(assigned, 200);
-    const captured = stubFetch('https://exp.host/', () => Response.json({ data: [{ status: 'ok', id: 'ticket-1' }] }));
+    const before = await inRoom(night.eventId, (host) => Promise.resolve(host.room.lastSeq));
+    const captured = stubFetch(APPLE, () => new Response(null, { status: 200 }));
     const placed = await memberOrder(night.owner, night.eventId, { lines: [line(night.aigua)], handover: TO_TABLE });
     expectStatus(placed, 201);
     const orderId = text(placed.body, 'order', 'id');
     const ready = await orderAction(night.owner, night.eventId, orderId, `tickets/${night.stationId}/ready`);
     expectStatus(ready, 200);
 
-    // The room's own alarm runs the outbox half a second after the change.
-    const toRunner = () =>
-      captured.flatMap((request) =>
-        z
-          .array(z.object({ to: z.string(), title: z.string().optional(), data: z.record(z.string(), z.unknown()) }))
-          .parse(JSON.parse(request.body))
-          .filter((message) => message.to === 'ExponentPushToken[runner-phone]'),
-      );
-    await vi.waitFor(
-      () => {
-        expect(toRunner().map((message) => message.data['kind'])).toContain('order.ready');
-      },
-      { timeout: 5000, interval: 100 },
-    );
-    const message = toRunner().find((candidate) => candidate.data['kind'] === 'order.ready');
-    expect(message).toMatchObject({
-      title: `Comanda ${String(field(ready.body, 'number'))} llesta`,
-      data: { orderId },
+    await pushFrom(night.eventId, before);
+    // Exactly once, though the outbox ran twice.
+    const readies = toPhone(captured, phone).filter((message) => message.body['kind'] === 'order.ready');
+    expect(readies).toHaveLength(1);
+    expect(readies[0]).toMatchObject({
+      aps: { alert: { title: `Comanda ${String(field(ready.body, 'number'))} llesta` } },
+      body: { orderId },
     });
-    // Exactly once, even as the alarm runs again.
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    expect(toRunner().filter((candidate) => candidate.data['kind'] === 'order.ready')).toHaveLength(1);
   });
 
   it('tells the member waiting at the bar that their order on the spot is ready, from W2a’s real entries', async () => {
     const night = await openNight();
     const pau = await devLogin(`${unique('pau')}@barrakudesbegur.org`);
-    await registerToken(pau, 'ExponentPushToken[pau-phone]');
-    const captured = stubFetch('https://exp.host/', () => Response.json({ data: [{ status: 'ok', id: 'ticket-2' }] }));
+    const phone = 'b8'.repeat(32);
+    await registerToken(pau, phone);
+    const before = await inRoom(night.eventId, (host) => Promise.resolve(host.room.lastSeq));
+    const captured = stubFetch(APPLE, () => new Response(null, { status: 200 }));
     const placed = await memberOrder(pau, night.eventId, { lines: [line(night.aigua)], handover: ON_THE_SPOT });
     expectStatus(placed, 201);
     const orderId = text(placed.body, 'order', 'id');
     expectStatus(await orderAction(night.owner, night.eventId, orderId, `tickets/${night.stationId}/ready`), 200);
 
-    const toPau = () =>
-      captured.flatMap((request) =>
-        z
-          .array(z.object({ to: z.string(), title: z.string().optional(), data: z.record(z.string(), z.unknown()) }))
-          .parse(JSON.parse(request.body))
-          .filter((message) => message.to === 'ExponentPushToken[pau-phone]'),
-      );
-    await vi.waitFor(
-      () => {
-        expect(toPau().map((message) => message.data['kind'])).toContain('order.ready');
-      },
-      { timeout: 5000, interval: 100 },
-    );
-    expect(toPau().find((message) => message.data['kind'] === 'order.ready')).toMatchObject({
-      title: 'Ja està llesta',
-      data: { orderId },
+    await pushFrom(night.eventId, before);
+    expect(toPhone(captured, phone).find((message) => message.body['kind'] === 'order.ready')).toMatchObject({
+      aps: { alert: { title: 'Ja està llesta' } },
+      body: { orderId },
     });
   });
 
@@ -755,8 +728,10 @@ describe('the push outbox', () => {
     const manager = await devLogin(`${unique('manager')}@barrakudesbegur.org`);
     const named = await call(`/events/${event.id}/managers/${manager.id}`, { method: 'PUT', headers: owner.auth });
     expect(named.status).toBeLessThan(300);
-    await registerToken(manager, 'ExponentPushToken[manager-phone]');
-    const captured = stubFetch('https://exp.host/', () => Response.json({ data: [{ status: 'ok', id: 'ticket-9' }] }));
+    const phone = 'c9'.repeat(32);
+    await registerToken(manager, phone);
+    const { apns } = await apnsKey();
+    const captured = stubFetch(APPLE, () => new Response(null, { status: 200 }));
     const entryId = 'ent_01jfcccccccccccccccccccccc';
     const menuEntryId =
       parseId('menuEntry', entryId) ??
@@ -771,31 +746,29 @@ describe('the push outbox', () => {
       },
       audit: stockAudit(menuEntryId, { kind: 'limited', remaining: 1 }, { kind: 'soldOut', cause: 'stock' }),
     };
-    await inRoom(event.id, async (host) => {
-      // A room that never pushed starts at its end: nothing old goes out.
-      await runPush(host, Date.now());
-      expect(captured).toHaveLength(0);
-      appendEntries(host, [soldOut], new Date(Date.now() - 10 * 60_000).toISOString());
-      await runPush(host, Date.now());
-      expect(captured).toHaveLength(0);
-      appendEntries(host, [soldOut], new Date().toISOString());
-      host.sql.resetCounters();
-      await runPush(host, Date.now());
-      expect(captured).toHaveLength(1);
-      expect(JSON.parse(captured[0]?.body ?? '[]')).toEqual([
-        {
-          to: 'ExponentPushToken[manager-phone]',
-          title: 'Esgotat: Pizza',
-          body: 'S’ha acabat l’estoc.',
-          data: { kind: 'stock.soldOut', eventId: event.id, menuEntryId: entryId },
-          sound: 'default',
-          priority: 'high',
-          ttl: 600,
-        },
-      ]);
-      await runPush(host, Date.now());
-      expect(captured).toHaveLength(1);
-    });
+    await inRoom(
+      event.id,
+      async (host) => {
+        // A room that never pushed starts at its end: nothing old goes out.
+        await runPush(host, Date.now());
+        expect(captured).toHaveLength(0);
+        appendEntries(host, [soldOut], new Date(Date.now() - 10 * 60_000).toISOString());
+        await runPush(host, Date.now());
+        expect(captured).toHaveLength(0);
+        appendEntries(host, [soldOut], new Date().toISOString());
+        host.sql.resetCounters();
+        await runPush(host, Date.now());
+        expect(captured.map((request) => request.url)).toEqual([APPLE + phone]);
+        expect(JSON.parse(captured[0]?.body ?? '{}')).toEqual({
+          aps: { alert: { title: 'Esgotat: Pizza', body: 'S’ha acabat l’estoc.' }, sound: 'default' },
+          body: { kind: 'stock.soldOut', eventId: event.id, menuEntryId: entryId },
+        });
+        expect(captured[0]?.headers.get('apns-collapse-id')).toBe(`stock:${entryId}`);
+        await runPush(host, Date.now());
+        expect(captured).toHaveLength(1);
+      },
+      { push: { apns } },
+    );
   });
 
   it('tells the customer their pickup is ready by Web Push, and forgets their subscription once it’s collected', async () => {
@@ -825,9 +798,7 @@ describe('the push outbox', () => {
     await waitOnExecutionContext(ctx);
     expect(saved.status).toBe(201);
     const before = await inRoom(night.eventId, (host) => Promise.resolve(host.room.lastSeq));
-    const captured: Captured[] = stubFetch('https://', (request) =>
-      request.url.startsWith('https://exp.host/') ? Response.json({ data: [] }) : new Response(null, { status: 201 }),
-    );
+    const captured: Captured[] = stubFetch('https://', () => new Response(null, { status: 201 }));
     expectStatus(await orderAction(night.owner, night.eventId, orderId, `tickets/${night.stationId}/ready`), 200);
     expectStatus(await orderAction(night.owner, night.eventId, orderId, 'hand-over'), 200);
 

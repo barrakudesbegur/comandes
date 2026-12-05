@@ -10,7 +10,7 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 - The Zero Trust token and its two ids go only to `comandes-access-sync` ([below](#the-zero-trust-list-worker-comandes-access-sync)), never to the API Workers.
 - Run the commands from the repo root. `--cwd apps/api` points wrangler at the API's config.
 - **Deploys don't check secrets:** `secrets.required` is only at the top level of `wrangler.jsonc`. The API parses its env with Zod (`src/env.ts`): `SESSION_PEPPER` and `PIN_PEPPER` must be there, and any other secret that's missing or `disabled` switches its integration off. If the Worker doesn't exist yet, the first `secret put` asks whether to create it: answer yes, or deploy first.
-- Some values don't exist yet (the Stripe keys, the Expo token). Until then the lead sets the word `disabled`.
+- Some values don't exist yet (the Stripe keys). Until then the lead sets the word `disabled`.
 - **In Claude Code's `!` mode, wrangler can't ask for the value.** Copy the value to the clipboard, then run the `pbpaste |` command shown, which also clears the clipboard. In a normal terminal you can drop `pbpaste |` and paste at wrangler's prompt instead.
 - **Each `secret put` deploys a new version of the Worker**, with the same effect on the `EventRoom` as a deploy (deploy.md › The guard). Never change a secret while an event is open. The update Workers are the exception: they have no `EventRoom`.
 - Check what's set: `npx wrangler secret list --env production --cwd apps/api` (names only).
@@ -34,7 +34,6 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 | `GOOGLE_SERVICE_ACCOUNT_KEY` | the `comandes-sheets` key, JSON (in `.secrets/google-sheets-key.json`) | **lead** (the key exists) | set |
 | `GOOGLE_SHARED_DRIVE_ID` | where the report copies go: `0ALn5Zkat2uZEUk9PVA` | **lead** | set |
 | `GOOGLE_SHEETS_TEMPLATE_ID` | the report template: `1_EkaJD9___wSo-ZU3NaaKzSZdeK_CGiiG4TTmCVg9eg` | **lead** | set |
-| `EXPO_ACCESS_TOKEN` | Expo Push with enhanced security. Goes at the cut (28 Dec) | **user** | `disabled` |
 | `APNS_PRIVATE_KEY` | the APNs key (the `.p8`, Key ID `VDYG8U4D2F`): member push straight to Apple (ADR 0016) | **user**, with `scripts/worker-secrets-phones.sh` | set 5 Dec, both environments |
 | `FCM_SERVICE_ACCOUNT` | the FCM v1 service account's JSON key: member push straight to Google | **user**, with the same script | set 5 Dec, both environments |
 | `SEED_TOKEN` | lets `npm run seed:staging` load the test data | **lead** (generated). **Staging only, never production** | set |
@@ -50,7 +49,7 @@ The main Worker doesn't read any `ZERO_TRUST_*`: those belong to `comandes-acces
 
 `PAYCOMET_LIVEMODE` is a var in `apps/api/wrangler.jsonc`, not a secret: `false` on staging (the sandbox terminal), `true` on production. Clients get it as `paycomet.livemode`.
 
-`PUSH_SENDER`, `APNS_TEAM_ID` (`QWUV9H4A3G`) and `APNS_KEY_ID` (`VDYG8U4D2F`) are vars in `apps/api/wrangler.jsonc` too: Apple's ids aren't secret. `PUSH_SENDER` is `direct` on staging and `expo` on production until staging's device checklist passes (mobile.md › Push).
+`APNS_TEAM_ID` (`QWUV9H4A3G`) and `APNS_KEY_ID` (`VDYG8U4D2F`) are vars in `apps/api/wrangler.jsonc` too: Apple's ids aren't secret.
 
 **The update Workers** (`comandes-updates-staging`, `comandes-updates`):
 
@@ -240,19 +239,17 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
   ```
 - Staging got the three Google secrets in one version, with `wrangler secret bulk` from stdin (the key read from its file, never printed). Production can do the same, or run the three `secret put` lines above.
 
-### `EXPO_ACCESS_TOKEN`
-- **What:** an Expo access token, sent as `Authorization: Bearer …` to Expo's push API. Expo requires it once **Enhanced Security for Push Notifications** is on in the project's settings on expo.dev: without it, anyone who learns a member's Expo push token can send them pushes. Expo Push is only the standby until the cut on 28 Dec, when this secret goes (mobile.md › Transition), so it stays `disabled`.
-- **User creates it,** if ever: expo.dev › the Barrakudes account (or organization) › Settings › Access tokens › create a **robot** token with only the access it needs, named `comandes push`. Copy it once. One token can serve both environments.
-- **User sets it:**
+### Gone since 5 Dec
+- **`EXPO_ACCESS_TOKEN`:** Expo Push went at the cut (mobile.md › [Done on 5 Dec](mobile.md#done-on-5-dec-no-expo-service-left)), and the API no longer reads it. Both API Workers still hold it, as `disabled`. The lead deletes it, outside any event (each change is a new version; wrangler asks to confirm):
   ```sh
-  ! pbpaste | tr -d '\n' | npx wrangler secret put EXPO_ACCESS_TOKEN --env staging --cwd apps/api
-  ! pbpaste | tr -d '\n' | npx wrangler secret put EXPO_ACCESS_TOKEN --env production --cwd apps/api && pbcopy < /dev/null
+  npx wrangler secret delete EXPO_ACCESS_TOKEN --env staging --cwd apps/api
+  npx wrangler secret delete EXPO_ACCESS_TOKEN --env production --cwd apps/api
   ```
 
 ### `APNS_PRIVATE_KEY`
 - **What:** the APNs authentication key, the `.p8` file (a PKCS#8 PEM), Key ID `VDYG8U4D2F` on the personal team `QWUV9H4A3G`, «Sandbox & Production», team scoped. The API signs an ES256 provider token with it and sends members' pushes straight to Apple (ADR 0016, mobile.md › Push). One key serves every app of the team, so it's the same on staging and production. Its ids are the vars `APNS_KEY_ID` and `APNS_TEAM_ID`.
 - **The file:** `.secrets/apns-AuthKey_VDYG8U4D2F.p8` (gitignored, 600). Apple lets you download a key only once, so keep this copy.
-- **Missing, `disabled` or not a PKCS#8 PEM:** iPhones push through Expo (until the cut), and Workers Logs say why, never the value.
+- **Missing, `disabled` or not a PKCS#8 PEM:** iPhones get no push, and Workers Logs say why, never the value.
 - **User sets it** (with `FCM_SERVICE_ACCOUNT` and the update Workers' `PUBLISH_TOKEN`; it prints names only, and each value goes from its file straight to wrangler):
   ```sh
   ! scripts/worker-secrets-phones.sh
@@ -262,7 +259,7 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
   ! npx wrangler secret put APNS_PRIVATE_KEY --env staging --cwd apps/api < .secrets/apns-AuthKey_VDYG8U4D2F.p8
   ! npx wrangler secret put APNS_PRIVATE_KEY --env production --cwd apps/api < .secrets/apns-AuthKey_VDYG8U4D2F.p8
   ```
-- **Replace it at the cut** (28 Dec), because Expo holds a copy. The user, about 2 minutes, outside any event:
+- **Replace it once**, because Expo holds a copy (mobile.md › [Done on 5 Dec](mobile.md#done-on-5-dec-no-expo-service-left)). The user, about 2 minutes, outside any event:
   1. developer.apple.com › Certificates, Identifiers & Profiles › Keys › **+** › name `comandes APNs 2`, tick **Apple Push Notifications service (APNs)** › Configure › «Sandbox & Production», team scoped › Continue › Register.
   2. **Download** the `.p8` (only once) into `.secrets/apns-AuthKey_<NEW KEY ID>.p8`, `chmod 600`, and note the Key ID.
   3. The lead: the new id in `APNS_KEY_ID` (every environment of `apps/api/wrangler.jsonc`) and in `scripts/worker-secrets-phones.sh`; then the two `secret put` lines above with the new file, and deploy both environments. Pushes may fail for the minute between the secret and the deploy.
@@ -271,13 +268,13 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
 ### `FCM_SERVICE_ACCOUNT`
 - **What:** the JSON key of `expo-fcm@comandes-play.iam.gserviceaccount.com`, the service account with only the Firebase Cloud Messaging API Admin role in the project `comandes-play`. The API trades it for an OAuth token and sends members' pushes straight to Google (FCM v1). The same on staging and production.
 - **The file:** `.secrets/fcm-service-account.json` (gitignored, 600).
-- **Missing, `disabled` or not a service account key:** Android phones push through Expo (until the cut), and Workers Logs say why.
+- **Missing, `disabled` or not a service account key:** Android phones get no push, and Workers Logs say why.
 - **User sets it** with `! scripts/worker-secrets-phones.sh` (above). **Set on 5 Dec**, on both environments. Alone:
   ```sh
   ! npx wrangler secret put FCM_SERVICE_ACCOUNT --env staging --cwd apps/api < .secrets/fcm-service-account.json
   ! npx wrangler secret put FCM_SERVICE_ACCOUNT --env production --cwd apps/api < .secrets/fcm-service-account.json
   ```
-- **Rotate it at the cut,** because Expo holds a copy: mobile.md › 8 has the `gcloud` commands.
+- **Rotate it once,** because Expo holds a copy: mobile.md › 8 has the `gcloud` commands.
 
 ### `REVIEW_SIGN_IN_PASSWORD`
 - **What:** the password of the review account `revisio@comandes.invalid`, which app store reviewers sign in with through «Accés de revisió» (ADR 0009, app-review.md). Missing or `disabled`: `POST /v1/auth/review-session` answers 404 and the app hides the link. At least 24 characters.
@@ -349,7 +346,6 @@ The member app's builds and updates (mobile.md › Releases, Credentials) read t
 | Firebase's `google-services.json` | `.secrets/google-services.json` | `GOOGLE_SERVICES_JSON_BASE64` |
 | Update publish tokens | `.secrets/updates/<preview\|production>/publish-token` | `UPDATES_PUBLISH_TOKEN`: staging's in `member-prova`, production's in `member-release` |
 | Update signing keys | `.secrets/updates/<preview\|production>/private-key.pem` (and `public-key.pem`) | `UPDATES_SIGNING_KEY`: **preview's only**, in `member-prova` |
-| Expo token, for the legacy EAS publish until 28 Dec | `.secrets/expo-token` (optional; not there on 5 Dec) | `EXPO_TOKEN` in `member-prova`, only while the file exists |
 
 - **The production update signing key never leaves the laptop.** It's backed up in the user's password manager, with both keystores and the `.p12`. If it's lost, the production builds take no more updates until new builds go out with a new key.
 - **The two environments:**
@@ -429,6 +425,6 @@ Never while an event is open: each `secret put` deploys a new version.
 - Cloudflare token: roll it in the Dashboard, then set it on `comandes-access-sync` (`--name comandes-access-sync`).
 - Google: create a new key, set it, then delete the old key with gcloud.
 - `SESSION_PEPPER`, `PIN_PEPPER` and the VAPID pair: see their entries; rotating them has visible effects.
-- APNs and FCM: at the cut on 28 Dec, since Expo holds copies ([`APNS_PRIVATE_KEY`](#apns_private_key), [`FCM_SERVICE_ACCOUNT`](#fcm_service_account)).
+- APNs and FCM: once, outside any event, since Expo holds copies ([`APNS_PRIVATE_KEY`](#apns_private_key), [`FCM_SERVICE_ACCOUNT`](#fcm_service_account)).
 - `PUBLISH_TOKEN`: [its entry](#publish_token-the-update-workers). It's the one secret that may change while an event is open.
 - The phones' release files: replace the file, then rerun `! scripts/github-secrets.sh`. The update signing keys can't simply rotate: a new key needs a new key id and new builds on every phone (`apps/member/app.config.ts`).

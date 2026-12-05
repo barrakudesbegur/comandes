@@ -73,7 +73,7 @@ export const SELLER_MISSING = "Les dades de l'associació encara no hi són. Tor
 /** When each text last changed. */
 export const LEGAL_UPDATED_ON: Readonly<Record<LegalDocumentId, string>> = {
   sale: '2026-12-04',
-  privacy: '2026-11-30',
+  privacy: '2026-12-05',
 };
 
 const span = (text: string): LegalSpan => ({ text });
@@ -219,14 +219,16 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
       [strong('Cloudflare'), span(': hi corre Comandes, en guarda les dades i fa entrar els membres.')],
       [
         strong('Google'),
-        span(": l'entrada dels membres amb compte de Google, les seves fotos i els fulls d'informes."),
+        span(
+          ": l'entrada dels membres amb compte de Google, les seves fotos, els fulls d'informes i els avisos de l'app Comandes als mòbils Android.",
+        ),
       ],
-      [strong('Expo'), span(": fa arribar els avisos a l'app Comandes.")],
+      [strong('Apple'), span(": els avisos de l'app Comandes als iPhone.")],
       [strong("El servei d'avisos del teu navegador"), span(' (Google, Apple o Mozilla), si actives els avisos.')],
     ),
     paragraph(
       span(
-        "Cloudflare, Google i Expo ho fan per encàrrec nostre (encarregats del tractament). Fora d'ells, només les autoritats, quan la llei ho obliga. No venem ni cedim dades a ningú.",
+        "Cloudflare, Google i Apple ho fan per encàrrec nostre (encarregats del tractament). Fora d'ells, només les autoritats, quan la llei ho obliga. No venem ni cedim dades a ningú.",
       ),
     ),
 

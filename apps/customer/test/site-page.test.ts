@@ -45,7 +45,7 @@ describe('/privadesa', () => {
     for (const heading of ['Si demanes com a client', 'Si ets membre', 'Fora de la Unió Europea', 'Els teus drets']) {
       expect(screen.getByRole('heading', { level: 2, name: heading })).toBeTruthy();
     }
-    for (const recipient of ['Stripe', 'Cloudflare', 'Google', 'Expo']) {
+    for (const recipient of ['Stripe', 'Cloudflare', 'Google', 'Apple']) {
       expect(screen.getAllByText(recipient).length).toBeGreaterThan(0);
     }
     // The text is `privacyPolicy`'s spans: links and bold runs join the words around them without stray spaces.
@@ -54,7 +54,7 @@ describe('/privadesa', () => {
     const aepd = screen.getByRole('link', { name: 'Agència Espanyola de Protecció de Dades' });
     expect(aepd.parentElement?.textContent).toMatch(/pots reclamar a l'Agència Espanyola de Protecció de Dades\.$/u);
     expect(aepd.getAttribute('rel')).toBe('external noopener');
-    expect(screen.getByText(/^Actualitzada el 30 de novembre del 2026\.$/u)).toBeTruthy();
+    expect(screen.getByText(/^Actualitzada el 5 de desembre del 2026\.$/u)).toBeTruthy();
   });
 
   it("says so when the association isn't filled in yet, and still shows the policy", async () => {

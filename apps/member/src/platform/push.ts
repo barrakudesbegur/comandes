@@ -10,16 +10,14 @@ import { MemberPushData } from '@comandes/contract';
 import { api, type MemberPushData as PushData } from '@/api';
 import { t } from '@/strings';
 
-import { EXPO_PROJECT_ID } from './expo-project.ts';
 import { storage, storageKeys } from './storage.ts';
 
 /**
  * Push for members (domain.md › Notifications): «La comanda 12 de la taula 🌵 està llesta» to the members of its
  * tables, low stock to managers, new orders to a station's tablet.
  *
- * - Registering asks for permission and sends this device's tokens to `PUT /me/push-token`: its own (APNs or FCM),
- *   which the API sends to directly (ADR 0016), and Expo's, the standby the API falls back to until the cut on 28 Dec
- *   (`PUSH_SENDER=expo`, docs/plan-expo-cloud.md). One call carries both; neither can stop the other.
+ * - Registering asks for permission and sends this device's own token (APNs or FCM) to `PUT /me/push-token`. The
+ *   API sends to Apple and Google directly (ADR 0016); nothing goes through Expo.
  * - A token Apple or Google rolls while the app runs is sent again.
  * - Tapping a notification opens the screen it's about. Stale ones clear themselves (notices.ts).
  * - The web has no member push: it does nothing there.
@@ -37,6 +35,9 @@ export function configureNotifications(): void {
     handleNotification: () =>
       Promise.resolve({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
   });
+  // Builds that once asked Expo for a push token left expo-notifications posting each new device token to Expo's
+  // server. Nothing goes through Expo now (ADR 0016), so turn that off; it also cancels a post under way.
+  void Notifications.setAutoServerRegistrationEnabledAsync(false).catch(() => undefined);
 }
 
 type PushTokenBody = Parameters<typeof api.me.setPushToken>[0]['body'];
@@ -65,7 +66,7 @@ let sentDeviceToken: string | undefined;
 let registering = false;
 
 /**
- * Registers this device's tokens, asking for permission first unless `ask` is false (then it registers only when
+ * Registers this device's token, asking for permission first unless `ask` is false (then it registers only when
  * permission is already granted). Resolves to whether pushes will arrive.
  */
 export async function registerForPush(ask = true): Promise<boolean> {
@@ -92,35 +93,11 @@ async function register(ask: boolean): Promise<boolean> {
   const granted = current.granted || (ask && (await Notifications.requestPermissionsAsync()).granted);
   if (!granted) return false;
   const platform = Platform.OS === 'ios' ? 'ios' : 'android';
-
-  // Expo's token, the standby, exactly as before the switch.
-  let expo: string | undefined;
-  let expoFailure: unknown;
-  try {
-    expo = (await Notifications.getExpoPushTokenAsync({ projectId: EXPO_PROJECT_ID })).data;
-  } catch (error) {
-    expoFailure = error;
-  }
-
-  // The device's own, on its own: nothing about it can stop Expo's from being sent.
-  let device: DeviceToken | undefined;
-  try {
-    device = await deviceToken();
-  } catch {
-    // No native token (no Firebase in development builds, or Apple didn't answer): Expo's carries pushes meanwhile.
-  }
-  if (device !== undefined) {
-    try {
-      await api.me.setPushToken({ body: { ...(expo === undefined ? {} : { token: expo }), platform, device } });
-      sentDeviceToken = device.token;
-      return true;
-    } catch (error) {
-      // An API that doesn't take device tokens yet, or refuses this one: Expo's still goes on its own, below.
-      if (expo === undefined) throw error;
-    }
-  }
-  if (expo === undefined) throw expoFailure;
-  await api.me.setPushToken({ body: { token: expo, platform } });
+  const device = await deviceToken();
+  // No token of its own (a development build without Firebase): no pushes reach it.
+  if (device === undefined) return false;
+  await api.me.setPushToken({ body: { platform, device } });
+  sentDeviceToken = device.token;
   return true;
 }
 
@@ -130,8 +107,8 @@ export function pushEnabled(): boolean {
 }
 
 /**
- * Turns this device's pushes on (asks for permission and registers the tokens) or off (unregisters it from Apple or
- * Google, so nothing reaches it, through Expo or not). Resolves to whether pushes are on now.
+ * Turns this device's pushes on (asks for permission and registers the token) or off (unregisters it from Apple or
+ * Google, so nothing reaches it). Resolves to whether pushes are on now.
  */
 export async function setPushEnabled(on: boolean): Promise<boolean> {
   storage.set(storageKeys.pushEnabled, on);

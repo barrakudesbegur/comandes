@@ -24,8 +24,7 @@ import { canApplyAtColdStart, canApplyNow, manualApply, shouldCheck, type Manual
  *   most once a minute, by the time the last reload left in storage.
  * - Meanwhile the «Hi ha una versió nova» banner offers «Actualitza» (shell/UpdateBanner.tsx).
  *
- * Phones still on a build from before the switch run the same code against EAS Update until the cut (28 Dec), and are
- * asked to install the new build (new-build.ts). Off where expo-updates is: the web, and development builds on Metro.
+ * Off where expo-updates is: the web, and development builds on Metro.
  */
 const TICK_MS = 1_000;
 

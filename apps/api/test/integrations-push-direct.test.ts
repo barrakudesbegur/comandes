@@ -6,18 +6,17 @@ import { z } from 'zod';
 import type { MemberPushData } from '@comandes/contract';
 import { parseId } from '@comandes/domain';
 
-import { type ApnsConfig, config, type FcmConfig, type PushConfig } from '../src/env.ts';
+import { config, type FcmConfig, type PushConfig } from '../src/env.ts';
 import { ApnsClient, PROVIDER_TOKEN_MIN_REFRESH_S } from '../src/integrations/push/apns.ts';
 import { memoryCredentials, roomCredentials } from '../src/integrations/push/credentials.ts';
 import type { DirectMessage, NativeToken } from '../src/integrations/push/direct.ts';
-import { EXPO_PUSH_URL } from '../src/integrations/push/expo.ts';
 import { FCM_SCOPE, FcmClient, fcmSendUrl } from '../src/integrations/push/fcm.ts';
 import { runPush } from '../src/integrations/push/outbox.ts';
 import { stockAudit } from '../src/integrations/push/stock.ts';
 import type { AlarmHost } from '../src/room/alarms.ts';
 import { eventIdOf, person } from './event-fixtures.ts';
 import { call, createEvent, devLogin, expectStatus, type Member, unique } from './helpers.ts';
-import { appendEntries, type Captured, inRoom, stubFetch } from './integrations-host.ts';
+import { apnsKey, appendEntries, type Captured, inRoom, stubFetch } from './integrations-host.ts';
 
 /**
  * Member pushes straight to Apple (APNs) and Google (FCM) (ADR 0016): the provider tokens and their reuse, the
@@ -75,13 +74,6 @@ function android(overrides: Partial<NativeToken> = {}): NativeToken {
     updatedAt: '2026-12-27T20:00:00.000Z',
     ...overrides,
   };
-}
-
-async function apnsKey() {
-  const pair = await generateKeyPair('ES256', { extractable: true });
-  const pem = await exportPKCS8(pair.privateKey);
-  const apns: ApnsConfig = { teamId: 'TEAM123456', keyId: 'KEY1234567', privateKey: pem };
-  return { apns, publicKey: pair.publicKey };
 }
 
 let rsa: ReturnType<typeof newRsaKey> | undefined;
@@ -145,7 +137,7 @@ const quiet = () => {
 };
 
 describe('APNs', () => {
-  it('signs an ES256 provider token Apple can read, and sends Expo’s payload to the token’s host', async () => {
+  it('signs an ES256 provider token Apple can read, and sends the payload the app reads to the token’s host', async () => {
     const { apns, publicKey } = await apnsKey();
     const captured = stubFetch('https://', () => apnsReply(200));
     const client = new ApnsClient(apns, memoryCredentials(), NOW);
@@ -328,7 +320,7 @@ describe('FCM', () => {
     };
   }
 
-  it('trades a signed assertion for an access token, and sends Expo’s message', async () => {
+  it('trades a signed assertion for an access token, and sends the message the app reads', async () => {
     const { fcm, publicKey } = await fcmKey();
     const fake = google(() => fcmReply(200));
     expect(await new FcmClient(fcm, memoryCredentials(), NOW).send(android(), MESSAGE)).toEqual({ kind: 'sent' });
@@ -536,23 +528,12 @@ async function pushSoldOut(host: AlarmHost, push: PushConfig) {
 
 function providers() {
   const captured = stubFetch('https://', (request) => {
-    if (request.url === EXPO_PUSH_URL) {
-      const messages = z.array(z.unknown()).parse(JSON.parse(request.body));
-      return Response.json({ data: messages.map((_, index) => ({ status: 'ok', id: `ticket-${String(index)}` })) });
-    }
     if (request.url === TOKEN_URI) return Response.json({ access_token: 'ya29.token', expires_in: 3600 });
     if (request.url.startsWith('https://fcm.googleapis.com/')) return fcmReply(200);
     return apnsReply(200);
   });
   return {
     captured,
-    reset: () => captured.splice(0),
-    expo: () =>
-      captured
-        .filter((request) => request.url === EXPO_PUSH_URL)
-        .flatMap((request) => z.array(z.object({ to: z.string() })).parse(JSON.parse(request.body)))
-        .map((message) => message.to)
-        .sort(),
     apns: () =>
       captured
         .filter((request) => request.url.includes('push.apple.com/'))
@@ -571,52 +552,54 @@ const APNS_B = 'b2'.repeat(32);
 const FCM_A = `fcm-android-token-${'y'.repeat(40)}`;
 
 describe('which way a member’s push goes', () => {
-  it('direct for devices with their own token and a provider set up here; Expo for the rest; Expo for all as the kill switch', async () => {
+  it('goes to each device’s own token through its provider, and to nothing for a device without one', async () => {
     const { event, phones } = await managerPhones(4);
-    const [ios, droid, old, fresh] = phones;
-    if (ios === undefined || droid === undefined || old === undefined || fresh === undefined) throw new Error('phones');
+    // The third phone never sends a token.
+    const [ios, droid, , fresh] = phones;
+    if (ios === undefined || droid === undefined || fresh === undefined) throw new Error('phones');
     const appId = 'org.barrakudesbegur.comandes';
-    await registerTokens(ios, {
-      token: 'ExponentPushToken[ios]',
-      device: { provider: 'apns', token: APNS_A, appId, apnsEnvironment: 'production' },
-    });
-    await registerTokens(droid, {
-      token: 'ExponentPushToken[droid]',
-      platform: 'android',
-      device: { provider: 'fcm', token: FCM_A, appId },
-    });
-    await registerTokens(old, { token: 'ExponentPushToken[old]' });
+    await registerTokens(ios, { device: { provider: 'apns', token: APNS_A, appId, apnsEnvironment: 'production' } });
+    await registerTokens(droid, { platform: 'android', device: { provider: 'fcm', token: FCM_A, appId } });
     await registerTokens(fresh, { device: { provider: 'apns', token: APNS_B, appId, apnsEnvironment: 'development' } });
     const { apns } = await apnsKey();
     const { fcm } = await fcmKey();
     const fake = providers();
 
-    await inRoom(event.id, async (host) => {
-      await pushSoldOut(host, { sender: 'direct', apns, fcm });
-      expect(fake.expo()).toEqual(['ExponentPushToken[old]']);
-      expect(fake.apns()).toEqual([PROD + APNS_A, SANDBOX + APNS_B]);
-      expect(fake.fcm()).toEqual([FCM_A]);
-      const toApple = fake.captured.find((request) => request.url === PROD + APNS_A);
-      expect(toApple?.headers.get('apns-collapse-id')).toBe(`stock:${ENTRY}`);
-      expect(JSON.parse(toApple?.body ?? '')).toEqual({
-        aps: { alert: { title: 'Esgotat: Pizza', body: 'S’ha acabat l’estoc.' }, sound: 'default' },
-        body: { kind: 'stock.soldOut', eventId: event.id, menuEntryId: ENTRY },
-      });
-
-      // The kill switch: everything through Expo; a device with only its own token gets nothing.
-      fake.reset();
-      await pushSoldOut(host, { sender: 'expo', apns, fcm });
-      expect(fake.expo()).toEqual(['ExponentPushToken[droid]', 'ExponentPushToken[ios]', 'ExponentPushToken[old]']);
-      expect(fake.apns()).toEqual([]);
-      expect(fake.fcm()).toEqual([]);
-
-      // Direct without APNs set up here: iPhones keep Expo, Android goes direct.
-      fake.reset();
-      await pushSoldOut(host, { sender: 'direct', fcm });
-      expect(fake.expo()).toEqual(['ExponentPushToken[ios]', 'ExponentPushToken[old]']);
-      expect(fake.apns()).toEqual([]);
-      expect(fake.fcm()).toEqual([FCM_A]);
+    await inRoom(event.id, (host) => pushSoldOut(host, { apns, fcm }));
+    expect(fake.apns()).toEqual([PROD + APNS_A, SANDBOX + APNS_B]);
+    expect(fake.fcm()).toEqual([FCM_A]);
+    // Two to Apple, Google's access token and one to Google: the phone that never sent a token gets nothing.
+    expect(fake.captured).toHaveLength(4);
+    const toApple = fake.captured.find((request) => request.url === PROD + APNS_A);
+    expect(toApple?.headers.get('apns-collapse-id')).toBe(`stock:${ENTRY}`);
+    expect(JSON.parse(toApple?.body ?? '')).toEqual({
+      aps: { alert: { title: 'Esgotat: Pizza', body: 'S’ha acabat l’estoc.' }, sound: 'default' },
+      body: { kind: 'stock.soldOut', eventId: event.id, menuEntryId: ENTRY },
     });
+  });
+
+  it('sends nothing to a provider without credentials here, saying so once', async () => {
+    const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { event, phones } = await managerPhones(3);
+    const [ios, other, droid] = phones;
+    if (ios === undefined || other === undefined || droid === undefined) throw new Error('phones');
+    const appId = 'org.barrakudesbegur.comandes';
+    await registerTokens(ios, { device: { provider: 'apns', token: APNS_A, appId } });
+    await registerTokens(other, { device: { provider: 'apns', token: APNS_B, appId } });
+    await registerTokens(droid, { platform: 'android', device: { provider: 'fcm', token: FCM_A, appId } });
+    const { fcm } = await fcmKey();
+    const fake = providers();
+    // As env.ts parses it without APNS_PRIVATE_KEY: one config for the isolate.
+    const push: PushConfig = { fcm };
+
+    await inRoom(event.id, async (host) => {
+      await pushSoldOut(host, push);
+      await pushSoldOut(host, push);
+    });
+    expect(fake.apns()).toEqual([]);
+    expect(fake.fcm()).toEqual([FCM_A, FCM_A]);
+    expect(warnings).toHaveBeenCalledTimes(1);
+    expect(String(warnings.mock.calls[0]?.[0])).toContain('APNS_PRIVATE_KEY');
   });
 
   it('deletes the tokens Apple and Google say are dead, unless registered again since, and notes a moved host', async () => {
@@ -654,7 +637,7 @@ describe('which way a member’s push goes', () => {
       // Apple saw it die before the app sent it again: it stays.
       return apnsReply(410, 'Unregistered', Date.parse(registeredAt) - MINUTE);
     });
-    await inRoom(event.id, (host) => pushSoldOut(host, { sender: 'direct', apns, fcm }));
+    await inRoom(event.id, (host) => pushSoldOut(host, { apns, fcm }));
 
     const rows = z.array(z.object({ token: z.string(), apns_environment: z.string().nullable() })).parse(
       (
@@ -693,36 +676,31 @@ describe('PUT /me/push-token', () => {
           .all()
       ).results,
     );
-  const expoRows = async (deviceId: string) =>
-    (await env.DB.prepare('SELECT token FROM expo_push_tokens WHERE device_id = ?').bind(deviceId).all()).results;
-
-  it('stores the Expo token and the device’s own, for the signed-in member', async () => {
+  it('stores the device’s own token, for the signed-in member', async () => {
     const pau = await devLogin(`${unique('pau')}@barrakudesbegur.org`);
     const upper = 'AB12'.repeat(16);
     const result = await call('/me/push-token', {
       method: 'PUT',
       headers: pau.auth,
       json: {
-        token: 'ExponentPushToken[pau]',
         platform: 'ios',
         device: { provider: 'apns', token: upper, appId: 'org.barrakudesbegur.comandes.preview' },
       },
     });
     expect(result.status).toBeLessThan(300);
-    expect(await expoRows(pau.deviceId)).toEqual([{ token: 'ExponentPushToken[pau]' }]);
     expect(await nativeRows(pau.deviceId)).toEqual([
       {
         device_id: pau.deviceId,
         provider: 'apns',
         token: upper.toLowerCase(),
         app_id: 'org.barrakudesbegur.comandes.preview',
-        // Not said: production, as Expo's own client assumes.
+        // Not said: production, where every store or TestFlight build's token belongs.
         apns_environment: 'production',
         member_id: pau.id,
       },
     ]);
 
-    // Only its own token, a new one: it replaces the old, and the Expo token stays.
+    // A new one replaces the old.
     await registerTokens(pau, {
       platform: 'android',
       device: {
@@ -732,7 +710,6 @@ describe('PUT /me/push-token', () => {
         apnsEnvironment: 'development',
       },
     });
-    expect(await expoRows(pau.deviceId)).toEqual([{ token: 'ExponentPushToken[pau]' }]);
     expect(await nativeRows(pau.deviceId)).toEqual([
       {
         device_id: pau.deviceId,
@@ -765,21 +742,20 @@ describe('PUT /me/push-token', () => {
     ]);
   });
 
-  it('refuses an APNs token that isn’t hex, and a body with neither token, storing nothing', async () => {
+  it('refuses an APNs token that isn’t hex, a body without the device’s token, and an Expo token, storing nothing', async () => {
     const jan = await devLogin(`${unique('jan')}@barrakudesbegur.org`);
-    const notHex = await call('/me/push-token', {
-      method: 'PUT',
-      headers: jan.auth,
-      json: {
-        token: 'ExponentPushToken[jan]',
+    const put = (json: Record<string, unknown>) => call('/me/push-token', { method: 'PUT', headers: jan.auth, json });
+    expectStatus(
+      await put({
         platform: 'ios',
         device: { provider: 'apns', token: `${'ab'.repeat(32)}/../x`, appId: 'org.barrakudesbegur.comandes' },
-      },
-    });
-    expectStatus(notHex, 400);
-    expect(await expoRows(jan.deviceId)).toEqual([]);
+      }),
+      400,
+    );
+    expectStatus(await put({ platform: 'ios' }), 400);
+    // Expo Push is gone: its token alone is a body without `device`.
+    expectStatus(await put({ token: 'ExponentPushToken[jan]', platform: 'ios' }), 400);
     expect(await nativeRows(jan.deviceId)).toEqual([]);
-    expectStatus(await call('/me/push-token', { method: 'PUT', headers: jan.auth, json: { platform: 'ios' } }), 400);
   });
 });
 
@@ -797,16 +773,14 @@ describe('the push config', () => {
     });
   }
 
-  it('sends direct with both providers set up, reading a PEM pasted with escaped newlines', async () => {
+  it('sets up both providers, reading a PEM pasted with escaped newlines', async () => {
     const { apns } = await apnsKey();
     const push = config(
       Object.assign({}, env, {
-        PUSH_SENDER: 'direct' as const,
         APNS_PRIVATE_KEY: apns.privateKey.replaceAll('\n', '\\n'),
         FCM_SERVICE_ACCOUNT: await serviceAccount(),
       }),
     ).push;
-    expect(push.sender).toBe('direct');
     expect(push.apns).toEqual({ teamId: 'QWUV9H4A3G', keyId: 'VDYG8U4D2F', privateKey: apns.privateKey.trim() });
     expect(push.fcm).toMatchObject({
       projectId: 'comandes-test',
@@ -816,31 +790,27 @@ describe('the push config', () => {
     });
   });
 
-  it('keeps Expo for a provider without credentials, saying so once', () => {
-    const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const direct = Object.assign({}, env, { PUSH_SENDER: 'direct' as const });
-    expect(config(direct).push).toEqual({ sender: 'direct' });
-    config(direct);
-    expect(warnings).toHaveBeenCalledTimes(2);
-    expect(config(env).push).toEqual({ sender: 'expo' });
+  it('sets up neither without credentials, and says nothing until a push would need one', () => {
+    const warnings = vi.spyOn(console, 'warn');
+    const errors = vi.spyOn(console, 'error');
+    // The tests' env has APNS_PRIVATE_KEY and FCM_SERVICE_ACCOUNT `disabled`.
+    expect(config(Object.assign({}, env)).push).toEqual({});
+    expect(warnings).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
   });
 
-  it('falls back to Expo on an unknown sender, and switches a provider off on credentials that aren’t, without logging them', async () => {
+  it('switches a provider off on credentials that aren’t, without logging them', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { pem } = await rsaKey();
-    expect(config(Object.assign({}, env, { PUSH_SENDER: 'Direct' })).push.sender).toBe('expo');
     const broken = config(
       Object.assign({}, env, {
-        PUSH_SENDER: 'direct' as const,
         APNS_PRIVATE_KEY: 'MIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg',
         FCM_SERVICE_ACCOUNT: await serviceAccount({ client_email: 'not an email' }),
       }),
     ).push;
-    expect(broken).toEqual({ sender: 'direct' });
+    expect(broken).toEqual({});
     expect(config(Object.assign({}, env, { FCM_SERVICE_ACCOUNT: '{not json' })).push.fcm).toBeUndefined();
     const logged = JSON.stringify(errors.mock.calls);
-    expect(logged).toContain('PUSH_SENDER');
     expect(logged).toContain('APNS_PRIVATE_KEY');
     expect(logged).toContain('client_email');
     expect(logged).not.toContain('MIGTAgEAMBMGByqGSM49');

@@ -78,11 +78,8 @@ const EnvSchema = z.object({
   GOOGLE_SERVICE_ACCOUNT_KEY: optionalSecret,
   GOOGLE_SHARED_DRIVE_ID: optionalSecret,
   GOOGLE_SHEETS_TEMPLATE_ID: optionalSecret,
-  EXPO_ACCESS_TOKEN: optionalSecret,
-  // Member push (ADR 0016): `expo` (the default, and the kill switch) or `direct`. Read leniently (pushConfig): a
-  // typo here falls back to Expo with an error in the log instead of failing every request.
-  PUSH_SENDER: z.string().optional(),
-  // Plain vars (wrangler.jsonc): the Apple team and the APNs key's id. Neither is secret.
+  // Member push, straight to APNs and FCM (ADR 0016). Plain vars (wrangler.jsonc): the Apple team and the APNs key's
+  // id. Neither is secret.
   APNS_TEAM_ID: optionalSecret,
   APNS_KEY_ID: optionalSecret,
   // Secrets: the APNs key (the `.p8`, a PKCS#8 PEM) and the FCM service account's JSON key.
@@ -161,16 +158,12 @@ export interface FcmConfig {
   readonly tokenUri: string;
 }
 
-export const PUSH_SENDERS = ['expo', 'direct'] as const;
-export type PushSender = (typeof PUSH_SENDERS)[number];
-
 /**
- * Member push (ADR 0016). With `direct`, a device that registered its own token gets Apple or Google straight from
- * the room's alarm, when that provider is set up here; every other device goes through Expo Push. `expo` sends
- * everything through Expo: the kill switch until the cut on 28 Dec.
+ * Member push (ADR 0016): a device that registered its own token gets Apple or Google straight from the room's alarm.
+ * A provider absent here (its credentials missing, `disabled` or malformed) leaves its devices without pushes
+ * (src/integrations/push/outbox.ts says so once per isolate).
  */
 export interface PushConfig {
-  readonly sender: PushSender;
   readonly apns?: ApnsConfig;
   readonly fcm?: FcmConfig;
 }
@@ -197,7 +190,6 @@ export interface Config {
     readonly sharedDriveId: string;
     readonly templateId?: string;
   };
-  readonly expoAccessToken?: string;
   readonly push: PushConfig;
   /** `POST /auth/dev-session` exists only here. */
   readonly devLogin: boolean;
@@ -370,28 +362,11 @@ function fcmConfig(value: z.output<typeof EnvSchema>): FcmConfig | undefined {
   };
 }
 
-/**
- * The push sender and the providers set up here. Logged once per isolate (this runs once per env): an unknown sender,
- * and `direct` without a provider's credentials, whose devices then keep pushing through Expo.
- */
+/** The push providers set up here. A malformed credential is logged once per isolate (this runs once per env). */
 function pushConfig(value: z.output<typeof EnvSchema>): PushConfig {
-  const requested = value.PUSH_SENDER?.trim() ?? '';
-  let sender: PushSender = 'expo';
-  if (requested === 'direct') sender = 'direct';
-  else if (requested !== '' && requested !== 'expo') {
-    console.error(`PUSH_SENDER is «${requested}», not expo or direct: pushing through Expo.`);
-  }
   const apns = apnsConfig(value);
   const fcm = fcmConfig(value);
-  if (sender === 'direct' && apns === undefined) {
-    console.warn(
-      'PUSH_SENDER=direct, but APNs isn’t set up (APNS_TEAM_ID, APNS_KEY_ID, APNS_PRIVATE_KEY): iPhones push through Expo.',
-    );
-  }
-  if (sender === 'direct' && fcm === undefined) {
-    console.warn('PUSH_SENDER=direct, but FCM isn’t set up (FCM_SERVICE_ACCOUNT): Android phones push through Expo.');
-  }
-  return { sender, ...(apns === undefined ? {} : { apns }), ...(fcm === undefined ? {} : { fcm }) };
+  return { ...(apns === undefined ? {} : { apns }), ...(fcm === undefined ? {} : { fcm }) };
 }
 
 export function config(env: Env): Config {
@@ -440,7 +415,6 @@ export function config(env: Env): Config {
           },
         }
       : {}),
-    ...(value.EXPO_ACCESS_TOKEN === undefined ? {} : { expoAccessToken: value.EXPO_ACCESS_TOKEN }),
     push: pushConfig(value),
     ...(value.SEED_TOKEN === undefined || value.ENVIRONMENT === 'production' ? {} : { seedToken: value.SEED_TOKEN }),
     ...(value.REVIEW_SIGN_IN_PASSWORD === undefined ? {} : { reviewSignInPassword: value.REVIEW_SIGN_IN_PASSWORD }),

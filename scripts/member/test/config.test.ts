@@ -106,11 +106,11 @@ describe('command environments', () => {
       {
         PATH: '/bin',
         TAP_TO_PAY_IOS: '1',
-        LEGACY_EAS: '1',
+        EXPO_UPDATES_FINGERPRINT_OVERRIDE: '42abdd1d552fb619c16879dfc328ce0a68264438',
         EXPO_PUBLIC_API_ORIGIN: 'https://wrong.test',
         UPDATES_SIGNING_KEY: 'secret',
         ANDROID_KEYSTORE_PASSWORD: 'secret',
-        EXPO_TOKEN: 'kept for eas-cli',
+        JAVA_HOME: '/opt/jdk-17',
         UNSET: undefined,
       },
       { APP_VARIANT: 'preview', EXPO_PUBLIC_API_ORIGIN: 'https://right.test' },
@@ -118,7 +118,7 @@ describe('command environments', () => {
     );
     expect(env).toStrictEqual({
       PATH: '/bin',
-      EXPO_TOKEN: 'kept for eas-cli',
+      JAVA_HOME: '/opt/jdk-17',
       APP_VARIANT: 'preview',
       EXPO_PUBLIC_API_ORIGIN: 'https://right.test',
       EXPO_NO_TELEMETRY: '1',

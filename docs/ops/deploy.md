@@ -102,7 +102,7 @@ npm run update:production -- --message "<what changed>"
 ```
 - It runs the deploys' guard first (`node scripts/deploy.ts guard production`) and refuses while any event is open, or when it can't tell.
 - It refuses uncommitted changes, so every update names a commit.
-- It runs on the laptop only: the production update signing key never leaves it. Never publish with `npm run eas -- update` by hand either: the script does the EAS side for the old builds until 28 Dec (mobile.md › [Transition](mobile.md#transition-until-28-dec)).
+- It runs on the laptop only: the production update signing key never leaves it.
 - The release workflow (`.github/workflows/member-release.yml`, on a `v*` tag or by hand; mobile.md › [Releases](mobile.md#releases)) builds only and never publishes updates. It runs the guard too, through `openEvents` on `GET /v1/health`, before it builds anything.
 - `npm run update:preview -- --message "…"` publishes to the staging builds, with no guard. `member-prova` does it on every push to main.
 
@@ -114,8 +114,8 @@ How it reaches the phones, with nobody restarting:
 - **Phones on the new builds, open:** each checks within 60 s, downloads a small patch, and applies it at the next safe moment, 20 s without a touch. About **1–2 minutes**. Meanwhile the banner says «Hi ha una versió nova»; a member can tap «Actualitza» to take it at once. It still waits for unsent changes and for open sheets, dialogs or a payment.
 - **In the background or locked:** once the member brings the app back and leaves it untouched for 20 s.
 - **Closed:** right after the next cold start, before the first touch.
-- **Phones on the old builds** (made on EAS, until they install the new one; until 28 Dec) get it through EAS. Those already running JavaScript from 5 Dec or later behave the same as above. Any still on older JavaScript need two full restarts: close the app and reopen it **twice**, a few seconds apart, on a working connection. The first reopen downloads the fix; the second runs it.
-- **Who has it:** `node scripts/member/update.ts status --channel production` lists the phones on each update. It lags by up to a minute, and doesn't list the old builds.
+- **Phones on an old build** (made on EAS) don't get it: they get no updates since 5 Dec, and must install the new build.
+- **Who has it:** `node scripts/member/update.ts status --channel production` lists the phones on each update. It lags by up to a minute.
 
 If the native path is stuck, the member web build updates on deploy and works on any phone.
 
@@ -127,7 +127,6 @@ node scripts/member/update.ts rollback-to-embedded --channel production --platfo
 ```
 - They don't run the guard: they're how a bad update is undone, at an event too. Use them only for that.
 - `status` flags an update that crashes at launch with `!!!`: expo-updates already went back to the previous one on those phones. Roll back anyway, so no phone takes it again.
-- The old builds, until 28 Dec: `npm run eas -- update:rollback` (it asks which).
 
 ## Rolling back
 

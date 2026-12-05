@@ -41,7 +41,7 @@ export const outboxTask: AlarmTask = {
     const state = stateOf(host.room);
     // A run in progress schedules what's left when it ends (the room reschedules after every alarm).
     if (state.running) return undefined;
-    const next = combine(webhooksNextAt(host, nowMs), pushNextAt(host, nowMs));
+    const next = combine(webhooksNextAt(host, nowMs), pushNextAt(host));
     if (next !== 'now') return next;
     state.pendingSince ??= nowMs;
     return state.pendingSince + COALESCE_MS;

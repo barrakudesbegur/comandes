@@ -102,7 +102,7 @@ It writes `store/screenshots/`: four phone shots at 1080 × 2160 (Nova with a ca
 - the sticker is one layer without glass, so it stays flat like a sticker;
 - the mark is a second layer, shown only in the tinted look (Icon Composer's mono, which clear uses too), where the sticker hides. Tinted turns every layer into shades of one tint, and the sticker's ink, cream and gold became a muddle of greys.
 
-Xcode 26+ (on EAS) builds the iOS 26 Liquid Glass icon from it: default, dark, clear and tinted. For iOS 18 and earlier it writes light, dark and tinted PNGs. You don't need separate files.
+Xcode 26+ builds the iOS 26 Liquid Glass icon from it: default, dark, clear and tinted. For iOS 18 and earlier it writes light, dark and tinted PNGs. You don't need separate files.
 
 To see each appearance without a build:
 

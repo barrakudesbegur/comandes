@@ -6,15 +6,14 @@ import type { CredentialStore } from './credentials.ts';
 import type { DirectMessage, DirectOutcome, NativeToken } from './direct.ts';
 
 /**
- * Firebase Cloud Messaging HTTP v1, straight from the room's alarm instead of through Expo Push (ADR 0016;
- * docs/research/2026-12-05-expo/push.md › 2.3 and 6): `POST /v1/projects/<project>/messages:send`, one message per
- * request, with an OAuth access token the service account gets by signing an RS256 assertion (jose) and trading it at
- * its `token_uri`. The token is cached until 5 minutes before it expires, in memory and in the room's storage
- * (./credentials.ts).
+ * Firebase Cloud Messaging HTTP v1, straight from the room's alarm (ADR 0016; docs/research/2026-12-05-expo/push.md
+ * › 2.3 and 6): `POST /v1/projects/<project>/messages:send`, one message per request, with an OAuth access token the
+ * service account gets by signing an RS256 assertion (jose) and trading it at its `token_uri`. The token is cached
+ * until 5 minutes before it expires, in memory and in the room's storage (./credentials.ts).
  *
  * FCM is plain HTTPS, so local `wrangler dev` reaches it (APNs it can't: ./apns.ts). The tests mock fetch.
  *
- * The message copies Expo's, so the app's tap handling doesn't change (expo-notifications' Android code):
+ * The message has the shape Expo Push gave it, which the app's library, expo-notifications, reads (its Android code):
  * - a `notification` block, so Android shows it in the tray while the app is in the background or killed, on the
  *   `orders` channel, replacing a shown one with the same `tag`;
  * - `data.body` is `MemberPushData` as a JSON string: a tap on a tray notification hands the app the data as extras,
@@ -38,7 +37,7 @@ export function fcmSendUrl(projectId: string): string {
   return `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`;
 }
 
-/** The message FCM delivers, as Expo Push sends it. */
+/** The message FCM delivers, shaped as expo-notifications reads it. */
 export function fcmMessage(token: string, message: DirectMessage): { readonly message: Record<string, unknown> } {
   const tag = message.collapseId;
   return {

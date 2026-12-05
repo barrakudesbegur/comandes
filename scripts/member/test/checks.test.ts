@@ -33,16 +33,16 @@ describe('configProblems', () => {
     expect(configProblems(config, IOS)).toStrictEqual([]);
   });
 
-  it('names what’s missing: a config from before the switch', () => {
+  it('names what’s missing: a config without our update server', () => {
     const config: PublicConfig = {
       name: 'Comandes prova',
       version: '0.1.0',
       android: { package: 'org.barrakudesbegur.comandes.preview' },
-      updates: { url: 'https://u.expo.dev/617d4c56-3e84-4d89-80dc-2a596791282c' },
+      updates: { url: 'https://updates.example.org/manifest' },
     };
     expect(configProblems(config, ANDROID)).toStrictEqual([
       'android.versionCode is unset, not BUILD_NUMBER (486000)',
-      'updates.url is https://u.expo.dev/617d4c56-3e84-4d89-80dc-2a596791282c, not https://comandes-updates-staging.barrakudesbegur.org/manifest',
+      'updates.url is https://updates.example.org/manifest, not https://comandes-updates-staging.barrakudesbegur.org/manifest',
       'updates.codeSigningMetadata.keyid is unset, not preview-2026',
       'updates.codeSigningCertificate is unset',
     ]);

@@ -1,8 +1,9 @@
 import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
+import { exportPKCS8, generateKeyPair } from 'jose';
 import { vi } from 'vitest';
 
-import { type Config, config } from '../src/env.ts';
+import { type ApnsConfig, type Config, config } from '../src/env.ts';
 import type { AlarmHost } from '../src/room/alarms.ts';
 import type { EventRoom } from '../src/room/event-room.ts';
 import { RoomIdempotency } from '../src/room/idempotency.ts';
@@ -45,6 +46,17 @@ export function inRoom<T>(
 export function appendEntries(host: AlarmHost, entries: readonly NewLogEntry[], at: string): void {
   for (const entry of entries) host.log.append(entry, { actor: { kind: 'system' }, at });
   host.log.flush();
+}
+
+/** APNs credentials with a fresh ES256 key, and the public half to check what it signed. */
+export async function apnsKey() {
+  const pair = await generateKeyPair('ES256', { extractable: true });
+  const apns: ApnsConfig = {
+    teamId: 'TEAM123456',
+    keyId: 'KEY1234567',
+    privateKey: await exportPKCS8(pair.privateKey),
+  };
+  return { apns, publicKey: pair.publicKey };
 }
 
 export interface Captured {

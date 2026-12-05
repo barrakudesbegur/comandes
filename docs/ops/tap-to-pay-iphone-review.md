@@ -118,7 +118,6 @@ The toolkit is gated by Apple, and this repo is public.
 - `apps/member/app.config.ts` applies the plugin only to iPhone Tap to Pay builds (`return tapToPayIos ? withAppleTapToPayAssets(expo) : expo`).
 - **Local builds** (the development-entitlement build made on the Mac with `expo prebuild` + `xcodebuild`, docs/ops/mobile.md › 5d) pick the images up from the folder directly.
 - **Our release builds** (`scripts/member/build.ts`, ADR 0016) run `expo prebuild` on the working tree, so on the Mac they pick the images up too. GitHub Actions checks out git only, so a Tap to Pay iPhone build is made on the Mac.
-- **EAS builds** (a fallback until 28 Dec, mobile.md › Fallback) upload what git doesn't ignore, so they'd leave the images out. `apps/member/.easignore` repeats every ignore rule of the repo except the images. But eas-cli currently reads `.easignore` **only at the repo root** (docs.expo.dev/build-reference/easignore; eas-cli PR #4387, which would read it next to `eas.json`, isn't merged). So for an EAS iPhone build that needs the images, either `cp apps/member/.easignore .easignore` before `eas build` (and delete it after; when it exists, it replaces every `.gitignore`), or set `EAS_NO_VCS=1` with `EAS_PROJECT_ROOT` set to the repo root's absolute path. Check with `eas build:inspect --stage archive` that the two JPGs are in the archive and that `.secrets/` isn't.
 - The Marketing Toolkit link and the uploader link stay in Apple's emails.
 
 ## The videos

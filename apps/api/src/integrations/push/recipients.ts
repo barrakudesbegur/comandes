@@ -7,61 +7,44 @@ import type { ApnsEnvironment, NativeToken } from './direct.ts';
 import type { MemberTarget } from './planner.ts';
 
 /**
- * Who a member push goes to, from D1: devices with an Expo token (`expo_push_tokens`), their own token
- * (`device_push_tokens`, ADR 0016), or both, all from `PUT /me/push-token`. One of each per device. Revoked devices and
- * disabled members get nothing.
+ * Who a member push goes to, from D1: devices with their own APNs or FCM token (`device_push_tokens`, ADR 0016, from
+ * `PUT /me/push-token`), one per device. A device that never sent one, a revoked device and a disabled member get
+ * nothing.
  */
 
 export interface Recipient {
   readonly deviceId: string;
   readonly memberId?: string;
-  /** For Expo Push. */
-  readonly expoToken?: string;
-  /** For APNs or FCM, straight (`PUSH_SENDER=direct`). */
-  readonly native?: NativeToken;
+  readonly native: NativeToken;
 }
 
 const RecipientRow = z
   .object({
     device_id: z.string(),
     member_id: z.string().nullable(),
-    expo_token: z.string().nullable(),
-    provider: z.enum(['apns', 'fcm']).nullable(),
-    native_token: z.string().nullable(),
-    app_id: z.string().nullable(),
+    provider: z.enum(['apns', 'fcm']),
+    token: z.string(),
+    app_id: z.string(),
     apns_environment: z.enum(['production', 'development']).nullable(),
-    native_updated_at: z.string().nullable(),
+    updated_at: z.string(),
   })
-  .transform((row): Recipient => {
-    const native: NativeToken | undefined =
-      row.provider === null || row.native_token === null || row.app_id === null || row.native_updated_at === null
-        ? undefined
-        : {
-            deviceId: row.device_id,
-            provider: row.provider,
-            token: row.native_token,
-            appId: row.app_id,
-            ...(row.provider === 'apns' && row.apns_environment !== null
-              ? { apnsEnvironment: row.apns_environment }
-              : {}),
-            updatedAt: row.native_updated_at,
-          };
-    return {
+  .transform((row): Recipient => ({
+    deviceId: row.device_id,
+    ...(row.member_id === null ? {} : { memberId: row.member_id }),
+    native: {
       deviceId: row.device_id,
-      ...(row.member_id === null ? {} : { memberId: row.member_id }),
-      ...(row.expo_token === null ? {} : { expoToken: row.expo_token }),
-      ...(native === undefined ? {} : { native }),
-    };
-  });
+      provider: row.provider,
+      token: row.token,
+      appId: row.app_id,
+      ...(row.provider === 'apns' && row.apns_environment !== null ? { apnsEnvironment: row.apns_environment } : {}),
+      updatedAt: row.updated_at,
+    },
+  }));
 
-/** A device's tokens; the member is the one who registered them (none on a shared device). */
-const TOKENS = `SELECT d.id AS device_id, coalesce(n.member_id, e.member_id) AS member_id, e.token AS expo_token,
-    n.provider, n.token AS native_token, n.app_id, n.apns_environment, n.updated_at AS native_updated_at
+/** A device's token; the member is the one who registered it (none on a shared device). */
+const TOKENS = `SELECT d.id AS device_id, n.member_id, n.provider, n.token, n.app_id, n.apns_environment, n.updated_at
   FROM devices d
-  LEFT JOIN expo_push_tokens e ON e.device_id = d.id
-  LEFT JOIN device_push_tokens n ON n.device_id = d.id`;
-const HAS_TOKEN = '(e.token IS NOT NULL OR n.token IS NOT NULL)';
-const MEMBER = 'coalesce(n.member_id, e.member_id)';
+  JOIN device_push_tokens n ON n.device_id = d.id`;
 
 /** «Everyone on the floor»: personal devices used in the last 12 hours by members who can work at the event. */
 export const FLOOR_WINDOW_MS = 12 * 60 * 60 * 1000;
@@ -90,8 +73,8 @@ export async function recipientsFor(
       const rows = await all(
         db,
         RecipientRow,
-        `${TOKENS} JOIN members m ON m.id = ${MEMBER}
-         WHERE ${HAS_TOKEN} AND d.kind = 'personal' AND d.revoked_at IS NULL AND m.status = 'active'
+        `${TOKENS} JOIN members m ON m.id = n.member_id
+         WHERE d.kind = 'personal' AND d.revoked_at IS NULL AND m.status = 'active'
            AND coalesce(d.last_seen_at, d.created_at) >= ? AND ${CAN_WORK}`,
         [since, eventId],
       );
@@ -118,7 +101,7 @@ function stationDevices(db: D1Database, eventId: EventId, stationIds: readonly S
     db,
     RecipientRow,
     `${TOKENS}
-     WHERE ${HAS_TOKEN} AND d.kind = 'shared' AND d.revoked_at IS NULL AND d.event_id = ?
+     WHERE d.kind = 'shared' AND d.revoked_at IS NULL AND d.event_id = ?
        AND d.station_id IN (${placeholders(stationIds.length)})`,
     [eventId, ...stationIds],
   );
@@ -129,25 +112,11 @@ function memberDevices(db: D1Database, memberIds: readonly string[]): Promise<Re
   return all(
     db,
     RecipientRow,
-    `${TOKENS} JOIN members m ON m.id = ${MEMBER}
-     WHERE ${HAS_TOKEN} AND d.kind = 'personal' AND d.revoked_at IS NULL AND m.status = 'active'
-       AND ${MEMBER} IN (${placeholders(memberIds.length)})`,
+    `${TOKENS} JOIN members m ON m.id = n.member_id
+     WHERE d.kind = 'personal' AND d.revoked_at IS NULL AND m.status = 'active'
+       AND n.member_id IN (${placeholders(memberIds.length)})`,
     [...memberIds],
   );
-}
-
-/** Deletes Expo tokens Expo says are gone. */
-export async function deleteTokens(db: D1Database, tokens: readonly string[]): Promise<void> {
-  const unique = [...new Set(tokens)];
-  if (unique.length === 0) return;
-  try {
-    await batch(
-      db,
-      unique.map((token) => statement(db, 'DELETE FROM expo_push_tokens WHERE token = ?', [token])),
-    );
-  } catch (error) {
-    console.error('Could not delete Expo push tokens', error);
-  }
 }
 
 /**

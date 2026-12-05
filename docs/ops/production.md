@@ -31,8 +31,8 @@ No secret, account id, NIF or person's name is written here.
 | `GOOGLE_SHARED_DRIVE_ID`, `GOOGLE_SHEETS_TEMPLATE_ID` | the reports' shared drive and template (sheets-template.md), the same as staging |
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | `disabled`: card payments and Terminal answer `featureDisabled` |
 | `STRIPE_PAYMENT_METHOD_CONFIGURATION` | not set: online payments stay off even with the keys |
-| `EXPO_ACCESS_TOKEN` | `disabled`: Expo Push works without it until Enhanced Security is on, and goes at the cut on 28 Dec |
-| `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT` | set 5 Dec (`scripts/worker-secrets-phones.sh`): push straight to Apple and Google, once `PUSH_SENDER` is `direct` (it's `expo` until staging's device checklist passes; mobile.md › Push) |
+| `EXPO_ACCESS_TOKEN` | `disabled`, and unused since Expo Push went on 5 Dec: to delete (secrets.md › Gone since 5 Dec) |
+| `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT` | set 5 Dec (`scripts/worker-secrets-phones.sh`): push straight to Apple and Google (mobile.md › Push) |
 | `PAYCOMET_API_TOKEN`, `PAYCOMET_TERMINAL`, `PAYCOMET_ACCOUNT_CODE`, `PAYCOMET_PASSWORD` | not set (5 Dec): PAYCOMET is off, and customers pay with Stripe. They come with Sabadell's production terminal |
 | `SEED_TOKEN` | **not set, ever.** Production can't be seeded |
 
@@ -109,7 +109,7 @@ node apps/api/scripts/quina-venue.ts --event quina-2026
 5. **The venue map:** `node apps/api/scripts/quina-venue.ts --event quina-2026` ([above](#the-venue-map-the-user)), then «Assaig» copies it, and the table QRs printed from it.
 6. **VAT and stock**, and the start times (20:00 is a placeholder). The prices are the organizers' of 30 Nov; the cards' come from quina's cloud.
 7. **Members:** invite them, and make each event's managers. The director is done: on 30 Nov she was written into D1 as a member (`barrakudes`, **not** an admin) and as a manager of both events, with audit entries by `system`, because no admin session was at hand. Her first Google sign-in finds that record. One leftover: each event's room still holds the `managerIds` it was configured with, so «Persones» lists no manager until the next `event.configure`; the first event edit (the venue address, the start times) brings it in line. Her PIN she sets herself, in her profile (the photo at the top right).
-8. **The phones' update server and push:** done 5 Dec (`comandes-updates`, its `PUBLISH_TOKEN`, `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT`). Left: the GitHub environments (`! scripts/github-secrets.sh`, secrets.md › The phones' release secrets). `EXPO_ACCESS_TOKEN` isn't needed: Expo Push goes at the cut.
+8. **The phones' update server and push:** done 5 Dec (`comandes-updates`, its `PUBLISH_TOKEN`, `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT`). Left: the GitHub environments (`! scripts/github-secrets.sh`, secrets.md › The phones' release secrets). Expo Push is gone (mobile.md › Done on 5 Dec).
 9. **PAYCOMET** (from 5 Dec, ADR 0015): Sabadell's production terminal, then its notification URL `https://comandes.barrakudesbegur.org/v1/paycomet/notifications` and the other panel settings (infra.md › PAYCOMET), the four secrets (secrets.md › PAYCOMET), and a live 1 € payment and refund with each provider by 20 Dec (rehearsal.md).
 
 Each `secret put` and each deploy is a new version: none of it while an event is open (deploy.md › The guard).

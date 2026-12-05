@@ -5,7 +5,7 @@ How the member app gets onto iPhones, Android phones and the bar tablets. Since 
 - **over-the-air updates:** our update Workers (`apps/updates`), signed on the laptop;
 - **push:** the API sends to Apple (APNs) and Google (FCM) itself.
 
-From Expo we keep only open-source code: the SDK, Expo Router, the native modules, `expo-updates`, `expo-notifications`, `@expo/fingerprint`, and the Expo CLI for `prebuild` and `export`. Until the cut on Mon 28 Dec, EAS Update and Expo Push stay on as fallbacks for the phones on the old builds ([Transition until 28 Dec](#transition-until-28-dec)).
+From Expo we keep only open-source code: the SDK, Expo Router, the native modules, `expo-updates`, `expo-notifications`, `@expo/fingerprint`, and the Expo CLI for `prebuild` and `export`. No Expo service is left: EAS Update and Expo Push went on 5 Dec ([Done on 5 Dec](#done-on-5-dec-no-expo-service-left)).
 
 The web build is in [deploy.md](deploy.md), the secrets in [secrets.md](secrets.md), the Workers in [infra.md](infra.md).
 
@@ -48,7 +48,7 @@ Each variant is a file in `apps/member/variants/`, with the switches `app.config
 - **Runtime version policy `fingerprint`:** an update reaches a build only if both have the same fingerprint, a hash of everything native (dependencies, config plugins, the app config). A change that needs a new build changes it, so an update never reaches a build that can't run it. The cost: any native change needs new builds before updates reach anyone.
 - **Prova's and production's runtimes differ:** the update URL and the certificate are part of the config.
 - **What it skips** (`apps/member/fingerprint.config.cjs`): the variant's names, ids and icons, so `production-personal` builds take production's updates; `google-services.json`; and `packages/` (`@comandes/theme`'s colours are hashed as part of the config, and a JavaScript-only theme change mustn't stop updates).
-- **The rule that keeps a build and its updates equal:** `app.config.ts` reads only the variant file and the scripts' own switches (`BUILD_NUMBER`, `GOOGLE_SERVICES_JSON`, `LEGACY_EAS`). The build script passes its fingerprint to the native build and then checks that the binary embeds it.
+- **The rule that keeps a build and its updates equal:** `app.config.ts` reads only the variant file and the scripts' own switches (`BUILD_NUMBER`, `GOOGLE_SERVICES_JSON`). The build script passes its fingerprint to the native build and then checks that the binary embeds it.
 - **Check it:**
   ```sh
   node scripts/member/fingerprint.ts --variant <preview|production|production-personal> --platform <ios|android> [--json]
@@ -82,13 +82,12 @@ npm run update:preview -- --message "<what changed>"       # prova builds; membe
 npm run update:production -- --message "<what changed>"    # refuses while an event is open
 ```
 
-Both run `node scripts/member/update.ts publish --channel <preview|production> --message "…"`, which also takes `--platform <ios|android|all>`, `--no-legacy`, `--announce-new-build`, `--dry-run` and `--allow-dirty`. For each platform it:
+Both run `node scripts/member/update.ts publish --channel <preview|production> --message "…"`, which also takes `--platform <ios|android|all>`, `--dry-run` and `--allow-dirty`. For each platform it:
 1. production only: refuses uncommitted changes (`--allow-dirty` overrides), then runs the open-event guard ([deploy.md › Phone updates](deploy.md#phone-updates-never-while-an-event-is-open));
 2. runs `expo export` with the variant's file, and finds the runtime;
 3. writes the manifest, signs it here, and checks the signature against the certificate;
 4. uploads the assets the Worker lacks, then the patches (each checked with `bspatch` first), then the update record, and **last the pointer**, so phones never see half an update;
-5. asks the Worker the way a phone does, and checks what it serves: the signature, every asset, a patch;
-6. until the cut, publishes the same update to EAS for the phones on the old builds ([Transition](#transition-until-28-dec)).
+5. asks the Worker the way a phone does, and checks what it serves: the signature, every asset, a patch.
 
 `--dry-run` stops before the first upload and lists what it would send.
 
@@ -107,7 +106,6 @@ node scripts/member/update.ts rollback-to-embedded --channel production --platfo
 - **`rollback-to-embedded`** sends a signed directive: phones drop every update and run their build's own bundle.
 - **One platform per command.** `--runtime <fingerprint>` picks a runtime other than the one of the code on the laptop.
 - **Neither runs the guard:** they're how a bad update is undone, at an event too. Don't use them to get round the rule.
-- **They don't touch EAS.** For the old builds, until the cut: `npm run eas -- update:rollback` (it asks which).
 
 ### Who runs what
 
@@ -120,7 +118,7 @@ For each platform and runtime it shows:
 - how many phones run each update, with its message, and when they were last seen. `embedded` is the build's own bundle;
 - `!!!` lines: an update that phones report as failed. expo-updates went back to the previous one after a crash at launch. Roll it back.
 
-A phone reports what it runs at its next check, so the counts lag by up to a minute. Phones on the old builds talk to EAS, so they aren't listed.
+A phone reports what it runs at its next check, so the counts lag by up to a minute. A phone that isn't listed is on a build made on EAS, which gets no updates: it must install the new one.
 
 ## Releases
 
@@ -155,7 +153,7 @@ Both workflows run on GitHub's standard runners, which are free on a public repo
 **`member-prova.yml`: «Comandes prova», on every push to main**
 - **When:** a push to `main` that touches `apps/member/**` or `packages/**`, except tests and Markdown. By hand: Actions › Member prova › Run workflow, or `gh workflow run member-prova.yml --ref main`.
 - **First** the fingerprint of each platform, and whether it has a build (its tag).
-- **A platform with a build** gets a signed update on the prova server, with the commit's subject as the message. Until the cut it goes to EAS too, if `member-prova` holds `EXPO_TOKEN`; otherwise the run skips that with a notice.
+- **A platform with a build** gets a signed update on the prova server, with the commit's subject as the message.
 - **A platform without one** is built and uploaded: TestFlight internal testing, or Play internal testing.
 - **`force_build`** (by hand) builds both platforms even when they have builds. It's for what the fingerprint skips on purpose: the app's name, icons, splash and `google-services.json`.
 - One run at a time. A newer push waits, and replaces any run still waiting.
@@ -183,16 +181,12 @@ Both workflows run on GitHub's standard runners, which are free on a public repo
 ## Push
 
 - **Who gets what:** domain.md › Notifications. The planner is `apps/api/src/integrations/push/planner.ts`.
-- **Registering:** the app asks for permission, then sends `PUT /v1/me/push-token`. One call carries the phone's own token (APNs or FCM, with the bundle id, and whether an iPhone build is development-signed) and, until the cut, its Expo token. A token Apple or Google rolls while the app runs is sent again.
-- **Sending:** the room's alarm sends each push to Apple (`api.push.apple.com`, or the sandbox for development-signed builds) or to Google (FCM v1, project `comandes-play`), at most 6 at a time. Apple, Google and Expo keep trying for 10 minutes. The payload copies Expo's, so the app's tap routing didn't change. Apple and Google answer at once, so a dead token is deleted in the same run.
-- **The switch, `PUSH_SENDER`**, a var in `apps/api/wrangler.jsonc`:
-  - `direct`: each device with its own token gets Apple or Google straight, and the rest go through Expo;
-  - `expo`: everything goes through Expo. It's the kill switch until the cut (runbook.md › Phones).
-  - Staging is `direct`. Production stays `expo` until staging's device checklist passes, then `direct`.
-  - With `direct` but a key missing (`APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT`), that platform goes through Expo, with a warning in the logs.
+- **Registering:** the app asks for permission, then sends `PUT /v1/me/push-token` with the phone's own token (APNs or FCM, with the bundle id, and whether an iPhone build is development-signed). A token Apple or Google rolls while the app runs is sent again. The app never asks Expo for a token, and turns off expo-notifications' own registration with Expo at launch.
+- **Sending:** the room's alarm sends each push to Apple (`api.push.apple.com`, or the sandbox for development-signed builds) or to Google (FCM v1, project `comandes-play`), at most 6 at a time. Apple and Google keep trying for 10 minutes. The payload copies Expo's, so the app's tap routing didn't change. Apple and Google answer at once, so a dead token is deleted in the same run.
+- **No other sender.** With a key missing (`APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT`), that platform's phones get no push, with a warning in the logs.
 - **A later notice replaces an earlier one** about the same thing: each carries a collapse id, `order:<id>` or `stock:<menu entry id>`. So «Part de la 12 llesta» gives way to «Comanda 12 llesta».
 - **No silent pushes.** The app clears a stale «a punt» or new-order notice itself once the order is taken or handed over, while it's open or when it comes back to the foreground. Stock notices stay.
-- **Local `wrangler dev` can't reach APNs**: workerd has no HTTP/2 locally. Try iPhone pushes on staging. FCM works locally. Locally `PUSH_SENDER` is `expo`.
+- **Local `wrangler dev` can't reach APNs**: workerd has no HTTP/2 locally. Try iPhone pushes on staging. FCM works locally, with `FCM_SERVICE_ACCOUNT` in `apps/api/.dev.vars`.
 - **In the logs** (the API Worker): «APNs refused a push», «APNs unreachable», «FCM refused a push», «FCM unreachable», «Could not sign an APNs provider token», «Could not get an FCM access token».
 - **The keys:** Apple's APNs key `VDYG8U4D2F` (team `QWUV9H4A3G`, sandbox and production, every app of the team; step 5) and the FCM service account `expo-fcm@comandes-play.iam.gserviceaccount.com` (step 8). Setting and rotating them: secrets.md.
 
@@ -216,50 +210,32 @@ Nothing here goes into git. Values are never printed, by the scripts or here.
 - **Backups (the user):** the production update signing key, both keystores and the `.p12`, in the password manager.
 - **Another Mac:** copy `.secrets/` and `~/.appstoreconnect/private_keys/` (mode 600), then `brew install bsdiff openjdk@17`.
 - **A capability change on an App ID** (Tap to Pay, say) invalidates its profiles. Make a new App Store profile (developer.apple.com › Profiles, or the App Store Connect API), put it at the same path, then rerun `! scripts/github-secrets.sh`.
-- **Expo still holds copies until the cut:** the keystores, the `.p12`, the profiles, the APNs key, the FCM key, the Play key and the App Store Connect key. The cut deletes them there and replaces the APNs and FCM keys.
+- **Expo still holds copies** of the keystores, the `.p12`, the profiles, the APNs key, the FCM key, the Play key and the App Store Connect key, until they're deleted there and the APNs and FCM keys are replaced ([Done on 5 Dec › Left](#done-on-5-dec-no-expo-service-left)).
 
-## Transition until 28 Dec
+## Done on 5 Dec: no Expo service left
 
-The phones members installed before the switch run builds made on EAS: as of 5 Dec, the Android production build 5, the TestFlight build `0.1.0 (5)`, the organizer's ad hoc build, and prova's. They ask Expo's servers for updates, and that URL can't change without a new build. Until the cut:
+The cut was set for Mon 28 Dec, the day after the Quina, so that the phones on the builds made on EAS kept EAS Update and Expo Push until then. On 5 Dec the user decided that no phone runs those builds any more, so it came forward (plan.md › Decisions log, 5 Dec):
+- **Updates:** `app.config.ts` lost its `LEGACY_EAS` branch, and `fingerprint.config.cjs` the old `.gitignore`. `update.ts` publishes to our Workers only: `--no-legacy` and `--announce-new-build` went, and so did the «Instal·la la versió nova de l'app» banner.
+- **Push:** the app no longer asks Expo for a push token, and turns off expo-notifications' automatic registration with Expo (it posted each new device token to Expo's server). It registers its own token only. The API sends to APNs and FCM only: its Expo sender, `PUSH_SENDER`, `EXPO_ACCESS_TOKEN`, the `expo_push_tokens` table and `PushTokenInput.token` are gone.
+- **Release path:** `apps/member/eas.json`, `.easignore`, the `npm run eas` script, and `EXPO_TOKEN` in `member-prova.yml` and `scripts/github-secrets.sh` are gone. Nothing runs eas-cli.
+- **The installed builds didn't move:** prova iOS `dda1837e…` and Android `5050290c…`, production iOS `42abdd1d…` (`production-personal`) and Android `ed036208…` have the same runtimes before and after.
+- **A phone still on a build made on EAS** gets no more updates or pushes: it installs the new build, from TestFlight's public link or from Play ([runbook.md › Installing on iPhones](runbook.md#installing-on-iphones-testflight)).
 
-- **Every `update:*` also publishes to EAS**, from `app.config.ts`'s `LEGACY_EAS=1` branch. It reproduces those builds' config exactly, so `eas update` computes their runtimes.
-  - On the laptop it uses your Expo login (`npm run eas -- whoami`). In `member-prova` it needs `EXPO_TOKEN` (from `.secrets/expo-token`, by `scripts/github-secrets.sh`).
-  - `--no-legacy` skips it.
-  - A failure on our Worker doesn't hold the EAS publish back, but the run still fails.
-- **Nothing those builds hash may change before the cut:** dependency versions, `plugins/with-apple-tap-to-pay-assets.ts`, the splash, `.easignore`, `eas.json` (plan.md › Decisions log, 5 Dec). Otherwise their runtimes drift and the EAS updates reach nobody. The script warns when that happens.
-- **How fast they take an update:** once they run JavaScript published since 5 Dec, the same rules as the new builds, against EAS: within a minute or two while open. Before that, two cold starts ([deploy.md › Phone updates](deploy.md#phone-updates-never-while-an-event-is-open)).
-- **Asking them to install:** once the new builds are in the stores, publish with `--announce-new-build`. Production phones on the old builds then show «Instal·la la versió nova de l'app», with «Obre TestFlight» or «Obre Google Play». Prova's testers install by hand, with no banner.
-- **Push:** the app registers both tokens, so `PUSH_SENDER=expo` sends everything through Expo again.
-- **Who has moved:** `update.ts status` lists the phones on the new builds. The rest are still on old ones.
-- **Builds on EAS's cloud** stay a fallback ([below](#fallback-eas-cloud-build)).
-
-**The cut, Mon 28 Dec**, the day after the Quina:
-1. Delete the `LEGACY_EAS` branch (`app.config.ts`, `fingerprint.config.cjs`) and the EAS publish step (`update.ts`, `member-prova.yml`, `EXPO_TOKEN`).
-2. A JavaScript update: the app stops asking Expo for push tokens and turns off its automatic registration with Expo.
-3. The API: remove the Expo sender, `expo_push_tokens` (a migration), `PushTokenInput.token`, `PUSH_SENDER` and `EXPO_ACCESS_TOKEN`.
-4. Delete `apps/member/eas.json` and the `npm run eas` script.
-5. On Expo: delete the credentials, the environment variables and the robot tokens, and unlink GitHub. The account stays, dormant; deleting it is the user's choice.
-6. Rotate the FCM key Expo holds (step 8). The user replaces the APNs key, about 2 minutes in Apple's portal (secrets.md › `APNS_PRIVATE_KEY`).
-
-After the cut, the old builds get no updates until they install the new one, and no Expo service is left.
-
-## Fallback: EAS cloud build
-
-Until the cut, if our pipeline can't make a store build that must go out. Expo still holds the signing credentials, and the free plan's build quota is separate from its spent CI minutes: 10 iOS and 12 Android builds left for December on 5 Dec (`npx eas-cli account:usage`). It hasn't been tried since the switch. Know first:
-- **`eas build` needs the Expo project id in the config**, and `app.config.ts` now writes it only with `LEGACY_EAS=1`. EAS's builders read the config with `eas.json`'s `env` and the EAS environments' variables, never your shell. A `LEGACY_EAS=1` build is a build like the old ones: it takes updates from EAS, and none after the cut. A build on our update server needs a change to `app.config.ts` first, and that may move the fingerprint.
-- **Build numbers:** EAS's counter is far below ours, and the stores refuse a lower number. Set it first: `npm run eas -- build:version:set --platform <ios|android> --profile <profile>`.
-- **Upload:** `npm run eas -- submit --profile <profile> --platform <ios|android> --latest`, or the `.ipa` with `xcrun altool` (step 5b).
-- **Then push its tag** (`git tag native/<channel>/<platform>/<fingerprint> && git push origin native/<channel>/<platform>/<fingerprint>`), or the workflows build it again. Our Worker doesn't know its bundle, so phones on it download whole updates, without patches.
+**Left** (nothing in the repo):
+1. On expo.dev: delete the credentials (the keystores, the `.p12`, the profiles, the APNs, FCM, Play and App Store Connect keys), the EAS environments and their variables, the robot tokens and the device registration link, and unlink GitHub. The account stays, dormant; deleting it is the user's choice.
+2. Rotate the FCM key Expo holds ([step 8](#8-android-push-fcm-done-30-nov)). The user replaces the APNs key, about 2 minutes in Apple's portal (secrets.md › [`APNS_PRIVATE_KEY`](secrets.md#apns_private_key)).
+3. Delete the Workers' unused `EXPO_ACCESS_TOKEN` secret (secrets.md › [Gone](secrets.md#gone-since-5-dec)).
+4. On the laptop: delete `~/.config/comandes/eas.env`, `~/.config/comandes/tools/adhoc.mjs` and `.secrets/ios/profiles/org.barrakudesbegur.comandes.personal.ad_hoc.mobileprovision`.
 
 ## One-time setup (the record)
 
-### 1–3. Expo, the EAS project and its environments (until the cut)
+### 1–3. Expo, the EAS project and its environments (dormant since 5 Dec)
 
-The Expo organization `barrakudesbegur` owns the project `comandes` (its id is in `apps/member/src/platform/expo-project.ts`). Its EAS environments `preview` and `production` hold `EXPO_PUBLIC_API_ORIGIN` and the file variable `GOOGLE_SERVICES_JSON`, and `apps/member/eas.json` has the old build and submit profiles. Only the legacy EAS publish and the [fallback build](#fallback-eas-cloud-build) use them; they go at the cut. Run eas-cli through the root script, which pins it: `npm run eas -- <command>`.
+The Expo organization `barrakudesbegur` owns the project `comandes`. Nothing in the app or the release path points at it since 5 Dec. What it still holds is listed in [Done on 5 Dec › Left](#done-on-5-dec-no-expo-service-left).
 
 ### 4. The App Store Connect API key (the personal Apple account)
 
-**Done 30 Nov:** a Team key, Key ID `3JV8WF5B4S`, role Admin. The `.p8` is `~/.appstoreconnect/private_keys/AuthKey_3JV8WF5B4S.p8` (600), and the issuer id is in the gitignored `.secrets/asc-issuer-id`. Our scripts upload builds and manage TestFlight with it, without an Apple ID password or two-factor prompts. `~/.config/comandes/eas.env` holds the same for eas-cli, until the cut. Another Mac: copy both files.
+**Done 30 Nov:** a Team key, Key ID `3JV8WF5B4S`, role Admin. The `.p8` is `~/.appstoreconnect/private_keys/AuthKey_3JV8WF5B4S.p8` (600), and the issuer id is in the gitignored `.secrets/asc-issuer-id`. Our scripts upload builds and manage TestFlight with it, without an Apple ID password or two-factor prompts. Another Mac: copy both files.
 
 For the organization's Apple account later:
 1. App Store Connect › Users and Access › Integrations › App Store Connect API › **Team Keys**. If it asks, press **Request Access** first (the Account Holder can).
@@ -277,7 +253,7 @@ Everything on the personal Apple team `QWUV9H4A3G` (individual):
 | App Store Connect app «Comandes prova», Catalan, SKU `comandes-preview`, full access | Apple ID `6841015174` |
 | Distribution certificate, made by EAS through the API key | serial `7FBB50C97F1A0B7AEB203E7EB098363E`, expires 30 Nov 2027 |
 | App Store provisioning profile, made by EAS | `5942LR6RUV`, expires 30 Nov 2027 |
-| APNs key «comandes APNs», Sandbox & Production, team scoped: the API's `APNS_PRIVATE_KEY`, and on EAS until the cut | Key ID `VDYG8U4D2F` |
+| APNs key «comandes APNs», Sandbox & Production, team scoped: the API's `APNS_PRIVATE_KEY` (Expo holds a copy until it's replaced) | Key ID `VDYG8U4D2F` |
 | TestFlight internal group «Membres Barrakudes», every build | `6989b9e6-9a28-4498-baaf-7e7eecc4683c` |
 | First build `0.1.0 (1)`: in TestFlight, ready for internal testing, in the group | EAS build `70b94353-dcf8-47f1-b093-770a7a89bfb3` |
 
@@ -313,7 +289,7 @@ Members install the production app from **one TestFlight public link**, shared i
 
 ### 5c. The ad hoc build: retired (5 Dec)
 
-TestFlight's public link works (5b), so the ad hoc build from Expo retires. The organizer installs «Comandes Barrakudes» from the link, over the ad hoc app: it's the same bundle id. Until then, the ad hoc app gets the production updates through EAS; after the cut, none. At the cut these go too: the device registration link on Expo, `~/.config/comandes/tools/adhoc.mjs`, `eas.json`'s `production-personal-adhoc` profile and `.secrets/ios/profiles/org.barrakudesbegur.comandes.personal.ad_hoc.mobileprovision`.
+TestFlight's public link works (5b), so the ad hoc build from Expo retires. The organizer installs «Comandes Barrakudes» from the link, over the ad hoc app: it's the same bundle id. The ad hoc app gets no updates since 5 Dec. What's left of it goes too ([Done on 5 Dec › Left](#done-on-5-dec-no-expo-service-left)).
 
 ### 5d. Tap to Pay on iPhone: the entitlement (requested 1 Dec, personal team)
 
@@ -328,7 +304,7 @@ What follows:
      - **Export `EXPO_PUBLIC_API_ORIGIN=https://comandes.barrakudesbegur.org` for both commands**, as `variants/production-personal.env` has it. Metro writes it into the bundle during `xcodebuild`; without it the app looks for `wrangler dev` on port 8787 and says «No s'ha pogut connectar» at sign-in (it happened on 1 Dec).
      - For a new iPhone, plug it in, then the same with `-destination id=<its UDID>` (from `xcrun devicectl list devices`): it registers the phone and re-signs.
      - Install with `xcrun devicectl device install app --device <UDID> ios/build/dd/Build/Products/Release-iphoneos/Comandes.app`. iOS then asks for Developer Mode (Settings › Privacy & Security).
-     - The app has a development `aps-environment` and registers its token as such, so with `PUSH_SENDER=direct` the API pushes to it through Apple's sandbox. Through Expo it may get none; local notifications work either way.
+     - The app has a development `aps-environment` and registers its token as such, so the API pushes to it through Apple's sandbox.
    - Apple's guide and checklist: https://apple.box.com/v/ttpoirequirements (v1.8, Oct 2026). docs/ops/tap-to-pay-iphone-review.md maps every checklist item to the app and has the video scripts.
    - The review materials go to Apple's uploader for **Continental Europe** (its link is in Apple's email and in the general uploader page; kept out of git): email, Team ID, first country, the three videos (New User, Existing User, Checkout) and the filled checklist (`.numbers`). Then **reopen the case** by email to ttpoientitlements@apple.com, with the Case-ID, asking for the publishing entitlement.
    - The checkout video is filmed with a second phone (Tap to Pay screens can't be screen-recorded) and must show a PIN entry, which Spain requires: in live mode, a real card above the contactless limit (refunded after), or Stripe's physical test cards in test mode (amounts ending in .03).
@@ -339,7 +315,7 @@ What follows:
 
 ### 6. Google Play (done 30 Nov, except the last steps)
 
-Both apps live on the user's **personal** Play Console developer account. Each is a free app (not a game), default language Catalan, with Play App Signing on: Google holds the app signing key, and the upload keystore is in `.secrets/android/` ([Credentials](#credentials); Expo's copy goes at the cut).
+Both apps live on the user's **personal** Play Console developer account. Each is a free app (not a game), default language Catalan, with Play App Signing on: Google holds the app signing key, and the upload keystore is in `.secrets/android/` ([Credentials](#credentials); Expo's copy is to be deleted).
 
 | App | Package | Variant | Internal testing opt-in link |
 |---|---|---|---|
@@ -358,7 +334,7 @@ Both apps live on the user's **personal** Play Console developer account. Each i
   - **Replaced on 4 Dec** («Comandes Barrakudes» only; prova keeps the old ones): seven phone screenshots, and five tablet screenshots as both the 7- and 10-inch sets, each with a Catalan caption, plus a new feature graphic. They're made by `npm run screenshots` (`scripts/screenshots/`, an invented night on a local stack; captions in `store-captions.ts`) into `apps/member/store/`, which also holds the App Store sets (iPhone 6.9" and 6.3", iPad 13") for when there's an App Store listing. Uploaded through the Android Publisher API (`edits.images`: deleteall, then upload, on `ca`; validate, commit). With managed publishing off, the commit went straight to review. `design/app-icon/store/` is the older set.
   - Store settings: category **Business**; contact email the association's public one from `GET /v1/organization` (no phone, no website).
 - **App content, done on both apps:**
-  - Privacy policy: `https://comandes.barrakudesbegur.org/privadesa`, set on both apps on 30 Nov. It's the app-wide page of the customer app (no event in the URL), and it covers members and customers: what each app keeps, the legal bases, Stripe, Cloudflare, Google and Expo, transfers, retention and rights. Who's responsible and the contact email come from `GET /v1/organization`, never from git; `/avis-legal` and `/galetes` sit beside it. It goes to review with the other app-content items (sent on «Comandes» on 30 Nov, below); internal testing doesn't wait for it.
+  - Privacy policy: `https://comandes.barrakudesbegur.org/privadesa`, set on both apps on 30 Nov. It's the app-wide page of the customer app (no event in the URL), and it covers members and customers: what each app keeps, the legal bases, Stripe, Cloudflare, Google and Apple, transfers, retention and rights. Who's responsible and the contact email come from `GET /v1/organization`, never from git; `/avis-legal` and `/galetes` sit beside it. It goes to review with the other app-content items (sent on «Comandes» on 30 Nov, below); internal testing doesn't wait for it.
   - Ads: none. Advertising ID: not used (the bundle doesn't ask for `AD_ID`). Government app: no. Financial features: none (the app takes payments for the bar through Stripe; it offers no financial service). Health: none.
   - Content rating (IARC, «All other app types»): no violence, sex, language or drugs; online content (the menu) yes; **promotes or sells alcohol: yes** (it's a bar), so it's rated 18 / PEGI 18. No user-to-user sharing, no location shared with other users, no digital purchases.
   - Data safety, **submitted** (30 Nov): encrypted in transit; no account creation in the app, sign-in with accounts created outside it (through the organization); deletion on request, with `https://comandes.barrakudesbegur.org/privadesa` as the link (its «Els teus drets» says how, what's kept by law, and for how long); nothing shared with third parties. Collected, not optional unless noted:
@@ -388,7 +364,7 @@ Both apps live on the user's **personal** Play Console developer account. Each i
 ### 7. The Play service account (done 30 Nov)
 
 - **Google Cloud project** `comandes-play` (new), with the **Google Play Android Developer API** enabled.
-- **Service account** `comandes-play@comandes-play.iam.gserviceaccount.com`. Its JSON key is `.secrets/play-service-account.json` at the repo root (gitignored, `chmod 600`), and `PLAY_SERVICE_ACCOUNT` in both GitHub environments. It's also on EAS for `eas submit`, until the cut.
+- **Service account** `comandes-play@comandes-play.iam.gserviceaccount.com`. Its JSON key is `.secrets/play-service-account.json` at the repo root (gitignored, `chmod 600`), and `PLAY_SERVICE_ACCOUNT` in both GitHub environments. Expo holds a copy until it's deleted there.
 - **Play Console › Users and permissions:** the service account, on «Comandes» and «Comandes prova» only, with View app information, Edit and delete draft apps, Release apps to testing tracks, and Manage testing tracks and edit tester lists. No admin, no financial data. While the apps were drafts, that was enough to commit store listing edits (done 30 Nov); once they're published, listing edits through the API also need «Manage store presence», granted on «Comandes Barrakudes» on 4 Dec (without it, `edits:validate` answers 403).
 - **Production releases (30 Nov):** on «Comandes Barrakudes» only, it also has **Release to production, exclude devices, and use Play App Signing** (Play Console › Users and permissions › the service account › App permissions › «Comandes Barrakudes» › Manage permissions; Play added the permissions that one depends on, 8 in all). `member-release` and `build.ts --variant production --upload` need it.
 - **Another laptop:** copy the key file to the same path. **Rotate it**, then rerun `! scripts/github-secrets.sh`:
@@ -401,7 +377,7 @@ Both apps live on the user's **personal** Play Console developer account. Each i
 
 ### 8. Android push (FCM) (done 30 Nov)
 
-Android pushes go through Firebase Cloud Messaging (FCM v1): from the API itself with `PUSH_SENDER=direct`, through Expo otherwise (until the cut). Everything lives in the Google Cloud project `comandes-play` (step 7), with Firebase added to it:
+Android pushes go through Firebase Cloud Messaging (FCM v1), from the API itself. Everything lives in the Google Cloud project `comandes-play` (step 7), with Firebase added to it:
 
 | What | Id |
 |---|---|
@@ -410,11 +386,11 @@ Android pushes go through Firebase Cloud Messaging (FCM v1): from the API itself
 | Android app «Comandes prova», `org.barrakudesbegur.comandes.preview` | `1:125571099672:android:e9285db6551ee80f89e76d` |
 | Service account for FCM v1, role Firebase Cloud Messaging API Admin only | `expo-fcm@comandes-play.iam.gserviceaccount.com` |
 
-- **`google-services.json`** (one file for both packages) is the gitignored `.secrets/google-services.json`. The build hands its path to `app.config.ts` as `GOOGLE_SERVICES_JSON` (in CI, decoded from `GOOGLE_SERVICES_JSON_BASE64`), which sets `android.googleServicesFile`, and checks the result. Not for development builds: the `….dev` package isn't a Firebase app, and the Google services plugin fails a build whose package isn't in the file. For dev pushes, add `org.barrakudesbegur.comandes.dev` to Firebase first, then download the file again. EAS's file variable `GOOGLE_SERVICES_JSON` stays for the fallback build until the cut.
+- **`google-services.json`** (one file for both packages) is the gitignored `.secrets/google-services.json`. The build hands its path to `app.config.ts` as `GOOGLE_SERVICES_JSON` (in CI, decoded from `GOOGLE_SERVICES_JSON_BASE64`), which sets `android.googleServicesFile`, and checks the result. Not for development builds: the `….dev` package isn't a Firebase app, and the Google services plugin fails a build whose package isn't in the file. For dev pushes, add `org.barrakudesbegur.comandes.dev` to Firebase first, then download the file again.
 - **The fingerprint leaves the file out** (`fingerprint.config.cjs`), so an update never carries it: a change needs new builds (`force_build`). Checked on 30 Nov: the Android fingerprint is the same with and without the file.
-- **The FCM v1 key** is the gitignored `.secrets/fcm-service-account.json` (600). The API sends with it as `FCM_SERVICE_ACCOUNT` (staging and production, set 5 Dec). Expo holds a copy until the cut.
+- **The FCM v1 key** is the gitignored `.secrets/fcm-service-account.json` (600). The API sends with it as `FCM_SERVICE_ACCOUNT` (staging and production, set 5 Dec). Expo holds a copy until it's rotated (below).
 - **Change the file:** download it again (`gcloud`, or Firebase console › Project settings › Your apps) to `.secrets/google-services.json`, rerun `! scripts/github-secrets.sh`, then build again with `force_build`.
-- **Rotate the FCM key** (at the cut, so Expo's copy dies; never while an event is open, since each `secret put` is a new API version):
+- **Rotate the FCM key** (once now, so Expo's copy dies; never while an event is open, since each `secret put` is a new API version):
   ```sh
   gcloud iam service-accounts keys create .secrets/fcm-service-account.json --iam-account=expo-fcm@comandes-play.iam.gserviceaccount.com --project=comandes-play
   chmod 600 .secrets/fcm-service-account.json
@@ -423,10 +399,6 @@ Android pushes go through Firebase Cloud Messaging (FCM v1): from the API itself
   gcloud iam service-accounts keys list --iam-account=expo-fcm@comandes-play.iam.gserviceaccount.com --project=comandes-play
   gcloud iam service-accounts keys delete <OLD KEY ID> --iam-account=expo-fcm@comandes-play.iam.gserviceaccount.com --project=comandes-play
   ```
-
-### 9. Expo push security (until the cut)
-
-Expo's «Enhanced security for push notifications» (expo.dev › barrakudesbegur › Settings › Access tokens) is **off** (30 Nov), so Expo accepts pushes for our tokens without an access token, and the API's Expo sender runs without `EXPO_ACCESS_TOKEN` (it's optional in `apps/api/src/env.ts`). To turn it on: add a robot user with an access token there, set it on both Workers ([secrets.md](secrets.md#expo_access_token)), deploy, and only then flip the switch: in the other order, every push through Expo fails. Expo Push goes at the cut, so it's not worth doing now.
 
 ## The commands
 

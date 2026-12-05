@@ -2,8 +2,7 @@
 # GitHub's free runners (ADR 0016; docs/plan-expo-cloud.md). It replaces EAS Workflows' prova.yml.
 # - fingerprint: each platform's native fingerprint (scripts/member/fingerprint.ts; apps/member/fingerprint.config.cjs),
 #   and whether a build with it exists: the tag `native/preview/<platform>/<fingerprint>` on origin.
-# - update: the platforms that have a build get a signed update on the prova update server. Until the cut on 28 Dec it
-#   also goes to EAS for the phones on the old builds, when the environment holds EXPO_TOKEN.
+# - update: the platforms that have a build get a signed update on the prova update server.
 # - android, ios: a platform without a build gets one, uploaded to Play internal testing or TestFlight. The build
 #   script records the build's embedded update on the update server, then pushes the tag.
 # By hand: Actions › Member prova › Run workflow, on main (or `gh workflow run member-prova.yml --ref main`).
@@ -129,7 +128,6 @@ jobs:
           IOS_BUILT: ${{ needs.fingerprint.outputs.ios_built }}
           UPDATES_PUBLISH_TOKEN: ${{ secrets.UPDATES_PUBLISH_TOKEN }}
           UPDATES_SIGNING_KEY: ${{ secrets.UPDATES_SIGNING_KEY }}
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ "$ANDROID_BUILT" = true ] && [ "$IOS_BUILT" = true ]; then
             platform=all
@@ -140,13 +138,7 @@ jobs:
           fi
           # The message from git, never interpolated into the script: a commit subject is free text.
           message="$(git log -1 --format=%s) (${GITHUB_SHA:0:7})"
-          flags=()
-          if [ -z "$EXPO_TOKEN" ]; then
-            unset EXPO_TOKEN
-            flags+=(--no-legacy)
-            echo '::notice::No EXPO_TOKEN in member-prova, so no legacy EAS publish: phones on the builds from before the switch do not get this update.'
-          fi
-          node scripts/member/update.ts publish --channel preview --platform "$platform" --message "$message" "${flags[@]}"
+          node scripts/member/update.ts publish --channel preview --platform "$platform" --message "$message"
 
   # Native change: a build for each platform without one -------------------------------------------------------
 

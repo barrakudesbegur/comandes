@@ -78,7 +78,7 @@ The member app's over-the-air update servers (ADR 0016, `docs/plan-expo-cloud.md
 
 ### Phones: Apple's and Google's push
 
-The API sends members' pushes straight to APNs and FCM (ADR 0016; mobile.md › Push), with Expo Push as the standby until 28 Dec.
+The API sends members' pushes straight to APNs and FCM (ADR 0016; mobile.md › Push). There's no other sender.
 - **APNs:** the key `VDYG8U4D2F` on the personal Apple team `QWUV9H4A3G`, «Sandbox & Production», team scoped (mobile.md › 5). Hosts `api.push.apple.com` and, for development-signed builds, `api.sandbox.push.apple.com`. Cloudflare reaches them over HTTP/2 from a Durable Object alarm (checked 5 Dec), but local `wrangler dev` can't.
 - **FCM v1:** the Firebase project `comandes-play`, service account `expo-fcm@comandes-play.iam.gserviceaccount.com` (mobile.md › 8).
 - The secrets: `APNS_PRIVATE_KEY` and `FCM_SERVICE_ACCOUNT` ([secrets.md](secrets.md#apns_private_key)). Both are free.
@@ -359,9 +359,9 @@ No sign-in, two-factor, CAPTCHA or terms screen came up during this setup. These
       - the shared drive's own settings: "Allow people outside barrakudesbegur.org to access files" on.
    4. The drive's id is the last part of its URL (`https://drive.google.com/drive/folders/<id>`). It goes into `GOOGLE_SHARED_DRIVE_ID`.
 7. **The Access client secret:** not needed, because Comandes is a public client with PKCE. If a confidential client is ever wanted (only the Worker exchanges codes, so it could hold one), press **Reset secret** on the app's page, copy it once, and `npx wrangler secret put ACCESS_OIDC_CLIENT_SECRET --env production --cwd apps/api`. That would also need code to send it.
-8. **An Expo access token**, only if the Expo project turns on enhanced push security (secrets.md › `EXPO_ACCESS_TOKEN`). Not worth it: Expo Push goes at the cut on 28 Dec.
+8. **Expo, dormant since 5 Dec:** delete what it still holds, and replace the APNs key it has a copy of (mobile.md › [Done on 5 Dec](mobile.md#done-on-5-dec-no-expo-service-left), secrets.md › `APNS_PRIVATE_KEY`).
 9. **PAYCOMET:** the sandbox and production terminals from Sabadell (`docs/plan-paycomet.md` › What the user does), then each terminal's four secrets (secrets.md › PAYCOMET) and its panel settings (PAYCOMET above).
-10. **The phones' secrets** (5 Dec): `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT` and the update Workers' `PUBLISH_TOKEN` are set (`scripts/worker-secrets-phones.sh`). Still to run: `! scripts/github-secrets.sh` for the GitHub environments `member-prova` and `member-release` (secrets.md › The phones' release secrets). At the cut, a new APNs key (secrets.md › `APNS_PRIVATE_KEY`).
+10. **The phones' secrets** (5 Dec): `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT` and the update Workers' `PUBLISH_TOKEN` are set (`scripts/worker-secrets-phones.sh`). Still to run: `! scripts/github-secrets.sh` for the GitHub environments `member-prova` and `member-release` (secrets.md › The phones' release secrets).
 
 ## Open points for the lead
 

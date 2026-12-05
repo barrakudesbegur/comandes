@@ -168,7 +168,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 - The template's charts and formatting update from that data.
 
 **Push**
-- **Member app:** the event's room sends straight to Apple (APNs) and Google (FCM), in Expo's payload format (ADR 0016). Expo Push stays the standby until 28 Dec.
+- **Member app:** the event's room sends straight to Apple (APNs) and Google (FCM), in Expo's payload format (ADR 0016). No push goes through Expo.
 - **Customer app:** Web Push with comandes' VAPID keys.
 - **The quina player app:** gets its pushes from quina's cloud, which acts on comandes' webhooks. comandes never pushes to it.
 

@@ -32,32 +32,15 @@ The user's rule: a hotfix during the event must reach every phone as soon as pos
   - **Menus moved:** `production-data.ts` ran with the user's sign-in (5 Dec). It uploaded 60 files and updated 14 products and 1 category. «Quina Musical» (draft) has all 45 drawing URLs hashed, and Xarrup is `product-xarrup.120ece3673d7.svg`, `immutable`. The closed «Assaig» keeps legacy URLs, served `no-cache`. quina-musical-19 knows it's live.
 - **Customer first-load JS:** 119,9 of 120 KB. Next: lazy legal pages (about 114,6 KB), after a router focus fix.
 
-## In progress: off Expo's cloud (from 5 Dec)
+## Done: off Expo's cloud (5 Dec)
 
-The user asked for the definitive plan with nothing put off for time, and approved it: `docs/plan-expo-cloud.md`, ADR 0016. Research: `docs/research/2026-12-05-leaving-expo-services.md` and `docs/research/2026-12-05-expo/`. Ops: `docs/ops/mobile.md` (rewritten), deploy.md, runbook.md, rehearsal.md (drills 11–13), secrets.md, infra.md.
+The user asked for the definitive plan with nothing put off, approved it (`docs/plan-expo-cloud.md`, ADR 0016), and then said no phones run the old builds, so **the cut happened the same day**: no Expo service is left. Ops: `docs/ops/mobile.md`, deploy.md, runbook.md, rehearsal.md, secrets.md, infra.md.
 
-- **Built and committed (5 Dec):** X0 4e603ee; X1/X3/X5 9fc9462; X4 7af2e81; X6 3cc7442; X2 a9d015a. `npm run check` green: 1,808 tests.
-  - `apps/updates`: deployed on comandes-updates-staging and comandes-updates (EU R2 and D1); `PUBLISH_TOKEN` set by the user.
-  - API: direct APNs/FCM push, `PUSH_SENDER=direct` on staging (deployed e757beb3 with migration 0010), `expo` on production until the staging device checklist. `APNS_PRIVATE_KEY` and `FCM_SERVICE_ACCOUNT` set on both by the user.
-  - Gate 1 passed: a Durable Object alarm reaches APNs over HTTP/2.
-  - Gate 2 passed: `LEGACY_EAS=1` reproduces the four installed runtimes (iOS `6db7a362…`, Android `73f0a584…`).
-  - Signing material downloaded from Expo into `.secrets/`; update keys in `.secrets/updates/`. Backed up by the user to Proton Pass on 5 Dec (4 entries: both update keys, the Android keystores, the iOS distribution certificate).
-- **Prova on our pipeline (5 Dec):** iOS `0.1.0 (487453)` on TestFlight internal (runtime `dda1837e…`), Android `487465` on Play internal (runtime `5050290c…`), both tagged `native/preview/…`, embedded bundles recorded. Gate 4 passed (Apple and Google accepted our signing).
-- **Gate 5, updates (5 Dec):** an Android emulator (signed release APK) and an iPhone Simulator (Release build) on the prova runtimes each verified the signature («Manifest code signing signature verified successfully»), downloaded our update and applied it by themselves: 38 s from publish to running on Android, about a minute on iOS. An update older than the build's own bundle is ignored, as the protocol says. A real JS change (ba3f78e, «En preparació») then reached the open Simulator by itself too; such a change makes a patch of about 375–450 KiB against a 7–9 MB bundle (Hermes shifts its string table), a one-word change 0.3 KiB. Still to do on a device: push (needs a signed-in member).
-- **Production (5 Dec):** API 1aefeb7c (migration 0010; `PUSH_SENDER` still `expo`) and member web deployed, no event open.
-  - iPhone `0.1.0 (487508)` (`.personal`, runtime `42abdd1d…`) uploaded, in «Membres Barrakudes», **submitted for Beta App Review**.
-  - Android `487518` (runtime `ed036208…`) **on Play's production track, in review**. mapping.txt (179 MB) accepted.
-  - Both tagged `native/production/…`; embedded bundles recorded on comandes-updates.
-  - `update:production` published: our server (iOS and Android, 0.3 KiB patches from the embedded bundles) and EAS for today's builds (iOS `6db7a362…` 01a24669, Android `73f0a584…` 01a2466a). Old builds now check every minute and register their own push token.
-  - **Once both stores approve:** `npm run update:production -- --announce-new-build --message "…"` (old builds then show «Instal·la la versió nova de l'app»), tell the members (draft in the conversation of 5 Dec), and move the organizer from the ad hoc build to the TestFlight link.
-- **Next:**
-  1. Push on a device: staging is `direct`; a member signs in on the prova build (or the borrowed iPhone), then the checklist in rehearsal.md › 12.
-- **GitHub Actions live (5 Dec):** the user ran `scripts/github-secrets.sh` (environments `member-prova`, `member-release` with the user as reviewer). main pushed at ccdb182: member-prova found both prova builds and published a signed update with 0.3 KiB patches from CI (no `EXPO_TOKEN`, so no legacy EAS publish from CI: old prova builds get updates only from the laptop). The run's log has no holder name and no issuer id.
-  2. `! scripts/github-secrets.sh` (the user), then push main: CI prova takes over.
-  3. Production builds (TestFlight external «Membres Barrakudes», Play production), `PUSH_SENDER=direct` on production, the JS update through both servers.
-  4. Borrowed-iPhone session; members install; `--announce-new-build` once the stores approve.
-  5. The cut on Mon 28 Dec (plan › The cut).
-- The two unused non-EU update D1s were deleted on 5 Dec with the user's OK.
+- **Builds and releases:** `scripts/member/` (build, upload, update) on the Mac and in GitHub Actions (`member-prova` on push to main, `member-release` on `v*` with the user as reviewer; environments and secrets set by the user). Signing material in `.secrets/`, backed up by the user to Proton Pass.
+- **Updates:** `apps/updates` on comandes-updates-staging and comandes-updates (EU R2 and D1), signed (`preview-2026`, `production-2026`), bsdiff patches, a log of each phone's version (`npm run member:updates -- status --channel …`). Verified on an Android emulator and an iPhone Simulator: an open app takes an update by itself within about a minute.
+- **Push:** the API sends straight to APNs and FCM (no Expo, no switch; migration 0011 drops `expo_push_tokens`). A Durable Object alarm reaches APNs over HTTP/2 (gate 1). **Not yet seen on a real device**: needs a signed-in member (the user's email code); do it at the next device session or the rehearsal (rehearsal.md › 12).
+- **Builds out:** prova iOS `487453` (TestFlight internal), Android `487465` (Play internal). Production iOS `487508` (TestFlight «Membres Barrakudes», in Beta App Review), Android `487518` (Play production, in review; the user thinks Google approved).
+- **Left (mobile.md › Done on 5 Dec › Left):** delete what Expo still holds (credentials, environment variables, the GitHub link, the project) after the user confirms; rotate the FCM key Expo held; replace the APNs key (the user, Apple's portal); delete the unused `EXPO_ACCESS_TOKEN` Worker secret.
 
 ## In progress: Paycomet for online payments (from 5 Dec)
 
@@ -190,7 +173,7 @@ Still to check, from the first session:
 
 ## Waiting on the user
 
-- Off Expo's cloud: sign in once on a prova app, for the push check.
+- Off Expo's cloud: sign in once on a prova app, for the push check on a device; confirm deleting what Expo still holds.
 - The Stripe **live** restricted key and the publishable key (`docs/ops/secrets.md`), then the live webhook and the live payment-method configuration.
 - Apple's answer to the Tap to Pay entitlement request (sent 1 Dec from the personal team; mobile.md › 5d), then the reply asking for distribution. Apple's organization account, for the app's own bundle id later.
 - The organizers' answers: Red Bull alone at 2,00 € but +1,00 € in a combinat? Vermut? Any more spirits? The Nutella bikini at 3,50 €?

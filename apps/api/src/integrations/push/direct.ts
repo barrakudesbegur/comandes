@@ -1,8 +1,8 @@
 import type { MemberPushData } from '@comandes/contract';
 
 /**
- * What the direct senders (./apns.ts, ./fcm.ts) share (ADR 0016): one push to one device's own token, and what came
- * of it. Both answer at once, in the send's response, so there are no receipts to check later as with Expo.
+ * What the member push senders (./apns.ts, ./fcm.ts) share (ADR 0016): one push to one device's own token, and what
+ * came of it. Both answer at once, in the send's response: nothing is checked later.
  */
 
 export type ApnsEnvironment = 'production' | 'development';
@@ -14,7 +14,7 @@ export interface NativeToken {
   readonly token: string;
   /** The bundle id or package: the APNs topic. */
   readonly appId: string;
-  /** APNs only. Absent: production, as Expo's own client assumes. */
+  /** APNs only. Absent: production, the host every store or TestFlight build's token belongs to. */
   readonly apnsEnvironment?: ApnsEnvironment;
   /** When the app last registered it. */
   readonly updatedAt: string;

@@ -2019,7 +2019,7 @@
           }
         },
         "required": ["provider", "token", "appId"],
-        "description": "This device’s own push token, sent straight to Apple or Google (docs/plan-expo-cloud.md)."
+        "description": "This device’s own push token: the API pushes to it straight through Apple or Google (ADR 0016)."
       },
       "ETag": {
         "type": "string",
@@ -3757,7 +3757,7 @@
         "discriminator": {
           "propertyName": "kind"
         },
-        "description": "`order.placed`: a new order for my station’s bar view. `order.ready`: a ready delivery for my tables (or everyone’s, when nobody has them). `order.taken`: another member took one I was told about. `stock.low` and `stock.soldOut`: for the event’s managers."
+        "description": "`order.placed`: a new order for my station’s bar view. `order.ready`: a ready delivery for my tables (or everyone’s, when nobody has them). `order.taken`: no longer sent. `stock.low` and `stock.soldOut`: for the event’s managers."
       },
       "MemberSocketMessage": {
         "oneOf": [
@@ -7675,12 +7675,6 @@
       "PushTokenInput": {
         "type": "object",
         "properties": {
-          "token": {
-            "type": "string",
-            "pattern": "^Expo(?:nent)?PushToken\\[[\\w-]+\\]$",
-            "description": "The Expo push token. Optional: goes away when Expo Push does.",
-            "examples": ["ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]"]
-          },
           "platform": {
             "$ref": "#/components/schemas/DevicePlatform"
           },
@@ -7688,8 +7682,8 @@
             "$ref": "#/components/schemas/DevicePushToken"
           }
         },
-        "required": ["platform"],
-        "description": "This device’s push tokens: Expo’s, its own, or both."
+        "required": ["platform", "device"],
+        "description": "This device’s own push token, from APNs or FCM."
       },
       "RateLimit": {
         "type": "object",
@@ -11693,7 +11687,7 @@
       "put": {
         "operationId": "setPushToken",
         "summary": "Register this device’s push token",
-        "description": "This device’s push tokens: its Expo push token, its own APNs or FCM token, or both. Pushes carry `MemberPushData`.\n\n**Auth:** a member session.",
+        "description": "This device’s own APNs or FCM token. A new one replaces the old. Pushes carry `MemberPushData`; a device that never sent one gets no pushes.\n\n**Auth:** a member session.",
         "tags": ["Me"],
         "parameters": [
           {

@@ -454,25 +454,6 @@ export async function releaseApproval(db: D1Database, hash: string, usedAt: stri
   await run(db, 'UPDATE approvals SET used_at = NULL WHERE hash = ? AND used_at = ?', [hash, usedAt]);
 }
 
-// Expo push tokens ---------------------------------------------------------------------------------------------------
-
-export async function upsertExpoPushToken(
-  db: D1Database,
-  input: { readonly token: string; readonly deviceId: DeviceId; readonly memberId?: MemberId },
-  now: string,
-): Promise<void> {
-  await db.batch([
-    // One token per device: a new one replaces the old.
-    db.prepare('DELETE FROM expo_push_tokens WHERE device_id = ? AND token <> ?').bind(input.deviceId, input.token),
-    db
-      .prepare(
-        `INSERT INTO expo_push_tokens (token, device_id, member_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (token) DO UPDATE SET device_id = excluded.device_id, member_id = excluded.member_id, updated_at = excluded.updated_at`,
-      )
-      .bind(input.token, input.deviceId, orNull(input.memberId), now, now),
-  ]);
-}
-
 // Devices' own push tokens (ADR 0016) ----------------------------------------------------------------------------
 
 export interface DevicePushTokenInput {
@@ -513,21 +494,4 @@ export async function upsertDevicePushToken(db: D1Database, input: DevicePushTok
         now,
       ),
   ]);
-}
-
-export async function deleteExpoPushToken(db: D1Database, deviceId: DeviceId): Promise<void> {
-  await run(db, 'DELETE FROM expo_push_tokens WHERE device_id = ?', [deviceId]);
-}
-
-export function expoPushTokensFor(
-  db: D1Database,
-  memberIds: readonly MemberId[],
-): Promise<{ token: string; member_id: string | null }[]> {
-  if (memberIds.length === 0) return Promise.resolve([]);
-  return all(
-    db,
-    z.object({ token: z.string(), member_id: z.string().nullable() }),
-    `SELECT token, member_id FROM expo_push_tokens WHERE member_id IN (${memberIds.map(() => '?').join(', ')})`,
-    memberIds,
-  );
 }

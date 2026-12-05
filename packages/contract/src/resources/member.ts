@@ -227,29 +227,17 @@ export const DevicePushToken = component(
   }),
   {
     strategy: 'input',
-    description: 'This device’s own push token, sent straight to Apple or Google (docs/plan-expo-cloud.md).',
+    description: 'This device’s own push token: the API pushes to it straight through Apple or Google (ADR 0016).',
   },
 );
 
 export const PushTokenInput = component(
   'PushTokenInput',
-  z
-    .object({
-      token: z
-        .string()
-        .regex(/^Expo(?:nent)?PushToken\[[\w-]+\]$/u)
-        .exactOptional()
-        .meta({
-          description: 'The Expo push token. Optional: goes away when Expo Push does.',
-          examples: ['ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]'],
-        }),
-      platform: DevicePlatform,
-      device: DevicePushToken.exactOptional(),
-    })
-    .refine((input) => input.token !== undefined || input.device !== undefined, {
-      error: 'Send `token`, `device` or both',
-    }),
-  { strategy: 'input', description: 'This device’s push tokens: Expo’s, its own, or both.' },
+  z.object({
+    platform: DevicePlatform,
+    device: DevicePushToken,
+  }),
+  { strategy: 'input', description: 'This device’s own push token, from APNs or FCM.' },
 );
 
 export const ActivityEntry = component(

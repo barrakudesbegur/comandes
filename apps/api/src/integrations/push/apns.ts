@@ -12,16 +12,16 @@ import {
 } from './direct.ts';
 
 /**
- * Apple's push service (APNs), straight from the room's alarm instead of through Expo Push (ADR 0016;
- * docs/research/2026-12-05-expo/push.md › 2.2 and 6). One request per device: `POST /3/device/<token>` on the host of
- * the token's environment, with a provider token (an ES256 JWT of the team and key ids) as the bearer.
+ * Apple's push service (APNs), straight from the room's alarm (ADR 0016; docs/research/2026-12-05-expo/push.md › 2.2
+ * and 6). One request per device: `POST /3/device/<token>` on the host of the token's environment, with a provider
+ * token (an ES256 JWT of the team and key ids) as the bearer.
  *
  * APNs speaks only HTTP/2. A Worker's fetch reaches it in production, where Cloudflare's proxy upgrades the request
  * (checked from a Durable Object alarm on 5 Dec 2026), but local workerd has no HTTP/2: `wrangler dev` can't reach
  * APNs, so try it on staging. The tests mock fetch.
  *
- * The payload copies Expo's, so the app's tap handling doesn't change: expo-notifications gives JS `content.data` from
- * the push's top-level `body` (ios/ExpoNotifications/Notifications/NotificationRecords.swift ›
+ * The payload has the shape Expo Push gave it, which the app's library reads: expo-notifications gives JS
+ * `content.data` from the push's top-level `body` (ios/ExpoNotifications/Notifications/NotificationRecords.swift ›
  * serializedNotificationData), so `MemberPushData` goes there, next to `aps`.
  *
  * The provider token is reused while it's under 50 minutes old (Apple: refresh no more than once every 20 minutes and
@@ -58,7 +58,7 @@ export interface ProviderToken {
 
 const ApnsError = z.object({ reason: z.string(), timestamp: z.number().optional() });
 
-/** The body Apple shows and the app reads, as Expo Push sends it. */
+/** The body Apple shows and the app reads, shaped as expo-notifications reads it. */
 export function apnsPayload(message: DirectMessage): string {
   return JSON.stringify({
     aps: { alert: { title: message.title, body: message.body }, sound: 'default' },

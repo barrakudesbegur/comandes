@@ -189,7 +189,8 @@ export const setPushToken = operation({
   operationId: 'setPushToken',
   summary: 'Register this device’s push token',
   description:
-    'This device’s push tokens: its Expo push token, its own APNs or FCM token, or both. Pushes carry `MemberPushData`.',
+    'This device’s own APNs or FCM token. A new one replaces the old. Pushes carry `MemberPushData`; a device ' +
+    'that never sent one gets no pushes.',
   tag: 'Me',
   auth: ['member'],
   successStatus: 204,
