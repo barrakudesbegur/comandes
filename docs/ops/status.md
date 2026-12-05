@@ -19,7 +19,7 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
-## Hotfixes reach every phone (5 Dec, evening)
+## Done: hotfixes reach every phone (5 Dec)
 
 The user's rule: a hotfix during the event must reach every phone as soon as possible, without anyone refreshing. quina found phones keeping the old Xarrup.
 - **Illustrations are content-addressed** (35e198e): `<name>.<12 hex of SHA-256>.<ext>`, served `immutable`; legacy keys `no-cache`. A new drawing is a product save, which reaches open menus live.
@@ -29,7 +29,7 @@ The user's rule: a hotfix during the event must reach every phone as soon as pos
 - **Production (5 Dec):**
   - **Deployed:** the API (0411520d) and member web (57d9a4de). The user moved their `/permissions` rules to `.claude/settings.local.json` (ignored), so the tree is clean.
   - **Phones:** the EAS workflow can't run, because the free plan's CI/CD minutes are spent until 1 Jan (mobile.md). The member app update was published from the laptop instead: `update:preview` (f7337d75 iOS, plus Android), and `update:production` (0c8be2d6 iOS, 9c636814 Android), with runtimes matching the installed builds.
-  - **Still to do: `node apps/api/scripts/production-data.ts` with the user's sign-in.** The first attempt timed out after 10 minutes, unsigned, and changed nothing. Until it runs, production's menus keep legacy drawing keys, now served `no-cache`, and phones holding the old Xarrup keep it until their cached copy expires (a day at most).
+  - **Menus moved:** `production-data.ts` ran with the user's sign-in (5 Dec). It uploaded 60 files and updated 14 products and 1 category. «Quina Musical» (draft) has all 45 drawing URLs hashed, and Xarrup is `product-xarrup.120ece3673d7.svg`, `immutable`. The closed «Assaig» keeps legacy URLs, served `no-cache`. quina-musical-19 knows it's live.
 - **Customer first-load JS:** 119,9 of 120 KB. Next: lazy legal pages (about 114,6 KB), after a router focus fix.
 
 ## In progress: Paycomet for online payments (from 5 Dec)
