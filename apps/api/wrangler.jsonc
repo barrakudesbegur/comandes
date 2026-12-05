@@ -155,7 +155,6 @@
         "MEMBER_WEB_ORIGINS": "https://equip-comandes.barrakudesbegur.org",
         // As in staging: Android, and iOS for the builds with Apple's entitlement.
         "TAP_TO_PAY_PLATFORMS": "android,ios",
-        // and put its id here. Until then online payments stay off in production.
         // PAYCOMET's production terminal (docs/ops/secrets.md): real money.
         "PAYCOMET_LIVEMODE": "true",
       },
