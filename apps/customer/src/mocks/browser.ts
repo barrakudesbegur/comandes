@@ -1,10 +1,17 @@
 import { setupWorker } from 'msw/browser';
+import { mount } from 'svelte';
 
 import { handlers } from './handlers.ts';
+import MockPaycometPage from './MockPaycometPage.svelte';
 import { MockServer } from './server.ts';
 
-/** Starts the mock API in the page (`vite --mode mock`). `window.__mock` drives it from the console and e2e tests. */
-export async function startMock(): Promise<void> {
+const PAYCOMET_PAGE = /^\/__mock\/paycomet\/pagar\/([A-Za-z0-9]{1,20})$/u;
+
+/**
+ * Starts the mock API in the page (`vite --mode mock`). `window.__mock` drives it from the console and e2e tests.
+ * On `/__mock/paycomet/pagar/{ref}` it shows the pretend PAYCOMET page instead of the app, and returns `true`.
+ */
+export async function startMock(target: HTMLElement): Promise<boolean> {
   const server = new MockServer();
   const worker = setupWorker(...handlers(server));
   await worker.start({ onUnhandledFrame: 'bypass', quiet: true });
@@ -27,6 +34,18 @@ export async function startMock(): Promise<void> {
         server.crowdCollect();
       },
       seedPayLink: () => server.seedPayLink(),
+      /** A manager switches online payments to PAYCOMET or back (ADR 0015); `silent` sends no `event.updated`. */
+      setPaycomet: (on: boolean, silent?: boolean) => {
+        server.setPaycomet(on, { silent: silent === true });
+      },
+      /** PAYCOMET can't start payments: «Pagar» gets `paymentProviderChanged` (`unavailable`). */
+      setPaycometDown: (down: boolean) => {
+        server.setPaycometDown(down);
+      },
+      /** Lands «Pagar»'s notifications now (with `?mock=manual` they wait for this). */
+      paycometNotify: (ref?: string) => {
+        server.paycometNotify(ref);
+      },
       /** Counts a stock item again: `setStock('Nestea', 1)` leaves the last can, on Refresc and Combinat alike. */
       setStock: (name: string, remaining: number) => server.setStock(name, remaining),
       /** Other customers buy a stock item's units, by default all that's left: `sellStock('Nestea')`. */
@@ -39,4 +58,8 @@ export async function startMock(): Promise<void> {
       },
     },
   });
+  const page = PAYCOMET_PAGE.exec(location.pathname)?.[1];
+  if (page === undefined) return false;
+  mount(MockPaycometPage, { target, props: { server, reference: page } });
+  return true;
 }

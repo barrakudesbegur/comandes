@@ -10,6 +10,7 @@ import {
   OrderCreateInput,
   Organization,
   PayLink,
+  PaymentRedirect,
   PROBLEMS,
   PublicEvent,
   PushSubscriptionInput,
@@ -121,9 +122,14 @@ export function handlers(server: MockServer) {
     http.get<PathParams, DefaultBodyType, string | ReadableStream>(
       `${BASE}/events/:eventId/customers/me/stream`,
       ({ request }) => {
-        const customer = server.customerByToken(bearer(request));
-        if (customer === undefined) return problem({ code: 'notFound' });
-        return sseResponse((send) => server.onCustomer(customer.id, send), request);
+        const token = bearer(request);
+        const customer = server.customerByToken(token);
+        if (customer !== undefined) return sseResponse((send) => server.onCustomer(customer.id, send), request);
+        // A pay token streams just its order (the pay page, while a payment from PAYCOMET's page is confirmed).
+        if (token !== undefined && server.payLink(token) !== undefined) {
+          return sseResponse((send) => server.onPayLink(token, send), request);
+        }
+        return problem({ code: 'notFound' });
       },
     ),
     http.post(`${BASE}/events/:eventId/orders`, async ({ request }) => {
@@ -161,6 +167,14 @@ export function handlers(server: MockServer) {
         currency: 'eur',
       });
     }),
+    http.post(`${BASE}/events/:eventId/orders/:orderId/payment-redirect`, async ({ request, params }) => {
+      await network();
+      if (request.headers.get('Idempotency-Key') === null) return problem({ code: 'idempotencyKeyMissing' });
+      const customer = server.customerByToken(bearer(request));
+      if (customer === undefined) return problem({ code: 'notFound' });
+      const result = server.paymentRedirect(String(params['orderId']), customer.id);
+      return 'url' in result ? checked(PaymentRedirect, result) : problem(result);
+    }),
     http.get(`${BASE}/events/:eventId/pay/:payToken`, async ({ params }) => {
       await network();
       const link = server.payLink(String(params['payToken']));
@@ -176,6 +190,12 @@ export function handlers(server: MockServer) {
         amountCents: link.balanceCents,
         currency: 'eur',
       });
+    }),
+    http.post(`${BASE}/events/:eventId/pay/:payToken/payment-redirect`, async ({ request, params }) => {
+      await network();
+      if (request.headers.get('Idempotency-Key') === null) return problem({ code: 'idempotencyKeyMissing' });
+      const result = server.payLinkRedirect(String(params['payToken']));
+      return 'url' in result ? checked(PaymentRedirect, result) : problem(result);
     }),
     http.post(`${BASE}/events/:eventId/customers/me/push-subscriptions`, async ({ request }) => {
       const body = PushSubscriptionInput.safeParse(await request.json());

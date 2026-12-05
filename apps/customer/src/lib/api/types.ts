@@ -18,6 +18,7 @@ export type OrderCreateInput = z.input<typeof C.OrderCreateInput>;
 /** The same, once checked: ids branded. */
 export type OrderCreateBody = z.output<typeof C.OrderCreateInput>;
 export type OnlinePayment = z.output<typeof C.OnlinePayment>;
+export type PaymentRedirect = z.output<typeof C.PaymentRedirect>;
 export type PayLink = z.output<typeof C.PayLink>;
 export type PushSubscriptionInput = z.input<typeof C.PushSubscriptionInput>;
 export type PushSubscription = z.output<typeof C.PushSubscription>;

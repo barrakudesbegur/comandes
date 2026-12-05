@@ -7,10 +7,12 @@
 
   import AgeMark from '../components/AgeMark.svelte';
   import Icon from '../components/Icon.svelte';
+  import Payer from '../components/payment/Payer.svelte';
+  import RedirectPay from '../components/payment/RedirectPay.svelte';
   import Steps from '../components/Steps.svelte';
   import Sticker from '../components/Sticker.svelte';
   import Success from '../components/Success.svelte';
-  import { api } from '../lib/api/index.ts';
+  import { api, newIdempotencyKey } from '../lib/api/index.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
@@ -26,6 +28,22 @@
     orderView,
     readyCount,
   } from '../lib/orders.ts';
+  import {
+    CONFIRM_TIMEOUT_MS,
+    forgetReturn,
+    onlineProvider,
+    paycometReference,
+    paymentReturn,
+    providerFallback,
+    recallReturn,
+    rememberReturn,
+    returnIsFor,
+    type ReturnRecord,
+    type ReturnState,
+    returnState,
+    viewWithReturn,
+    withoutReturn,
+  } from '../lib/paycomet.ts';
   import { isStandalone, pushSupport, subscribeToPush } from '../lib/push.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
@@ -39,12 +57,124 @@
   const { orderId }: Props = $props();
   const slug = $derived(session.slug ?? '');
   const order = $derived(customer.order(orderId));
-  const view = $derived(order === undefined ? undefined : orderView(order));
   const reduced = $derived(prefersReducedMotion.current);
 
   // After paying (or placing), a moment of celebration, then the plain page.
   let celebrating = $state(router.search.has('pagat') || router.search.has('nova'));
-  const paidNow = router.search.has('pagat');
+  let paidNow = $state(router.search.has('pagat'));
+
+  /**
+   * Back from PAYCOMET's page (ADR 0015): `?payment=ok|ko&orderId=…`. It's taken off the URL at once, so a reload
+   * doesn't repeat it, and kept on the phone for this order instead: a reload still knows, and the 60 s of
+   * «Confirmant el pagament…» count from the return.
+   */
+  function takeReturn(): ReturnRecord | undefined {
+    const back = paymentReturn(router.search);
+    if (back !== undefined) {
+      history.replaceState(history.state, '', withoutReturn(location.href));
+      if (returnIsFor(back, orderId)) rememberReturn(orderId, { outcome: back.outcome, at: Date.now() });
+    }
+    return recallReturn(orderId);
+  }
+  let record = $state(takeReturn());
+  let now = $state(Date.now());
+  /** Paid with Stripe's form here: the page has celebrated, and waits for the stream to say so. */
+  let paidHere = $state(false);
+  const back = $derived(order === undefined || paidHere ? undefined : returnState(record, order, now));
+  const view = $derived(order === undefined ? undefined : viewWithReturn(orderView(order), back));
+
+  // After 60 s without the payment: «Encara no ens ha arribat».
+  $effect(() => {
+    const at = record?.outcome === 'ok' ? record.at : undefined;
+    if (at === undefined) return;
+    const timer = setTimeout(
+      () => {
+        now = Date.now();
+      },
+      Math.max(0, at + CONFIRM_TIMEOUT_MS - Date.now()),
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  });
+
+  // The stream says it's paid: the usual celebration. It expired or was cancelled meanwhile: the card says so.
+  let felt: ReturnState | undefined;
+  $effect(() => {
+    const state = back;
+    untrack(() => {
+      if (state === felt) return;
+      felt = state;
+      if (state === 'paid') {
+        forgetReturn(orderId);
+        record = undefined;
+        paidNow = true;
+        celebrating = true;
+        haptics.success();
+      } else if (state === 'closed') {
+        forgetReturn(orderId);
+        record = undefined;
+      } else if (state === 'confirming') {
+        announce('Confirmant el pagament…');
+      } else if (state === 'failed') {
+        haptics.error();
+        announce("No s'ha pogut pagar. La comanda encara t'espera.");
+      }
+    });
+  });
+
+  // Another try: on the bank's page while the event has `paycomet`, else with Stripe's form here.
+  let fellBack = $state(false);
+  const provider = $derived(onlineProvider(session.event, fellBack));
+  let payer: { pay: () => Promise<void> } | undefined = $state();
+  let paying = $state(false);
+  const stripeKey = newIdempotencyKey();
+
+  /** «Tornar-ho a provar»: a new try on PAYCOMET's page, with a new key each time. */
+  async function retryRedirect(): Promise<string | undefined> {
+    const eventId = session.event?.id;
+    const token = customer.token;
+    if (eventId === undefined || token === undefined) return undefined;
+    try {
+      return (await api.paymentRedirect(eventId, orderId, newIdempotencyKey(), token)).url;
+    } catch (error) {
+      const fallback = providerFallback(error);
+      if (fallback === undefined) {
+        haptics.error();
+        toast(errorMessage(error, undefined, 'payment'), 'error');
+        return undefined;
+      }
+      // Nothing was created: this order pays with Stripe's form, here.
+      fellBack = true;
+      if (fallback.reason === 'switched') void session.refresh();
+      haptics.warning();
+      announce('Paga aquí mateix');
+      return undefined;
+    }
+  }
+
+  /** Stripe for this order (`POST …/online-payment`): one key for the page, so a retry reuses its PaymentIntent. */
+  async function stripeIntent(): Promise<string | undefined> {
+    const eventId = session.event?.id;
+    const token = customer.token;
+    if (eventId === undefined || token === undefined) return undefined;
+    try {
+      return (await api.onlinePayment(eventId, orderId, stripeKey, token)).clientSecret;
+    } catch (error) {
+      haptics.error();
+      toast(errorMessage(error, undefined, 'payment'), 'error');
+      return undefined;
+    }
+  }
+
+  function stripePaid(): void {
+    forgetReturn(orderId);
+    record = undefined;
+    paidHere = true;
+    paidNow = true;
+    celebrating = true;
+    haptics.success();
+  }
   $effect(() => {
     if (!celebrating) return;
     const timer = setTimeout(() => {
@@ -243,6 +373,9 @@
         <span class="headline disp" in:fade={{ duration: reduced ? 0 : 220 }}>{view.headline}</span>
       {/key}
       <span class="detail">{view.detail}</span>
+      {#if back === 'late' && paycometReference(order) !== undefined}
+        <span class="ref">Ref. {paycometReference(order)}</span>
+      {/if}
       {#if view.broughtNote !== ''}
         <span
           class="brought-note"
@@ -256,6 +389,40 @@
         <span class="part-note" transition:fade={{ duration: reduced ? 0 : 200 }}>{view.partNote}</span>
       {/if}
     </section>
+
+    {#if back === 'failed' && order.money.balanceCents > 0}
+      <section class="retry" aria-label="Pagar la comanda" transition:slide={{ duration: reduced ? 0 : 220 }}>
+        {#if provider === 'paycomet'}
+          <RedirectPay amountCents={order.money.balanceCents} label="Tornar-ho a provar" start={retryRedirect} />
+        {:else if provider === 'stripe' && session.event?.stripe !== undefined}
+          <p class="fallback" in:fade={{ duration: reduced ? 0 : 180 }}>
+            <Icon name="card" size={20} stroke={2.4} /> Paga aquí mateix.
+          </p>
+          <Payer
+            bind:this={payer}
+            publishableKey={session.event.stripe.publishableKey}
+            captureMethod={session.event.stripe.captureMethod}
+            paymentMethodConfiguration={session.event.stripe.paymentMethodConfiguration}
+            amountCents={order.money.balanceCents}
+            disabled={paying}
+            createIntent={stripeIntent}
+            returnUrl={() => location.href}
+            onPaid={stripePaid}
+            onError={(message: string) => {
+              haptics.error();
+              toast(message, 'error');
+            }}
+            onBusy={(value: boolean) => (paying = value)}
+            sellerName={session.event.seller?.name ?? session.event.name}
+          />
+          <button type="button" class="btn btn-primary pay" aria-disabled={paying} onclick={() => void payer?.pay()}>
+            {paying ? 'Pagant…' : `Pagar ${eur(order.money.balanceCents)}`}
+          </button>
+        {:else}
+          <p class="card none">Ara no es pot pagar amb el mòbil.</p>
+        {/if}
+      </section>
+    {/if}
 
     {#if order.status !== 'cancelled' && order.status !== 'expired' && order.status !== 'awaitingPayment'}
       <Steps steps={view.steps} progress={view.progress} />
@@ -464,6 +631,14 @@
     line-height: 1.05;
   }
 
+  /* PAYCOMET's reference, while the payment is late: a manager finds it by this in PAYCOMET's panel. */
+  .ref {
+    color: var(--text-2);
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
   .detail {
     color: var(--text-2);
     font-size: 0.9375rem;
@@ -643,6 +818,36 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+
+  .retry {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* PAYCOMET couldn't take it: Stripe's form, here on the page, does. */
+  .fallback {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: var(--radius-tile);
+    background: var(--info-bg);
+    color: var(--text);
+    font-weight: 800;
+  }
+
+  .pay {
+    min-height: 60px;
+    font-size: 1.125rem;
+  }
+
+  .none {
+    margin: 0;
+    padding: 16px;
+    font-weight: 700;
   }
 
   .tiny {

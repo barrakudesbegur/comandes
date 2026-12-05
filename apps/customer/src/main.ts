@@ -12,11 +12,13 @@ installFonts();
 const target = document.getElementById('app');
 if (target === null) throw new Error('index.html has no #app element');
 
-// `vite --mode mock` answers /v1 from an in-page mock; the import is dropped from every other build.
+// `vite --mode mock` answers /v1 from an in-page mock, and serves its pretend PAYCOMET page; the import is dropped
+// from every other build.
+let mockPage = false;
 if (import.meta.env.MODE === 'mock') {
   const { startMock } = await import('./mocks/browser.ts');
-  await startMock();
+  mockPage = await startMock(target);
 }
 
 registerServiceWorker();
-mount(App, { target });
+if (!mockPage) mount(App, { target });

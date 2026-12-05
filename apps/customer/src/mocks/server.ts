@@ -13,7 +13,9 @@ import {
   linkedStockItems,
   type MenuEntryId,
   newToken,
+  type OrderId,
   orderLineName,
+  type PaymentId,
   priceOrder,
   restoreStockItems,
   stationTickets,
@@ -32,11 +34,13 @@ import type {
   OrderCreateBody,
   OrderCreated,
   PayLink,
+  PaymentRedirect,
   PublicEvent,
   PublicStreamEvent,
   Tables,
 } from '../lib/api/index.ts';
-import { EVENT_ID, mockEvent, mockId, mockMenu, mockStockItems, mockTables } from './data.ts';
+import { MOCK_PAYCOMET_ORIGIN } from '../lib/paycomet.ts';
+import { EVENT_ID, EVENT_SLUG, mockEvent, mockId, mockMenu, mockStockItems, mockTables } from './data.ts';
 
 /**
  * An in-memory comandes for `vite --mode mock` and the e2e tests: it prices and checks orders with the same domain
@@ -46,10 +50,22 @@ import { EVENT_ID, mockEvent, mockId, mockMenu, mockStockItems, mockTables } fro
  * The menu is kept as stored and shown through `withStockAvailability`, as the API does: orders take from the shared
  * stock items (Nestea, Red Bull) with `priceOrder`'s `stockItemOf`, cancelling gives back what they took, and every
  * entry whose «Esgotat» or «Queden N» changes goes out on the public stream.
+ *
+ * PAYCOMET (ADR 0015) is off until `?mock=paycomet` or `__mock.setPaycomet(true)`. Then «Pagar ara» gets a redirect to
+ * a pretend PAYCOMET page that the app serves in this mode (`MockPaycometPage.svelte`), whose «Pagar» and «Fallar»
+ * come back as the API's return route does, with `?payment=ok|ko&orderId=…`. «Pagar»'s notification lands a moment
+ * after the return (with `?mock=manual`, only on `__mock.paycometNotify()`), so «Confirmant el pagament…» shows.
  */
 
 export type Problem =
-  DomainProblem | { readonly code: 'notFound' } | { readonly code: 'versionConflict'; readonly currentVersion: number };
+  | DomainProblem
+  | { readonly code: 'notFound' }
+  | { readonly code: 'versionConflict'; readonly currentVersion: number }
+  | {
+      readonly code: 'paymentProviderChanged';
+      readonly provider: 'stripe';
+      readonly reason: 'switched' | 'unavailable';
+    };
 
 type Listener<E> = (event: E) => void;
 
@@ -71,6 +87,24 @@ interface Customer {
   readonly token: CustomerToken;
 }
 
+/** A try on the pretend PAYCOMET page: `ref` is PAYCOMET's `order` (`[A-Za-z0-9]`, 20 at most). */
+export interface PaycometAttempt {
+  readonly ref: string;
+  readonly paymentId: PaymentId;
+  readonly orderId: OrderId;
+  /** A pay QR's: it comes back to the pay page. */
+  readonly payToken?: string;
+  readonly amountCents: number;
+  /** What the customer tapped, or `superseded` by a newer try. */
+  outcome?: 'ok' | 'ko' | 'superseded';
+  /** When «Pagar»'s notification lands (ms). */
+  notifyAt?: number;
+  notified?: boolean;
+}
+
+/** How long after «Pagar» the pretend notification lands: long enough to see «Confirmant el pagament…». */
+const NOTIFY_DELAY_MS = 2500;
+
 interface State {
   seq: number;
   lastNumber: number | undefined;
@@ -87,7 +121,21 @@ interface State {
   crowdPreparing: number[];
   payLinks: { token: string; orderId: string }[];
   idempotency: Record<string, OrderCreated>;
+  /** The event's customers pay on PAYCOMET's page (`PublicEvent.paycomet`). */
+  paycomet: boolean;
+  /** PAYCOMET can't start payments: asking for it gets `paymentProviderChanged` with `unavailable`. */
+  paycometDown: boolean;
+  attempts: PaycometAttempt[];
 }
+
+/** The mock event, with `paycomet` while it's on. */
+function withPaycomet(event: PublicEvent, on: boolean): PublicEvent {
+  const { paycomet: _was, ...rest } = event;
+  return on ? { ...rest, paycomet: { livemode: false } } : rest;
+}
+
+/** `?mock=manual,paycomet`: the mock's switches for this tab. */
+const flags = new Set((new URLSearchParams(location.search).get('mock') ?? '').split(','));
 
 function freshState(): State {
   return {
@@ -104,6 +152,9 @@ function freshState(): State {
     crowdPreparing: [34, 35, 36, 38],
     payLinks: [],
     idempotency: {},
+    paycomet: false,
+    paycometDown: false,
+    attempts: [],
   };
 }
 
@@ -112,7 +163,8 @@ function load(): State {
     const raw = sessionStorage.getItem(STORAGE_KEY);
     // Our own JSON from this tab's earlier page load; anything off starts afresh.
     if (raw !== null) {
-      return { ...freshState(), ...(JSON.parse(raw) as Partial<State>), menu: mockMenu(), event: mockEvent() };
+      const saved = { ...freshState(), ...(JSON.parse(raw) as Partial<State>), menu: mockMenu() };
+      return { ...saved, event: withPaycomet(mockEvent(), saved.paycomet) };
     }
   } catch {
     // Fall through.
@@ -122,16 +174,21 @@ function load(): State {
 
 export class MockServer {
   state: State = load();
-  readonly manual =
-    new URLSearchParams(location.search).get('mock') === 'manual' ||
-    sessionStorage.getItem('comandes-mock-manual') === '1';
+  readonly manual = flags.has('manual') || sessionStorage.getItem('comandes-mock-manual') === '1';
   readonly #public = new Set<Listener<PublicStreamEvent>>();
   readonly #customers = new Map<string, Set<Listener<CustomerStreamEvent>>>();
+  /** Pay QRs' streams, by their order. */
+  readonly #payLinks = new Map<string, Set<Listener<CustomerStreamEvent>>>();
   readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor() {
     if (this.manual) sessionStorage.setItem('comandes-mock-manual', '1');
+    if (flags.has('paycomet') && !this.state.paycomet) this.setPaycomet(true);
     this.#restoreMenuStock();
+    // «Pagar» on the pretend page came just before this page load: its notification lands now, in a moment.
+    if (!this.manual) {
+      for (const attempt of this.state.attempts) this.#scheduleNotify(attempt);
+    }
     if (!this.manual) {
       setInterval(() => {
         this.crowdReady();
@@ -209,6 +266,18 @@ export class MockServer {
     set.add(listener);
     this.#customers.set(customerId, set);
     listener({ type: 'snapshot', seq: this.state.seq, at: now(), orders: this.ordersOf(customerId) });
+    return () => set.delete(listener);
+  }
+
+  /** A pay token's stream: just its order, as the API streams it to the pay page. */
+  onPayLink(token: string, listener: Listener<CustomerStreamEvent>): () => void {
+    const link = this.state.payLinks.find((candidate) => candidate.token === token);
+    const order = link === undefined ? undefined : this.order(link.orderId);
+    if (order === undefined) return () => undefined;
+    const set = this.#payLinks.get(order.id) ?? new Set();
+    set.add(listener);
+    this.#payLinks.set(order.id, set);
+    listener({ type: 'snapshot', seq: this.state.seq, at: now(), orders: [order] });
     return () => set.delete(listener);
   }
 
@@ -301,8 +370,9 @@ export class MockServer {
   }
 
   #emitOrder(type: Exclude<CustomerStreamEvent['type'], 'snapshot'>, order: Order): void {
-    if (order.customerId === undefined) return;
     const event: CustomerStreamEvent = { type, seq: order.seq, at: now(), order };
+    for (const listener of this.#payLinks.get(order.id) ?? []) listener(event);
+    if (order.customerId === undefined) return;
     for (const listener of this.#customers.get(order.customerId) ?? []) listener(event);
   }
 
@@ -365,6 +435,10 @@ export class MockServer {
     const { event } = this.state;
     if (event.status !== 'open') return { code: 'eventNotOpen', eventStatus: event.status };
     if (event.customerOrdering.paused) return { code: 'orderingPaused' };
+    // PAYCOMET asked for, but off or down: refused before anything is created, as the API does.
+    const paycomet = body.paymentChoice === 'payNow' && body.paymentProvider === 'paycomet';
+    const refused = paycomet ? this.#paycometRefusal() : undefined;
+    if (refused !== undefined) return refused;
 
     const entryOf = (id: MenuEntryId) => this.state.menu.entries.find((entry) => entry.id === id);
     const lines = body.lines.flatMap((line) => (line.kind === 'menuEntry' ? [line] : []));
@@ -438,6 +512,7 @@ export class MockServer {
     const total = priced.value.totalCents;
     const createdAt = now();
     const paymentId = ids('payment');
+    const ref = paycomet ? paycometRef() : undefined;
     const order: Order = {
       id: orderId,
       eventId: EVENT_ID,
@@ -468,7 +543,17 @@ export class MockServer {
         vat: [...vatBreakdown(priced.value.lines)],
       },
       payments: payNow
-        ? [{ id: paymentId, orderId, method: 'customerPhone', amountCents: total, status: 'pending', createdAt }]
+        ? [
+            {
+              id: paymentId,
+              orderId,
+              method: 'customerPhone',
+              amountCents: total,
+              status: 'pending',
+              createdAt,
+              ...(ref === undefined ? {} : { provider: 'paycomet' as const, paycometOrder: ref }),
+            },
+          ]
         : [],
       refunds: [],
       createdAt,
@@ -486,20 +571,14 @@ export class MockServer {
     this.#emitOrder(payNow ? 'order.created' : 'order.placed', order);
     if (!payNow && handover.kind === 'pickup' && order.number !== undefined) this.#emitBoard('preparing', order.number);
 
-    const result: OrderCreated = {
-      order,
-      ...(issued === undefined ? {} : { customer: issued }),
-      ...(payNow
-        ? {
-            payment: {
-              paymentId,
-              clientSecret: `pi_mock_${orderId}_secret_mock`,
-              amountCents: total,
-              currency: 'eur' as const,
-            },
-          }
-        : {}),
-    };
+    let paying: Pick<OrderCreated, 'payment' | 'redirect'> = {};
+    if (ref !== undefined) paying = { redirect: this.#attempt({ ref, paymentId, orderId, amountCents: total }) };
+    else if (payNow) {
+      paying = {
+        payment: { paymentId, clientSecret: `pi_mock_${orderId}_secret_mock`, amountCents: total, currency: 'eur' },
+      };
+    }
+    const result: OrderCreated = { order, ...(issued === undefined ? {} : { customer: issued }), ...paying };
     this.state.idempotency[key] = result;
     this.#save();
     this.#schedule(order);
@@ -642,6 +721,207 @@ export class MockServer {
     return token;
   }
 
+  // PAYCOMET (ADR 0015) ---------------------------------------------------------------------------------------------
+
+  /**
+   * A manager switches the event's online provider (`__mock.setPaycomet(true)`): `event.updated` goes out, and the
+   * app reads the event again. `silent` leaves it out, so the app still thinks it's on: its next «Pagar» gets
+   * `paymentProviderChanged` (`switched`).
+   */
+  setPaycomet(on: boolean, options: { readonly silent?: boolean } = {}): void {
+    this.state.paycomet = on;
+    this.state.event = withPaycomet(this.state.event, on);
+    this.#save();
+    if (options.silent !== true) this.#emitEventUpdated();
+  }
+
+  /** PAYCOMET can't start payments (`__mock.setPaycometDown(true)`): asking for it gets `unavailable`. */
+  setPaycometDown(down: boolean): void {
+    this.state.paycometDown = down;
+    this.#save();
+  }
+
+  #paycometRefusal(): Problem | undefined {
+    if (!this.state.paycomet) return { code: 'paymentProviderChanged', provider: 'stripe', reason: 'switched' };
+    if (this.state.paycometDown) return { code: 'paymentProviderChanged', provider: 'stripe', reason: 'unavailable' };
+    return undefined;
+  }
+
+  /** A new try on the pretend page, and the redirect to it. */
+  #attempt(attempt: PaycometAttempt): PaymentRedirect {
+    this.state.attempts.push(attempt);
+    this.#save();
+    return {
+      provider: 'paycomet',
+      paymentId: attempt.paymentId,
+      url: `${MOCK_PAYCOMET_ORIGIN}/pagar/${attempt.ref}`,
+      amountCents: cents(attempt.amountCents),
+      currency: 'eur',
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    };
+  }
+
+  /** `POST …/orders/{orderId}/payment-redirect`: another try for the customer's order. */
+  paymentRedirect(orderId: string, customerId: string): PaymentRedirect | Problem {
+    const refused = this.#paycometRefusal();
+    if (refused !== undefined) return refused;
+    const order = this.order(orderId);
+    if (order?.customerId !== customerId) return { code: 'notFound' };
+    return this.#redirectFor(order);
+  }
+
+  /** `POST …/pay/{payToken}/payment-redirect`: a pay QR on the pretend page. */
+  payLinkRedirect(token: string): PaymentRedirect | Problem {
+    const refused = this.#paycometRefusal();
+    if (refused !== undefined) return refused;
+    const link = this.state.payLinks.find((candidate) => candidate.token === token);
+    const order = link === undefined ? undefined : this.order(link.orderId);
+    if (order === undefined) return { code: 'notFound' };
+    return this.#redirectFor(order, token);
+  }
+
+  /** A try for what the order owes. One still open on the page is superseded: PAYCOMET can't cancel it. */
+  #redirectFor(order: Order, payToken?: string): PaymentRedirect | Problem {
+    const owes = order.money.balanceCents > 0;
+    if (!(order.status === 'awaitingPayment' || ((order.status === 'placed' || order.status === 'ready') && owes))) {
+      return { code: 'invalidTransition', orderId: order.id, orderStatus: order.status, command: 'payment.redirect' };
+    }
+    for (const attempt of this.state.attempts) {
+      if (attempt.orderId === order.id && attempt.outcome === undefined) attempt.outcome = 'superseded';
+    }
+    const paymentId = ids('payment');
+    const ref = paycometRef();
+    const amount = order.money.balanceCents;
+    this.#update(
+      order,
+      {
+        money: { ...order.money, pendingCents: amount },
+        payments: [
+          ...order.payments.map((payment) =>
+            payment.status === 'pending' ? { ...payment, status: 'cancelled' as const } : payment,
+          ),
+          {
+            id: paymentId,
+            orderId: order.id,
+            method: 'customerPhone',
+            provider: 'paycomet',
+            paycometOrder: ref,
+            amountCents: amount,
+            status: 'pending',
+            createdAt: now(),
+          },
+        ],
+      },
+      'order.payment_updated',
+    );
+    return this.#attempt({
+      ref,
+      paymentId,
+      orderId: order.id,
+      amountCents: amount,
+      ...(payToken === undefined ? {} : { payToken }),
+    });
+  }
+
+  /** What the pretend page shows for its `ref`. */
+  paycometAttempt(ref: string): Readonly<PaycometAttempt> | undefined {
+    return this.state.attempts.find((attempt) => attempt.ref === ref);
+  }
+
+  /**
+   * «Pagar» or «Fallar» on the pretend page: KO's notification lands at once, OK's a moment after the return. Returns
+   * where the API's return route would send the customer.
+   */
+  paycometFinish(ref: string, outcome: 'ok' | 'ko'): string | undefined {
+    const attempt = this.state.attempts.find((candidate) => candidate.ref === ref);
+    if (attempt === undefined) return undefined;
+    // A superseded try's page still works: PAYCOMET can't cancel it.
+    if (attempt.outcome === undefined || attempt.outcome === 'superseded') {
+      attempt.outcome = outcome;
+      if (outcome === 'ko') this.#paycometNotify(attempt);
+      else attempt.notifyAt = Date.now() + NOTIFY_DELAY_MS;
+      this.#save();
+    }
+    const query = `?payment=${outcome}&orderId=${attempt.orderId}`;
+    return attempt.payToken === undefined
+      ? `/${EVENT_SLUG}/comanda/${attempt.orderId}${query}`
+      : `/${EVENT_SLUG}/pagar/${attempt.payToken}${query}`;
+  }
+
+  /** Lands every «Pagar» notification still on its way now (`__mock.paycometNotify()`), or just `ref`'s. */
+  paycometNotify(ref?: string): void {
+    for (const attempt of this.state.attempts) {
+      if (ref === undefined || attempt.ref === ref) this.#paycometNotify(attempt);
+    }
+  }
+
+  #scheduleNotify(attempt: PaycometAttempt): void {
+    if (attempt.outcome !== 'ok' || attempt.notified === true || attempt.notifyAt === undefined) return;
+    setTimeout(
+      () => {
+        this.#paycometNotify(attempt);
+      },
+      Math.max(0, attempt.notifyAt - Date.now()),
+    );
+  }
+
+  /** PAYCOMET's notification: the payment succeeded (the order is placed, or its balance paid) or failed. */
+  #paycometNotify(attempt: PaycometAttempt): void {
+    if (attempt.notified === true || (attempt.outcome !== 'ok' && attempt.outcome !== 'ko')) return;
+    attempt.notified = true;
+    this.#save();
+    const order = this.order(attempt.orderId);
+    const payment = order?.payments.find((candidate) => candidate.id === attempt.paymentId);
+    // An order that expired or was cancelled meanwhile: the API refunds it (`overpaid`); the mock lets it be. A
+    // superseded try paid anyway counts toward the order, as with the API (only an excess would go back).
+    if (order === undefined || payment === undefined || order.status === 'cancelled' || order.status === 'expired') {
+      return;
+    }
+    if (payment.status !== 'pending' && payment.status !== 'cancelled') return;
+    if (attempt.outcome === 'ko') {
+      this.#update(
+        order,
+        {
+          money: { ...order.money, pendingCents: cents(0) },
+          payments: order.payments.map((candidate) =>
+            candidate.id === payment.id ? { ...candidate, status: 'failed' as const, failureReason: 'KO' } : candidate,
+          ),
+        },
+        'order.payment_updated',
+      );
+      return;
+    }
+    const succeededAt = now();
+    const paidCents = cents(Math.min(order.money.dueCents, order.money.paidCents + payment.amountCents));
+    const balanceCents = cents(order.money.dueCents - paidCents);
+    const placed = order.status === 'awaitingPayment';
+    const updated = this.#update(
+      order,
+      {
+        ...(placed ? { status: 'placed' as const, number: this.#number(), placedAt: succeededAt } : {}),
+        paymentState: balanceCents === 0 ? 'paid' : 'partlyPaid',
+        money: { ...order.money, paidCents, balanceCents, pendingCents: cents(0) },
+        payments: order.payments.map((candidate) =>
+          candidate.id === payment.id ? { ...candidate, status: 'succeeded' as const, succeededAt } : candidate,
+        ),
+      },
+      placed ? 'order.placed' : 'order.payment_updated',
+    );
+    if (placed && updated.handover.kind === 'pickup' && updated.number !== undefined) {
+      this.#emitBoard('preparing', updated.number);
+    }
+    this.#schedule(updated);
+  }
+
+  #emitEventUpdated(): void {
+    this.#emitPublic({
+      type: 'event.updated',
+      seq: this.#nextSeq(),
+      at: now(),
+      event: { status: this.state.event.status, customerOrdering: this.state.event.customerOrdering },
+    });
+  }
+
   setPaused(paused: boolean): void {
     this.state.event = {
       ...this.state.event,
@@ -649,12 +929,7 @@ export class MockServer {
         ? { paused, message: 'La barra està plena, torna-ho a provar en uns minuts' }
         : { paused },
     };
-    this.#emitPublic({
-      type: 'event.updated',
-      seq: this.#nextSeq(),
-      at: now(),
-      event: { status: this.state.event.status, customerOrdering: this.state.event.customerOrdering },
-    });
+    this.#emitEventUpdated();
   }
 
   // The bar, played on timers ----------------------------------------------------------------------------------------
@@ -885,6 +1160,11 @@ export class MockServer {
     sessionStorage.removeItem(STORAGE_KEY);
     this.state = freshState();
   }
+}
+
+/** PAYCOMET's `order` for a try: letters and digits, 20 at most. */
+function paycometRef(): string {
+  return `MK${Array.from(random(12), (byte) => (byte % 36).toString(36)).join('')}`;
 }
 
 /** The order's station tickets, as the API shows them: worked out from its lines. */

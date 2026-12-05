@@ -68,6 +68,7 @@ class EventSession {
 
   #stream: StreamHandle | undefined;
   #snapshots = 0;
+  #refreshTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #listeners = new Set<(event: PublicStreamEvent) => void>();
 
   /** Opens an event by its slug. Opening the one already open does nothing. */
@@ -99,6 +100,38 @@ class EventSession {
     if (this.slug === undefined) return;
     if (this.status !== 'ready') this.status = 'loading';
     void this.#load(this.slug);
+  }
+
+  /**
+   * Reads the event's public info again. Its stream says only that the event changed (`event.updated` carries its
+   * status and customer ordering), so what else changed, such as `paycomet` coming and going when a manager switches
+   * the online provider (ADR 0015), is read here.
+   */
+  async refresh(): Promise<void> {
+    const { slug } = this;
+    if (slug === undefined) return;
+    try {
+      const event = await api.eventBySlug(slug);
+      if (this.slug !== slug) return;
+      this.event = event;
+      if (this.menu !== undefined && this.tables !== undefined) {
+        writeJson(`event:${slug}`, { event, menu: this.menu, tables: this.tables });
+      }
+    } catch {
+      // The next change or snapshot tries again; a stale `paycomet` is caught by `paymentProviderChanged` anyway.
+    }
+  }
+
+  /** `refresh()` after a random moment of up to 2 s, so a crowd of phones doesn't ask all at once. */
+  #refreshSoon(): void {
+    if (this.#refreshTimer !== undefined) return;
+    this.#refreshTimer = setTimeout(
+      () => {
+        this.#refreshTimer = undefined;
+        void this.refresh();
+      },
+      Math.round(Math.random() * 2000),
+    );
   }
 
   entry(id: string): MenuEntry | undefined {
@@ -183,11 +216,13 @@ class EventSession {
       case 'snapshot':
         this.#snapshots += 1;
         if (event !== undefined) this.event = { ...event, ...streamed.event };
-        // A later snapshot means the stream couldn't catch up from where it was: the menu may have moved too.
+        // A later snapshot means the stream couldn't catch up from where it was: the menu may have moved too, and
+        // the event's other settings (its online provider).
         if (this.#snapshots > 1 && event !== undefined) {
           void api.menu(event.id).then((fresh) => {
             this.menu = fresh;
           });
+          this.#refreshSoon();
         }
         this.#refreshTables(streamed.venueMapVersion);
         break;
@@ -196,6 +231,7 @@ class EventSession {
         break;
       case 'event.updated':
         if (event !== undefined) this.event = { ...event, ...streamed.event };
+        this.#refreshSoon();
         break;
       case 'menu.entry_updated':
         if (menu !== undefined) {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { flip } from 'svelte/animate';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, slide } from 'svelte/transition';
@@ -10,13 +10,15 @@
   import Icon from '../components/Icon.svelte';
   import PausedBanner from '../components/PausedBanner.svelte';
   import Payer from '../components/payment/Payer.svelte';
+  import RedirectPay from '../components/payment/RedirectPay.svelte';
   import SaleTerms from '../components/SaleTerms.svelte';
   import Sticker from '../components/Sticker.svelte';
   import TableSheet from '../components/TableSheet.svelte';
-  import { ApiProblem, newIdempotencyKey, type OrderCreateInput } from '../lib/api/index.ts';
+  import { api, ApiProblem, newIdempotencyKey, type OrderCreateInput } from '../lib/api/index.ts';
   import { lineProblemText } from '../lib/availability.ts';
   import { cart } from '../lib/cart.svelte.ts';
   import { cartLineName, orderLines, priceCart, repricedLines } from '../lib/cart.ts';
+  import { readCheckout, writeCheckout } from '../lib/checkout.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
@@ -25,6 +27,7 @@
   import { handoverInput } from '../lib/handover.ts';
   import { illustrationUrl, PLACEHOLDER_ILLUSTRATION } from '../lib/illustration.ts';
   import { openUnpaidBalances, pickExtras } from '../lib/orders.ts';
+  import { type OnlineProvider, onlineProvider, providerFallback } from '../lib/paycomet.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
   import { readItem, writeItem } from '../lib/storage.ts';
@@ -41,7 +44,9 @@
   let destination = $state<'table' | 'place'>(session.tableId === undefined ? 'place' : 'table');
   let place = $state('');
   let name = $state(readItem('name') ?? '');
-  let choice = $state<'payNow' | 'atHandover'>(session.event?.stripe === undefined ? 'atHandover' : 'payNow');
+  let choice = $state<'payNow' | 'atHandover'>(
+    onlineProvider(session.event, false) === undefined ? 'atHandover' : 'payNow',
+  );
   let busy = $state(false);
   let tablesOpen = $state(false);
   let payer: { pay: () => Promise<void> } | undefined = $state();
@@ -92,8 +97,25 @@
     if (balances.length >= maxOpenOrders) return 'Ja tens una comanda sense pagar';
     return `Passa de ${eur(maxTotalCents)}: cal pagar-la ara`;
   });
-  /** Card payments are off when the event has no Stripe key: then only paying at handover is offered. */
-  const cardsOn = $derived(event?.stripe !== undefined);
+  /**
+   * Set when the API said to pay with Stripe instead (`paymentProviderChanged`): this checkout stays on Stripe's form,
+   * even while the event still offers PAYCOMET (it couldn't start a payment).
+   */
+  let fellBack = $state(false);
+  /** Who takes «Pagar ara» now (ADR 0015): it follows a manager's switch, read from the event as it is. */
+  const liveProvider = $derived(onlineProvider(event, fellBack));
+  /** The provider when paying started: a switch meanwhile can't swap the form out from under a payment. */
+  let busyProvider = $state<OnlineProvider>();
+  const provider = $derived(busy ? busyProvider : liveProvider);
+  let fallbackNote: HTMLElement | undefined = $state();
+
+  function setBusy(value: boolean): void {
+    if (value) busyProvider = liveProvider;
+    busy = value;
+  }
+
+  /** Paying on the phone is off when the event has no provider (no Stripe key, no PAYCOMET): only paying at handover. */
+  const cardsOn = $derived(liveProvider !== undefined);
   const payment = $derived.by((): 'payNow' | 'atHandover' | undefined => {
     if (choice === 'atHandover' && laterAllowed) return 'atHandover';
     if (cardsOn) return 'payNow';
@@ -128,9 +150,19 @@
   /**
    * The order being paid now. One idempotency key per version of the order, so retrying never places it twice; a
    * declined card retries on the same order and PaymentIntent. If the cart changes after a failed payment, the old
-   * order (which holds stock) is cancelled and a new one placed.
+   * order (which holds stock) is cancelled and a new one placed. With PAYCOMET the signature carries
+   * `paymentProvider`, so the two providers never share a key, and it's kept on the phone (lib/checkout.ts): the
+   * customer leaves for the bank's page and may come back here.
    */
-  let pending: { signature: string; key: string; orderId?: string; clientSecret?: string } | undefined;
+  let pending: { signature: string; key: string; orderId?: string; clientSecret?: string } | undefined = readCheckout(
+    session.slug ?? '',
+  );
+
+  /** PAYCOMET's pending order, also on the phone. */
+  function keepRedirect(value: { signature: string; key: string; orderId?: string } | undefined): void {
+    pending = value;
+    writeCheckout(slug, value);
+  }
 
   function remember(): void {
     writeItem('name', name.trim() === '' ? undefined : name.trim());
@@ -184,6 +216,7 @@
   function paid(): void {
     const orderId = pending?.orderId;
     pending = undefined;
+    writeCheckout(slug, undefined);
     cart.clear();
     haptics.success();
     router.navigate(orderId === undefined ? paths.home(slug) : `${paths.order(slug, orderId)}?pagat=1`, {
@@ -191,17 +224,86 @@
     });
   }
 
+  /**
+   * «Pagar» with PAYCOMET (ADR 0015): places the order with `paymentProvider: 'paycomet'` and returns the bank's
+   * page. A second «Pagar» for an order that still waits (Back from the bank's page, or a reload) asks for another try
+   * on it, with a new key per try, instead of placing another. If the API says to pay with Stripe, nothing was created
+   * and Stripe's form takes over.
+   */
+  async function startRedirect(): Promise<string | undefined> {
+    const current = session.event;
+    // Switched to Stripe since the button showed: Stripe's form is there now.
+    if (!canOrder || current?.paycomet === undefined) return undefined;
+    remember();
+    const input: OrderCreateInput = { ...body('payNow'), paymentProvider: 'paycomet' };
+    const signature = JSON.stringify(input);
+    const previous = pending?.orderId === undefined ? undefined : customer.order(pending.orderId);
+    if (pending?.signature === signature && previous?.status === 'awaitingPayment' && customer.token !== undefined) {
+      try {
+        return (await api.paymentRedirect(current.id, previous.id, newIdempotencyKey(), customer.token)).url;
+      } catch (error) {
+        // Expired or cancelled just now: a new order, below. Anything else stops here.
+        if (!(error instanceof ApiProblem && error.code === 'invalidTransition')) {
+          redirectFailed(error);
+          return undefined;
+        }
+      }
+    } else if (previous?.status === 'awaitingPayment') {
+      void customer.cancel(previous).catch(() => undefined);
+    }
+    // The same key only to retry a placing that never got an answer; an order that came and went needs a new one.
+    const key = pending?.signature === signature && pending.orderId === undefined ? pending.key : newIdempotencyKey();
+    keepRedirect({ signature, key });
+    try {
+      const created = await customer.place(input, key);
+      if (created === 'queued') return undefined;
+      keepRedirect({ signature, key, orderId: created.order.id });
+      if (created.redirect !== undefined) return created.redirect.url;
+      // An API that answered with Stripe's payment instead: not this app's contract.
+      haptics.error();
+      toast(errorMessage(undefined, undefined, 'payment'), 'error');
+      return undefined;
+    } catch (error) {
+      redirectFailed(error);
+      return undefined;
+    }
+  }
+
+  function redirectFailed(error: unknown): void {
+    const fallback = providerFallback(error);
+    if (fallback === undefined) {
+      placeFailed(error);
+      return;
+    }
+    // Nothing was created: the next placing gets a new key. A waiting order from before stays until Stripe's flow
+    // replaces it (its signature differs, so it's cancelled there).
+    if (pending?.orderId === undefined) keepRedirect(undefined);
+    fellBack = true;
+    if (fallback.reason === 'switched') void session.refresh();
+    haptics.warning();
+    announce('Paga aquí mateix');
+    void tick().then(() => {
+      fallbackNote?.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'center' });
+      fallbackNote?.focus({ preventScroll: true });
+    });
+  }
+
+  /** Why the order can't go yet, said when its button is tapped. */
+  function blocked(): void {
+    haptics.warning();
+    // A line that sold out (or changed) since it was added: it has to go first.
+    if (priced.hasProblems) toast('Treu el que ja no es pot demanar');
+    else if (!destinationReady) {
+      toast("Digues on ets perquè t'ho portem");
+      missingPlace = true;
+      placeInput?.focus();
+    }
+  }
+
   async function order(): Promise<void> {
     if (busy) return;
     if (!canOrder) {
-      haptics.warning();
-      // A line that sold out (or changed) since it was added: it has to go first.
-      if (priced.hasProblems) toast('Treu el que ja no es pot demanar');
-      else if (!destinationReady) {
-        toast("Digues on ets perquè t'ho portem");
-        missingPlace = true;
-        placeInput?.focus();
-      }
+      blocked();
       return;
     }
     if (payment === 'payNow') {
@@ -209,7 +311,7 @@
       return;
     }
     remember();
-    busy = true;
+    setBusy(true);
     const input = body('atHandover');
     const signature = JSON.stringify(input);
     const key = pending?.signature === signature ? pending.key : newIdempotencyKey();
@@ -228,7 +330,7 @@
     } catch (error) {
       placeFailed(error);
     } finally {
-      busy = false;
+      setBusy(false);
     }
   }
 
@@ -463,7 +565,11 @@
         <span class="stack">
           <strong>Pagar ara</strong>
           <span class="sub" class:bad={!cardsOn}>
-            {cardsOn ? 'Apple Pay, Google Pay o targeta, aquí mateix' : 'Ara no es pot pagar amb el mòbil'}
+            {!cardsOn
+              ? 'Ara no es pot pagar amb el mòbil'
+              : liveProvider === 'paycomet'
+                ? 'Targeta, Apple Pay, Google Pay o Bizum'
+                : 'Apple Pay, Google Pay o targeta, aquí mateix'}
           </span>
         </span>
       </label>
@@ -495,8 +601,13 @@
       {/if}
     </fieldset>
 
-    {#if payment === 'payNow' && event?.stripe !== undefined}
-      <div transition:slide={{ duration: reduced ? 0 : 220 }}>
+    {#if payment === 'payNow' && provider === 'stripe' && event?.stripe !== undefined}
+      <div class="stripe" transition:slide={{ duration: reduced ? 0 : 220 }}>
+        {#if fellBack}
+          <p class="fallback" tabindex="-1" bind:this={fallbackNote} in:fade={{ duration: reduced ? 0 : 180 }}>
+            <Icon name="card" size={20} stroke={2.4} /> Paga aquí mateix.
+          </p>
+        {/if}
         <Payer
           bind:this={payer}
           publishableKey={event.stripe.publishableKey}
@@ -513,7 +624,7 @@
             toast(message, 'error');
           }}
           onBusy={(value: boolean) => {
-            busy = value;
+            setBusy(value);
             if (value) announce('Confirmant el pagament…');
             // The page was inert while paying, so the focus fell off it: back to the order button.
             else if (document.activeElement === document.body) orderButton?.focus();
@@ -527,19 +638,29 @@
       <SaleTerms {event} totalCents={priced.totalCents} {vatCents} />
     {/if}
 
-    <button
-      type="button"
-      class="btn btn-primary order"
-      aria-disabled={!canOrder || busy}
-      bind:this={orderButton}
-      onclick={() => void order()}
-    >
-      {orderLabel}
-    </button>
+    {#if payment === 'payNow' && provider === 'paycomet'}
+      <RedirectPay
+        amountCents={priced.totalCents}
+        disabled={!canOrder}
+        start={startRedirect}
+        onblocked={blocked}
+        onbusy={setBusy}
+      />
+    {:else}
+      <button
+        type="button"
+        class="btn btn-primary order"
+        aria-disabled={!canOrder || busy}
+        bind:this={orderButton}
+        onclick={() => void order()}
+      >
+        {orderLabel}
+      </button>
+    {/if}
   {/if}
 </main>
 
-{#if busy && payment === 'payNow'}
+{#if busy && payment === 'payNow' && provider === 'stripe'}
   <div class="placing" transition:fade={{ duration: reduced ? 0 : 150 }}>
     <span class="placing-icon"><Icon name="card" size={50} stroke={2} /></span>
     <span class="disp placing-title">Confirmant el pagament…</span>
@@ -724,6 +845,25 @@
   .order {
     min-height: 60px;
     font-size: 1.125rem;
+  }
+
+  .stripe {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* PAYCOMET couldn't take it: Stripe's form, here on the page, does. */
+  .fallback {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: var(--radius-tile);
+    background: var(--info-bg);
+    color: var(--text);
+    font-weight: 800;
   }
 
   .placing {

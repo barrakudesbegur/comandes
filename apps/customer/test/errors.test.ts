@@ -84,6 +84,7 @@ const EXAMPLES: { readonly [C in ProblemCode]: ProblemData<C> } = {
   refundTooHigh: { refundableCents: cents(400) },
   paymentFailed: { declineCode: 'insufficient_funds' },
   paymentProviderUnavailable: { retryAfterSeconds: 60 },
+  paymentProviderChanged: { provider: 'stripe', reason: 'switched' },
   pinIncorrect: { attemptsLeft: 2 },
   pinLocked: {},
   pinNotSet: {},

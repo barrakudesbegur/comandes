@@ -1,26 +1,42 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
+  import { fade } from 'svelte/transition';
 
   import { countedLineName, sumCents } from '@comandes/domain';
 
   import Icon from '../components/Icon.svelte';
   import Payer from '../components/payment/Payer.svelte';
+  import RedirectPay from '../components/payment/RedirectPay.svelte';
   import SaleTerms from '../components/SaleTerms.svelte';
   import Sticker from '../components/Sticker.svelte';
   import Success from '../components/Success.svelte';
-  import { api, newIdempotencyKey, type PayLink } from '../lib/api/index.ts';
+  import { api, newIdempotencyKey, type Order, type PayLink, streamCustomerOrders } from '../lib/api/index.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
   import { eur } from '../lib/format.ts';
   import { PLACEHOLDER_ILLUSTRATION } from '../lib/illustration.ts';
   import { pickExtras } from '../lib/orders.ts';
+  import {
+    CONFIRM_TIMEOUT_MS,
+    LATE_DETAIL,
+    onlineProvider,
+    paycometReference,
+    paymentReturn,
+    providerFallback,
+    type ReturnRecord,
+    returnState,
+    withoutReturn,
+  } from '../lib/paycomet.ts';
+  import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
-  import { toast } from '../lib/toasts.svelte.ts';
+  import { announce, toast } from '../lib/toasts.svelte.ts';
 
   /**
-   * The pay page, from a member's pay QR: what the order still owes, and the same Apple Pay, Google Pay and card
-   * form as the checkout. The pay token in the link is the only credential, and pays only that balance.
+   * The pay page, from a member's pay QR: what the order still owes, and the same way to pay as the checkout: the
+   * bank's page while the event has `paycomet` (ADR 0015), else Stripe's Apple Pay, Google Pay and card form. The pay
+   * token in the link is the only credential, and pays only that balance.
    */
   interface Props {
     payToken: string;
@@ -35,6 +51,30 @@
   let celebrating = $state(false);
   const key = newIdempotencyKey();
   let payer: { pay: () => Promise<void> } | undefined = $state();
+  const reduced = $derived(prefersReducedMotion.current);
+
+  /** Set when the API said to pay with Stripe instead (`paymentProviderChanged`). */
+  let fellBack = $state(false);
+  const provider = $derived(onlineProvider(event, fellBack));
+
+  /**
+   * Back from PAYCOMET's page: `?payment=ok|ko&orderId=…`. It's taken off the URL at once, so a reload doesn't
+   * repeat it (a reload shows the balance as it is, and the button to pay it).
+   */
+  function takeReturn(): ReturnRecord | undefined {
+    const back = paymentReturn(router.search);
+    if (back === undefined) return undefined;
+    history.replaceState(history.state, '', withoutReturn(location.href));
+    return { outcome: back.outcome, at: Date.now() };
+  }
+  let record = $state(takeReturn());
+  /** The order as the pay token's stream has it, while a payment from the bank's page is confirmed. */
+  let streamed: Order | undefined = $state();
+  let now = $state(Date.now());
+  const back = $derived(returnState(record, streamed, now));
+  /** PAYCOMET's reference for the try, shown small while it's late: a manager finds the payment by it. */
+  const reference = $derived(streamed === undefined ? undefined : paycometReference(streamed));
+  const watching = $derived(record !== undefined);
 
   async function load(eventId: string): Promise<void> {
     try {
@@ -50,6 +90,76 @@
     if (eventId === undefined) return;
     untrack(() => void load(eventId));
   });
+
+  // The pay token streams just its order: «Confirmant el pagament…» lasts until it says it's paid.
+  $effect(() => {
+    if (eventId === undefined || !watching) return;
+    const handle = streamCustomerOrders(eventId, payToken, {
+      onEvent: (message) => {
+        const order = message.type === 'snapshot' ? message.orders[0] : message.order;
+        if (order !== undefined) streamed = order;
+      },
+    });
+    return () => {
+      handle.close();
+    };
+  });
+
+  // After 60 s without it: «Encara no ens ha arribat».
+  $effect(() => {
+    const at = record?.outcome === 'ok' ? record.at : undefined;
+    if (at === undefined) return;
+    const timer = setTimeout(
+      () => {
+        now = Date.now();
+      },
+      Math.max(0, at + CONFIRM_TIMEOUT_MS - Date.now()),
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  });
+
+  $effect(() => {
+    const state = back;
+    untrack(() => {
+      if (state === 'paid') {
+        record = undefined;
+        onPaid();
+      } else if (state === 'closed') {
+        record = undefined;
+        if (eventId !== undefined) void load(eventId);
+      } else if (state === 'confirming') {
+        announce('Confirmant el pagament…');
+      } else if (state === 'late') {
+        announce(`Encara no ens ha arribat. ${LATE_DETAIL}`);
+      } else if (state === 'failed') {
+        haptics.error();
+        announce("No s'ha pogut pagar.");
+      }
+    });
+  });
+
+  /** «Pagar» on the bank's page: a new try, with a new key each time. */
+  async function startRedirect(): Promise<string | undefined> {
+    if (eventId === undefined) return undefined;
+    try {
+      return (await api.payLinkRedirect(eventId, payToken, newIdempotencyKey())).url;
+    } catch (error) {
+      const fallback = providerFallback(error);
+      if (fallback === undefined) {
+        haptics.error();
+        toast(errorMessage(error, undefined, 'payment'), 'error');
+        return undefined;
+      }
+      // Nothing was created: Stripe's form, here, takes it.
+      fellBack = true;
+      if (fallback.reason === 'switched') void session.refresh();
+      haptics.warning();
+      announce('Paga aquí mateix');
+      return undefined;
+    }
+  }
 
   async function createIntent(): Promise<string | undefined> {
     if (eventId === undefined) return undefined;
@@ -124,9 +234,35 @@
       {/each}
     </section>
 
-    {#if !paid && link.balanceCents > 0 && event.stripe === undefined}
+    {#if !paid && link.balanceCents > 0 && (back === 'confirming' || back === 'late')}
+      <section class="card waiting" in:fade={{ duration: reduced ? 0 : 180 }}>
+        {#if back === 'confirming'}
+          <span class="waiting-icon"><Icon name="card" size={34} stroke={2} /></span>
+          <h2 class="disp">Confirmant el pagament…</h2>
+          <p class="sub">Només un moment.</p>
+        {:else}
+          <h2 class="disp">Encara no ens ha arribat</h2>
+          <p class="sub">{LATE_DETAIL}</p>
+          {#if reference !== undefined}<p class="sub ref">Ref. {reference}</p>{/if}
+        {/if}
+      </section>
+    {:else if !paid && link.balanceCents > 0 && provider === undefined}
       <p class="card note">Ara no es pot pagar amb el mòbil. Paga a qui t'atén, en efectiu o amb targeta.</p>
+    {:else if !paid && link.balanceCents > 0 && provider === 'paycomet'}
+      {#if back === 'failed'}
+        <p class="card note failed" in:fade={{ duration: reduced ? 0 : 180 }}>No s'ha pogut pagar.</p>
+      {/if}
+      <SaleTerms {event} totalCents={link.balanceCents} {vatCents} />
+      <RedirectPay
+        amountCents={link.balanceCents}
+        label={back === 'failed' ? 'Tornar-ho a provar' : undefined}
+        start={startRedirect}
+        onbusy={(value: boolean) => (busy = value)}
+      />
     {:else if !paid && link.balanceCents > 0 && event.stripe !== undefined}
+      {#if fellBack || back === 'failed'}
+        <p class="card note fallback" in:fade={{ duration: reduced ? 0 : 180 }}>Paga aquí mateix.</p>
+      {/if}
       <Payer
         bind:this={payer}
         publishableKey={event.stripe.publishableKey}
@@ -238,6 +374,57 @@
     margin: 0;
     padding: 16px;
     font-weight: 700;
+  }
+
+  .failed {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+
+  .fallback {
+    background: var(--info-bg);
+    color: var(--text);
+  }
+
+  .waiting {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 20px 18px;
+    text-align: center;
+  }
+
+  .waiting h2 {
+    font-size: 1.5rem;
+    font-weight: 800;
+  }
+
+  .waiting p {
+    margin: 0;
+  }
+
+  .ref {
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .waiting-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: var(--info-bg);
+    color: var(--primary);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    50% {
+      transform: scale(1.06);
+    }
   }
 
   .tiny {

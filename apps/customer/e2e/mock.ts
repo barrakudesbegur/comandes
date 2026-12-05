@@ -10,6 +10,9 @@ interface MockControls {
   setStock: (name: string, remaining: number) => unknown;
   sellStock: (name: string, units?: number) => unknown;
   reprice: (name: string, priceCents: number, priceLabel: string | null) => unknown;
+  setPaycomet: (on: boolean, silent?: boolean) => void;
+  setPaycometDown: (down: boolean) => void;
+  paycometNotify: (ref?: string) => void;
 }
 
 /** Turns the mock's timers off for the page, so the test moves the bar by hand. */

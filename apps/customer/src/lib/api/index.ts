@@ -7,6 +7,7 @@ import {
   Organization,
   page,
   PayLink,
+  PaymentRedirect,
   PublicEvent,
   PublicStreamEvent,
   PushSubscription,
@@ -67,9 +68,26 @@ export const api = {
       token,
     }),
 
+  /**
+   * Another try on PAYCOMET's page for the order (ADR 0015): after `payment=ko`, or on a second «Pagar». No
+   * `returnUrl`: comandes' own app comes back to its order page. A new idempotency key per try.
+   */
+  paymentRedirect: (eventId: string, orderId: string, idempotencyKey: string, token: string) =>
+    request(PaymentRedirect, `/events/${enc(eventId)}/orders/${enc(orderId)}/payment-redirect`, {
+      method: 'POST',
+      idempotencyKey,
+      token,
+    }),
+
   payLink: (eventId: string, payToken: string) => request(PayLink, `/events/${enc(eventId)}/pay/${enc(payToken)}`),
   payLinkPayment: (eventId: string, payToken: string, idempotencyKey: string) =>
     request(OnlinePayment, `/events/${enc(eventId)}/pay/${enc(payToken)}/online-payment`, {
+      method: 'POST',
+      idempotencyKey,
+    }),
+  /** A pay QR on PAYCOMET's page: it always comes back to the pay page. */
+  payLinkRedirect: (eventId: string, payToken: string, idempotencyKey: string) =>
+    request(PaymentRedirect, `/events/${enc(eventId)}/pay/${enc(payToken)}/payment-redirect`, {
       method: 'POST',
       idempotencyKey,
     }),

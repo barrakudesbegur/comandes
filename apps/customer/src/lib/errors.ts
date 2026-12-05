@@ -134,11 +134,13 @@ const PROBLEM_MESSAGES: ProblemMessages = {
     retryAfterSeconds === undefined
       ? 'Ara no es pot pagar amb targeta. Prova-ho en un moment.'
       : `Ara no es pot pagar amb targeta. Prova-ho d'aquí a ${waitText(retryAfterSeconds)}.`,
+  // The pages catch it and switch to Stripe's form (lib/paycomet.ts): these words are for anywhere that doesn't.
+  paymentProviderChanged: () => 'Ara es paga aquí mateix. Torna-ho a provar.',
   pinIncorrect: () => GENERIC,
   pinLocked: () => GENERIC,
   pinNotSet: () => GENERIC,
   featureDisabled: ({ feature }) =>
-    feature === 'onlinePayments'
+    feature === 'onlinePayments' || feature === 'paycomet'
       ? 'Ara no es pot pagar amb targeta.'
       : feature === 'webPush'
         ? 'Ara no es poden activar els avisos.'

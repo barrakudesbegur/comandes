@@ -4,6 +4,7 @@
   import OfflineBanner from './components/OfflineBanner.svelte';
   import Toasts from './components/Toasts.svelte';
   import { cart } from './lib/cart.svelte.ts';
+  import { checkoutOutcome, readCheckout, writeCheckout } from './lib/checkout.ts';
   import { customer } from './lib/customer.svelte.ts';
   import { session } from './lib/event.svelte.ts';
   import { router } from './lib/router.svelte.ts';
@@ -35,6 +36,20 @@
     if (eventId === undefined || slug === undefined) return;
     untrack(() => {
       customer.open(eventId, slug);
+    });
+  });
+
+  // The cart's order paid on PAYCOMET's page (ADR 0015): once it's paid, wherever that shows (the order page, a later
+  // visit), the cart it came from is emptied. Expired or cancelled, the cart stays, to order again.
+  $effect(() => {
+    const orders = customer.list;
+    untrack(() => {
+      if (slug === undefined) return;
+      const pending = readCheckout(slug);
+      if (pending?.orderId === undefined) return;
+      const outcome = checkoutOutcome(orders.find((order) => order.id === pending.orderId));
+      if (outcome === 'paid') cart.clear();
+      if (outcome === 'paid' || outcome === 'closed') writeCheckout(slug, undefined);
     });
   });
 
