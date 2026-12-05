@@ -133,7 +133,7 @@ export function lineProgressTag(
   const pickup = order.handover.kind === 'pickup';
   switch (progress) {
     case 'preparing':
-      return { label: 'Es prepara', tone: 'neutral' };
+      return { label: 'En preparació', tone: 'neutral' };
     case 'ready':
       return pickup ? { label: 'Passa a recollir-ho', tone: 'ok' } : { label: 'Llest', tone: 'ok' };
     case 'onItsWay':

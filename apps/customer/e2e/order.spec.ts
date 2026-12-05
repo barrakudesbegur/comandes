@@ -124,7 +124,7 @@ test('reads «De camí» only on the lines a member carries', async ({ page }) =
   await mock(page, 'advance', orderId);
   await expect(page.getByText('Una part de camí', { exact: true })).toBeVisible();
   await expect(lines.getByText('De camí', { exact: true })).toHaveCount(1);
-  await expect(lines.getByText('Es prepara', { exact: true })).toHaveCount(1);
+  await expect(lines.getByText('En preparació', { exact: true })).toHaveCount(1);
   // The crisps got ready after the member left with the beer: ready, not on their way.
   await mock(page, 'advance', orderId);
   await expect(lines.getByText('Llest', { exact: true })).toHaveCount(1);

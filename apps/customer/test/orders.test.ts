@@ -251,7 +251,7 @@ describe('an order handed over in parts', () => {
     const [first, second] = partly.lines;
     if (first === undefined || second === undefined) throw new Error('No lines');
     expect(lineProgressTag(partly, lineProgress(partly, first))).toEqual({ label: 'Passa a recollir-ho', tone: 'ok' });
-    expect(lineProgressTag(partly, lineProgress(partly, second))).toEqual({ label: 'Es prepara', tone: 'neutral' });
+    expect(lineProgressTag(partly, lineProgress(partly, second))).toEqual({ label: 'En preparació', tone: 'neutral' });
   });
 
   it('says what was brought and what is still coming, and no longer offers to cancel', () => {

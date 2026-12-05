@@ -103,8 +103,8 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 **Comandes (orders)**
 - Lists open orders, with filters: "Meves", "Per taula", "Sense pagar".
 - An order's detail shows:
-  - its lines, each with where it is: «Es prepara», «Llest», «Lliurat 21:14»;
-  - «Preparació»: each station's ticket, «Es prepara», «1 de 2 llestes» or «Llesta», with «Llest» and «Desfer». These work on any device and follow live, the same as the bar view;
+  - its lines, each with where it is: «En preparació», «Llest», «Lliurat 21:14»;
+  - «Preparació»: each station's ticket, «En preparació», «1 de 2 llestes» or «Llesta», with «Llest» and «Desfer». These work on any device and follow live, the same as the bar view;
   - its payments and history. A payment on the customer's phone names its provider: «Al mòbil del client · Paycomet»;
   - its paid or unpaid badge;
   - its handover: «A taula B3», or «Recollida · taula B3» for a pickup that says where the customer will be;
@@ -260,7 +260,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
   - the order number huge, and its status live: "Rebuda", then "Llesta, passa a recollir-la", "De camí", "Lliurada", or "Cancel·lada" with the reason;
   - in parts: «Una part llesta» or «Una part de camí», with «La resta, de seguida.», and «Ja tens una part. La resta, de seguida.» once part of it is brought;
   - a pickup brought instead (ADR 0014): «Te la portem a la taula B3», or «No t'hem vist: te la portem a la taula B3» when it had waited ready, highlighted for a moment, and then the delivery's stages;
-  - what was ordered, each line tagged while the order is in parts: «Es prepara», «Llest», «De camí», «Lliurat» (pickup: «Recollit»), and the payment state;
+  - what was ordered, each line tagged while the order is in parts: «En preparació», «Llest», «De camí», «Lliurat» (pickup: «Recollit»), and the payment state;
   - "Cancel·lar" until the order is ready, and while nothing has been handed over;
   - "Activa el so": a tap that unlocks sounds and keeps the screen on while you wait;
   - "Avisa'm": asks for push where the browser can do it (Android, or the app on the Home Screen), and hides it where it can't.

@@ -391,7 +391,7 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
   );
 }
 
-/** Where a line still to hand over is: «Es prepara», «Llest», «De camí · Pau» (ADR 0012). */
+/** Where a line still to hand over is: «En preparació», «Llest», «De camí · Pau» (ADR 0012). */
 function stageTag(stage: LineProgress, carrier: string | undefined): NonNullable<LineRowProps['tag']> {
   switch (stage) {
     case 'taken':

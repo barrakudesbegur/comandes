@@ -355,7 +355,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
   );
 }
 
-/** Where a line is, while the order is in parts: «Es prepara», «Llest», «De camí · Pau», «Lliurat 21:14». */
+/** Where a line is, while the order is in parts: «En preparació», «Llest», «De camí · Pau», «Lliurat 21:14». */
 function progressTag(
   order: Order,
   line: OrderLine,
