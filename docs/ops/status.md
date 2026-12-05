@@ -42,8 +42,11 @@ The user asked for the definitive plan with nothing put off for time, and approv
   - Gate 1 passed: a Durable Object alarm reaches APNs over HTTP/2.
   - Gate 2 passed: `LEGACY_EAS=1` reproduces the four installed runtimes (iOS `6db7a362…`, Android `73f0a584…`).
   - Signing material downloaded from Expo into `.secrets/`; update keys in `.secrets/updates/`. **The user still has to back up** the production update key, the keystores and the `.p12` to their password manager.
+- **Prova on our pipeline (5 Dec):** iOS `0.1.0 (487453)` on TestFlight internal (runtime `dda1837e…`), Android `487465` on Play internal (runtime `5050290c…`), both tagged `native/preview/…`, embedded bundles recorded. Gate 4 passed (Apple and Google accepted our signing).
+- **Gate 5, updates (5 Dec):** an Android emulator (signed release APK) and an iPhone Simulator (Release build) on the prova runtimes each verified the signature («Manifest code signing signature verified successfully»), downloaded our update and applied it by themselves: 38 s from publish to running on Android, about a minute on iOS. An update older than the build's own bundle is ignored, as the protocol says. Still to do on a device: push (needs a signed-in member) and a real JS change shipped as a patch.
+- **Production (5 Dec):** API 1aefeb7c (migration 0010; `PUSH_SENDER` still `expo`) and member web deployed, no event open. Production builds from our pipeline started (TestFlight external, Play production).
 - **Next:**
-  1. Prova builds from our scripts, uploaded (TestFlight internal, Play internal); then Simulator/emulator checks (gate 5): update applies, patch applies, tampered manifest refused, push arrives and routes, stale notice clears.
+  1. Push on a device: staging is `direct`; a member signs in on the prova build (or the borrowed iPhone), then the checklist in rehearsal.md › 12.
   2. `! scripts/github-secrets.sh` (the user), then push main: CI prova takes over.
   3. Production builds (TestFlight external «Membres Barrakudes», Play production), `PUSH_SENDER=direct` on production, the JS update through both servers.
   4. Borrowed-iPhone session; members install; `--announce-new-build` once the stores approve.
