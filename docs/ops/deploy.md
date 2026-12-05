@@ -107,7 +107,7 @@ npm run update:production -- --message "<what changed>"
 ```sh
 COMANDES_DEPLOY_DURING_EVENT=<slug> npm run update:production -- --message "<what changed>"
 ```
-Tell the members to close the app fully and reopen it. Until each one does, they keep running the old version.
+Tell the members to close the app fully and reopen it **twice**, a few seconds apart, on a working connection. The first reopen still opens the old version and downloads the fix in the background. The second runs it. (A phone that came back to the foreground at least 15 minutes after the publish may already have the fix downloaded, but don't count on it.) Until a member does both, they keep running the old version. If the native path is stuck, the member web build updates on deploy and works on any phone.
 
 ## Rolling back
 

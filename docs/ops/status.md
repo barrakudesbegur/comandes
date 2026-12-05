@@ -32,6 +32,21 @@ The user's rule: a hotfix during the event must reach every phone as soon as pos
   - **Menus moved:** `production-data.ts` ran with the user's sign-in (5 Dec). It uploaded 60 files and updated 14 products and 1 category. «Quina Musical» (draft) has all 45 drawing URLs hashed, and Xarrup is `product-xarrup.120ece3673d7.svg`, `immutable`. The closed «Assaig» keeps legacy URLs, served `no-cache`. quina-musical-19 knows it's live.
 - **Customer first-load JS:** 119,9 of 120 KB. Next: lazy legal pages (about 114,6 KB), after a router focus fix.
 
+## Exploring: how much of Expo's cloud to keep (5 Dec)
+
+An exploration, not a decision to leave (the user). Recommendation: `docs/research/2026-12-05-leaving-expo-services.md`, with the three detailed reports in `docs/research/2026-12-05-expo/`. **Nothing is implemented until the user chooses.**
+- In short:
+  - keep EAS Update, Expo Push and Expo's cloud builds through 27 Dec;
+  - download the credentials now;
+  - upload to the stores ourselves;
+  - rehearse our own build on prova;
+  - in January, builds, releases and variables move to the Mac and GitHub Actions;
+  - updates and push are optional, at the next native release.
+- Fixed in the docs:
+  - deploy.md's emergency update needs **two** restarts, not one;
+  - mobile.md: December native builds don't need a paid plan, since 10 iOS and 12 Android builds are left.
+- Proposed, independent of Expo: the member app applies a just-downloaded update right after a cold start, if untouched, so one restart is enough.
+
 ## In progress: Paycomet for online payments (from 5 Dec)
 
 The user approved Paycomet (through Banco Sabadell) as a second online provider, chosen per event, with Stripe kept. The plan, owner and milestones: `docs/plan-paycomet.md`; the research: `docs/research/2026-12-04-stripe-vs-sumup-fees.md`. Waiting on Sabadell for a sandbox and a production terminal.
@@ -163,6 +178,7 @@ Still to check, from the first session:
 
 ## Waiting on the user
 
+- Expo: download the credentials (`npm run eas -- credentials`, interactive, `docs/research/2026-12-05-expo/builds.md` › Q4), and choose which of the January steps in `docs/research/2026-12-05-leaving-expo-services.md` to do.
 - The Stripe **live** restricted key and the publishable key (`docs/ops/secrets.md`), then the live webhook and the live payment-method configuration.
 - Apple's answer to the Tap to Pay entitlement request (sent 1 Dec from the personal team; mobile.md › 5d), then the reply asking for distribution. Apple's organization account, for the app's own bundle id later.
 - The organizers' answers: Red Bull alone at 2,00 € but +1,00 € in a combinat? Vermut? Any more spirits? The Nutella bikini at 3,50 €?
