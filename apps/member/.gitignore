@@ -17,6 +17,9 @@ expo-env.d.ts
 *.p12
 *.key
 *.mobileprovision
+# `eas credentials` › credentials.json writes the signing keys and their passwords here. Move them to .secrets/.
+credentials.json
+credentials/
 
 # Metro
 .metro-health-check*
