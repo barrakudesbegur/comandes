@@ -1,5 +1,7 @@
 # Expo's cloud: what to keep and what to run ourselves (5 Dec 2026)
 
+**Update, later on 5 Dec:** the user asked for everything now, not in January. The plan that replaces this recommendation's timing is `docs/plan-expo-cloud.md`.
+
 Asked by the user, as an exploration, not a decision to leave: how much of Expo's cloud we could run ourselves, on the Mac and in GitHub Actions. Staying is fine where it's the better choice. The worry is being trapped. The Expo framework itself (SDK, Expo Router, the native modules, `expo-updates`) isn't in question: it's open source, and every option below keeps it.
 
 The detailed reports, with commands, designs and sources:
