@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import { ReleaseError, SECRETS_DIR, type Channel } from './config.ts';
+import { redactEverywhere } from './proc.ts';
 
 const DEFAULT_ASC_KEY_ID = '3JV8WF5B4S';
 const DIST_CERT = 'dist-cert-7FBB50C97F1A0B7AEB203E7EB098363E';
@@ -67,6 +68,8 @@ export function ascKey(scratch: Scratch): AscKey {
     fromEnv('ASC_ISSUER_ID') ??
     readLocal(join(SECRETS_DIR, 'asc-issuer-id'), "App Store Connect's issuer id", 'ASC_ISSUER_ID').toString('utf8')
   ).trim();
+  // Not a secret on its own, but it identifies the account: kept out of public CI logs.
+  redactEverywhere([issuerId]);
   const envPem = fromEnv('ASC_PRIVATE_KEY');
   if (envPem !== undefined) {
     return { keyId, issuerId, privateKeyPem: envPem, p8Path: scratch.write(`AuthKey_${keyId}.p8`, envPem) };

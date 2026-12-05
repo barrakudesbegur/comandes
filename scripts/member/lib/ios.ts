@@ -3,13 +3,14 @@
  * distribution certificate in a temporary keychain and the App Store profile, then `xcodebuild archive` and
  * `-exportArchive`. The finished IPA is checked before anything is uploaded.
  */
+import { X509Certificate } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { APPLE_TEAM_ID, MEMBER_DIR, ReleaseError, type Env } from './config.ts';
 import { requireFromMember } from './expo.ts';
-import { attempt, capture, log, run } from './proc.ts';
+import { attempt, capture, log, redactEverywhere, run, runStreaming } from './proc.ts';
 import type { IosSigning, Scratch } from './secrets.ts';
 
 // Plists ------------------------------------------------------------------------------------------------------------
@@ -123,6 +124,34 @@ function searchList(): string[] {
     .filter((line) => line !== '');
 }
 
+/** Apple's signing certificates' common names: `<kind>: <holder> (<team id>)`. */
+const SIGNING_NAME =
+  /^(?:Apple|iPhone|iOS|Mac) (?:Distribution|Development|Developer)(?: [A-Za-z]+)?: (.+) \([A-Z0-9]{10}\)$/u;
+
+/**
+ * The strings in an Apple signing certificate's subject that name its holder: the common name, the holder's name
+ * inside it, and the organisation (on a personal team, the person again). Apple's own certificates (the WWDR
+ * intermediate a .p12 may carry) name nobody and give nothing.
+ */
+export function holderStrings(subject: string): string[] {
+  const fields = new Map<string, string>();
+  for (const line of subject.split('\n')) {
+    const equals = line.indexOf('=');
+    if (equals > 0) fields.set(line.slice(0, equals).trim(), line.slice(equals + 1).trim());
+  }
+  const commonName = fields.get('CN') ?? '';
+  const holder = SIGNING_NAME.exec(commonName)?.[1];
+  if (holder === undefined) return [];
+  const organisation = fields.get('O');
+  return [commonName, holder, ...(organisation === undefined || organisation === 'Apple Inc.' ? [] : [organisation])];
+}
+
+/** Every holder string of the certificates in `security find-certificate -a -p` output (PEM blocks). */
+export function certificateHolders(pems: string): string[] {
+  const blocks = pems.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/gu) ?? [];
+  return blocks.flatMap((pem) => holderStrings(new X509Certificate(pem).subject));
+}
+
 /** A distribution identity: its kind (the certificate name's prefix) and SHA-1. */
 export interface Identity {
   readonly kind: 'Apple Distribution' | 'iPhone Distribution' | 'iOS Distribution';
@@ -196,6 +225,9 @@ export class TempKeychain {
       ],
       { redact: [signing.p12Password] },
     );
+    // Before anything else can print it: the certificate names its holder, a person (CI logs are public).
+    const pems = capture('security', ['find-certificate', '-a', '-p', this.path], { quiet: true });
+    redactEverywhere(certificateHolders(pems));
     // Lets codesign use the key without a prompt. Its output describes the key: not printed.
     const partition = attempt(
       'security',
@@ -286,7 +318,7 @@ export interface IosBuildPaths {
  * `xcodebuild archive` with the variant's environment (Metro inlines EXPO_PUBLIC_* in the bundle phase, and
  * expo-updates embeds EXPO_UPDATES_FINGERPRINT_OVERRIDE), then `-exportArchive` to an IPA.
  */
-export function archiveAndExport(options: {
+export async function archiveAndExport(options: {
   readonly project: string;
   readonly env: Env;
   readonly keychain: TempKeychain;
@@ -295,10 +327,10 @@ export function archiveAndExport(options: {
   readonly profileName: string;
   readonly outDir: string;
   readonly scratch: Scratch;
-}): IosBuildPaths {
+}): Promise<IosBuildPaths> {
   const iosDir = join(MEMBER_DIR, 'ios');
   const archive = join(options.outDir, `${options.project}.xcarchive`);
-  run(
+  await runStreaming(
     'xcodebuild',
     [
       '-workspace',
@@ -331,7 +363,7 @@ export function archiveAndExport(options: {
     }),
   );
   const exportDir = join(options.outDir, 'export');
-  run(
+  await runStreaming(
     'xcodebuild',
     ['-exportArchive', '-archivePath', archive, '-exportOptionsPlist', exportOptions, '-exportPath', exportDir],
     {

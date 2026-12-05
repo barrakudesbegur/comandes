@@ -10,6 +10,7 @@ import {
   betaReviewRequest,
   buildQuery,
   distribute,
+  jsonObjects,
   parseAltool,
 } from '../lib/asc.ts';
 import type { AscKey } from '../lib/secrets.ts';
@@ -70,7 +71,7 @@ describe('altool', () => {
     const result = parseAltool(
       'Some warning line\n{"os-version":"27.0","success-message":"No errors uploading \'Comandes.ipa\'","details":{"delivery-uuid":"abc-123"}}\n',
     );
-    expect(result).toStrictEqual({ ok: true, errors: [], deliveryId: 'abc-123' });
+    expect(result).toStrictEqual({ ok: true, errors: [], deliveryId: 'abc-123', buildStatus: undefined });
   });
 
   it('reads product errors as a failure, even after exit 0', () => {
@@ -83,10 +84,69 @@ describe('altool', () => {
     ]);
   });
 
+  // The shape of Xcode 27.2's altool with --wait (5 Dec, the first real upload): the build's status, then the
+  // upload's result, two top-level objects on standard output.
+  const WAITED = `{
+  "app-store-attributes" : {
+    "buildAudienceType" : "APP_STORE_ELIGIBLE",
+    "iconAssetToken" : { "height" : 152, "templateUrl" : "https://example.com/{w}x{h}bb.{f}", "width" : 152 },
+    "processingState" : "VALID",
+    "version" : "487453"
+  },
+  "apple-id" : "6841015174",
+  "build-status" : "VALID",
+  "bundle-short-version-string" : "0.1.0",
+  "bundle-version" : "487453",
+  "delivery-uuid" : "a8bed62d-0000-4000-8000-000000000000",
+  "is-on-app-store-connect" : true
+}
+{
+  "details" : {
+    "delivery-uuid" : "a8bed62d-0000-4000-8000-000000000000",
+    "transferred" : "40153355 bytes in 5.320 seconds (7.5MB/s, 60.377Mbps)"
+  },
+  "os-version" : "Version 27.0.1 (Build 26A434)",
+  "success-message" : "No errors uploading archive at '/out/Comandesprova.ipa'.",
+  "tool-path" : "/Applications/Xcode.app/Contents/SharedFrameworks/ContentDelivery.framework/Resources",
+  "tool-version" : "27.10.4 (2.2)"
+}
+`;
+
+  it('reads --wait’s two objects: the build status, then the upload', () => {
+    expect(parseAltool(WAITED)).toStrictEqual({
+      ok: true,
+      errors: [],
+      deliveryId: 'a8bed62d-0000-4000-8000-000000000000',
+      buildStatus: 'VALID',
+    });
+  });
+
+  it('fails a build App Store Connect found invalid, even with a success message', () => {
+    const result = parseAltool(WAITED.replace('"build-status" : "VALID"', '"build-status" : "INVALID"'));
+    expect(result.ok).toBe(false);
+    expect(result.errors).toStrictEqual(['App Store Connect says the build is INVALID.']);
+  });
+
+  it('fails on product errors in any of the objects', () => {
+    const withErrors = `${WAITED}{"product-errors":[{"message":"Redundant binary upload","code":-19232}]}`;
+    expect(parseAltool(withErrors).errors).toStrictEqual(['Redundant binary upload (-19232)']);
+  });
+
   it('treats no JSON, or JSON without a success, as a failure', () => {
     expect(parseAltool('*** Error: something').ok).toBe(false);
     expect(parseAltool('{"tool-version":"27"}').ok).toBe(false);
     expect(parseAltool('{not json}').ok).toBe(false);
+  });
+});
+
+describe('jsonObjects', () => {
+  it('finds each top-level object, braces and quotes inside strings included', () => {
+    const text = 'Running altool…\n{"a":"}{","b":{"c":"say \\"hi\\" {"}}\nnoise } {\n{"d":1}\n{broken';
+    expect(jsonObjects(text)).toStrictEqual([{ a: '}{', b: { c: 'say "hi" {' } }, { d: 1 }]);
+  });
+
+  it('skips braces that aren’t JSON', () => {
+    expect(jsonObjects('{not json} {"ok":true}')).toStrictEqual([{ ok: true }]);
   });
 });
 

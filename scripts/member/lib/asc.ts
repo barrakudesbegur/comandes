@@ -36,6 +36,8 @@ export interface AltoolResult {
   readonly ok: boolean;
   readonly errors: readonly string[];
   readonly deliveryId: string | undefined;
+  /** With `--wait`: what App Store Connect made of the build (`VALID` once processed). */
+  readonly buildStatus: string | undefined;
 }
 
 const AltoolJson = z.looseObject({
@@ -44,27 +46,99 @@ const AltoolJson = z.looseObject({
     .array(z.looseObject({ message: z.string().optional(), code: z.union([z.number(), z.string()]).optional() }))
     .optional(),
   details: z.looseObject({ 'delivery-uuid': z.string().optional() }).optional(),
+  'delivery-uuid': z.string().optional(),
+  'build-status': z.string().optional(),
 });
 
-/** Reads `altool --output-format json`. Anything but a clean success with no product errors is a failure. */
-export function parseAltool(stdout: string): AltoolResult {
-  const start = stdout.indexOf('{');
-  const end = stdout.lastIndexOf('}');
-  if (start === -1 || end < start) {
-    return { ok: false, errors: [`altool printed no JSON: ${stdout.trim()}`], deliveryId: undefined };
+/**
+ * The top-level JSON objects in a text, in order. altool prints more than one: with `--wait`, the build's status,
+ * then the upload's result. A brace-depth scan that skips strings (and their escapes); text between objects, and
+ * anything that isn't JSON, is ignored.
+ */
+export function jsonObjects(text: string): unknown[] {
+  const objects: unknown[] = [];
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf('{', from);
+    if (start === -1) return objects;
+    const end = matchingBrace(text, start);
+    const parsed = end === undefined ? undefined : parseJson(text.slice(start, end + 1));
+    if (end === undefined || parsed === undefined) {
+      // Not JSON from here (a stray brace in altool's prose): try the next one.
+      from = start + 1;
+      continue;
+    }
+    objects.push(parsed.value);
+    from = end + 1;
   }
-  let parsed: z.infer<typeof AltoolJson>;
+}
+
+/** The index of the brace closing the one at `start`, skipping strings and their escapes. */
+function matchingBrace(text: string, start: number): number | undefined {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+    } else if (char === '"') {
+      inString = true;
+    } else if (char === '{') {
+      depth += 1;
+    } else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return undefined;
+}
+
+function parseJson(text: string): { readonly value: unknown } | undefined {
   try {
-    parsed = AltoolJson.parse(JSON.parse(stdout.slice(start, end + 1)));
+    return { value: JSON.parse(text) };
   } catch {
-    return { ok: false, errors: [`altool printed JSON we can't read: ${stdout.trim()}`], deliveryId: undefined };
+    return undefined;
   }
-  const errors = (parsed['product-errors'] ?? []).map(
-    (error) => `${error.message ?? 'Unknown error'}${error.code === undefined ? '' : ` (${String(error.code)})`}`,
+}
+
+const FAILED_BUILD = new Set(['INVALID', 'FAILED']);
+
+/**
+ * Reads altool's `--output-format json` standard output. It went through only with a success message somewhere, no
+ * product errors anywhere, and, when there's a build status, not a failed one. Standard error never decides: altool
+ * logs harmless «ERROR:» lines there (CDUploaderStateInfoResumeFilePath).
+ */
+export function parseAltool(stdout: string): AltoolResult {
+  const objects = jsonObjects(stdout).flatMap((object) => {
+    const parsed = AltoolJson.safeParse(object);
+    return parsed.success ? [parsed.data] : [];
+  });
+  if (objects.length === 0) {
+    return {
+      ok: false,
+      errors: [`altool printed no JSON: ${stdout.trim()}`],
+      deliveryId: undefined,
+      buildStatus: undefined,
+    };
+  }
+  const errors = objects.flatMap((object) =>
+    (object['product-errors'] ?? []).map(
+      (error) => `${error.message ?? 'Unknown error'}${error.code === undefined ? '' : ` (${String(error.code)})`}`,
+    ),
   );
-  const ok = errors.length === 0 && parsed['success-message'] !== undefined;
-  if (!ok && errors.length === 0) errors.push(`altool reported no success: ${stdout.trim()}`);
-  return { ok, errors, deliveryId: parsed.details?.['delivery-uuid'] };
+  const succeeded = objects.some((object) => object['success-message'] !== undefined);
+  const buildStatus = objects.find((object) => object['build-status'] !== undefined)?.['build-status'];
+  if (buildStatus !== undefined && FAILED_BUILD.has(buildStatus)) {
+    errors.push(`App Store Connect says the build is ${buildStatus}.`);
+  }
+  if (!succeeded && errors.length === 0) errors.push(`altool reported no success: ${stdout.trim()}`);
+  const deliveryId = objects
+    .map((object) => object.details?.['delivery-uuid'] ?? object['delivery-uuid'])
+    .find((id) => id !== undefined);
+  return { ok: succeeded && errors.length === 0, errors, deliveryId, buildStatus };
 }
 
 export function altoolArgs(ipa: string, key: Pick<AscKey, 'keyId' | 'issuerId' | 'p8Path'>): string[] {
@@ -86,12 +160,14 @@ export function altoolArgs(ipa: string, key: Pick<AscKey, 'keyId' | 'issuerId' |
 
 /** Uploads the IPA to App Store Connect, and throws unless altool's JSON says it went through. */
 export function uploadIpa(ipa: string, key: AscKey): AltoolResult {
-  const result = attempt('xcrun', altoolArgs(ipa, key));
+  // The issuer id stays out of public logs (secrets.ts also registers it for redaction).
+  const result = attempt('xcrun', altoolArgs(ipa, key), { redact: [key.issuerId] });
   const parsed = parseAltool(result.stdout);
   if (result.status !== 0 || !parsed.ok) {
+    // Its standard error only as context: it never decides.
     const stderr = result.stderr.trim();
     throw new ReleaseError(
-      `altool's upload failed (exit ${String(result.status)}):\n${parsed.errors.join('\n')}${stderr === '' ? '' : `\n${stderr}`}`,
+      `altool's upload failed (exit ${String(result.status)}):\n${parsed.errors.join('\n')}${stderr === '' ? '' : `\naltool's log:\n${stderr}`}`,
     );
   }
   return parsed;

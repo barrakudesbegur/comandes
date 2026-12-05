@@ -19,6 +19,8 @@
  *
  * `--record-embedded <out dir>` only does the Worker step again, from a build's `build.json` (if it failed after
  * the store took the build). Secrets: lib/secrets.ts (environment variables in CI, `.secrets/` on the laptop).
+ * CI logs are public: everything printed, tools' output included, is redacted of the signing certificate holder's
+ * name and the App Store Connect issuer id (lib/proc.ts › redactEverywhere).
  * The binary and `build.json` stay in `--out` (default `temp/member-builds/<variant>-<platform>-<build number>`).
  */
 import { createHash, randomBytes } from 'node:crypto';
@@ -72,7 +74,7 @@ import {
 } from './lib/ios.ts';
 import { LAUNCH_CONTENT_TYPE } from './lib/manifest.ts';
 import { PlayClient, playAccessToken, uploadToPlay } from './lib/play.ts';
-import { log, onInterrupt, run, step, warn } from './lib/proc.ts';
+import { describeError, log, onInterrupt, runStreaming, step, warn } from './lib/proc.ts';
 import {
   androidSigning,
   ascKey,
@@ -181,7 +183,7 @@ async function afterStore(build: BuildJson, token: string, outDir: string): Prom
 
 // iOS ---------------------------------------------------------------------------------------------------------------
 
-function buildIos(
+async function buildIos(
   options: Options,
   app: IosApp,
   env: Env,
@@ -189,27 +191,35 @@ function buildIos(
   outDir: string,
   scratch: Scratch,
   expectation: BuildExpectation,
-): { readonly binary: string; readonly mapping: undefined; readonly manifest: string; readonly bundle: string } {
+): Promise<{
+  readonly binary: string;
+  readonly mapping: undefined;
+  readonly manifest: string;
+  readonly bundle: string;
+}> {
   const signing = iosSigning(scratch, app.bundleId);
   const profile = readProfile(signing.profilePath, scratch);
   checkProfile(profile, app.bundleId, new Date());
 
-  step('Prebuild');
-  prebuild('ios', env);
-  run('pod', ['install'], { cwd: join(MEMBER_DIR, 'ios'), env });
-  const project = xcodeProjectName();
-  installProfile(signing.profilePath, profile);
-
-  step('Archive and export');
+  step('Signing identity');
   const keychain = new TempKeychain(scratch, randomBytes(24).toString('hex'));
   const forget = onInterrupt(() => {
     keychain.dispose();
   });
   let ipa: string;
   try {
+    // First of all: importing registers the certificate holder's name for redaction, before any tool can print it.
     const identity = keychain.importP12(signing);
+
+    step('Prebuild');
+    prebuild('ios', env);
+    await runStreaming('pod', ['install'], { cwd: join(MEMBER_DIR, 'ios'), env });
+    const project = xcodeProjectName();
     setManualSigning(project, profile.name, identity);
-    ipa = archiveAndExport({
+    installProfile(signing.profilePath, profile);
+
+    step('Archive and export');
+    const paths = await archiveAndExport({
       project,
       env: { ...env, EXPO_UPDATES_FINGERPRINT_OVERRIDE: hash },
       keychain,
@@ -218,7 +228,8 @@ function buildIos(
       profileName: profile.name,
       outDir,
       scratch,
-    }).ipa;
+    });
+    ipa = paths.ipa;
   } finally {
     keychain.dispose();
     forget();
@@ -393,7 +404,7 @@ async function build(options: Options): Promise<void> {
     options.outDir ?? join(ROOT, 'temp', 'member-builds', `${variant}-${platform}-${String(buildNumber)}`),
   );
   mkdirSync(outDir, { recursive: true });
-  console.error(
+  log(
     `Building ${appId} (${variant}, ${platform}) ${String(buildNumber)} at ${rev.commit.slice(0, 12)}${options.upload ? ', then uploading' : ''}.`,
   );
 
@@ -423,7 +434,7 @@ async function build(options: Options): Promise<void> {
 
     const built =
       'bundleId' in app
-        ? buildIos(options, app, env, hash, outDir, scratch, expectation)
+        ? await buildIos(options, app, env, hash, outDir, scratch, expectation)
         : buildAndroid(options, app, env, hash, outDir, scratch, expectation);
 
     const embedded = readEmbedded(built.manifest, built.bundle);
@@ -452,12 +463,12 @@ async function build(options: Options): Promise<void> {
       );
     }
 
-    console.error(
+    log(
       `\nBuilt in ${minutes(started)}: ${record.binary}\n  runtime ${hash}\n  embedded update ${embedded.id} (bundle ${embedded.launchAssetHash})`,
     );
     if (credentials === undefined) return;
     await upload(record, app, credentials, built.mapping, outDir);
-    console.error(`\nDone in ${minutes(started)}.`);
+    log(`\nDone in ${minutes(started)}.`);
   } finally {
     scratch.dispose();
     forget();
@@ -484,7 +495,7 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (error) {
-  if (!(error instanceof ReleaseError)) throw error;
-  console.error(`\n${error.message}`);
+  // Redacted, a bug's stack included: CI logs are public (lib/proc.ts › redactEverywhere).
+  console.error(`\n${describeError(error, !(error instanceof ReleaseError))}`);
   process.exitCode = 1;
 }

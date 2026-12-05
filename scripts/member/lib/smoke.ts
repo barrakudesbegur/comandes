@@ -10,7 +10,7 @@ import { ReleaseError } from './config.ts';
 import { Manifest, sha256Base64Url, verifyBody } from './manifest.ts';
 import { boundaryOf, parseMultipart, partName, type Part } from './multipart.ts';
 import { applyPatch, type PatchTools } from './patches.ts';
-import { log } from './proc.ts';
+import { log, warn } from './proc.ts';
 import type { Scratch } from './secrets.ts';
 import type { UpdatesClient } from './worker.ts';
 
@@ -118,17 +118,19 @@ export async function smokeTestUpdate(client: UpdatesClient, check: UpdateCheck)
   const manifest = Manifest.parse(JSON.parse(part.body.toString('utf8')));
   log(`  manifest ${manifest.id}: the body and signature match.`);
 
+  const mistyped: string[] = [];
   for (const asset of [manifest.launchAsset, ...manifest.assets]) {
     const response = await client.phoneGet(assetPath(client, asset.url, asset.hash), {});
     if (response.status !== 200) throw new ReleaseError(`${asset.url} answered ${String(response.status)}.`);
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (sha256Base64Url(bytes) !== asset.hash) throw new ReleaseError(`${asset.url} serves other bytes than its hash.`);
+    // Phones check the hash, not the type. An asset keeps the type it was first stored with (content-addressed,
+    // immutable), so a later change in manifest.ts's table only warns.
     const type = response.headers.get('content-type') ?? '';
-    if (!type.startsWith(asset.contentType)) {
-      throw new ReleaseError(`${asset.url} is served as ${type}, not ${asset.contentType}.`);
-    }
+    if (!type.startsWith(asset.contentType)) mistyped.push(`${asset.hash} (${type}, not ${asset.contentType})`);
   }
-  log(`  ${String(manifest.assets.length + 1)} assets: every hash and content type matches.`);
+  log(`  ${String(manifest.assets.length + 1)} assets: every hash matches.`);
+  if (mistyped.length > 0) warn(`Served with another content type than the manifest says: ${mistyped.join(', ')}`);
 
   const base = check.patchBase;
   if (base === undefined || check.patchTools === undefined) return;

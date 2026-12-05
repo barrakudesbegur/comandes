@@ -2,7 +2,14 @@ import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { PlayClient, playAccessToken, serviceAccountAssertion, trackRelease, uploadToPlay } from '../lib/play.ts';
+import {
+  MAX_DEOBFUSCATION_BYTES,
+  PlayClient,
+  playAccessToken,
+  serviceAccountAssertion,
+  trackRelease,
+  uploadToPlay,
+} from '../lib/play.ts';
 import type { ServiceAccount } from '../lib/secrets.ts';
 import { fakeFetch, json, type RecordedRequest } from './fixtures.ts';
 
@@ -101,6 +108,24 @@ describe('uploadToPlay', () => {
     await expect(uploadToPlay(new PlayClient('t', fetch), upload)).rejects.toThrow(/Play answered 403/u);
     expect(requests.at(-1)?.method).toBe('DELETE');
     expect(requests.at(-1)?.url).toMatch(/\/edits\/e1$/u);
+  });
+
+  it('goes on without the mapping when Play refuses it', async () => {
+    const { fetch, requests } = play((request) => request.url.includes('/deobfuscationFiles/'));
+    await uploadToPlay(new PlayClient('t', fetch), upload);
+    expect(requests.map((request) => request.method)).toStrictEqual(['POST', 'POST', 'POST', 'PUT', 'POST']);
+    expect(requests.at(-1)?.url).toMatch(/:commit$/u);
+  });
+
+  it('skips a mapping over the limit', async () => {
+    const { fetch, requests } = play();
+    await uploadToPlay(new PlayClient('t', fetch), { ...upload, maxMappingBytes: 3 });
+    expect(requests.some((request) => request.url.includes('/deobfuscationFiles/'))).toBe(false);
+    expect(requests.at(-1)?.url).toMatch(/:commit$/u);
+  });
+
+  it('takes the API’s own limit by default', () => {
+    expect(MAX_DEOBFUSCATION_BYTES).toBe(2_097_152_000);
   });
 
   it('refuses a bundle Play read differently', async () => {

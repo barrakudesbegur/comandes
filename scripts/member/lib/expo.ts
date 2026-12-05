@@ -114,10 +114,26 @@ export function prebuild(platform: Platform, env: Env): void {
   });
 }
 
+/**
+ * `expo export`'s flags for a platform, so its Hermes bytecode matches the bundle inside that platform's builds, and
+ * a phone's first update is a patch of a few hundred bytes instead of a few hundred kilobytes (measured 5 Dec: 262 B
+ * against 828 KiB on Android).
+ * - Android: React Native's Gradle plugin compiles with `hermesc -O -output-source-map` (its default `hermesFlags`),
+ *   which moves the debug info into the map: 7.4 MB instead of 9.0 MB. `expo export` passes `-output-source-map`
+ *   only when it writes source maps, hence `--source-maps`.
+ * - iOS: react-native-xcode.sh adds `-output-source-map` only with SOURCEMAP_FILE, which our builds don't set.
+ * What still differs is the bundle's last two comments (`sourceMappingURL`, `debugId`): Hermes stores a SHA-1 of the
+ * source text in the bytecode's header and footer, so 40 bytes can never match.
+ */
+export function exportFlags(platform: Platform): string[] {
+  return platform === 'android' ? ['--source-maps'] : [];
+}
+
 /** `expo export` for one platform (Hermes bytecode, as in the builds), into `outputDir`. */
 export function exportUpdate(platform: Platform, env: Env, outputDir: string): void {
-  run(process.execPath, [EXPO_CLI, 'export', '--platform', platform, '--output-dir', outputDir, '--clear'], {
-    cwd: MEMBER_DIR,
-    env,
-  });
+  run(
+    process.execPath,
+    [EXPO_CLI, 'export', '--platform', platform, '--output-dir', outputDir, '--clear', ...exportFlags(platform)],
+    { cwd: MEMBER_DIR, env },
+  );
 }

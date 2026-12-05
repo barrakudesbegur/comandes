@@ -8,7 +8,7 @@ import { createPrivateKey, sign } from 'node:crypto';
 import { z } from 'zod';
 
 import { ReleaseError } from './config.ts';
-import { log } from './proc.ts';
+import { describeError, log, warn } from './proc.ts';
 import type { ServiceAccount } from './secrets.ts';
 import type { Fetch } from './worker.ts';
 
@@ -63,6 +63,8 @@ export interface PlayUpload {
   readonly aab: Uint8Array;
   readonly aabSha256Hex: string;
   readonly mapping: Uint8Array | undefined;
+  /** Tests only: the mapping size limit (MAX_DEOBFUSCATION_BYTES). */
+  readonly maxMappingBytes?: number;
 }
 
 const Edit = z.object({ id: z.string().min(1) });
@@ -124,6 +126,43 @@ export function playUrls(packageName: string, editId: string, versionCode: numbe
   } as const;
 }
 
+/**
+ * The largest deobfuscation file the API takes: `mediaUpload.maxSize` of `edits.deobfuscationfiles.upload` in Google's
+ * discovery document (2,097,152,000 bytes, read 5 Dec 2026). Play Console's help gives 800 MB for debug symbols, and
+ * older docs said 300 MB; our R8 mapping was 187 MB. Neither documents a compressed ProGuard mapping (ReTrace reads
+ * plain text), so it's sent as it is.
+ */
+export const MAX_DEOBFUSCATION_BYTES = 2_097_152_000;
+
+/**
+ * R8's mapping.txt, for readable crash reports. Never worth failing a release over: a file over the limit is skipped,
+ * and a refused upload only warns (the edit goes on without it).
+ */
+async function uploadMapping(
+  client: PlayClient,
+  url: string,
+  mapping: Uint8Array | undefined,
+  maxBytes: number,
+): Promise<void> {
+  if (mapping === undefined) {
+    warn('No mapping.txt (R8 off?): crash reports stay obfuscated.');
+    return;
+  }
+  const size = `${(mapping.byteLength / 1024 / 1024).toFixed(0)} MB`;
+  if (mapping.byteLength > maxBytes) {
+    warn(`mapping.txt is ${size}, over the Play API's limit: not uploaded, crash reports stay obfuscated.`);
+    return;
+  }
+  try {
+    await client.call('POST', url, { bytes: mapping });
+    log(`  mapping.txt uploaded (${size}).`);
+  } catch (error) {
+    warn(
+      `mapping.txt (${size}) wasn't uploaded, so crash reports stay obfuscated; the release goes on. ${describeError(error)}`,
+    );
+  }
+}
+
 export async function uploadToPlay(client: PlayClient, upload: PlayUpload): Promise<void> {
   const { id: editId } = Edit.parse(await client.call('POST', insertEditUrl(upload.packageName), { json: {} }));
   const urls = playUrls(upload.packageName, editId, upload.versionCode, upload.track);
@@ -136,12 +175,7 @@ export async function uploadToPlay(client: PlayClient, upload: PlayUpload): Prom
       throw new ReleaseError("Play's SHA-256 of the bundle isn't ours.");
     }
     log(`  bundle ${String(bundle.versionCode)} uploaded.`);
-    if (upload.mapping === undefined) {
-      log('  no mapping.txt (R8 off?): crash reports stay obfuscated.');
-    } else {
-      await client.call('POST', urls.mapping, { bytes: upload.mapping });
-      log('  mapping.txt uploaded.');
-    }
+    await uploadMapping(client, urls.mapping, upload.mapping, upload.maxMappingBytes ?? MAX_DEOBFUSCATION_BYTES);
     await client.call('PUT', urls.track, { json: trackRelease(upload.track, upload.versionCode) });
     await client.call('POST', urls.commit);
     log(`  committed to the ${upload.track} track.`);
