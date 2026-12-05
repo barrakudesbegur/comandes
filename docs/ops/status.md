@@ -52,6 +52,7 @@ The user asked for the definitive plan with nothing put off for time, and approv
   - **Once both stores approve:** `npm run update:production -- --announce-new-build --message "…"` (old builds then show «Instal·la la versió nova de l'app»), tell the members (draft in the conversation of 5 Dec), and move the organizer from the ad hoc build to the TestFlight link.
 - **Next:**
   1. Push on a device: staging is `direct`; a member signs in on the prova build (or the borrowed iPhone), then the checklist in rehearsal.md › 12.
+- **GitHub Actions live (5 Dec):** the user ran `scripts/github-secrets.sh` (environments `member-prova`, `member-release` with the user as reviewer). main pushed at ccdb182: member-prova found both prova builds and published a signed update with 0.3 KiB patches from CI (no `EXPO_TOKEN`, so no legacy EAS publish from CI: old prova builds get updates only from the laptop). The run's log has no holder name and no issuer id.
   2. `! scripts/github-secrets.sh` (the user), then push main: CI prova takes over.
   3. Production builds (TestFlight external «Membres Barrakudes», Play production), `PUSH_SENDER=direct` on production, the JS update through both servers.
   4. Borrowed-iPhone session; members install; `--announce-new-build` once the stores approve.
@@ -189,7 +190,7 @@ Still to check, from the first session:
 
 ## Waiting on the user
 
-- Off Expo's cloud: back up the production update key, the keystores and the `.p12` (`.secrets/updates/production/`, `.secrets/android/`, `.secrets/ios/`) to the password manager; run `! scripts/github-secrets.sh`; confirm deleting the two unused non-EU update D1s.
+- Off Expo's cloud: back up the production update key, the keystores and the `.p12` (`.secrets/updates/production/`, `.secrets/android/`, `.secrets/ios/`) to the password manager; confirm deleting the two unused non-EU update D1s.
 - The Stripe **live** restricted key and the publishable key (`docs/ops/secrets.md`), then the live webhook and the live payment-method configuration.
 - Apple's answer to the Tap to Pay entitlement request (sent 1 Dec from the personal team; mobile.md › 5d), then the reply asking for distribution. Apple's organization account, for the app's own bundle id later.
 - The organizers' answers: Red Bull alone at 2,00 € but +1,00 € in a combinat? Vermut? Any more spirits? The Nutella bikini at 3,50 €?
