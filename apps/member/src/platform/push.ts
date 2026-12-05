@@ -7,7 +7,7 @@ import { Platform } from 'react-native';
 
 import { MemberPushData } from '@comandes/contract';
 
-import { api, type MemberPushData as PushData } from '@/api';
+import { api, newIdempotencyKey, type MemberPushData as PushData } from '@/api';
 import { t } from '@/strings';
 
 import { storage, storageKeys } from './storage.ts';
@@ -20,6 +20,7 @@ import { storage, storageKeys } from './storage.ts';
  *   API sends to Apple and Google directly (ADR 0016); nothing goes through Expo.
  * - A token Apple or Google rolls while the app runs is sent again.
  * - Tapping a notification opens the screen it's about. Stale ones clear themselves (notices.ts).
+ * - Perfil › Prova els avisos sends this device a test push, end to end (`sendTestPush`).
  * - The web has no member push: it does nothing there.
  */
 const ORDERS_CHANNEL = 'orders';
@@ -124,8 +125,9 @@ export async function setPushEnabled(on: boolean): Promise<boolean> {
 
 /**
  * Where a push takes you. A ready delivery opens Per portar with that order picked (W7); a new order the bar view.
+ * A test push goes nowhere: the app just opens where it was (most likely the profile it was sent from).
  */
-export function pushDestination(data: PushData): Href {
+export function pushDestination(data: PushData): Href | undefined {
   switch (data.kind) {
     case 'order.ready':
     case 'order.taken':
@@ -135,6 +137,8 @@ export function pushDestination(data: PushData): Href {
     case 'stock.low':
     case 'stock.soldOut':
       return { pathname: '/[eventId]/manage', params: { eventId: data.eventId } };
+    case 'test':
+      return undefined;
   }
 }
 
@@ -142,7 +146,31 @@ function route(response: Notifications.NotificationResponse | null | undefined):
   if (response === null || response === undefined) return;
   const parsed = MemberPushData.safeParse(response.notification.request.content.data);
   if (!parsed.success) return;
-  router.push(pushDestination(parsed.data));
+  const destination = pushDestination(parsed.data);
+  if (destination !== undefined) router.push(destination);
+}
+
+/** What a test push came to: the API's answer, or `denied` when this phone doesn't allow the app's notifications. */
+export type TestPushOutcome = Awaited<ReturnType<typeof api.me.sendTestPush>>['outcome'] | 'denied';
+
+/**
+ * Perfil › Prova els avisos: a test push to this device (`POST /me/push-test`), through Apple or Google like every
+ * other one. It shows as a banner even with the app open (`configureNotifications`).
+ * - Online only, never queued: a test that arrives minutes later would only confuse. So it's a direct call, not a
+ *   `defineMutation`, and nothing is shown optimistically (nothing changes); the button spins while it waits.
+ * - The API has no token for this device: register it again (if the phone allows notifications) and ask once more.
+ * - The token was dead (the API deleted it): register a new one for the next tap. The API allows one test push every
+ *   10 s per device, and the dead one used it.
+ */
+export async function sendTestPush(): Promise<TestPushOutcome> {
+  if (!pushAvailable()) return 'noToken';
+  if (!(await Notifications.getPermissionsAsync()).granted) return 'denied';
+  const ask = async (): Promise<TestPushOutcome> =>
+    (await api.me.sendTestPush(undefined, { idempotencyKey: newIdempotencyKey() })).outcome;
+  const first = await ask();
+  if (first !== 'noToken' && first !== 'tokenGone') return first;
+  const registered = await registerForPush(false).catch(() => false);
+  return registered && first === 'noToken' ? ask() : first;
 }
 
 /**

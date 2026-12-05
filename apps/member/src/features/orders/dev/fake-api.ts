@@ -620,6 +620,7 @@ async function route(request: Request): Promise<Response> {
     return json(undefined, 204);
   }
   if (method === 'PUT' && path === '/me/push-token') return json(undefined, 204);
+  if (method === 'POST' && path === '/me/push-test') return json({ outcome: 'sent', provider: 'apns' }, 202);
   if (method === 'GET' && path === '/me/activity') return json({ items: activity() });
   if (method === 'POST' && path === '/stream-tickets') {
     return json(

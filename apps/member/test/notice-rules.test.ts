@@ -115,11 +115,19 @@ describe('noticeTarget', () => {
     });
   });
 
-  it('leaves stock notices, other notices and anything unreadable alone', () => {
+  it('leaves stock notices, test pushes, other notices and anything unreadable alone', () => {
     const menuEntryId = fixtureId('menuEntry', 1);
     expect(noticeTarget({ identifier: 'x', data: { kind: 'stock.low', eventId: EVENT_ID, menuEntryId } })).toBe(
       undefined,
     );
+    // «Avís de prova» (POST /me/push-test), as iOS lists it and as Android draws it from FCM's data, tagged `test`.
+    expect(noticeTarget({ identifier: 'test', data: { kind: 'test' } })).toBeUndefined();
+    expect(
+      noticeTarget({
+        identifier: 'expo-notifications://foreign_notifications?tag=test&id=0',
+        data: { title: 'Avís de prova', body: JSON.stringify({ kind: 'test' }) },
+      }),
+    ).toBeUndefined();
     expect(noticeTarget({ identifier: 'tap-to-pay-launch', data: {} })).toBeUndefined();
     expect(noticeTarget({ identifier: 'order:nope', data: null })).toBeUndefined();
     expect(noticeTarget({ identifier: 'x', data: { body: '{not json' } })).toBeUndefined();

@@ -240,6 +240,26 @@ export const PushTokenInput = component(
   { strategy: 'input', description: 'This device’s own push token, from APNs or FCM.' },
 );
 
+export const PUSH_TEST_OUTCOMES = ['sent', 'noToken', 'notConfigured', 'tokenGone', 'failed'] as const;
+
+export const PushTestResult = component(
+  'PushTestResult',
+  z.object({
+    outcome: z.enum(PUSH_TEST_OUTCOMES).meta({
+      description:
+        '`sent`: Apple or Google took it, so it shows within seconds (if the phone allows notifications). ' +
+        '`noToken`: this device has no push token: register one with `PUT /me/push-token`. `notConfigured`: this ' +
+        'API has no credentials for the token’s provider. `tokenGone`: the provider called the token dead, and it ' +
+        'was deleted: register again. `failed`: the provider refused it for another reason, or couldn’t be reached.',
+    }),
+    provider: z
+      .enum(['apns', 'fcm'])
+      .exactOptional()
+      .meta({ description: 'The provider of this device’s token. Absent with `noToken`.' }),
+  }),
+  { description: 'What came of a test push to this device.' },
+);
+
 export const ActivityEntry = component(
   'ActivityEntry',
   z.object({

@@ -16,7 +16,7 @@ const PLATFORM: readonly string[] = [
   'approvals.create',
   ...['list', 'revoke', 'enrollShared'].map((name) => `devices.${name}`),
   ...['get', 'update'].map((name) => `organization.${name}`),
-  ...['get', 'setPin', 'setPushToken', 'listActivity'].map((name) => `me.${name}`),
+  ...['get', 'setPin', 'setPushToken', 'sendTestPush', 'listActivity'].map((name) => `me.${name}`),
   ...[
     'get',
     'getBySlug',

@@ -6,18 +6,11 @@ import { isTableId, type MemberId as MemberIdType, type TableId } from '@comande
 import type { PushConfig } from '../../env.ts';
 import type { AlarmHost } from '../../room/alarms.ts';
 import { flushOutbox, markDirty, outboxDoc } from '../outbox-state.ts';
-import { ApnsClient } from './apns.ts';
 import { roomCredentials } from './credentials.ts';
-import {
-  type ApnsEnvironment,
-  DIRECT_CONCURRENCY,
-  type DirectMessage,
-  eachLimited,
-  type NativeToken,
-} from './direct.ts';
-import { FcmClient } from './fcm.ts';
+import type { DirectMessage, NativeToken } from './direct.ts';
 import { type MemberTarget, planPushes, type PushJob } from './planner.ts';
-import { deleteNativeTokens, moveApnsEnvironment, type Recipient, recipientsFor } from './recipients.ts';
+import { type Recipient, recipientsFor } from './recipients.ts';
+import { type DirectSend, sendDirect } from './send.ts';
 import { deleteSubscription, forgetClosedCustomer, subscriptionsOf } from './subscriptions.ts';
 import { isPushServiceEndpoint, sendWebPush } from './web-push.ts';
 
@@ -153,7 +146,7 @@ async function sendMemberPushes(host: AlarmHost, jobs: readonly PushJob[], nowMs
   const eventId = host.room.eventId;
   const push = host.config.push;
   const recipients = new Map<string, readonly Recipient[]>();
-  const sends: { readonly native: NativeToken; readonly message: DirectMessage }[] = [];
+  const sends: DirectSend[] = [];
   for (const job of memberJobs) {
     const key = targetKey(job.target);
     let found = recipients.get(key);
@@ -176,33 +169,8 @@ async function sendMemberPushes(host: AlarmHost, jobs: readonly PushJob[], nowMs
       }
     }
   }
-  if (sends.length > 0) await sendDirect(host, push, sends, nowMs);
-}
-
-/** APNs and FCM, at most 6 requests at a time; then the dead tokens go, and moved ones are noted. */
-async function sendDirect(
-  host: AlarmHost,
-  push: PushConfig,
-  sends: readonly { readonly native: NativeToken; readonly message: DirectMessage }[],
-  nowMs: number,
-): Promise<void> {
-  const store = roomCredentials(host.room);
-  const apns = push.apns === undefined ? undefined : new ApnsClient(push.apns, store, nowMs);
-  const fcm = push.fcm === undefined ? undefined : new FcmClient(push.fcm, store, nowMs);
-  const gone: { readonly token: string; readonly at?: number }[] = [];
-  const moved: { readonly token: string; readonly environment: ApnsEnvironment }[] = [];
-  await eachLimited(sends, DIRECT_CONCURRENCY, async ({ native, message }) => {
-    const client = native.provider === 'apns' ? apns : fcm;
-    if (client === undefined) return;
-    const outcome = await client.send(native, message);
-    if (outcome.kind === 'gone') {
-      gone.push(outcome.at === undefined ? { token: native.token } : { token: native.token, at: outcome.at });
-    } else if (outcome.kind === 'sent' && outcome.apnsEnvironment !== undefined) {
-      moved.push({ token: native.token, environment: outcome.apnsEnvironment });
-    }
-  });
-  await deleteNativeTokens(host.env.DB, gone);
-  await moveApnsEnvironment(host.env.DB, moved);
+  // The room's storage keeps the providers' tokens, so a room that wakes again reuses them (./credentials.ts).
+  if (sends.length > 0) await sendDirect(host.env.DB, roomCredentials(host.room), push, sends, nowMs);
 }
 
 async function sendCustomerPushes(host: AlarmHost, jobs: readonly PushJob[]): Promise<void> {

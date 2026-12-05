@@ -138,12 +138,13 @@ export const MemberPushData = component(
       orderId: OrderId,
     }),
     z.object({ kind: z.enum(['stock.low', 'stock.soldOut']), eventId: EventId, menuEntryId: MenuEntryId }),
+    z.object({ kind: z.literal('test') }),
   ]),
   {
     description:
       '`order.placed`: a new order for my station’s bar view. `order.ready`: a ready delivery for my tables (or ' +
       'everyone’s, when nobody has them). `order.taken`: no longer sent. `stock.low` and `stock.soldOut`: for the ' +
-      'event’s managers.',
+      'event’s managers. `test`: the test push this device asked for (`POST /me/push-test`): it points nowhere.',
   },
 );
 export type MemberPushData = z.output<typeof MemberPushData>;

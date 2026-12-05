@@ -8,7 +8,14 @@ import { ApiProblem } from './problem.ts';
  */
 
 export type Limiter =
-  'RL_IP' | 'RL_AUTH' | 'RL_CUSTOMER' | 'RL_SECRET' | 'RL_ORDERS_CUSTOMER' | 'RL_ORDERS_IP' | 'RL_CUSTOMERS_IP';
+  | 'RL_IP'
+  | 'RL_AUTH'
+  | 'RL_CUSTOMER'
+  | 'RL_SECRET'
+  | 'RL_ORDERS_CUSTOMER'
+  | 'RL_ORDERS_IP'
+  | 'RL_CUSTOMERS_IP'
+  | 'RL_PUSH_TEST';
 
 const PERIOD_SECONDS: Readonly<Record<Limiter, number>> = {
   RL_IP: 60,
@@ -18,6 +25,7 @@ const PERIOD_SECONDS: Readonly<Record<Limiter, number>> = {
   RL_ORDERS_CUSTOMER: 60,
   RL_ORDERS_IP: 60,
   RL_CUSTOMERS_IP: 60,
+  RL_PUSH_TEST: 10,
 };
 
 /** Counts one request against `limiter` for `key`; throws `rateLimited` (429 with Retry-After) when over. */

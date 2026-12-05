@@ -12,6 +12,7 @@ import {
   Device,
   Me,
   PinInput,
+  PushTestResult,
   PushTokenInput,
   RefreshInput,
   ReviewSessionInput,
@@ -198,6 +199,24 @@ export const setPushToken = operation({
 })
   .input(z.object({ headers: z.object(memberHeaders), body: PushTokenInput }))
   .output(z.void());
+
+export const sendTestPush = operation({
+  method: 'POST',
+  path: '/me/push-test',
+  operationId: 'sendTestPush',
+  summary: 'Send a test push to this device',
+  description:
+    'One visible push («Avís de prova») to the calling device’s own token, through APNs or FCM as every member push ' +
+    'goes (ADR 0016), so a member can check that pushes reach their phone. Its data is `MemberPushData` `test`. The ' +
+    'answer says what came of it. Only this device gets it, at most once every 10 s (more is `rateLimited`).',
+  tag: 'Me',
+  auth: ['member'],
+  successStatus: 202,
+  successDescription: 'What came of it. `sent` means Apple or Google took it: the phone shows it within seconds.',
+  problems: ['idempotencyKeyMissing', 'idempotencyKeyReused', 'idempotencyKeyInUse'],
+})
+  .input(z.object({ headers: z.object({ ...idempotencyHeaders, ...memberHeaders }) }))
+  .output(PushTestResult);
 
 export const listMyActivity = operation({
   method: 'GET',

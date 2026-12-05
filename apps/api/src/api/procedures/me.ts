@@ -29,6 +29,7 @@ import { getMember, isManager, managedEventIds, memberAccess, setPinHash } from 
 import { getOrganization, putOrganization } from '../../db/organization.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { limit } from '../../http/rate-limit.ts';
+import { sendTestPush } from '../../integrations/push/test-push.ts';
 import { queryRoom } from '../../room/stub.ts';
 import { type ApiContext, auditActor, authorizeMember, nowIso, once, requireMember } from '../context.ts';
 import { os } from '../orpc.ts';
@@ -109,6 +110,25 @@ export const setPushToken = os.me.setPushToken.handler(async ({ context: ctx, in
       : {}),
   };
   await upsertDevicePushToken(ctx.env.DB, native, nowIso(ctx));
+});
+
+/**
+ * A test push to this device only (its own token, ADR 0016), so a member can check from their profile that pushes
+ * reach their phone. Once per Idempotency-Key, so a retried tap never sends twice; the rate limit (one push every 10 s
+ * per device) counts only a push that goes out, and a replay doesn't count again.
+ */
+export const sendTestPushProcedure = os.me.sendTestPush.handler(async ({ context: ctx }) => {
+  const actor = await requireMember(ctx, { requireActing: false });
+  return once(
+    ctx,
+    'sendTestPush',
+    {},
+    () =>
+      sendTestPush(ctx.env.DB, ctx.config.push, actor.device.id, ctx.now.getTime(), () =>
+        limit(ctx.env, 'RL_PUSH_TEST', `push-test:${actor.device.id}`),
+      ),
+    { required: true },
+  );
 });
 
 export const listActivity = os.me.listActivity.handler(async ({ context: ctx, input }) => {
@@ -357,5 +377,5 @@ export const PROCEDURES = {
   approvals: { create: createApproval },
   devices: { list, revoke, enrollShared },
   organization: { get: getOrganizationProcedure, update: updateOrganization },
-  me: { get: getMe, setPin, setPushToken, listActivity },
+  me: { get: getMe, setPin, setPushToken, sendTestPush: sendTestPushProcedure, listActivity },
 };

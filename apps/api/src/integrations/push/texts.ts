@@ -111,6 +111,8 @@ export const memberTexts = {
     body: remaining === undefined ? 'N’hi ha poques.' : `En queden ${String(remaining)}.`,
   }),
   stockSoldOut: (name: string): PushText => ({ title: `Esgotat: ${name}`, body: 'S’ha acabat l’estoc.' }),
+  /** The test push a member asks for from their profile («Prova els avisos»). */
+  test: (): PushText => ({ title: 'Avís de prova', body: 'Si el veus, els avisos t’arriben bé.' }),
 };
 
 function yourOrder(number: number | undefined): string {

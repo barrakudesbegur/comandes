@@ -5,7 +5,7 @@ import { Platform, View } from 'react-native';
 
 import { formatEur, ZERO_CENTS } from '@comandes/domain';
 
-import type { Me } from '@/api';
+import { errorMessage, toApiError, useOnline, type Me } from '@/api';
 import { signOut, useMe } from '@/auth/session';
 import { ActingChip, NamePickerDialog } from '@/features/bar/ActingMember';
 import { useActingMember } from '@/features/bar/stores';
@@ -13,7 +13,7 @@ import { ProfileTools } from '@/features/manage/MoreScreen';
 import { TAP_TO_PAY_NAME } from '@/features/selling/tap-to-pay/tap-name';
 import { useSetPin } from '@/features/session/mutations';
 import { haptics } from '@/platform/haptics';
-import { pushAvailable, pushEnabled, setPushEnabled } from '@/platform/push';
+import { pushAvailable, pushEnabled, sendTestPush, setPushEnabled, type TestPushOutcome } from '@/platform/push';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme, useThemePreference, type ThemePreference } from '@/theme';
@@ -312,7 +312,10 @@ function MyActivity(): ReactNode {
   );
 }
 
-/** Avisos, on this device: on registers the push token, off unregisters it. The web has no member push. */
+/**
+ * Avisos, on this device: on registers the push token, off unregisters it. Under the switch, «Prova els avisos» sends
+ * this phone a test push while they're on. The web has no member push.
+ */
 function NotificationsRow({ last }: { readonly last: boolean }): ReactNode {
   const { colors } = useTheme();
   const available = pushAvailable();
@@ -331,14 +334,88 @@ function NotificationsRow({ last }: { readonly last: boolean }): ReactNode {
   };
 
   return (
-    <SwitchRow
-      label={s.me.notifications}
-      hint={available ? s.me.notificationsDetail : s.me.notificationsWeb}
-      value={on}
-      onChange={change}
-      disabled={!available || busy}
-      leading={<Glyph name="bell" color={colors.text2} />}
-      style={last ? undefined : { borderBottomWidth: 2, borderStyle: 'dashed', borderColor: colors.line }}
+    <View
+      style={[
+        available ? { paddingBottom: 12 } : null,
+        last ? null : { borderBottomWidth: 2, borderStyle: 'dashed', borderColor: colors.line },
+      ]}
+    >
+      <SwitchRow
+        label={s.me.notifications}
+        hint={available ? s.me.notificationsDetail : s.me.notificationsWeb}
+        value={on}
+        onChange={change}
+        disabled={!available || busy}
+        leading={<Glyph name="bell" color={colors.text2} />}
+      />
+      {available ? <TestPushButton disabled={!on || busy} /> : null}
+    </View>
+  );
+}
+
+/** What the profile says of a test push, with its haptic: success when it went out, warning or error when not. */
+function sayTestPush(outcome: TestPushOutcome): void {
+  switch (outcome) {
+    case 'sent':
+      haptics.success();
+      toast.show({ message: s.me.testSent });
+      return;
+    case 'denied':
+      haptics.warning();
+      toast.show({ message: s.me.notificationsDenied, tone: 'info' });
+      return;
+    case 'noToken':
+      haptics.warning();
+      toast.show({ message: s.me.testNoToken, tone: 'info' });
+      return;
+    case 'tokenGone':
+      haptics.warning();
+      toast.show({ message: s.me.testRetry, tone: 'info' });
+      return;
+    case 'notConfigured':
+      haptics.error();
+      toast.error(s.me.testNotConfigured);
+      return;
+    case 'failed':
+      haptics.error();
+      toast.error(s.me.testFailed);
+      return;
+  }
+}
+
+/** «Prova els avisos»: a test push to this phone, end to end through Apple or Google (platform/push.ts). */
+function TestPushButton({ disabled }: { readonly disabled: boolean }): ReactNode {
+  const online = useOnline();
+  const [sending, setSending] = useState(false);
+
+  const test = (): void => {
+    if (!online) {
+      haptics.warning();
+      toast.error(s.me.testOffline);
+      return;
+    }
+    setSending(true);
+    void sendTestPush()
+      .then(sayTestPush, (error: unknown) => {
+        haptics.error();
+        toast.error(errorMessage(toApiError(error)));
+      })
+      .finally(() => {
+        setSending(false);
+      });
+  };
+
+  return (
+    <Button
+      label={s.me.testPush}
+      accessibilityHint={s.me.testPushHint}
+      icon="bell"
+      variant="soft"
+      size="sm"
+      loading={sending}
+      disabled={disabled}
+      onPress={test}
+      style={{ alignSelf: 'flex-start', marginLeft: 34 }}
     />
   );
 }

@@ -13,6 +13,7 @@ import {
   logout,
   refreshSession,
   revokeDevice,
+  sendTestPush,
   setPin,
   setPushToken,
   updateOrganization,
@@ -61,7 +62,7 @@ export const contract = {
   approvals: { create: createApproval },
   devices: { list: listDevices, revoke: revokeDevice, enrollShared: enrollSharedDevice },
   organization: { get: getOrganization, update: updateOrganization },
-  me: { get: getMe, setPin, setPushToken, listActivity: listMyActivity },
+  me: { get: getMe, setPin, setPushToken, sendTestPush, listActivity: listMyActivity },
   events: {
     get: getEvent,
     getBySlug: getEventBySlug,

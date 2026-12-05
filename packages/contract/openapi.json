@@ -3752,12 +3752,21 @@
               }
             },
             "required": ["kind", "eventId", "menuEntryId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "test"
+              }
+            },
+            "required": ["kind"]
           }
         ],
         "discriminator": {
           "propertyName": "kind"
         },
-        "description": "`order.placed`: a new order for my station’s bar view. `order.ready`: a ready delivery for my tables (or everyone’s, when nobody has them). `order.taken`: no longer sent. `stock.low` and `stock.soldOut`: for the event’s managers."
+        "description": "`order.placed`: a new order for my station’s bar view. `order.ready`: a ready delivery for my tables (or everyone’s, when nobody has them). `order.taken`: no longer sent. `stock.low` and `stock.soldOut`: for the event’s managers. `test`: the test push this device asked for (`POST /me/push-test`): it points nowhere."
       },
       "MemberSocketMessage": {
         "oneOf": [
@@ -7671,6 +7680,23 @@
         },
         "required": ["endpoint", "keys"],
         "description": "A Web Push subscription, as `PushSubscription.toJSON()` returns it, for comandes’ VAPID key. Only for apps that use comandes’ push (the customer app). Deleted when the customer’s orders close, or 24 h after the event closes."
+      },
+      "PushTestResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": ["sent", "noToken", "notConfigured", "tokenGone", "failed"],
+            "type": "string",
+            "description": "`sent`: Apple or Google took it, so it shows within seconds (if the phone allows notifications). `noToken`: this device has no push token: register one with `PUT /me/push-token`. `notConfigured`: this API has no credentials for the token’s provider. `tokenGone`: the provider called the token dead, and it was deleted: register again. `failed`: the provider refused it for another reason, or couldn’t be reached."
+          },
+          "provider": {
+            "enum": ["apns", "fcm"],
+            "type": "string",
+            "description": "The provider of this device’s token. Absent with `noToken`."
+          }
+        },
+        "required": ["outcome"],
+        "description": "What came of a test push to this device."
       },
       "PushTokenInput": {
         "type": "object",
@@ -11788,6 +11814,179 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          }
+        ]
+      }
+    },
+    "/me/push-test": {
+      "post": {
+        "operationId": "sendTestPush",
+        "summary": "Send a test push to this device",
+        "description": "One visible push («Avís de prova») to the calling device’s own token, through APNs or FCM as every member push goes (ADR 0016), so a member can check that pushes reach their phone. Its data is `MemberPushData` `test`. The answer says what came of it. Only this device gets it, at most once every 10 s (more is `rateLimited`).\n\n**Auth:** a member session.",
+        "tags": ["Me"],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          },
+          {
+            "name": "Comandes-Csrf",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Required when the session comes from the web cookie, against cross-site requests."
+          },
+          {
+            "name": "Comandes-Acting-Member",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MemberId"
+            },
+            "description": "Shared devices only: the member chosen on the device’s name picker. Actions are done in their name, marked as not verified (`selected`) in the audit log."
+          },
+          {
+            "name": "Comandes-Approval",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ApprovalToken"
+            },
+            "description": "A one-use approval from `POST /approvals`, for an action that needs a manager."
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "What came of it. `sent` means Apple or Google took it: the phone shows it within seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushTestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
                 }
               }
             }

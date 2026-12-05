@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import type { EventId, StationId } from '@comandes/domain';
 
-import { all, batch, placeholders, statement } from '../../db/sql.ts';
+import { all, batch, first, placeholders, statement } from '../../db/sql.ts';
 import type { ApnsEnvironment, NativeToken } from './direct.ts';
 import type { MemberTarget } from './planner.ts';
 
@@ -93,6 +93,12 @@ export async function recipientsFor(
       );
     }
   }
+}
+
+/** One device's own token, for its test push (./test-push.ts). A revoked device has none. */
+export async function deviceToken(db: D1Database, deviceId: string): Promise<NativeToken | undefined> {
+  const row = await first(db, RecipientRow, `${TOKENS} WHERE d.id = ? AND d.revoked_at IS NULL`, [deviceId]);
+  return row?.native;
 }
 
 function stationDevices(db: D1Database, eventId: EventId, stationIds: readonly StationId[]): Promise<Recipient[]> {

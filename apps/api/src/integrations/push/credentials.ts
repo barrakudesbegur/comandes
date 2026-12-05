@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { PushConfig } from '../../env.ts';
 import type { RoomState } from '../../room/state.ts';
 
 /**
@@ -8,6 +9,8 @@ import type { RoomState } from '../../room/state.ts';
  * made), so a room that wakes again reuses what it had instead of minting anew: Apple refuses a provider token
  * refreshed more than once in 20 minutes (`TooManyProviderTokenUpdates`). Reads are checked with the caller's schema,
  * like any storage read.
+ *
+ * A push sent outside any room (the test push, ./test-push.ts) keeps them in the isolate's memory instead.
  */
 
 export type CredentialKey = 'push.apns' | 'push.fcm';
@@ -60,7 +63,25 @@ export function roomCredentials(room: RoomState): CredentialStore {
   };
 }
 
-/** A store in memory only (tests). */
+const isolateStores = new WeakMap<PushConfig, CredentialStore>();
+
+/**
+ * The store for pushes sent outside a room: memory only, for as long as the isolate keeps its push config (env.ts
+ * parses it once per isolate). A test push isn't about any event, and a member may be at none, so there's no room
+ * whose storage it could borrow. An isolate's first test push mints its own provider token (and gets its own Google
+ * access token), reused by the ones after it for as long as a room's would be; each room holds its own token already,
+ * and test pushes are a few taps a day.
+ */
+export function isolateCredentials(push: PushConfig): CredentialStore {
+  let store = isolateStores.get(push);
+  if (store === undefined) {
+    store = memoryCredentials();
+    isolateStores.set(push, store);
+  }
+  return store;
+}
+
+/** A store in memory only (tests, and ./test-push.ts through `isolateCredentials`). */
 export function memoryCredentials(): CredentialStore & { readonly values: Map<CredentialKey, unknown> } {
   const values = new Map<CredentialKey, unknown>();
   return {
