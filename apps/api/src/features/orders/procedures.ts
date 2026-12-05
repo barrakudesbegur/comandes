@@ -4,6 +4,7 @@ import { proofForCaller, roomCaller, runInRoom } from '../../api/context.ts';
 import { os } from '../../api/orpc.ts';
 import { limit } from '../../http/rate-limit.ts';
 import { queryRoom } from '../../room/stub.ts';
+import { checkReturnUrl } from '../payments/return-url.ts';
 import { opt } from './util.ts';
 
 /**
@@ -27,6 +28,7 @@ const create = os.orders.create.handler(async ({ context: ctx, input }) => {
   // fresh customer (and a fresh allowance) with every order.
   if (credential.kind === 'none') await limit(ctx.env, 'RL_CUSTOMERS_IP', ctx.caller.ip);
   const { eventId } = input.params;
+  if (input.body.returnUrl !== undefined) checkReturnUrl(ctx, input.body.returnUrl);
   const { value } = await runInRoom(ctx, eventId, 'orders.create', input.body);
   const { customer, ...rest } = value;
   if (customer === undefined) return rest;

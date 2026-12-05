@@ -30,6 +30,7 @@ import {
 } from '../../db/members.ts';
 import { getOrganization } from '../../db/organization.ts';
 import { all, bool, nullableText } from '../../db/sql.ts';
+import { paycometAvailable, stripeOnlineAvailable } from '../../features/payments/gateway.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { accessList } from '../../integrations/access-sync.ts';
 import { moveLocation } from '../../integrations/stripe/terminal.ts';
@@ -217,6 +218,14 @@ export const update = os.events.update.handler(async ({ context: ctx, input }) =
   const event = who.event ?? (await requireEvent(ctx, eventId));
   const { body } = input;
   return once(ctx, 'updateEvent', { eventId, body }, async () => {
+    // A provider this environment hasn't set up can't be chosen (ADR 0015).
+    const provider = body.onlinePaymentProvider;
+    if (provider === 'paycomet' && !paycometAvailable(ctx.config)) {
+      throw new ApiProblem('featureDisabled', { feature: 'paycomet' });
+    }
+    if (provider === 'stripe' && !stripeOnlineAvailable(ctx.config)) {
+      throw new ApiProblem('featureDisabled', { feature: 'stripe' });
+    }
     if (body.slug !== undefined && body.slug !== event.slug) {
       const other = await getEventBySlug(ctx.env.DB, body.slug);
       if (other !== undefined) throw new ApiProblem('conflict', {}, 'Another event has that slug.');
@@ -231,6 +240,8 @@ export const update = os.events.update.handler(async ({ context: ctx, input }) =
       ...(body.unpaidOrderLimits === undefined ? {} : { unpaidOrderLimits: body.unpaidOrderLimits }),
       ...(body.customerRateLimits === undefined ? {} : { customerRateLimits: body.customerRateLimits }),
       ...(body.notices === undefined ? {} : { notices: body.notices }),
+      // The next «Pagar ara» uses it: the room's `event.updated` tells the customer apps to read the event again.
+      ...(provider === undefined ? {} : { onlinePaymentProvider: provider }),
       // `null` goes back to this environment's default, stored filled in like any other.
       ...(body.tableLinkTemplate === undefined
         ? {}

@@ -569,3 +569,27 @@ describe('the seed', () => {
     expect(String(field(kept.endpoints[0], 'previous_secret'))).toMatch(/^v1\./u);
   });
 });
+
+// After the others: they expect the first seed of this file's storage.
+describe('quina’s client', () => {
+  it('takes the retired quina-dev origin off quina’s client, keeping the others', async () => {
+    expectStatus(await seed({}), 200);
+    await env.DB.prepare(`UPDATE api_clients SET allowed_origins = ? WHERE name = 'quina'`)
+      .bind(
+        JSON.stringify([
+          QUINA_ORIGIN,
+          'https://quina-dev.barrakudesbegur.org',
+          'http://localhost:5173',
+          'https://preview.example.org',
+        ]),
+      )
+      .run();
+    expectStatus(await seed({}), 200);
+    const row = await env.DB.prepare(`SELECT allowed_origins FROM api_clients WHERE name = 'quina'`).first();
+    expect(JSON.parse(String(field(row, 'allowed_origins')))).toEqual([
+      QUINA_ORIGIN,
+      'http://localhost:5173',
+      'https://preview.example.org',
+    ]);
+  });
+});

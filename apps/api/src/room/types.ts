@@ -46,8 +46,8 @@ export type RoomCaller =
   | { readonly kind: 'customer'; readonly tokenHash: string; readonly apiClientId?: ApiClientId; readonly ip: string }
   /** A customer-facing app with no customer token yet (creating a customer, or a first order). */
   | { readonly kind: 'client'; readonly apiClientId: ApiClientId; readonly ip: string }
-  /** A pay token from a member's pay QR. */
-  | { readonly kind: 'pay'; readonly tokenHash: string; readonly apiClientId?: ApiClientId }
+  /** A pay token from a member's pay QR; the IP is for PAYCOMET's fraud checks. */
+  | { readonly kind: 'pay'; readonly tokenHash: string; readonly apiClientId?: ApiClientId; readonly ip?: string }
   /** A server's secret key, limited by its scopes. */
   | { readonly kind: 'secret'; readonly apiClientId: ApiClientId; readonly scopes: readonly ApiClientScope[] }
   /** The Worker itself: the seed, event creation, copying, alarms. */

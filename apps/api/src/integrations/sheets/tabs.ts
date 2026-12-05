@@ -5,7 +5,7 @@ import type { Report } from '@comandes/contract';
 import {
   COLLABORATOR_KIND_LABELS,
   GIVE_AWAY_LABELS,
-  METHOD_LABELS,
+  methodLabel,
   REFUND_REASON_LABELS,
   type ReportRows,
 } from '../reports/rows.ts';
@@ -133,11 +133,13 @@ export function buildSheetTabs(input: SheetInput): readonly SheetTab[] {
     ]),
   };
 
+  // Phone payments by provider once PAYCOMET took some (ADR 0015).
+  const splitPhones = report.byMethod.some((row) => row.provider === 'paycomet');
   const byMethod: SheetTab = {
     title: SHEET_TABS.byMethod,
     header: ['Mètode', 'Cobraments', 'Cobrat (€)', 'Retornat (€)', 'Net (€)'],
     rows: report.byMethod.map((row) => [
-      METHOD_LABELS[row.method],
+      methodLabel(row.method, row.provider, splitPhones),
       row.count,
       euros(row.paymentsCents),
       euros(row.refundsCents),
@@ -219,12 +221,13 @@ export function buildSheetTabs(input: SheetInput): readonly SheetTab[] {
     ]),
   };
 
+  const splitRefunds = splitPhones || (input.rows?.refunds ?? []).some((refund) => refund.route === 'paycomet');
   const refunds: SheetTab = {
     title: SHEET_TABS.refunds,
     header: ['Comanda', 'Mètode', 'Import (€)', 'Estat', 'Motiu', 'Nota', 'Membre', 'Aprovat per', 'Hora'],
     rows: (input.rows?.refunds ?? []).map((refund) => [
       orderLabel(refund.orderNumber, refund.orderId),
-      METHOD_LABELS[refund.method],
+      methodLabel(refund.method, refund.route === 'paycomet' ? 'paycomet' : 'stripe', splitRefunds),
       euros(refund.amountCents),
       STATUS_LABELS[refund.status],
       REFUND_REASON_LABELS[refund.reason],

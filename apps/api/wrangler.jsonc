@@ -34,6 +34,9 @@
     // Stripe's Payment Method Configuration for online PaymentIntents and Elements: card, Apple Pay and Google Pay
     // only. Not a secret. Per Stripe account and mode: this is the sandbox's (docs/ops/infra.md). Empty: online
     // payments off (src/env.ts).
+    // Whether the PAYCOMET terminal moves real money (PublicEvent.paycomet.livemode). Its four secrets are in
+    // .dev.vars; locally PAYCOMET_API_TOKEN=fake gives a pretend PAYCOMET page (src/integrations/paycomet/fake.ts).
+    "PAYCOMET_LIVEMODE": "false",
   },
   "secrets": {
     "required": [
@@ -45,6 +48,10 @@
       "STRIPE_PUBLISHABLE_KEY",
       "STRIPE_WEBHOOK_SECRET",
       "STRIPE_PAYMENT_METHOD_CONFIGURATION",
+      "PAYCOMET_API_TOKEN",
+      "PAYCOMET_TERMINAL",
+      "PAYCOMET_ACCOUNT_CODE",
+      "PAYCOMET_PASSWORD",
       "VAPID_PUBLIC_KEY",
       "VAPID_PRIVATE_KEY",
       "VAPID_SUBJECT",
@@ -111,6 +118,8 @@
         // account?). iOS since 1 Dec: only builds with Apple's entitlement (TAP_TO_PAY_IOS) offer it, so the rest
         // keep their build switch off (docs/ops/mobile.md › 5d).
         "TAP_TO_PAY_PLATFORMS": "android,ios",
+        // PAYCOMET's sandbox terminal (docs/ops/secrets.md): no real money.
+        "PAYCOMET_LIVEMODE": "false",
       },
       // Staging's Zero Trust list Worker has no token, so it never edits the real list: each call is a logged no-op
       // (docs/ops/secrets.md › comandes-access-sync). Deploy it before this environment.
@@ -147,6 +156,8 @@
         // As in staging: Android, and iOS for the builds with Apple's entitlement.
         "TAP_TO_PAY_PLATFORMS": "android,ios",
         // and put its id here. Until then online payments stay off in production.
+        // PAYCOMET's production terminal (docs/ops/secrets.md): real money.
+        "PAYCOMET_LIVEMODE": "true",
       },
       // The Zero Trust list Worker (apps/access-sync). Deploy it before this environment: a binding to a missing
       // Worker fails the deploy.

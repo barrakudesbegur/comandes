@@ -11,6 +11,7 @@ import {
   type Handover,
   type LineInput,
   type NewOrderLine,
+  ONLINE_MINIMUM_CENTS,
   type OrderChannel,
   type OrderId,
   type PaymentId,
@@ -18,7 +19,6 @@ import {
   type PricedOrder,
   priceOrder,
   type StationId,
-  STRIPE_MINIMUM_CENTS,
   ZERO_CENTS,
 } from '@comandes/domain';
 
@@ -37,6 +37,15 @@ import {
 import type { RoomState } from '../../room/state.ts';
 import type { RoomCaller } from '../../room/types.ts';
 import { paymentsGateway } from '../payments/gateway.ts';
+import {
+  attemptDescription,
+  attemptPayment,
+  orderPageUrl,
+  type PaycometAttempt,
+  redirectView,
+  requirePaycomet,
+  startAttempt,
+} from '../payments/paycomet.ts';
 import { takeStockItems } from '../stock/items.ts';
 import { readVenue } from '../venue/venue.ts';
 import { applyCommand, nextOrderNumber, toDoc } from './apply.ts';
@@ -59,7 +68,10 @@ import { opt } from './util.ts';
  * - lines with `handOverNow` (members only, any handover: the tray) are handed over as the order is placed, and the
  *   rest is prepared and handed over later (ADR 0010);
  * - `payNow`: a PaymentIntent for the total, created in `prepare` (Stripe is the network), the order awaiting payment
- *   with no number until Stripe's webhook says it succeeded (`payments.stripeIntentUpdated`).
+ *   with no number until Stripe's webhook says it succeeded (`payments.stripeIntentUpdated`). With
+ *   `paymentProvider: 'paycomet'` (ADR 0015), PAYCOMET's page for the total instead (`redirect`), paid when PAYCOMET's
+ *   notification says so (`payments.paycometUpdated`); if the event's provider isn't PAYCOMET, or PAYCOMET can't make
+ *   the page, nothing is created and `paymentProviderChanged` sends the app to Stripe.
  *
  * Rows written: the order, the log row, the Idempotency-Key, plus one per limited entry and one per stock item whose
  * stock moved, and one for a new customer.
@@ -78,6 +90,8 @@ interface Prepared {
     readonly clientSecret: string;
     readonly amountCents: Cents;
   };
+  /** With `paymentProvider: 'paycomet'`: the attempt on PAYCOMET's page. */
+  readonly redirect?: PaycometAttempt;
 }
 
 function channelOf(caller: RoomCaller): OrderChannel {
@@ -176,6 +190,17 @@ function plan(
   channel: OrderChannel,
   customer: CustomerDoc | undefined,
 ): { readonly priced: PricedOrder; readonly handover: Handover } {
+  const paidNow = channel === 'customer' && input.paymentChoice === 'payNow';
+  if (!paidNow && (input.paymentProvider !== undefined || input.returnUrl !== undefined)) {
+    throw new ApiProblem('validation', {
+      issues: [
+        {
+          path: [input.paymentProvider === undefined ? 'returnUrl' : 'paymentProvider'],
+          message: 'Only with `paymentChoice: "payNow"`',
+        },
+      ],
+    });
+  }
   if (channel === 'customer') {
     if (input.paymentChoice === undefined) {
       throw new ApiProblem('validation', { issues: [{ path: ['paymentChoice'], message: 'Required for customers' }] });
@@ -230,9 +255,9 @@ function plan(
     if (
       input.paymentChoice === 'payNow' &&
       priced.value.totalCents > 0 &&
-      priced.value.totalCents < STRIPE_MINIMUM_CENTS
+      priced.value.totalCents < ONLINE_MINIMUM_CENTS
     ) {
-      throw new ApiProblem('amountTooLow', { minimumCents: STRIPE_MINIMUM_CENTS });
+      throw new ApiProblem('amountTooLow', { minimumCents: ONLINE_MINIMUM_CENTS });
     }
   }
   return { priced: priced.value, handover: resolveHandover(room, input.handover) };
@@ -281,6 +306,16 @@ export const create = defineCommand({
     }
     const { priced } = plan(ctx.room, input, channel, existingCustomer(ctx.room, ctx.caller));
     if (priced.totalCents === 0) return { orderId, ...opt('customer', customer) };
+    if (input.paymentProvider === 'paycomet') {
+      const redirect = await startAttempt(ctx, requirePaycomet(ctx), {
+        orderId,
+        paymentId: newId('payment'),
+        amountCents: priced.totalCents,
+        returnUrl: input.returnUrl ?? orderPageUrl(ctx.config.publicOrigin, ctx.room.event.slug, orderId),
+        description: attemptDescription(ctx.room, undefined),
+      });
+      return { orderId, ...opt('customer', customer), redirect };
+    }
     const gateway = paymentsGateway(ctx.env, ctx.config);
     if (gateway === undefined) {
       throw new ApiProblem('paymentProviderUnavailable', {}, 'Online payments are not set up for this environment.');
@@ -380,6 +415,7 @@ export const create = defineCommand({
     }
 
     let payment: { paymentId: PaymentId; clientSecret: string; amountCents: Cents; currency: 'eur' } | undefined;
+    let redirect: ReturnType<typeof redirectView> | undefined;
     if (doc.status === 'awaitingPayment') {
       const { intent } = prepared;
       if (priced.totalCents === 0) {
@@ -387,6 +423,17 @@ export const create = defineCommand({
         const settled = applyCommand(ctx, doc, { kind: 'settlePayment' });
         doc = settled.doc;
         types = [...types, ...settled.types];
+      } else if (input.paymentProvider === 'paycomet') {
+        const attempt = prepared.redirect;
+        if (attempt?.amountCents !== priced.totalCents) {
+          throw new ApiProblem('priceChanged', {
+            totalCents: priced.totalCents,
+            expectedTotalCents: attempt?.amountCents ?? 0,
+          });
+        }
+        const pending = attemptPayment(ctx, doc, attempt, false);
+        doc = { ...doc, payments: [pending] };
+        redirect = redirectView(pending);
       } else {
         if (intent?.amountCents !== priced.totalCents) {
           throw new ApiProblem('priceChanged', {
@@ -418,6 +465,7 @@ export const create = defineCommand({
       order: orderView(doc, channel === 'member' ? 'member' : 'customer'),
       ...opt('customer', issued),
       ...opt('payment', payment),
+      ...opt('redirect', redirect),
     };
   },
   // A first order's customer token is kept sealed in the idempotency record (S7).

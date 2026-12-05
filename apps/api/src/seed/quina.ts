@@ -570,12 +570,14 @@ export const FAKE_ORGANIZATION = {
 
 export const QUINA_CLIENT = {
   name: 'quina',
-  allowedOrigins: [
-    'https://quina.barrakudesbegur.org',
-    'https://quina-dev.barrakudesbegur.org',
-    'http://localhost:5173',
-  ],
+  allowedOrigins: ['https://quina.barrakudesbegur.org', 'http://localhost:5173'],
 } as const;
+
+/**
+ * Origins quina's client had once and must lose: the seed takes them off an existing client. `quina-dev` doesn't
+ * resolve (5 Dec), and its `returnUrl`s (ADR 0015) would be accepted there.
+ */
+export const RETIRED_QUINA_ORIGINS: readonly string[] = ['https://quina-dev.barrakudesbegur.org'];
 
 /** quina's webhook endpoint: its cloud hears about its players' orders and the card entries it prices. */
 export const QUINA_WEBHOOK = {

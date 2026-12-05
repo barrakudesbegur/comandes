@@ -10,7 +10,9 @@ import {
   type MemberId,
   type MenuEntryId,
   PAYMENT_METHODS,
+  PAYMENT_PROVIDERS,
   type PaymentMethod,
+  type PaymentProvider,
   REFUND_REASONS,
   type StationId,
   vatRate,
@@ -111,14 +113,42 @@ function tallyEntries(sales: readonly OrderDoc[], byPriceLabel: boolean): Map<st
   return tally;
 }
 
+/**
+ * A row of money by method: phone payments split by provider (ADR 0015), so the close can be checked against Stripe's
+ * dashboard and PAYCOMET's panel. Keyed `customerPhone:stripe`, `cash`…
+ */
+type MethodKey = PaymentMethod | `customerPhone:${PaymentProvider}`;
+
+interface MethodRow {
+  readonly method: PaymentMethod;
+  readonly provider?: PaymentProvider;
+}
+
+/** The rows in display order: methods as the domain lists them, a phone's providers as it lists those. */
+const METHOD_ROWS: readonly (MethodRow & { readonly key: MethodKey })[] = PAYMENT_METHODS.flatMap(
+  (method): (MethodRow & { readonly key: MethodKey })[] =>
+    method === 'customerPhone'
+      ? PAYMENT_PROVIDERS.map((provider) => ({ key: `customerPhone:${provider}` as const, method, provider }))
+      : [{ key: method, method }],
+);
+
+function methodKey(method: PaymentMethod, provider: PaymentProvider | undefined): MethodKey {
+  return method === 'customerPhone' ? `customerPhone:${provider ?? 'stripe'}` : method;
+}
+
+/** A refund's provider: the route it went back by, for a phone payment (Stripe or PAYCOMET). */
+function refundProvider(route: OrderDoc['refunds'][number]['route']): PaymentProvider | undefined {
+  return route === 'stripe' || route === 'paycomet' ? route : undefined;
+}
+
 interface MoneyTally {
-  readonly paymentsByMethod: Map<PaymentMethod, number>;
-  readonly paymentCountByMethod: Map<PaymentMethod, number>;
-  readonly refundsByMethod: Map<PaymentMethod, number>;
+  readonly paymentsByMethod: Map<MethodKey, number>;
+  readonly paymentCountByMethod: Map<MethodKey, number>;
+  readonly refundsByMethod: Map<MethodKey, number>;
   refundsCents: number;
 }
 
-/** Succeeded payments and refunds, by method, over every order. */
+/** Succeeded payments and refunds, by method (and a phone's provider), over every order. */
 function tallyMoney(all: readonly OrderDoc[]): MoneyTally {
   const tally: MoneyTally = {
     paymentsByMethod: new Map(),
@@ -129,16 +159,26 @@ function tallyMoney(all: readonly OrderDoc[]): MoneyTally {
   for (const doc of all) {
     for (const payment of doc.payments) {
       if (payment.status !== 'succeeded') continue;
-      add(tally.paymentsByMethod, payment.method, payment.amountCents);
-      add(tally.paymentCountByMethod, payment.method, 1);
+      const key = methodKey(payment.method, payment.provider);
+      add(tally.paymentsByMethod, key, payment.amountCents);
+      add(tally.paymentCountByMethod, key, 1);
     }
     for (const refund of doc.refunds) {
       if (refund.status !== 'succeeded') continue;
-      add(tally.refundsByMethod, refund.method, refund.amountCents);
+      add(tally.refundsByMethod, methodKey(refund.method, refundProvider(refund.route)), refund.amountCents);
       tally.refundsCents += refund.amountCents;
     }
   }
   return tally;
+}
+
+/** The rows with money in them, with the contract's `{ method, provider? }`. */
+function methodRows(has: (key: MethodKey) => boolean) {
+  return METHOD_ROWS.filter((row) => has(row.key)).map((row) => ({
+    key: row.key,
+    method: row.method,
+    ...(row.provider === undefined ? {} : { provider: row.provider }),
+  }));
 }
 
 function giveAwayValue(sales: readonly OrderDoc[]): number {
@@ -269,12 +309,12 @@ export function liveMetrics(room: RoomState, now: string, withMoney: boolean): M
   };
   if (!withMoney) return metrics;
   const money = tallyMoney(all);
-  const byMethod = PAYMENT_METHODS.filter(
-    (method) => money.paymentsByMethod.has(method) || money.refundsByMethod.has(method),
-  ).map((method) => ({
-    method,
-    amountCents: cents((money.paymentsByMethod.get(method) ?? 0) - (money.refundsByMethod.get(method) ?? 0)),
-  }));
+  const byMethod = methodRows((key) => money.paymentsByMethod.has(key) || money.refundsByMethod.has(key)).map(
+    ({ key, ...row }) => ({
+      ...row,
+      amountCents: cents((money.paymentsByMethod.get(key) ?? 0) - (money.refundsByMethod.get(key) ?? 0)),
+    }),
+  );
   return {
     ...metrics,
     income: {
@@ -391,14 +431,14 @@ export function eventReport(room: RoomState, now: string): ReportView {
       grossCents: cents(row.grossCents),
       giveAwayQuantity: row.giveAwayQuantity,
     })),
-    byMethod: PAYMENT_METHODS.filter(
-      (method) => money.paymentCountByMethod.has(method) || money.refundsByMethod.has(method),
-    ).map((method) => ({
-      method,
-      count: money.paymentCountByMethod.get(method) ?? 0,
-      paymentsCents: cents(money.paymentsByMethod.get(method) ?? 0),
-      refundsCents: cents(money.refundsByMethod.get(method) ?? 0),
-    })),
+    byMethod: methodRows((key) => money.paymentCountByMethod.has(key) || money.refundsByMethod.has(key)).map(
+      ({ key, ...row }) => ({
+        ...row,
+        count: money.paymentCountByMethod.get(key) ?? 0,
+        paymentsCents: cents(money.paymentsByMethod.get(key) ?? 0),
+        refundsCents: cents(money.refundsByMethod.get(key) ?? 0),
+      }),
+    ),
     byMember: [...byMember].map(([memberId, row]) => ({
       memberId,
       name: memberId,
@@ -472,8 +512,10 @@ function collaboratorOf(room: RoomState, giveAway: NonNullable<Line['giveAway']>
 }
 
 function lineRow(doc: OrderDoc, line: Line, room: RoomState, refunded: ReadonlyMap<string, number>): ReportLine {
-  const methods = [
-    ...new Set(doc.payments.filter((payment) => payment.status === 'succeeded').map((payment) => payment.method)),
+  const paid = doc.payments.filter((payment) => payment.status === 'succeeded');
+  const methods = [...new Set(paid.map((payment) => payment.method))];
+  const phoneProviders = [
+    ...new Set(paid.flatMap((payment) => (payment.method === 'customerPhone' ? [payment.provider ?? 'stripe'] : []))),
   ];
   const base = {
     orderId: doc.id,
@@ -507,6 +549,7 @@ function lineRow(doc: OrderDoc, line: Line, room: RoomState, refunded: ReadonlyM
     refundedCents: cents(refunded.get(line.id) ?? 0),
     ...(doc.placedBy === undefined ? {} : { placedByMemberId: doc.placedBy.memberId }),
     paymentMethods: methods,
+    ...(phoneProviders.length === 0 ? {} : { phoneProviders }),
   };
   if (line.kind === 'customAmount') return { ...base, name: line.description, options: [] };
   const station = room.stations().get(line.stationId);

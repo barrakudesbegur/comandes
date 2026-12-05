@@ -28,6 +28,7 @@ import {
   latest,
   linesToBring,
   type OrderId,
+  PAYMENT_PROVIDERS,
   orderLineName,
   orderMoney,
   type OrderMoney,
@@ -84,15 +85,36 @@ export const PaymentDoc = z.object({
   viaPayLink: z.boolean().exactOptional(),
   cardBrand: z.string().exactOptional(),
   last4: z.string().exactOptional(),
+  // PAYCOMET (ADR 0015) -------------------------------------------------------------------------------------------
+  /** Who takes a payment on the customer's phone. Absent: Stripe (every payment stored before PAYCOMET). */
+  provider: z.enum(PAYMENT_PROVIDERS).exactOptional(),
+  /** PAYCOMET's reference for this attempt (`order`, in `paycomet_refs`). */
+  paycometOrder: z.string().exactOptional(),
+  /** PAYCOMET's page for this attempt, to hand it out again ("creates or reuses"). Never in a view or the log. */
+  redirectUrl: z.string().exactOptional(),
+  /** Until when the page is handed out again: the order's expiry, or about 15 minutes. */
+  expiresAt: Timestamp.exactOptional(),
+  /** The bank's authorization code, from PAYCOMET: its refunds need it. */
+  authCode: z.string().exactOptional(),
+  /** A hash of where the customer goes back to: the page is handed out again only to come back to the same place. */
+  returnHash: z.string().exactOptional(),
+  /** The customer came back from the page (`ok` or `ko`): it isn't handed out again, and still awaits PAYCOMET's word. */
+  returned: z.enum(['ok', 'ko']).exactOptional(),
+  /** How many times the alarm has asked PAYCOMET about it (`/info`). */
+  polls: z.int().min(0).exactOptional(),
+  /** Chargebacks PAYCOMET notified (TransactionType 106): recorded for managers; no money moved here. */
+  chargebacks: z.array(z.object({ amountCents: z.int().min(0), at: z.string() })).exactOptional(),
 });
 export type PaymentDoc = z.output<typeof PaymentDoc>;
 
 /** A refund, as stored: the contract's Refund plus the outbox's bookkeeping for Stripe refunds. */
 export const RefundDoc = RefundSchema.extend({
   failureReason: z.string().exactOptional(),
-  /** Failed attempts to reach Stripe, and when the outbox may try again (ms). */
+  /** Failed attempts to reach Stripe or PAYCOMET, and when the outbox may try again (ms). */
   attempts: z.int().min(0).exactOptional(),
   retryAt: z.int().exactOptional(),
+  /** A PAYCOMET refund its notification (TransactionType 2) has already been matched to. */
+  paycometNotified: z.boolean().exactOptional(),
 });
 export type RefundDoc = z.output<typeof RefundDoc>;
 
@@ -297,7 +319,13 @@ export function paymentView(payment: PaymentDoc): PaymentView {
   };
   switch (payment.method) {
     case 'customerPhone':
-      return { ...base, method: 'customerPhone', ...opt('stripePaymentIntentId', payment.stripePaymentIntentId) };
+      return {
+        ...base,
+        method: 'customerPhone',
+        ...opt('provider', payment.provider),
+        ...opt('stripePaymentIntentId', payment.stripePaymentIntentId),
+        ...opt('paycometOrder', payment.paycometOrder),
+      };
     case 'tapToPay':
       return {
         ...base,
@@ -325,7 +353,13 @@ export function paymentView(payment: PaymentDoc): PaymentView {
 }
 
 export function refundView(refund: RefundDoc): RefundView {
-  const { failureReason: _failureReason, attempts: _attempts, retryAt: _retryAt, ...view } = refund;
+  const {
+    failureReason: _failureReason,
+    attempts: _attempts,
+    retryAt: _retryAt,
+    paycometNotified: _paycometNotified,
+    ...view
+  } = refund;
   return view;
 }
 

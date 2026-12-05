@@ -23,6 +23,8 @@ import { opt } from '../orders/util.ts';
  * - Stripe payments (`customerPhone`, `tapToPay`): recorded `pending` here, inside the transaction, then carried out
  *   by the payments outbox (`./outbox.ts`) right after the command commits, with our refund id as Stripe's
  *   idempotency key. A rollback never leaves a Stripe refund without its record, and a retry never refunds twice.
+ * - PAYCOMET payments (`customerPhone` on PAYCOMET's page, ADR 0015): the same, through PAYCOMET's refund. It has no
+ *   idempotency key, so the outbox asks PAYCOMET what went through before trying again.
  * - cash: out of this device's cash box (the payment's own box when the system does it), succeeded at once;
  * - the external terminal: refunded by hand on the terminal ("refund it on the terminal"), recorded as succeeded.
  */
@@ -94,7 +96,8 @@ export function addRefunds(ctx: CommandContext<unknown>, doc: OrderDoc, request:
       if (box === null) box = request.automatic === true ? undefined : deviceBox(ctx);
       cashBoxId = box ?? payment.cashBoxId;
     }
-    const immediate = allocation.route !== 'stripe';
+    // Through a provider (Stripe, PAYCOMET): pending until the outbox has done it.
+    const immediate = allocation.route !== 'stripe' && allocation.route !== 'paycomet';
     return {
       id: newId('refund'),
       orderId: doc.id,

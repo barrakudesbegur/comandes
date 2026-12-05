@@ -36,6 +36,17 @@ EXPO_ACCESS_TOKEN=disabled
 SEED_TOKEN=dev-only-seed-token-0123456789abcdef
 STRIPE_PAYMENT_METHOD_CONFIGURATION=disabled
 
+# PAYCOMET (Banco Sabadell's TPV Virtual, ADR 0015): the REST API key, the terminal number, the account's merchant
+# code and the terminal's password (for the notification's hash). All four, or PAYCOMET is off. Locally, set
+# PAYCOMET_API_TOKEN=fake (and any terminal number, code and password) for a pretend PAYCOMET page with «Pagar» and
+# «Fallar» buttons. Its page must be https, as the API's `PaymentRedirect.url` is: also set
+# PUBLIC_ORIGIN=https://localhost:8787 here and run `npx wrangler dev --local-protocol https` (accept the
+# self-signed certificate once). It never works on staging or production.
+PAYCOMET_API_TOKEN=disabled
+PAYCOMET_TERMINAL=disabled
+PAYCOMET_ACCOUNT_CODE=disabled
+PAYCOMET_PASSWORD=disabled
+
 # The app stores' reviewer sign-in (ADR 0009): the review account's password, at least 24 characters. Off when
 # missing or `disabled`. Live: only while Apple or Google is reviewing (docs/ops/secrets.md › REVIEW_SIGN_IN_PASSWORD).
 REVIEW_SIGN_IN_PASSWORD=disabled

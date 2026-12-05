@@ -64,6 +64,14 @@ const EnvSchema = z.object({
       .regex(/^pmc_[A-Za-z0-9]+$/u)
       .optional(),
   ),
+  // PAYCOMET (Banco Sabadell's TPV Virtual, ADR 0015): all four secrets, or it's off. The terminal number is a secret
+  // too: this repo is public, and it identifies the account.
+  PAYCOMET_API_TOKEN: optionalSecret,
+  PAYCOMET_TERMINAL: optionalSecret,
+  PAYCOMET_ACCOUNT_CODE: optionalSecret,
+  PAYCOMET_PASSWORD: optionalSecret,
+  // A plain var (wrangler.jsonc), per environment: whether the terminal moves real money.
+  PAYCOMET_LIVEMODE: z.enum(['true', 'false']).default('false'),
   VAPID_PUBLIC_KEY: optionalSecret,
   VAPID_PRIVATE_KEY: optionalSecret,
   VAPID_SUBJECT: optionalSecret,
@@ -95,6 +103,28 @@ export interface StripeConfig {
   readonly paymentMethodConfiguration?: string;
 }
 
+/**
+ * PAYCOMET, for customers who pay on its page (ADR 0015). Absent: `PublicEvent.paycomet` never shows, a manager can't
+ * choose it, and a request for it gets `paymentProviderChanged` (Stripe takes it) or `featureDisabled`.
+ */
+export interface PaycometConfig {
+  /** The REST API key (`PAYCOMET-API-TOKEN`), with Authorization, Refund and Query. */
+  readonly apiToken: string;
+  /** The terminal (product) number. */
+  readonly terminal: number;
+  /** The account's merchant code, for the notification's hash. */
+  readonly accountCode: string;
+  /** The terminal's password: its MD5 goes into the notification's hash. */
+  readonly password: string;
+  /** False on a sandbox terminal: no real money moves. */
+  readonly livemode: boolean;
+  /**
+   * Local only (`PAYCOMET_API_TOKEN=fake`): a pretend PAYCOMET whose page is `/v1/paycomet/fake/{ref}`, with «Pagar»
+   * and «Fallar» buttons that send a signed notification to our own handler. Never on staging or production.
+   */
+  readonly fake: boolean;
+}
+
 export interface WebPushConfig {
   readonly publicKey: string;
   readonly privateKey: string;
@@ -115,6 +145,8 @@ export interface Config {
   readonly access?: AccessConfig;
   /** Stripe. Absent: card payments and Terminal answer `featureDisabled` (W3). */
   readonly stripe?: StripeConfig;
+  /** PAYCOMET, for paying on its page (ADR 0015). */
+  readonly paycomet?: PaycometConfig;
   readonly webPush?: WebPushConfig;
   readonly google?: {
     readonly serviceAccountKey: string;
@@ -189,6 +221,51 @@ function stripeConfig(value: z.output<typeof EnvSchema>): StripeConfig | undefin
   };
 }
 
+/** The value that turns on the local PAYCOMET fake (`PaycometConfig.fake`). */
+export const PAYCOMET_FAKE_TOKEN = 'fake';
+
+/**
+ * PAYCOMET, when its four secrets are set. Some but not all, a terminal that isn't a number, or the local fake's
+ * token anywhere but a local Worker on localhost switch it off with an error in the log (customer apps then pay with
+ * Stripe). Never logs a value.
+ */
+function paycometConfig(value: z.output<typeof EnvSchema>): PaycometConfig | undefined {
+  const parts = {
+    PAYCOMET_API_TOKEN: value.PAYCOMET_API_TOKEN,
+    PAYCOMET_TERMINAL: value.PAYCOMET_TERMINAL,
+    PAYCOMET_ACCOUNT_CODE: value.PAYCOMET_ACCOUNT_CODE,
+    PAYCOMET_PASSWORD: value.PAYCOMET_PASSWORD,
+  };
+  const missing = Object.entries(parts)
+    .filter(([, part]) => part === undefined)
+    .map(([name]) => name);
+  const { PAYCOMET_API_TOKEN: apiToken, PAYCOMET_TERMINAL: terminal, PAYCOMET_ACCOUNT_CODE: accountCode } = parts;
+  const password = parts.PAYCOMET_PASSWORD;
+  if (apiToken === undefined || terminal === undefined || accountCode === undefined || password === undefined) {
+    if (missing.length < Object.keys(parts).length) {
+      console.error(`PAYCOMET is off: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing.`);
+    }
+    return undefined;
+  }
+  if (!/^\d{1,10}$/u.test(terminal.trim())) {
+    console.error('PAYCOMET_TERMINAL is not a terminal number: PAYCOMET is off.');
+    return undefined;
+  }
+  const fake = apiToken === PAYCOMET_FAKE_TOKEN;
+  if (fake && !(value.ENVIRONMENT === 'local' && isLocalhostOrigin(value.PUBLIC_ORIGIN))) {
+    console.error('PAYCOMET_API_TOKEN=fake works only on a local Worker on localhost: PAYCOMET is off.');
+    return undefined;
+  }
+  return {
+    apiToken,
+    terminal: Number(terminal.trim()),
+    accountCode,
+    password,
+    livemode: !fake && value.PAYCOMET_LIVEMODE === 'true',
+    fake,
+  };
+}
+
 export function config(env: Env): Config {
   const cached = cache.get(env);
   if (cached !== undefined) return cached;
@@ -199,6 +276,7 @@ export function config(env: Env): Config {
   }
   const value = parsed.data;
   const stripe = stripeConfig(value);
+  const paycomet = paycometConfig(value);
   const result: Config = {
     environment: value.ENVIRONMENT,
     publicOrigin: value.PUBLIC_ORIGIN,
@@ -213,6 +291,7 @@ export function config(env: Env): Config {
       ? { access: { issuer: value.ACCESS_OIDC_ISSUER.replace(/\/$/u, ''), clientId: value.ACCESS_OIDC_CLIENT_ID } }
       : {}),
     ...(stripe === undefined ? {} : { stripe }),
+    ...(paycomet === undefined ? {} : { paycomet }),
     ...(value.VAPID_PUBLIC_KEY !== undefined &&
     value.VAPID_PRIVATE_KEY !== undefined &&
     value.VAPID_SUBJECT !== undefined

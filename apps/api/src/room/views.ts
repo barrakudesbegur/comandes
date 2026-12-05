@@ -13,6 +13,7 @@ import type {
 import { type CustomerId, defaultTableLinkTemplate, withStockAvailability } from '@comandes/domain';
 
 import type { Config } from '../env.ts';
+import { availableProviders, paycometAvailable } from '../features/payments/gateway.ts';
 import { stripeBlock } from '../integrations/stripe/payments.ts';
 import type { MenuEntryDoc, RoomState } from './state.ts';
 
@@ -110,12 +111,22 @@ function environmentParts(config: Config): Pick<EventView, 'stripe' | 'webPush'>
   };
 }
 
+/** Who customers pay with on their phone, and who could (ADR 0015). */
+export function onlinePaymentsView(
+  provider: EventView['onlinePayments']['provider'] | undefined,
+  config: Config,
+): EventView['onlinePayments'] {
+  return { provider: provider ?? 'stripe', available: availableProviders(config) };
+}
+
 /** The event as members see it. */
 export function eventView(room: RoomState, config: Config): EventView {
   const organization = room.meta('organization');
+  const { onlinePaymentProvider, ...event } = room.event;
   return {
-    ...room.event,
-    tableLinkTemplate: room.event.tableLinkTemplate ?? defaultTableLinkTemplate(config.publicOrigin),
+    ...event,
+    tableLinkTemplate: event.tableLinkTemplate ?? defaultTableLinkTemplate(config.publicOrigin),
+    onlinePayments: onlinePaymentsView(onlinePaymentProvider, config),
     status: room.status,
     customerOrdering: room.customerOrdering,
     ...(organization === undefined ? {} : { seller: organization }),
@@ -124,9 +135,13 @@ export function eventView(room: RoomState, config: Config): EventView {
   };
 }
 
-/** The event's public info, for customer apps. */
+/**
+ * The event's public info, for customer apps. `paycomet` while its customers pay on PAYCOMET's page: the event's
+ * provider is PAYCOMET and PAYCOMET is set up here.
+ */
 export function publicEventView(room: RoomState, config: Config): PublicEventView {
   const {
+    onlinePayments,
     venueAddress: _venueAddress,
     tableLinkTemplate: _tableLinkTemplate,
     customerRateLimits: _customerRateLimits,
@@ -139,5 +154,7 @@ export function publicEventView(room: RoomState, config: Config): PublicEventVie
     updatedAt: _updatedAt,
     ...rest
   } = eventView(room, config);
-  return rest;
+  return onlinePayments.provider === 'paycomet' && paycometAvailable(config)
+    ? { ...rest, paycomet: { livemode: config.paycomet?.livemode ?? false } }
+    : rest;
 }

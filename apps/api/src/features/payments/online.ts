@@ -1,16 +1,16 @@
 import { z } from 'zod';
 
-import { type OrderLineSummary, OrderId as OrderIdSchema, type PayLink } from '@comandes/contract';
+import { type OrderLineSummary, OrderId as OrderIdSchema, type PayLink, ReturnUrl } from '@comandes/contract';
 import {
   activeLines,
   type Cents,
+  ONLINE_MINIMUM_CENTS,
   type OrderId,
   type PaymentId,
   type PayToken,
-  STRIPE_MINIMUM_CENTS,
 } from '@comandes/domain';
 
-import { hashToken, newId, token } from '../../auth/crypto.ts';
+import { hashToken, newId, sha256Hex, token } from '../../auth/crypto.ts';
 import { sealForReplay } from '../../auth/sealed.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { type CommandContext, defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
@@ -21,7 +21,17 @@ import { targetOrder } from '../orders/commands.ts';
 import { commitOrder } from '../orders/emit.ts';
 import { decisionMoney, findOrder, type OrderDoc, orderView, type PaymentDoc } from '../orders/store.ts';
 import { ms, opt } from '../orders/util.ts';
-import { paymentsGateway } from './gateway.ts';
+import { paycometGateway, paymentsGateway } from './gateway.ts';
+import {
+  attemptDescription,
+  attemptPayment,
+  orderPageUrl,
+  type PaycometAttempt,
+  redirectView,
+  requirePaycomet,
+  reusableAttempt,
+  startAttempt,
+} from './paycomet.ts';
 
 /**
  * Paying on the customer's own phone (Stripe.js, the deferred-intent flow): for the order's own customer
@@ -32,6 +42,11 @@ import { paymentsGateway } from './gateway.ts';
  *
  * A pay token (`ptk_`, stored hashed in `pay_tokens`) reaches only its order, only to pay it, for 15 minutes; once
  * that balance is paid the link is spent.
+ *
+ * On PAYCOMET's page instead (ADR 0015): `POST …/payment-redirect`, for the order's customer or a pay token, "creates
+ * or reuses" an attempt (`./paycomet.ts`) the same way. Only while the event's provider is PAYCOMET; otherwise
+ * `paymentProviderChanged` sends the app to Stripe. Either provider's new attempt supersedes any pending one of the
+ * other: the old one is cancelled here (and at Stripe, by the outbox; PAYCOMET can't cancel).
  */
 
 export const PAY_LINK_TTL_MS = 15 * 60 * 1000;
@@ -42,19 +57,39 @@ interface OnlinePlan {
   readonly reuse?: PaymentDoc;
 }
 
-/** What an online payment would be for now. */
-function onlinePlan(room: RoomState, doc: OrderDoc): OnlinePlan {
+/** What a payment on the customer's phone would be for now: what the order still owes. */
+function onlineAmount(room: RoomState, doc: OrderDoc, command: string): Cents {
   if (doc.status === 'cancelled' || doc.status === 'expired') {
-    throw new ApiProblem('invalidTransition', { orderId: doc.id, orderStatus: doc.status, command: 'payment.online' });
+    throw new ApiProblem('invalidTransition', { orderId: doc.id, orderStatus: doc.status, command });
   }
   if (room.status !== 'open' && doc.status !== 'awaitingPayment') {
     throw new ApiProblem('eventNotOpen', { eventStatus: room.status });
   }
   const amountCents = decisionMoney(doc).balanceCents;
   if (amountCents === 0) {
-    throw new ApiProblem('invalidTransition', { orderId: doc.id, orderStatus: doc.status, command: 'payment.online' });
+    throw new ApiProblem('invalidTransition', { orderId: doc.id, orderStatus: doc.status, command });
   }
-  if (amountCents < STRIPE_MINIMUM_CENTS) throw new ApiProblem('amountTooLow', { minimumCents: STRIPE_MINIMUM_CENTS });
+  if (amountCents < ONLINE_MINIMUM_CENTS) throw new ApiProblem('amountTooLow', { minimumCents: ONLINE_MINIMUM_CENTS });
+  return amountCents;
+}
+
+/** Marks the pending phone payments cancelled (a new attempt supersedes them); the outbox cancels Stripe's. */
+function supersedePending(doc: OrderDoc): { readonly payments: PaymentDoc[]; readonly superseded: boolean } {
+  const superseded = doc.payments.some((payment) => payment.method === 'customerPhone' && payment.status === 'pending');
+  const payments = doc.payments.map((payment): PaymentDoc => {
+    if (payment.method !== 'customerPhone' || payment.status !== 'pending') return payment;
+    return {
+      ...payment,
+      status: 'cancelled',
+      ...(payment.stripePaymentIntentId === undefined ? {} : { stripeCancel: 'pending' }),
+    };
+  });
+  return { payments, superseded };
+}
+
+/** What an online payment would be for now. */
+function onlinePlan(room: RoomState, doc: OrderDoc): OnlinePlan {
+  const amountCents = onlineAmount(room, doc, 'payment.online');
   const reuse = doc.payments.find(
     (payment) =>
       payment.method === 'customerPhone' &&
@@ -107,17 +142,7 @@ function runOnline(ctx: CommandContext<OnlinePrepared>, doc: OrderDoc, viaPayLin
   if (intent?.amountCents !== plan.amountCents) {
     throw new ApiProblem('conflict', {}, 'What the order owes changed meanwhile. Try again.');
   }
-  const cancelledOthers = doc.payments.some(
-    (payment) => payment.method === 'customerPhone' && payment.status === 'pending',
-  );
-  const payments = doc.payments.map((payment): PaymentDoc => {
-    if (payment.method !== 'customerPhone' || payment.status !== 'pending') return payment;
-    return {
-      ...payment,
-      status: 'cancelled',
-      ...(payment.stripePaymentIntentId === undefined ? {} : { stripeCancel: 'pending' }),
-    };
-  });
+  const { payments, superseded: cancelledOthers } = supersedePending(doc);
   const payment: PaymentDoc = {
     id: prepared.paymentId,
     orderId: doc.id,
@@ -168,6 +193,76 @@ export const createOnline = defineCommand({
   },
 });
 
+// PAYCOMET's page ---------------------------------------------------------------------------------------------------
+
+interface RedirectPrepared {
+  readonly returnHash: string;
+  /** The new attempt, unless `prepare` found a pending one to hand out again. */
+  readonly attempt?: PaycometAttempt;
+}
+
+async function prepareRedirect(ctx: PrepareContext, doc: OrderDoc, returnUrl: string): Promise<RedirectPrepared> {
+  const amountCents = onlineAmount(ctx.room, doc, 'payment.redirect');
+  const gateway = requirePaycomet(ctx);
+  const returnHash = await sha256Hex(returnUrl);
+  const reuse = reusableAttempt(doc, amountCents, returnHash, Date.parse(ctx.now));
+  if (reuse !== undefined) return { returnHash };
+  const attempt = await startAttempt(ctx, gateway, {
+    orderId: doc.id,
+    paymentId: newId('payment'),
+    amountCents,
+    returnUrl,
+    description: attemptDescription(ctx.room, doc.number),
+  });
+  return { returnHash, attempt };
+}
+
+/** Records the new attempt (superseding pending ones), or hands out the one to reuse. */
+function runRedirect(ctx: CommandContext<RedirectPrepared>, doc: OrderDoc, viaPayLink: boolean) {
+  const amountCents = onlineAmount(ctx.room, doc, 'payment.redirect');
+  const { prepared } = ctx;
+  const reuse = reusableAttempt(doc, amountCents, prepared.returnHash, ctx.nowMs);
+  if (reuse !== undefined && (prepared.attempt === undefined || reuse.id === prepared.attempt.paymentId)) {
+    return redirectView(reuse);
+  }
+  const { attempt } = prepared;
+  if (attempt?.amountCents !== amountCents) {
+    throw new ApiProblem('conflict', {}, 'What the order owes changed meanwhile. Try again.');
+  }
+  const { payments, superseded } = supersedePending(doc);
+  const payment = attemptPayment(ctx, doc, attempt, viaPayLink);
+  commitOrder(ctx, {
+    before: doc,
+    after: { ...doc, payments: [...payments, payment] },
+    types: superseded ? ['payment.updated', 'payment.created'] : ['payment.created'],
+    action: viaPayLink ? 'payment.payLink' : 'payment.online',
+  });
+  return redirectView(payment);
+}
+
+/** `POST /events/{eventId}/orders/{orderId}/payment-redirect`, by the order's customer. */
+export const createRedirect = defineCommand({
+  input: z.object({
+    orderId: OrderIdSchema,
+    /** Already checked against the caller's app's origins by the Worker. */
+    returnUrl: ReturnUrl.exactOptional(),
+  }),
+  access: { callers: ['customer'] },
+  idempotent: true,
+  prepare(ctx, input) {
+    if (ctx.caller.kind !== 'customer') throw new ApiProblem('unauthorized');
+    const doc = customersOrder(ctx.room, ctx.caller.tokenHash, input.orderId);
+    const returnUrl = input.returnUrl ?? orderPageUrl(ctx.config.publicOrigin, ctx.room.event.slug, doc.id);
+    return prepareRedirect(ctx, doc, returnUrl);
+  },
+  run(ctx, input) {
+    const customer = requireCustomer(ctx);
+    const doc = findOrder(ctx.room, input.orderId);
+    if (doc?.customerId !== customer.id) throw new ApiProblem('notFound');
+    return runRedirect(ctx, doc, false);
+  },
+});
+
 // Pay links --------------------------------------------------------------------------------------------------------
 
 const PayTokenRow = z.object({ order_id: OrderIdSchema, expires_at: z.string() });
@@ -202,7 +297,11 @@ export const createPayLink = defineCommand({
   input: z.object({ orderId: OrderIdSchema }),
   access: { callers: ['member'], action: 'payment.take', target: (input) => input.orderId },
   async prepare(ctx) {
-    if (paymentsGateway(ctx.env, ctx.config) === undefined) {
+    // The pay page pays with Stripe, or on PAYCOMET's page while that's the event's provider.
+    const paycomet =
+      (ctx.room.event.onlinePaymentProvider ?? 'stripe') === 'paycomet' &&
+      paycometGateway(ctx.env, ctx.config) !== undefined;
+    if (paymentsGateway(ctx.env, ctx.config) === undefined && !paycomet) {
       throw new ApiProblem('featureDisabled', { feature: 'onlinePayments' });
     }
     const value: PayToken = token('pay');
@@ -233,9 +332,9 @@ export const createPayLink = defineCommand({
         command: 'payLink.create',
       });
     }
-    // Stripe can't charge less than 0,50 €: say so now, not on the customer's phone.
-    if (decisionMoney(doc).balanceCents < STRIPE_MINIMUM_CENTS) {
-      throw new ApiProblem('amountTooLow', { minimumCents: STRIPE_MINIMUM_CENTS });
+    // Neither provider takes less than 0,50 €: say so now, not on the customer's phone.
+    if (decisionMoney(doc).balanceCents < ONLINE_MINIMUM_CENTS) {
+      throw new ApiProblem('amountTooLow', { minimumCents: ONLINE_MINIMUM_CENTS });
     }
     const expiresAt = new Date(ctx.nowMs + PAY_LINK_TTL_MS).toISOString();
     ctx.sql.exec(
@@ -314,5 +413,24 @@ export const payPayLink = defineCommand({
     if (ctx.caller.kind !== 'pay') throw new ApiProblem('unauthorized');
     const { doc } = payLinkOrder(ctx.room, ctx.caller.tokenHash, ctx.nowMs);
     return runOnline(ctx, doc, true);
+  },
+});
+
+/** `POST /events/{eventId}/pay/{payToken}/payment-redirect`: back to the customer app's pay page. */
+export const payLinkRedirect = defineCommand({
+  input: z.object({
+    /** The pay page of this pay token, made by the Worker (it alone has the token). */
+    returnUrl: z.url({ protocol: /^https?$/u }).max(2000),
+  }),
+  access: { callers: ['pay'] },
+  idempotent: true,
+  prepare(ctx, input) {
+    if (ctx.caller.kind !== 'pay') throw new ApiProblem('unauthorized');
+    return prepareRedirect(ctx, payLinkOrder(ctx.room, ctx.caller.tokenHash, Date.parse(ctx.now)).doc, input.returnUrl);
+  },
+  run(ctx) {
+    if (ctx.caller.kind !== 'pay') throw new ApiProblem('unauthorized');
+    const { doc } = payLinkOrder(ctx.room, ctx.caller.tokenHash, ctx.nowMs);
+    return runRedirect(ctx, doc, true);
   },
 });

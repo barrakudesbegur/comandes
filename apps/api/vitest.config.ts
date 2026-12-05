@@ -29,6 +29,12 @@ export default defineProject(async () => {
             STRIPE_PUBLISHABLE_KEY: 'disabled',
             STRIPE_PAYMENT_METHOD_CONFIGURATION: 'pmc_TestSandbox1',
             STRIPE_WEBHOOK_SECRET: 'disabled',
+            // A test terminal: PAYCOMET is on, and the tests replace its calls with a fake (test/paycomet-fixtures.ts).
+            PAYCOMET_API_TOKEN: 'test-paycomet-api-token',
+            PAYCOMET_TERMINAL: '91234',
+            PAYCOMET_ACCOUNT_CODE: 'test-account-code',
+            PAYCOMET_PASSWORD: 'test-paycomet-password',
+            PAYCOMET_LIVEMODE: 'false',
             VAPID_PUBLIC_KEY: 'disabled',
             VAPID_PRIVATE_KEY: 'disabled',
             VAPID_SUBJECT: 'disabled',

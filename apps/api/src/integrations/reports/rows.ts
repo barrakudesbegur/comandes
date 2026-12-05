@@ -23,7 +23,9 @@ import {
   ORDER_CHANNELS,
   ORDER_STATUSES,
   PAYMENT_METHODS,
+  PAYMENT_PROVIDERS,
   type PaymentMethod,
+  type PaymentProvider,
   REFUND_REASONS,
   REFUND_ROUTES,
   REFUND_STATUSES,
@@ -75,6 +77,8 @@ export const ReportLine = z.object({
   placedByMemberId: MemberId.exactOptional(),
   /** The methods of the order's succeeded payments. */
   paymentMethods: z.array(z.enum(PAYMENT_METHODS)),
+  /** Who took its succeeded payments on the customer's phone (ADR 0015). Absent: none, or rows made before. */
+  phoneProviders: z.array(z.enum(PAYMENT_PROVIDERS)).exactOptional(),
 });
 export type ReportLine = z.output<typeof ReportLine>;
 
@@ -106,6 +110,20 @@ export const METHOD_LABELS: Readonly<Record<PaymentMethod, string>> = {
   externalTerminal: 'Datàfon',
   cash: 'Efectiu',
 };
+
+export const PROVIDER_LABELS: Readonly<Record<PaymentProvider, string>> = {
+  stripe: 'Stripe',
+  paycomet: 'Paycomet',
+};
+
+/**
+ * A method's label. Phone payments say their provider once PAYCOMET took some (`split`): «Mòbil del client · Stripe»,
+ * «Mòbil del client · Paycomet». While only Stripe did, plain «Mòbil del client», as before.
+ */
+export function methodLabel(method: PaymentMethod, provider: PaymentProvider | undefined, split: boolean): string {
+  if (method !== 'customerPhone' || !split) return METHOD_LABELS[method];
+  return `${METHOD_LABELS.customerPhone} · ${PROVIDER_LABELS[provider ?? 'stripe']}`;
+}
 
 export const GIVE_AWAY_LABELS: Readonly<Record<GiveAwayReason, string>> = {
   collaborator: 'Col·laborador',
@@ -203,6 +221,15 @@ export const CSV_COLUMNS = [
   'Etiqueta del preu',
 ] as const;
 
+/** How a line's order was paid: its methods, a phone payment once per provider when they're told apart. */
+function paymentLabels(line: ReportLine, split: boolean): string[] {
+  return [...new Set(line.paymentMethods)].flatMap((method) =>
+    method === 'customerPhone' && split
+      ? (line.phoneProviders ?? ['stripe']).map((provider) => methodLabel(method, provider, true))
+      : [METHOD_LABELS[method]],
+  );
+}
+
 /**
  * The per-line CSV for the treasurer: one row per order line, with its order, how the order was paid and what was
  * refunded. Semicolon-separated, decimal commas, CRLF, with a UTF-8 BOM: what Excel and LibreOffice open correctly by
@@ -213,6 +240,7 @@ export function reportCsv(rows: Pick<ReportRows, 'lines'>): string {
   const ordered = [...rows.lines].sort((a, b) =>
     a.placedAt === b.placedAt ? a.lineId.localeCompare(b.lineId) : a.placedAt.localeCompare(b.placedAt),
   );
+  const split = rows.lines.some((line) => line.phoneProviders?.includes('paycomet') === true);
   for (const line of ordered) {
     const fields: CsvValue[] = [
       line.orderId,
@@ -237,7 +265,7 @@ export function reportCsv(rows: Pick<ReportRows, 'lines'>): string {
       line.giveAway?.note ?? '',
       line.removed === undefined ? '' : REMOVAL_LABELS[line.removed.reason],
       { cents: line.refundedCents },
-      [...new Set(line.paymentMethods)].map((method) => METHOD_LABELS[method]).join(', '),
+      paymentLabels(line, split).join(', '),
       line.priceLabel ?? '',
     ];
     lines.push(fields.map(csvField).join(';'));

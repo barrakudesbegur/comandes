@@ -11,6 +11,7 @@ import type { OrganizationRecord } from '../db/organization.ts';
 import type { Config } from '../env.ts';
 import { stripeBlock } from '../integrations/stripe/payments.ts';
 import type { EventDoc } from '../room/state.ts';
+import { onlinePaymentsView } from '../room/views.ts';
 
 /** D1 records as the contract's resources. Optional fields are left out when empty, never null. */
 
@@ -104,6 +105,7 @@ export function eventDoc(
     tableLinkTemplate: tableLinkTemplateOf(event.settings, config.publicOrigin),
     customerRateLimits: event.settings.customerRateLimits,
     managerIds: [...managerIds],
+    ...opt('onlinePaymentProvider', event.settings.onlinePaymentProvider),
     ...opt('sheetUrl', event.sheetUrl),
     ...opt('copiedFromEventId', event.copiedFromEventId),
     ...opt('openedAt', event.openedAt),
@@ -120,8 +122,10 @@ export function eventFromRecord(
   organization: OrganizationRecord | undefined,
   config: Config,
 ): z.output<typeof Event> {
+  const { onlinePaymentProvider, ...doc } = eventDoc(event, managerIds, config);
   return {
-    ...eventDoc(event, managerIds, config),
+    ...doc,
+    onlinePayments: onlinePaymentsView(onlinePaymentProvider, config),
     status: event.status,
     customerOrdering: event.settings.customerOrdering,
     ...(organization === undefined ? {} : { seller: organizationView(organization) }),

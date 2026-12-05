@@ -4,9 +4,12 @@ import type { EventId, PayToken } from '@comandes/domain';
 import { type ApiContext, idempotencyKeyOf, roomCaller, runInRoom } from '../../api/context.ts';
 import { os } from '../../api/orpc.ts';
 import { hashToken } from '../../auth/crypto.ts';
+import { getEvent } from '../../db/events.ts';
+import { ApiProblem } from '../../http/problem.ts';
 import { callRoom, queryRoom } from '../../room/stub.ts';
 import type { RoomCaller } from '../../room/types.ts';
 import { opt } from '../orders/util.ts';
+import { checkReturnUrl } from './return-url.ts';
 
 /**
  * The payments' oRPC procedures. Pay links are public: the pay token in the path is the only credential, so these
@@ -18,12 +21,41 @@ async function payCaller(ctx: ApiContext, payToken: PayToken): Promise<RoomCalle
     kind: 'pay',
     tokenHash: await hashToken(ctx.config.sessionPepper, payToken),
     ...opt('apiClientId', ctx.caller.client?.id),
+    ip: ctx.caller.ip,
   };
 }
 
 const createOnline = os.payments.createOnline.handler(async ({ context: ctx, input }) => {
   const { eventId, orderId } = input.params;
   const { value } = await runInRoom(ctx, eventId, 'payments.createOnline', { orderId });
+  return value;
+});
+
+/** PAYCOMET's page for what the order owes (ADR 0015). */
+const createRedirect = os.payments.createRedirect.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const returnUrl = input.body?.returnUrl;
+  if (returnUrl !== undefined) checkReturnUrl(ctx, returnUrl);
+  const { value } = await runInRoom(ctx, eventId, 'payments.createRedirect', {
+    orderId,
+    ...opt('returnUrl', returnUrl),
+  });
+  return value;
+});
+
+/** A pay QR on PAYCOMET's page: back to the customer app's pay page, which only the Worker can name (the token). */
+const createPayLinkRedirect = os.payments.createPayLinkRedirect.handler(async ({ context: ctx, input }) => {
+  const { eventId, payToken } = input.params;
+  const event = await getEvent(ctx.env.DB, eventId);
+  if (event === undefined) throw new ApiProblem('notFound');
+  const key = idempotencyKeyOf(ctx);
+  const { value } = await callRoom(
+    ctx.env,
+    eventId,
+    'payments.payLinkRedirect',
+    { returnUrl: `${ctx.config.publicOrigin}/${event.slug}/pagar/${payToken}` },
+    { caller: await payCaller(ctx, payToken), requestId: ctx.requestId, ...opt('idempotencyKey', key) },
+  );
   return value;
 });
 
@@ -115,8 +147,10 @@ const cancelCardIntent = os.payments.cancelCardIntent.handler(async ({ context: 
 
 export const PAYMENT_PROCEDURES = {
   createOnline,
+  createRedirect,
   getPayLink,
   createPayLinkPayment,
+  createPayLinkRedirect,
   create,
   cancel,
   refund,

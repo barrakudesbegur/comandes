@@ -45,6 +45,7 @@ import {
   FAKE_ORGANIZATION,
   PRODUCTS,
   QUINA_CLIENT,
+  RETIRED_QUINA_ORIGINS,
   QUINA_WEBHOOK,
   RETIRED_CATEGORIES,
   RETIRED_PRODUCTS,
@@ -434,6 +435,13 @@ export async function runSeed(env: Env, config: Config, input: z.output<typeof S
     await updateApiClient(db, client.id, { secretKeyHash: keys.secretKeyHash, secretKeyHint: keys.secretKeyHint }, now);
     secretKey = keys.secretKey;
     forgetCachedClients();
+  }
+  // Origins it must lose; the rest stay as they are (an admin may have added one).
+  const kept = client.allowedOrigins.filter((origin) => !RETIRED_QUINA_ORIGINS.includes(origin));
+  if (kept.length !== client.allowedOrigins.length) {
+    await updateApiClient(db, client.id, { allowedOrigins: kept }, now);
+    forgetCachedClients();
+    forgetCachedOrigins();
   }
   // Its proof key: made with the client (or on its first use), then only rotated when asked.
   const proofKey =

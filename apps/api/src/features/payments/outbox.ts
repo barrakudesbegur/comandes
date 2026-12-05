@@ -4,12 +4,14 @@ import { OrderId as OrderIdSchema, PaymentId as PaymentIdSchema, RefundId as Ref
 import type { PaymentId, RefundId } from '@comandes/domain';
 
 import { toApiProblem } from '../../http/problem.ts';
+import { PAYCOMET_ERRORS, PaycometApiError } from '../../integrations/paycomet/client.ts';
+import type { PaycometStatus } from '../../integrations/paycomet/payments.ts';
 import { type AlarmHost, type AlarmTask, alarmTasks } from '../../room/alarms.ts';
 import { defineCommand } from '../../room/framework.ts';
 import type { RoomState } from '../../room/state.ts';
 import { commitOrder } from '../orders/emit.ts';
 import { findOrder, type OrderDoc, orders, type PaymentDoc, putOrder, type RefundDoc } from '../orders/store.ts';
-import { paymentsGateway } from './gateway.ts';
+import { paycometGateway, paymentsGateway } from './gateway.ts';
 import { OUTBOX_RETRY_DELAYS_MS } from './outbox-delays.ts';
 import { applyStripeRefund } from './stripe.ts';
 
@@ -18,6 +20,9 @@ import { applyStripeRefund } from './stripe.ts';
  * its transaction, carried out right after it commits.
  * - Stripe refunds, recorded `pending` without a Stripe id: `refund` with our `ref_` id as the idempotency key.
  * - PaymentIntents to cancel (an order cancelled or expired, a Tap to Pay abandoned): `cancelIntent`.
+ * - PAYCOMET refunds (ADR 0015), recorded `pending`: PAYCOMET's `refund`, with the payment's authorization code.
+ *   PAYCOMET has no idempotency key, so before trying again it asks `/info` whether the refund already went through,
+ *   and never refunds without knowing. A refund PAYCOMET refuses for good is marked failed at once.
  * Each outcome comes back as a system command (`payments.outboxResult`), so it's written and announced like any
  * other change. A failure is retried with backoff; after the last try the refund is marked failed (its money is
  * still owed back, and shows as such) and the cancel is dropped (a payment that still succeeds is refunded as
@@ -39,14 +44,27 @@ interface CancelJob {
   readonly dueAt: number;
 }
 
-type Job = RefundJob | CancelJob;
+interface PaycometRefundJob {
+  readonly kind: 'paycometRefund';
+  readonly order: OrderDoc;
+  readonly refund: RefundDoc;
+  readonly payment: PaymentDoc | undefined;
+  readonly dueAt: number;
+}
+
+type Job = RefundJob | CancelJob | PaycometRefundJob;
 
 function jobs(room: RoomState, nowMs: number): Job[] {
   const found: Job[] = [];
   for (const order of orders(room).values()) {
     for (const refund of order.refunds) {
-      if (refund.route !== 'stripe' || refund.status !== 'pending' || refund.stripeRefundId !== undefined) continue;
+      if (refund.status !== 'pending') continue;
       const payment = order.payments.find((candidate) => candidate.id === refund.paymentId);
+      if (refund.route === 'paycomet') {
+        found.push({ kind: 'paycometRefund', order, refund, payment, dueAt: refund.retryAt ?? nowMs });
+        continue;
+      }
+      if (refund.route !== 'stripe' || refund.stripeRefundId !== undefined) continue;
       found.push({ kind: 'refund', order, refund, payment, dueAt: refund.retryAt ?? nowMs });
     }
     for (const payment of order.payments) {
@@ -61,7 +79,66 @@ function message(error: unknown): string {
   return toApiProblem(error)?.message ?? (error instanceof Error ? error.message : 'Stripe call failed');
 }
 
+/**
+ * Whether PAYCOMET already made this refund: it lists more refunds of this amount than the order has done of it.
+ * Only after a try whose outcome wasn't clear.
+ */
+export function alreadyRefunded(order: OrderDoc, refund: RefundDoc, status: PaycometStatus): boolean {
+  const atPaycomet = status.refundedCents.filter((amount) => amount === refund.amountCents).length;
+  const done = order.refunds.filter(
+    (candidate) =>
+      candidate.id !== refund.id &&
+      candidate.paymentId === refund.paymentId &&
+      candidate.route === 'paycomet' &&
+      candidate.status === 'succeeded' &&
+      candidate.amountCents === refund.amountCents,
+  ).length;
+  return atPaycomet > done;
+}
+
+async function runPaycometRefund(host: AlarmHost, job: PaycometRefundJob): Promise<void> {
+  const { order, refund, payment } = job;
+  const retry = (error: string, final = false) =>
+    host.system('payments.outboxResult', {
+      kind: 'refundRetry',
+      orderId: order.id,
+      refundId: refund.id,
+      error,
+      ...(final ? { final: true } : {}),
+    });
+  const done = () =>
+    host.system('payments.outboxResult', { kind: 'paycometRefund', orderId: order.id, refundId: refund.id });
+  const gateway = paycometGateway(host.env, host.config);
+  if (gateway === undefined) return retry('PAYCOMET is off');
+  const ref = payment?.paycometOrder;
+  if (ref === undefined) return retry('The payment has no PAYCOMET reference', true);
+  let authCode = payment?.authCode;
+  const tried = (refund.attempts ?? 0) > 0;
+  if (authCode === undefined || tried) {
+    let status: PaycometStatus;
+    try {
+      status = await gateway.info(ref);
+    } catch (error) {
+      return retry(`PAYCOMET couldn’t say whether it was refunded: ${message(error)}`);
+    }
+    if (tried && alreadyRefunded(order, refund, status)) return done();
+    authCode ??= status.authCode;
+  }
+  if (authCode === undefined) return retry('PAYCOMET has no authorization code for the payment');
+  try {
+    await gateway.refund({ ref, amountCents: refund.amountCents, authCode });
+  } catch (error) {
+    const refused = error instanceof PaycometApiError && error.is(PAYCOMET_ERRORS.refundRefused);
+    return retry(`PAYCOMET refused the refund: ${message(error)}`, refused);
+  }
+  return done();
+}
+
 async function runJob(host: AlarmHost, job: Job): Promise<void> {
+  if (job.kind === 'paycometRefund') {
+    await runPaycometRefund(host, job);
+    return;
+  }
   const gateway = paymentsGateway(host.env, host.config);
   if (job.kind === 'refund') {
     const paymentIntentId = job.payment?.stripePaymentIntentId;
@@ -139,7 +216,7 @@ const lastTried = new WeakMap<RoomState, Map<string, number>>();
 const MIN_RETRY_MS = 5_000;
 
 function jobKey(job: Job): string {
-  return job.kind === 'refund' ? job.refund.id : `${job.payment.id}:cancel`;
+  return job.kind === 'cancel' ? `${job.payment.id}:cancel` : job.refund.id;
 }
 
 function dueAt(room: RoomState, job: Job): number {
@@ -210,6 +287,8 @@ export const outboxResult = defineCommand({
       outcome: z.enum(['canceled', 'alreadySucceeded', 'gone']),
     }),
     z.object({ kind: z.literal('cancelRetry'), orderId: OrderIdSchema, paymentId: PaymentIdSchema, error: z.string() }),
+    /** A PAYCOMET refund went through (its answer, or `/info` after an unclear try). */
+    z.object({ kind: z.literal('paycometRefund'), orderId: OrderIdSchema, refundId: RefundIdSchema }),
   ]),
   access: { callers: [] },
   run(ctx, input) {
@@ -249,11 +328,17 @@ export const outboxResult = defineCommand({
             before: doc,
             after: replaceRefund(doc, failed),
             types: ['refund.updated'],
-            action: 'refund.stripe.failed',
+            action: `refund.${refund.route}.failed`,
           });
           return { changed: true };
         }
         putOrder(ctx.room, replaceRefund(doc, { ...refund, attempts, retryAt: next }));
+        return { changed: true };
+      }
+      case 'paycometRefund': {
+        const refund = refundById(doc, input.refundId);
+        if (refund?.status !== 'pending') return { changed: false };
+        applyStripeRefund(ctx, doc, refund, { status: 'succeeded' }, 'refund.paycomet');
         return { changed: true };
       }
       case 'cancel':

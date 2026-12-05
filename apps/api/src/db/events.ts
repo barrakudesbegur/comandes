@@ -18,6 +18,7 @@ import {
   type EventId,
   type EventStatus,
   type MemberId,
+  PAYMENT_PROVIDERS,
 } from '@comandes/domain';
 
 import { DEMO_EVENT_SLUG } from '../auth/review.ts';
@@ -32,6 +33,8 @@ export const EventSettings = z.object({
   customerOrdering: CustomerOrdering,
   /** Stored filled in, so printed QR codes never move if the origin changes. Absent only on events made before it. */
   tableLinkTemplate: TableLinkTemplate.exactOptional(),
+  /** Who customers pay with on their phone (ADR 0015): a manager's choice. Absent: Stripe. */
+  onlinePaymentProvider: z.enum(PAYMENT_PROVIDERS).exactOptional(),
 });
 export type EventSettings = z.output<typeof EventSettings>;
 
