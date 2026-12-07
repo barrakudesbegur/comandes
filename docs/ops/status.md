@@ -1,6 +1,6 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 4 Dec afternoon) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 7 Dec night) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
 ## Live
 
@@ -18,6 +18,19 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
+
+## Done: the user's 7 Dec findings (night of 7 Dec)
+
+Four findings from the user's test, relayed by quina (`quina-musical-76`). comandes decided and built them with three agents (plan.md › Decisions log, 7 Dec, tags `stock`, `shared-device`, `cards-at-bar`, `customer`):
+- **«Estoc» picks from the menu:** «Afegir» opens «Què vols comptar?» (variants and options, multi-select), names the item from the pick, and «Canviar» on each card changes its links. API, additive: `links` on POST/PATCH stock-items, applied in one room command.
+- **«Ningú» on shared tablets:** nobody acting is normal, and every change asks «Qui ets?» and finishes the same tap. Order changes keep their actor in the persisted input. API: a shared device's GETs of its own event read as nobody without `Comandes-Acting-Member`.
+- **«Sortir del mode tauleta»** on the tablet itself (name chip or profile): a manager's PIN, then the device is revoked and signs out.
+- **Cards at the bar:** lines of a non-preparing station («Cartrons») show on every preparing station's shelf («Per donar: 2 Cartrons normals»), and «Recollida» hands them over. «On prepares?» offers only stations that prepare.
+- **Customer first load:** 120.3 KB broke the 120 KB budget; `component()` is now `@__NO_SIDE_EFFECTS__`, giving 119.0 KB. Lazy legal pages are still the next step.
+- **Reviewed:** `/code-review` (high) found eight issues, two of them important: an unnamed tablet read showed an admin's cash boxes, and «Canviar» opened empty before the menu loaded. All fixed, with tests. `npm run check` is green (1,870 tests).
+- **Released (7 Dec, ~02:30):** commits 457a03b, 6ecb287, 2d6222f. Staging: API fc3fecc1, member web 09626c22, prova via `member-prova`. Production: API 46aec76e, member web 6802670d, `update:production` iOS 8a64e730 and Android 219cdd91. No event was open.
+- **quina** has the openapi diff (57c5415 → 2d6222f, none of it in its subset) and the «De camí» answer: only a phone's «M'ho emporto» on a delivery sets it; the bar can't.
+- **Waiting on the user:** two choices on the artifact «comandes: choices for 8 Dec» (https://claude.ai/artifact/7hGs9NVqms7jAuCm5PK8u8): (1) going back to «Ningú» by itself after being idle (recommended: 5 min); (2) «M'ho emporto» on the bar's shelf (recommended: no, keep it on the phones). Nothing is built for either until the user picks.
 
 ## Done: hotfixes reach every phone (5 Dec)
 
