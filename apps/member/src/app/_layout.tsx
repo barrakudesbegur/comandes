@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ApiProvider } from '@/api';
 import { useAuthStatus } from '@/auth/session';
+import { ActingAskHost } from '@/features/bar/ActingMember';
 import { ApprovalHost } from '@/features/bar/Approval';
 import { configureNotifications } from '@/platform/push';
 import { noteActivity, useOverTheAirUpdates } from '@/platform/updates';
@@ -42,8 +43,9 @@ function navigationTheme(theme: AppTheme): Theme {
  * the session ends (sign-out, or a refresh the API refuses), the guard takes the member back to sign-in by itself.
  * `/auth` (the OAuth redirect) and `/dev/ui` (the component gallery, dev builds only) are always reachable.
  *
- * The hosts sit above every screen: toasts, `confirm()` dialogs, and a manager's PIN approval (`requestApproval()`
- * from the bar feature), which any screen on a shared device may need. So does the banner about a new version.
+ * The hosts sit above every screen: toasts, `confirm()` dialogs, a manager's PIN approval (`requestApproval()` from the
+ * bar feature) and «Qui ets?» (`withActor()`, for a change on a shared device with nobody picked), which any screen on
+ * a shared device may need. So does the banner about a new version.
  */
 function Navigation(): ReactNode {
   const theme = useTheme();
@@ -63,6 +65,7 @@ function Navigation(): ReactNode {
         <Stack.Screen name="auth" />
         <Stack.Screen name="dev/ui" />
       </Stack>
+      <ActingAskHost />
       <ApprovalHost />
       <UpdateBanner />
       <ToastHost />

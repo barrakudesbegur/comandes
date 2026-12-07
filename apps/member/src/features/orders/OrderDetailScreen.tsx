@@ -6,6 +6,7 @@ import Animated from 'react-native-reanimated';
 import { cents, formatEur, refundedLineIds, type MemberId, type OrderId, type StationId } from '@comandes/domain';
 
 import { useOptimisticMutation, useUnreadableOrders, type Order } from '@/api';
+import { useWithActor } from '@/features/bar/ActingMember';
 import { stationsQuery } from '@/features/bar/queries';
 import { ChargeSheet, TAP_TO_PAY_NAME } from '@/features/selling';
 import { arrival, fade, listItem } from '@/motion';
@@ -15,6 +16,7 @@ import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import { Button, Card, OrderStatusPill, PaymentPill, Pill, Screen, SkeletonCard, Text, toast } from '@/ui';
 
+import type { Acted } from './acting.ts';
 import { useBring } from './bring.tsx';
 import { EditSheet, type EditKind } from './EditSheet.tsx';
 import { HandoverSheet } from './HandoverSheet.tsx';
@@ -48,6 +50,9 @@ import { s } from './strings.ts';
  * and history, and «Treure línia», «Invitar línia», «Rebutjar», «Cancel·lar», and «Retornar» on any order that took
  * money, in any state (refund.ts). An open pickup has «Portar-la» (ADR 0014): brought where the customer said they'd
  * be, or wherever «On és?» says. It follows the order live; a closed one stays readable here.
+ *
+ * On a shared device with nobody picked, it reads as it is; each action first asks «Qui ets?» and then goes on
+ * (bar/ActingMember.tsx › withActor).
  */
 type SheetKind = 'handover' | 'charge' | 'refund' | 'reject' | EditKind;
 
@@ -87,9 +92,12 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
   const { colors } = useTheme();
   const roster = useRoster();
   const viewer = useViewer();
+  const act = useWithActor();
   const deliver = useOptimisticMutation(handOver);
   const { bring, picker } = useBring(eventId, viewer.memberId);
   const [sheet, setSheet] = useState<SheetKind | undefined>();
+  // Who opened the sheet, on a shared device: its change keeps their name, even if it's sent later (acting.ts).
+  const [sheetActor, setSheetActor] = useState<Acted>({});
   const live = order.status === 'placed' || order.status === 'ready';
   const owes = order.money.balanceCents > 0;
   const left = linesLeft(order);
@@ -102,16 +110,24 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
   const close = (): void => {
     setSheet(undefined);
   };
+  /** An action's sheet, once who does it is known (on a shared device with nobody picked, after «Qui ets?»). */
+  const open = (kind: SheetKind): void => {
+    act(({ actor }) => {
+      setSheetActor(actor);
+      setSheet(kind);
+    });
+  };
 
-  const lliurar = (): void => {
+  const lliurar = (actor: Acted): void => {
     if (!canHandOver) return;
     // All of it ready, no ID to ask, nothing to charge: one tap. Anything else picks the lines in the sheet.
     const whole = toBring.length === left.length;
     if (!whole || alcoholLines(order).length > 0 || owes) {
+      setSheetActor(actor);
       setSheet('handover');
       return;
     }
-    deliver.mutate({ eventId, orderId: order.id, memberId: viewer.memberId });
+    deliver.mutate({ eventId, orderId: order.id, memberId: actor.actingMember ?? viewer.memberId, ...actor });
     haptics.success();
     toast.show({ message: s.handover.done(order.number) });
   };
@@ -196,7 +212,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
                 }
                 accessibilityLabel={s.deliver.charge(order.money.balanceCents)}
                 onPress={() => {
-                  setSheet('charge');
+                  open('charge');
                 }}
                 style={{ flex: 1 }}
               />
@@ -207,7 +223,11 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
                 variant="ok"
                 haptic={false}
                 disabled={!canHandOver}
-                onPress={lliurar}
+                onPress={() => {
+                  act(({ actor }) => {
+                    lliurar(actor);
+                  });
+                }}
                 style={{ flex: 1 }}
               />
             ) : null}
@@ -230,7 +250,9 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
                 haptic={false}
                 accessibilityLabel={s.bring.aria(order.number, s.where(destinationOf(order)))}
                 onPress={() => {
-                  bring(order);
+                  act(({ actor }) => {
+                    bring(order, actor);
+                  });
                 }}
               />
               <Text variant="sub" style={{ paddingHorizontal: 6 }}>
@@ -279,7 +301,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
             <Button
               label={s.detail.removeLine}
               onPress={() => {
-                setSheet('remove');
+                open('remove');
               }}
               style={{ flex: 1 }}
             />
@@ -287,7 +309,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
               label={s.detail.giveAwayLine}
               disabled={order.lines.every((line) => line.removed !== undefined || line.giveAway !== undefined)}
               onPress={() => {
-                setSheet('giveAway');
+                open('giveAway');
               }}
               style={{ flex: 1 }}
             />
@@ -303,7 +325,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
           variant="soft"
           accessibilityLabel={s.refund.actionLabel(order.number)}
           onPress={() => {
-            setSheet('refund');
+            open('refund');
           }}
           style={{ width: '100%' }}
         />
@@ -316,7 +338,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
             label={s.detail.reject}
             variant="soft"
             onPress={() => {
-              setSheet('reject');
+              open('reject');
             }}
             style={{ flex: 1 }}
           />
@@ -324,7 +346,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
             label={s.detail.cancel}
             variant="danger"
             onPress={() => {
-              setSheet('cancel');
+              open('cancel');
             }}
             style={{ flex: 1 }}
           />
@@ -334,6 +356,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
       {sheet === 'handover' ? (
         <HandoverSheet
           orderId={order.id}
+          actor={sheetActor}
           open
           onClose={close}
           onCharge={() => {
@@ -345,11 +368,16 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
         />
       ) : null}
       {picker}
-      <ChargeSheet open={sheet === 'charge'} onClose={close} order={order} />
-      {sheet === 'refund' ? <RefundSheet order={order} open onClose={close} /> : null}
-      {sheet === 'reject' ? <RejectSheet order={order} open onClose={close} /> : null}
+      <ChargeSheet
+        open={sheet === 'charge'}
+        onClose={close}
+        order={order}
+        {...(sheetActor.actingMember === undefined ? {} : { actingMember: sheetActor.actingMember })}
+      />
+      {sheet === 'refund' ? <RefundSheet order={order} actor={sheetActor} open onClose={close} /> : null}
+      {sheet === 'reject' ? <RejectSheet order={order} actor={sheetActor} open onClose={close} /> : null}
       {sheet === 'remove' || sheet === 'giveAway' || sheet === 'cancel' ? (
-        <EditSheet key={sheet} kind={sheet} order={order} open onClose={close} />
+        <EditSheet key={sheet} kind={sheet} order={order} actor={sheetActor} open onClose={close} />
       ) : null}
     </>
   );
@@ -390,6 +418,7 @@ function Tickets({ order }: { readonly order: Order }): ReactNode {
   const stations = useQuery(stationsQuery(eventId)).data;
   const ready = useOptimisticMutation(markTicketReady);
   const unready = useOptimisticMutation(undoTicketReady);
+  const act = useWithActor();
   if (order.tickets.length === 0) return null;
   const nameOf = (stationId: StationId): string =>
     stations?.find((station) => station.id === stationId)?.name ?? s.detail.stations;
@@ -439,8 +468,10 @@ function Tickets({ order }: { readonly order: Order }): ReactNode {
                   icon="undo"
                   accessibilityLabel={s.detail.undoReadyAria(name)}
                   onPress={() => {
-                    unready.mutate({ eventId, orderId: order.id, stationId: ticket.stationId });
-                    toast.show({ message: s.detail.unreadyToast(name) });
+                    act(({ actor }) => {
+                      unready.mutate({ eventId, orderId: order.id, stationId: ticket.stationId, ...actor });
+                      toast.show({ message: s.detail.unreadyToast(name) });
+                    });
                   }}
                 />
               ) : null}
@@ -452,9 +483,11 @@ function Tickets({ order }: { readonly order: Order }): ReactNode {
                   haptic={false}
                   accessibilityLabel={s.detail.markReadyAria(name)}
                   onPress={() => {
-                    haptics.success();
-                    ready.mutate({ eventId, orderId: order.id, stationId: ticket.stationId });
-                    toast.show({ message: s.detail.readyToast(name) });
+                    act(({ actor }) => {
+                      haptics.success();
+                      ready.mutate({ eventId, orderId: order.id, stationId: ticket.stationId, ...actor });
+                      toast.show({ message: s.detail.readyToast(name) });
+                    });
                   }}
                 />
               )}

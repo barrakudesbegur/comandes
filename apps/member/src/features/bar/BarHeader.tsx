@@ -18,6 +18,11 @@ import { tb } from './strings.ts';
 export interface BarHeaderProps {
   readonly eyebrow: string | undefined;
   readonly station: string;
+  /**
+   * Before the station's name, at every width: the way back out («Sortir») on someone's own phone or tablet, where
+   * people look for it first.
+   */
+  readonly leading?: ReactNode;
   /** The acting member chip on a shared device; other things (station change, «Fer-la compartida») otherwise. */
   readonly left?: ReactNode;
   readonly ordering: { readonly paused: boolean; readonly onPress: () => void } | undefined;
@@ -40,6 +45,7 @@ export interface BarHeaderProps {
 export function BarHeader({
   eyebrow,
   station,
+  leading,
   left,
   ordering,
   connection,
@@ -55,6 +61,7 @@ export function BarHeader({
       <NarrowHeader
         eyebrow={eyebrow}
         station={station}
+        leading={leading}
         left={left}
         ordering={ordering}
         connection={connection}
@@ -79,6 +86,7 @@ export function BarHeader({
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20, flexShrink: 1 }}>
+        {leading}
         <View style={{ flexShrink: 1 }}>
           {eyebrow === undefined ? null : (
             <Text variant="sub" numberOfLines={1}>
@@ -149,6 +157,7 @@ export function BarHeader({
 function NarrowHeader({
   eyebrow,
   station,
+  leading,
   left,
   ordering,
   connection,
@@ -160,6 +169,7 @@ function NarrowHeader({
   return (
     <View style={{ gap: 8, paddingHorizontal: 14, paddingTop: 6, paddingBottom: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        {leading}
         {left}
         <View style={{ flex: 1, minWidth: 0 }}>
           {eyebrow === undefined ? null : (

@@ -57,6 +57,11 @@ export interface MemberActor {
   /** The session's account: the member, or the manager who enrolled the shared device. */
   readonly account: MemberRecord;
   readonly shared: boolean;
+  /**
+   * Whether `member` is someone acting: always on a personal device; on a shared one, only when it named its acting
+   * member. Unnamed, `member` is the device's account, which must never lend it its own views (`NOBODY`).
+   */
+  readonly named: boolean;
 }
 
 const ACTING_MEMBER_HEADER = 'comandes-acting-member';
@@ -80,6 +85,7 @@ export async function requireMember(
       member: credential.account,
       account: credential.account,
       shared,
+      named: true,
     };
   }
   const acting = ctx.request.headers.get(ACTING_MEMBER_HEADER);
@@ -91,6 +97,7 @@ export async function requireMember(
         member: credential.account,
         account: credential.account,
         shared,
+        named: false,
       };
     }
     throw new ApiProblem('forbidden', {}, 'A shared device must name the acting member (`Comandes-Acting-Member`).');
@@ -112,8 +119,24 @@ export async function requireMember(
   )) {
     throw new ApiProblem('forbidden', {}, 'That member can’t work at this event.');
   }
-  return { session: credential.session, device: credential.device, member, account: credential.account, shared };
+  return {
+    session: credential.session,
+    device: credential.device,
+    member,
+    account: credential.account,
+    shared,
+    named: true,
+  };
 }
+
+/**
+ * Who reads for a shared device with nobody picked: nobody in particular. Not an admin, not a manager, a barrakudes
+ * member (so it reads the event as any member does), with an id no member has (a ULID at time zero, which is never
+ * generated): it sees no member's own box and no «mine». The enrolling account (an admin, often) lends it nothing.
+ */
+const NOBODY_ID = parseId('member', `mem_${'0'.repeat(26)}`);
+if (NOBODY_ID === undefined) throw new Error('NOBODY_ID must be a well-formed member id');
+export const NOBODY: MemberAccess = { id: NOBODY_ID, kind: 'barrakudes', status: 'active', admin: false };
 
 /** The approval a request carries, checked against D1 (not yet used, not expired, made on this device). */
 async function approvalFromHeader(
@@ -251,20 +274,30 @@ export function auditActor(authorized: AuthorizedMember) {
 /**
  * The caller as an event's room sees it. For a member: what the domain's permission check needs (their access,
  * whether they manage this event, an approval the request carries). The room decides with its own status.
+ *
+ * Reading isn't acting: a shared device reads its own event (`GET`) without naming anyone, so its bar view works
+ * while nobody has picked their name. It then reads as `NOBODY`: what any member at the event sees, and nothing that's
+ * the enrolling account's (an admin's every box, their own box, their «mine»). Every room read gets it here. A command
+ * (`runInRoom`) still needs the acting member.
  */
-export async function roomCaller(ctx: ApiContext, eventId: EventId, approvalAction?: Action): Promise<RoomCaller> {
+export async function roomCaller(
+  ctx: ApiContext,
+  eventId: EventId,
+  approvalAction?: Action,
+  options: { readonly command?: boolean } = {},
+): Promise<RoomCaller> {
   const { caller } = ctx;
   const { credential } = caller;
   switch (credential.kind) {
     case 'session': {
-      const actor = await requireMember(ctx);
+      const reading = options.command !== true && ctx.request.method === 'GET';
+      const actor = await requireMember(ctx, { requireActing: !reading });
       if (actor.shared && actor.device.eventId !== eventId) {
         throw new ApiProblem('forbidden', {}, 'This shared device belongs to another event.');
       }
-      const [access, manager] = await Promise.all([
-        memberAccess(ctx.env.DB, actor.member),
-        isManager(ctx.env.DB, eventId, actor.member.id),
-      ]);
+      const [access, manager] = actor.named
+        ? await Promise.all([memberAccess(ctx.env.DB, actor.member), isManager(ctx.env.DB, eventId, actor.member.id)])
+        : [NOBODY, false];
       const approval =
         approvalAction === undefined
           ? undefined
@@ -322,7 +355,7 @@ export async function runInRoom<N extends CommandName>(
   input: CommandInput<N>,
   options: { readonly approvalAction?: Action } = {},
 ): Promise<RoomResult<CommandOutput<N>>> {
-  let caller = await roomCaller(ctx, eventId, options.approvalAction);
+  let caller = await roomCaller(ctx, eventId, options.approvalAction, { command: true });
   let claimed: { readonly hash: string; readonly at: string } | undefined;
   if (caller.kind === 'member' && caller.approval !== undefined) {
     const at = nowIso(ctx);

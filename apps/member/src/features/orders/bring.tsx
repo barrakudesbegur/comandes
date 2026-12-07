@@ -8,6 +8,7 @@ import { TablePicker } from '@/features/selling/checkout/TablePicker';
 import { haptics } from '@/platform/haptics';
 import { toast } from '@/ui';
 
+import type { Acted } from './acting.ts';
 import { pickupSpot } from './model.ts';
 import { bringOrder } from './mutations.ts';
 import { s } from './strings.ts';
@@ -23,34 +24,38 @@ export function pickedDestination(picked: PickedDestination): DeliveryDestinatio
  * «Portar-la» (ADR 0014), for any screen: one tap brings a pickup where its customer said they'd be, and the member
  * takes what's ready with it (success haptic, a short toast; the change is optimistic and rolls back with a toast if
  * it fails). A pickup that didn't say first asks «On és?» with the checkout's table picker. Render `picker` once.
- * `memberId` is who brings it (the acting member on a shared device); without one, nothing happens.
+ * `memberId` is who brings it on this device; without one, nothing happens. On a shared device, `bring(order, actor)`
+ * gives the member picked at the tap (bar/ActingMember.tsx › withActor): they bring it, and the change keeps their
+ * name (acting.ts) even if it goes out later.
  */
 export function useBring(
   eventId: EventId,
   memberId: MemberId | undefined,
-): { readonly bring: (order: Order) => void; readonly picker: ReactNode } {
+): { readonly bring: (order: Order, actor?: Acted) => void; readonly picker: ReactNode } {
   const mutation = useOptimisticMutation(bringOrder);
-  const [asking, setAsking] = useState<Order | undefined>();
+  const [asking, setAsking] = useState<{ readonly order: Order; readonly actor: Acted } | undefined>();
 
-  const send = (order: Order, destination?: DeliveryDestination): void => {
-    if (memberId === undefined) return;
+  const send = (order: Order, actor: Acted, destination?: DeliveryDestination): void => {
+    const by = actor.actingMember ?? memberId;
+    if (by === undefined) return;
     mutation.mutate({
       eventId,
       orderId: order.id,
-      memberId,
+      memberId: by,
+      ...actor,
       ...(destination === undefined ? {} : { destination }),
     });
     haptics.success();
     toast.show({ message: s.bring.done(order.number) });
   };
 
-  const bring = (order: Order): void => {
+  const bring = (order: Order, actor: Acted = {}): void => {
     if (pickupSpot(order) === undefined) {
       haptics.selection();
-      setAsking(order);
+      setAsking({ order, actor });
       return;
     }
-    send(order);
+    send(order, actor);
   };
 
   const picker = (
@@ -63,9 +68,9 @@ export function useBring(
         setAsking(undefined);
       }}
       onPick={(picked) => {
-        const order = asking;
+        const wanted = asking;
         setAsking(undefined);
-        if (order !== undefined) send(order, pickedDestination(picked));
+        if (wanted !== undefined) send(wanted.order, wanted.actor, pickedDestination(picked));
       }}
     />
   );

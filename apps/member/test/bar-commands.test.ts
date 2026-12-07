@@ -4,7 +4,13 @@ import { createComandesClient } from '@comandes/client';
 import { ApprovalIssued, exampleId } from '@comandes/contract';
 
 import { strictClient } from '../src/api/strict.ts';
-import { createApproval, handOverOrder, markTicketReady, undoTicketReady } from '../src/features/bar/commands.ts';
+import {
+  createApproval,
+  handOverOrder,
+  markTicketReady,
+  revokeThisDevice,
+  undoTicketReady,
+} from '../src/features/bar/commands.ts';
 import { DEMO_BARRA, DEMO_EVENT_ID, demoOrders } from '../src/features/bar/fixtures.ts';
 
 /**
@@ -37,7 +43,9 @@ function harness(answer: unknown) {
     fetch: (input, init) => {
       requests.push(new Request(input, init));
       return Promise.resolve(
-        new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }),
+        answer === undefined
+          ? new Response(null, { status: 204 })
+          : new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }),
       );
     },
   });
@@ -111,5 +119,27 @@ describe('acting-member headers', () => {
       action: 'customerOrdering.pause',
       eventId: DEMO_EVENT_ID,
     });
+  });
+
+  it('take a shared device out of tablet mode in the approving manager’s name, whoever is picked', async () => {
+    const { client, requests } = harness(undefined);
+    const deviceId = exampleId('device', 7);
+    const { approval } = ApprovalIssued.parse({
+      approval: `apr_${'e'.repeat(32)}`,
+      approverId: julia,
+      action: 'device.revoke',
+      expiresAt: new Date(NOW + 120_000).toISOString(),
+    });
+    await revokeThisDevice(
+      client,
+      { deviceId, approval, actingMember: julia },
+      { idempotencyKey: 'key-0000000000000006' },
+    );
+    const [request] = requests;
+    expect(request?.method).toBe('DELETE');
+    expect(new URL(request?.url ?? '').pathname).toBe(`/v1/devices/${deviceId}`);
+    // Pau is picked on the tablet; Júlia typed her PIN, so it's hers.
+    expect(request?.headers.get('comandes-acting-member')).toBe(julia);
+    expect(request?.headers.get('comandes-approval')).toBe(approval);
   });
 });

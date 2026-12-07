@@ -19,8 +19,9 @@ export const tb = {
   header: {
     acting: (name: string) => `Ara: ${name}`,
     actingAria: (name: string) => `Ara: ${name}. Canviar qui fa servir la tauleta`,
-    nobody: 'Ningú triat',
-    nobodyAria: 'Ningú triat. Tria qui fa servir la tauleta',
+    /** Nobody picked: a normal state; a change asks «Qui ets?» first. */
+    nobody: 'Ningú',
+    nobodyAria: 'Ningú fa servir la tauleta. Toca per triar qui ets',
     sale: 'Venda',
     saleAria: 'Venda al taulell',
     paid: 'Cobrades',
@@ -164,21 +165,40 @@ export const tb = {
     taken: (name: string) => `De camí · ${name}`,
     takenSomeone: 'De camí',
     waitingStations: (names: string) => `Falta ${names}`,
+    /** What no station prepares (a bingo card), listed on its order's row: it isn't on the counter. */
+    giveAria: (title: string, picks: readonly string[]) => `Per donar: ${[title, ...picks].join(', ')}`,
+    /** Its sticker, on the web, where the row isn't read as one. */
+    giveSticker: 'Per donar',
   },
 
   picker: {
     title: 'Qui fa servir la tauleta?',
+    /** Asked by a change made with nobody picked: it carries on once a name is tapped. */
+    ask: 'Qui ets?',
     tapYourName: 'Toca el teu nom.',
     note: "Les accions quedaran al teu nom. No es verifica: queda marcat a l'historial.",
     manager: 'Responsable',
     empty: 'Encara no hi ha ningú per triar.',
     loading: 'Carregant els membres…',
     memberAria: (name: string, manager: boolean) => (manager ? `${name}, responsable` : name),
-    confirmed: (name: string) => `Ara: ${name}`,
-    confirmedDetail: 'Tot el que facis en aquesta tauleta quedarà al teu nom fins que algú altre triï el seu.',
-    reviewHint: 'Ho pots revisar al teu mòbil, a Perfil › Fet al teu nom.',
-    notMe: 'No soc jo',
-    goToBar: 'Anar a la barra',
+    nobody: 'Ningú',
+    nobodyDetail: 'Deixar-la lliure',
+    nobodyAria: 'Ningú: deixar la tauleta lliure',
+    freed: 'Tauleta lliure',
+  },
+
+  /** «Sortir del mode tauleta», on the shared device itself: a manager's PIN, then back to the sign-in screen. */
+  leave: {
+    action: 'Sortir del mode tauleta',
+    hint: 'Només un responsable, amb el seu PIN.',
+    ask: 'Sortir del mode tauleta?',
+    askDetail:
+      "Deixarà de ser la tauleta de l'estació i tornarà a la pantalla d'entrada. Per fer-la servir, algú hi haurà d'entrar.",
+    confirm: 'Sortir',
+    approvalTitle: 'Sortir del mode tauleta',
+    approvalDetail: "La tauleta tornarà a la pantalla d'entrada.",
+    pending: "Encara s'estan enviant canvis. Torna-ho a provar d'aquí a un moment.",
+    done: 'Mode tauleta tancat',
   },
 
   approval: {
@@ -228,7 +248,8 @@ export const tb = {
     defaultName: (station: string) => `Tauleta ${station}`,
     expires: "Caduca quan es tanqui l'esdeveniment",
     cash: (station: string) => `L'efectiu que s'hi cobri anirà a la caixa de: ${station}`,
-    revoke: 'Un responsable la pot revocar quan vulgui, des de Perfil › Eines de responsable › Persones.',
+    revoke:
+      'Un responsable la pot treure quan vulgui: a la tauleta, tocant qui la fa servir › «Sortir del mode tauleta», o des de Persones.',
     submit: 'Configurar',
     session: (name: string) => `Sessió: ${name} · responsable`,
     managersOnly: 'Només un responsable pot configurar la tauleta.',
@@ -237,7 +258,7 @@ export const tb = {
     doneDetail: (name: string) => `Caduca quan es tanqui l'esdeveniment. Configurada per ${name}.`,
     doneStation: (station: string, event: string) => `${station} · ${event}`,
     again: 'Tornar-ho a provar',
-    start: 'Qui fa servir la tauleta?',
+    start: 'Anar a la barra',
     failed: "No s'ha pogut configurar. Torna-ho a provar.",
     noStations: 'Aquest esdeveniment encara no té estacions.',
   },

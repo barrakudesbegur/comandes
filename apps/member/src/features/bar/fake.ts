@@ -125,6 +125,11 @@ export function createFakeBar(options: { readonly now?: () => number; readonly d
         await wait();
         throw new ApiError('problem', 'Not in the demo', { status: 403 });
       },
+      revoke: async (_input, call) => {
+        record('revokeDevice', call?.actingMember);
+        await wait();
+        throw new ApiError('problem', 'Not in the demo', { status: 403 });
+      },
     },
   };
 

@@ -85,8 +85,14 @@ export interface ShelfItem {
   readonly placedBy: MemberId | undefined;
   /** Other stations the order still waits for; empty once the whole order is ready. */
   readonly waitingStations: readonly StationId[];
-  /** The ready lines here: what «Recollida» hands over. */
+  /** The ready lines here and the lines to give with them (`toGive`): what «Recollida» hands over. */
   readonly lineIds: readonly LineId[];
+  /**
+   * What no station prepares (a bingo card), to give with the order: it isn't on the counter, so the shelf lists it.
+   * Ready since the order was placed, and handed out wherever the order is collected. What a member already carries
+   * isn't listed: they have it.
+   */
+  readonly toGive: readonly TicketLine[];
   /** A pickup with something ready here: the station hands it over («Recollida»). */
   readonly collectable: boolean;
   /**
@@ -215,18 +221,51 @@ function carrierOf(ready: readonly MenuEntryLine[]): MemberId | undefined {
 }
 
 /**
- * The ready shelf (screens.md › Sidebar): what this station finished and hasn't been handed over yet, the whole
- * ticket or the part that's ready (ADR 0010). Ready pickups get «Recollida», which hands over this station's ready
- * part; deliveries wait for a member («Esperant algú», «De camí · Marc»). An order with a part still being prepared
- * here or at another station shows which.
+ * The lines of an order that stations preparing nothing (`prepares: false`, such as «Cartrons») hand out as they are:
+ * still to hand over, and ready (since the order was placed). Every preparing station's shelf gives them with the
+ * order, and the first to hand them over clears them everywhere (screens.md › Sidebar).
  */
-export function readyShelf(orders: readonly Order[], stationId: StationId): readonly ShelfItem[] {
+export function linesToHandOut(
+  order: Pick<Order, 'status' | 'lines'>,
+  handedOut: ReadonlySet<StationId>,
+): readonly MenuEntryLine[] {
+  return order.lines.filter(
+    (line): line is MenuEntryLine =>
+      isMenuEntryLine(line) && isLeft(order, line) && handedOut.has(line.stationId) && isLineReady(line),
+  );
+}
+
+/** The stations that prepare nothing: their lines are handed out wherever the order is collected. */
+export function nonPreparingStations(
+  stations: readonly { readonly id: StationId; readonly prepares: boolean }[],
+): ReadonlySet<StationId> {
+  return new Set(stations.filter((station) => !station.prepares).map((station) => station.id));
+}
+
+/**
+ * The ready shelf (screens.md › Sidebar): what this station finished and hasn't been handed over yet, the whole
+ * ticket or the part that's ready (ADR 0010), with what no station prepares to give with it (a bingo card). Ready
+ * pickups get «Recollida», which hands over both; deliveries wait for a member («Esperant algú», «De camí · Marc»).
+ * An order whose only ready part is a card is here too: its number is on the ready board at once. An order with a
+ * part still being prepared here or at another station shows which.
+ *
+ * `stations` says which stations prepare nothing; left out (not loaded yet), none.
+ */
+export function readyShelf(
+  orders: readonly Order[],
+  stationId: StationId,
+  stations: readonly { readonly id: StationId; readonly prepares: boolean }[] = [],
+): readonly ShelfItem[] {
+  const handedOut = nonPreparingStations(stations);
   const items: ShelfItem[] = [];
   for (const order of orders) {
     if (order.status !== 'ready' && order.status !== 'placed') continue;
-    const here = stationLines(order, stationId);
-    const ready = here.filter(isLineReady);
-    if (ready.length === 0) continue;
+    // At a station that prepares nothing itself, its lines are handed out like the others'.
+    const ready = handedOut.has(stationId) ? [] : stationLines(order, stationId).filter(isLineReady);
+    const handOut = linesToHandOut(order, handedOut);
+    const toGive = handOut.filter((line) => line.taken === undefined);
+    if (ready.length === 0 && toGive.length === 0) continue;
+    const collected = [...ready, ...toGive];
     const live = liveStations(order);
     const waitingStations =
       order.status === 'ready'
@@ -242,11 +281,12 @@ export function readyShelf(orders: readonly Order[], stationId: StationId): read
       number: order.number,
       handover: order.handover,
       customerName: order.customerName,
-      readyAt: latest(ready.map((line) => line.readyAt)) ?? order.readyAt ?? order.updatedAt,
-      lineIds: ready.map((line) => line.id),
+      readyAt: latest(collected.map((line) => line.readyAt)) ?? order.readyAt ?? order.updatedAt,
+      lineIds: collected.map((line) => line.id),
+      toGive: toGive.map((line) => ticketLine(order.id, line)),
       paymentState: order.paymentState,
       owedCents: order.money.balanceCents,
-      takenBy: carrierOf(ready),
+      takenBy: carrierOf([...ready, ...handOut]),
       placedBy: order.placedBy?.memberId,
       waitingStations,
       collectable: order.handover.kind === 'pickup',

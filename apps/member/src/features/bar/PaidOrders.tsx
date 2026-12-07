@@ -14,6 +14,7 @@ import { listItem } from '@/motion';
 import { useTheme } from '@/theme';
 import { Button, Divider, EmptyState, PaymentPill, SkeletonCard, Text } from '@/ui';
 
+import type { Actor } from './acting-gate.ts';
 import { BarModal } from './BarModal.tsx';
 import { tb } from './strings.ts';
 
@@ -120,8 +121,19 @@ function atStation(order: Order, stationId: StationId): boolean {
   );
 }
 
-/** The refund sheet for an order picked in «Cobrades», following the order live (its detail), so `If-Match` is fresh. */
-export function RefundFromBar({ order, onClose }: { readonly order: Order; readonly onClose: () => void }): ReactNode {
+/**
+ * The refund sheet for an order picked in «Cobrades», following the order live (its detail), so `If-Match` is fresh.
+ * `actor` is who tapped «Retornar» on a shared device: the refund keeps their name.
+ */
+export function RefundFromBar({
+  order,
+  actor,
+  onClose,
+}: {
+  readonly order: Order;
+  readonly actor: Actor;
+  readonly onClose: () => void;
+}): ReactNode {
   const live = useOrder(order.id).order;
-  return <RefundSheet open order={live ?? order} onClose={onClose} />;
+  return <RefundSheet open order={live ?? order} actor={actor} onClose={onClose} />;
 }

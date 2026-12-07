@@ -41,7 +41,7 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 | Customer token | `Authorization: Bearer ct_…` | A customer's phone, for its own orders at one event. |
 | Secret key | `Authorization: Bearer csk_…` | Servers, such as quina's cloud. Limited by the client's scopes. |
 | Member session | `Authorization: Bearer <access token>` | The member app. Short access tokens, refreshed with a rotating refresh token. |
-| Acting member | `Comandes-Acting-Member: mem_…` | Shared devices only. Names the member chosen on the device. |
+| Acting member | `Comandes-Acting-Member: mem_…` | Shared devices only. Names the member chosen on the device. Every change from a shared device needs it; a read (`GET`) doesn't, and without it reads as nobody in particular: what any member at the event sees, nothing of the enrolling account's (no admin or manager views, no own box, no «mine»). |
 | Approval | `Comandes-Approval: apr_…` | A one-use token from a manager's PIN, sent with the manager action it approves. |
 
 - A browser's `EventSource` can't set headers. A stream can therefore also be opened with `?ticket=…`, a short-lived ticket from `POST /stream-tickets`.
@@ -122,7 +122,7 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 | `GET /me` · `PUT /me/pin` · `PUT /me/push-token` | My profile and the events I can work at · set my PIN · register this device's own push token (APNs or FCM, ADR 0016). |
 | `GET /me/activity?eventId=…` | Actions done in my name on shared devices. |
 | `POST /events/{eventId}/shared-devices` (manager) | Enrolls the calling device as a shared device for a station, and returns its credential. |
-| `DELETE /devices/{deviceId}` (manager, admin) | Revokes a device. |
+| `DELETE /devices/{deviceId}` (manager, admin) | Revokes a device. A shared device revokes itself with a manager's approval for `device.revoke` on its own id, naming that manager as the acting member. |
 | `GET /events/{eventId}/roster` | The members who can work at the event, for a shared device's name picker. |
 | `GET /events/{eventId}/known-members` | Every active member comandes knows, with whether each can already work at the event and manages it: the member picker's list. Managers of the event and admins. |
 | `POST /approvals` | Takes `{ memberId, pin, action, targetId }`. Returns a one-use approval token if that member may do that action. |
@@ -152,7 +152,7 @@ Products are archived, never deleted.
 |---|---|
 | `GET` · `POST /events/{eventId}/menu/entries` · `PATCH` · `DELETE …/{entryId}` | Menu entries: prices and their price label, availability, `remaining`, sold-out options, stock links, station, visibility, sort order. |
 | `GET /events/{eventId}/menu/entries/{entryId}/price-history` | Every price change, with who made it and when. |
-| `GET` · `POST /events/{eventId}/stock-items` · `PATCH …/{stockItemId}` · `POST …/{stockItemId}/adjust` | Stock items: list, add, set the count or name (absolute, with `If-Match`), add or take (±, idempotent). Variants and options link to them with `stockLinks` on the entry's PATCH. |
+| `GET` · `POST /events/{eventId}/stock-items` · `PATCH …/{stockItemId}` · `POST …/{stockItemId}/adjust` | Stock items: list, add, set the count or name (absolute, with `If-Match`), add or take (±, idempotent). `links` (each `{ kind: 'variant' \| 'option', menuEntryId, variantId \| optionId, quantity? }`) sets what takes from an item as a whole, on the `POST` (made with it, in one change) or the `PATCH` (absolute, not refused for a sale since): one linked to another item moves, one it had and not listed is unlinked. Variants and options also link one at a time with `stockLinks` on the entry's PATCH. |
 | `GET` · `POST /events/{eventId}/collaborators` · `PATCH` · `DELETE …/{collaboratorId}` | Collaborators: list (with `used`, what each was given), add (name and kind: everyday work; with an `allowance`: a manager), change (absolute, `If-Match` optional), remove (only one given nothing). |
 | `/events/{eventId}/stations` | Stations. |
 | `GET` · `PUT /events/{eventId}/venue-map` | The whole map document, saved with `If-Match`. |

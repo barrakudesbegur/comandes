@@ -127,7 +127,10 @@ Repeat once with a delivery to a typed place ("Un altre lloc": "al costat de l'e
 3. As M2, toggle "Comandes de clients" off: it asks for a manager PIN. MG types a wrong PIN once, then the right one. Toggle it back on.
 4. C1 tries to order while it's off.
 5. On M1's phone: the profile (the photo at the top right) › "Fet al teu nom".
-- Expect: the sale and the "Llest" are recorded in M1's and M2's names (identified as `selected`); the wrong PIN is refused and logged; the approval shows MG; C1 is told ordering is paused; M1 sees the counter sale listed.
+6. **Nobody picked:** tap the chip › «Ningú». The queue, the counts and the shelf stay in view. Tap "Llest" on a ticket: «Qui ets?» opens. Pick M2: the ticket is ready at once, with no second tap. Tap "Llest" on another and close «Qui ets?» instead: nothing changes.
+7. **A queued change keeps its name:** tablet offline (airplane mode). As M1, mark a ticket "Llest" in the queue, and open a ready order from the shelf › «Lliurar». Then tap the chip › «Ningú». Back online.
+8. **Leaving tablet mode, on the tablet:** MG taps the chip › «Sortir del mode tauleta» (at the bottom) › «Sortir» › PIN. Then MG enrols it again for the next sections: signs in on the tablet › Perfil › «Mode tauleta» › Barra.
+- Expect: the sale and the "Llest" are recorded in M1's and M2's names (identified as `selected`); the wrong PIN is refused and logged; the approval shows MG; C1 is told ordering is paused; M1 sees the counter sale listed. Step 6's "Llest" is M2's. Step 7's "Llest" and handover go out once online and are M1's, not refused. Step 8: the tablet lands on the sign-in screen, Persones › Dispositius no longer lists it, and the audit shows `device.revoke` by MG (`pin`).
 
 (Five wrong PINs lock that member's PIN until they log in again on their own phone. Test that with a spare member account only.)
 

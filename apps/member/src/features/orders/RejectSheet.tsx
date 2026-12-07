@@ -7,6 +7,7 @@ import { useEventId } from '@/shell/event-context';
 import { useTheme } from '@/theme';
 import { Button, Chip, Sheet, Text, TextField, toast } from '@/ui';
 
+import type { Acted } from './acting.ts';
 import { ApprovalPad } from './approval.tsx';
 import { useRoster, useViewer } from './hooks.ts';
 import { approvers, changeRule, needsPin, refundPlan } from './model.ts';
@@ -26,9 +27,14 @@ export interface RejectSheetProps {
   readonly order: Order;
   readonly open: boolean;
   readonly onClose: () => void;
+  /**
+   * Who does it, on a shared device: the member picked at the tap that opened this (useWithActor), kept with the
+   * change. Left out, nobody is named (a personal device).
+   */
+  readonly actor?: Acted;
 }
 
-export function RejectSheet({ order, open, onClose }: RejectSheetProps): ReactNode {
+export function RejectSheet({ order, open, onClose, actor = {} }: RejectSheetProps): ReactNode {
   const eventId = useEventId();
   const { colors } = useTheme();
   const viewer = useViewer();
@@ -45,13 +51,15 @@ export function RejectSheet({ order, open, onClose }: RejectSheetProps): ReactNo
   const ready = reason !== '' && (!pin || approval !== undefined);
 
   const confirm = (): void => {
-    if (!ready || viewer.memberId === undefined) return;
+    const who = actor.actingMember ?? viewer.memberId;
+    if (!ready || who === undefined) return;
     haptics.warning();
     reject.mutate({
       eventId,
       orderId: order.id,
       version: order.version,
-      memberId: viewer.memberId,
+      memberId: who,
+      ...actor,
       reason,
       ...(approval === undefined ? {} : { approval }),
     });

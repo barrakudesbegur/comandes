@@ -141,7 +141,10 @@ export const list = os.events.list.handler(async ({ context: ctx, input }) => {
     listEvents(ctx.env.DB, input.query.status === undefined ? {} : { status: input.query.status }),
     getOrganization(ctx.env.DB),
   ]);
-  const visible = events.filter((event) => access.admin || canWorkAt(access, event.id));
+  // A shared device lists only its own event, as `GET /me` does, whoever enrolled it.
+  const visible = events.filter(
+    (event) => (access.admin || canWorkAt(access, event.id)) && (!actor.shared || event.id === actor.device.eventId),
+  );
   const start =
     input.query.cursor === undefined
       ? 0

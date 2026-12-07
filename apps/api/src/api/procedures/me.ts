@@ -133,6 +133,8 @@ export const sendTestPushProcedure = os.me.sendTestPush.handler(async ({ context
 
 export const listActivity = os.me.listActivity.handler(async ({ context: ctx, input }) => {
   const actor = await requireMember(ctx, { requireActing: false });
+  // «Fet al teu nom» on a shared device with nobody picked is nobody's: never the enrolling account's.
+  if (!actor.named) return { items: [] };
   const eventIds =
     input.query.eventId === undefined
       ? (await listEvents(ctx.env.DB)).filter((event) => event.status !== 'closed').map((event) => event.id)

@@ -19,6 +19,14 @@ export async function signOut(): Promise<void> {
   } catch {
     // Offline or already gone: signing out locally is what matters.
   }
+  await forgetSession();
+}
+
+/**
+ * Forgets this device's session and everything cached, as signing out does, without telling the API: it already ended
+ * the session (a shared device that took itself out of tablet mode). The sign-in screen follows by itself.
+ */
+export async function forgetSession(): Promise<void> {
   await signOutLocally();
   await clearCache();
 }

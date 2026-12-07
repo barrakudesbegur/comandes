@@ -13,6 +13,7 @@ import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import { AgeSign, Banner, Button, Glyph, PaymentPill, Sheet, stateProps, Text, toast, type GlyphName } from '@/ui';
 
+import type { Acted } from './acting.ts';
 import { useOrder, useRoster, useViewer } from './hooks.ts';
 import {
   clockTime,
@@ -48,6 +49,11 @@ export interface HandoverSheetProps {
   readonly onClose: () => void;
   /** «Cobrar»: the parent opens the charge sheet for it. */
   readonly onCharge: (order: Order) => void;
+  /**
+   * Who does it, on a shared device: the member picked at the tap that opened this (useWithActor), kept with the
+   * change. Left out, nobody is named (a personal device).
+   */
+  readonly actor?: Acted;
 }
 
 /** «Vi blanc», «2 Estrelles»: how the banners name a line. */
@@ -159,10 +165,11 @@ function IdCheckResult({
   );
 }
 
-export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverSheetProps): ReactNode {
+export function HandoverSheet({ orderId, open, onClose, onCharge, actor = {} }: HandoverSheetProps): ReactNode {
   const eventId = useEventId();
   const { colors } = useTheme();
   const viewer = useViewer();
+  const who = actor.actingMember ?? viewer.memberId;
   const roster = useRoster();
   const { order } = useOrder(orderId);
   const deliver = useOptimisticMutation(handOver);
@@ -174,13 +181,13 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
 
   if (order === undefined) return null;
   const left = linesLeft(order);
-  const startPick = defaultPick(order, viewer.memberId);
+  const startPick = defaultPick(order, who);
   const picked = (ticked === undefined ? startPick : [...ticked]).filter((id) => left.some((line) => line.id === id));
   const plan = handoverPlan(order, picked);
   const owes = order.money.balanceCents > 0;
   const where = s.where(destinationOf(order));
-  const carried = linesICarry(order, viewer.memberId);
-  const others = otherCarriers(order, viewer.memberId);
+  const carried = linesICarry(order, who);
+  const others = otherCarriers(order, who);
   const takenBy = others[0] === undefined ? undefined : roster.name(others[0]);
   const subtitle =
     carried.length > 0
@@ -202,7 +209,7 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
 
   const finish = (then?: () => void): void => {
     const lineIds = plan.partial ? picked : undefined;
-    deliver.mutate({ eventId, orderId: order.id, lineIds, memberId: viewer.memberId });
+    deliver.mutate({ eventId, orderId: order.id, lineIds, memberId: who, ...actor });
     haptics.success();
     const message =
       left.length === 0
@@ -219,14 +226,15 @@ export function HandoverSheet({ orderId, open, onClose, onCharge }: HandoverShee
 
   const failId = (): void => {
     const outcome = plan.idCheck;
-    if (outcome === undefined || viewer.memberId === undefined) return;
+    if (outcome === undefined || who === undefined) return;
     haptics.warning();
     setFailed(outcome);
     fail.mutate({
       eventId,
       orderId: order.id,
       version: order.version,
-      memberId: viewer.memberId,
+      memberId: who,
+      ...actor,
       lineIds: outcome.lineIds,
     });
   };

@@ -7,6 +7,7 @@ import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import { pickupWaitingSince, type MemberId, type OrderId, type TableId } from '@comandes/domain';
 
 import { useOptimisticMutation, type Order } from '@/api';
+import { useWithActor } from '@/features/bar/ActingMember';
 import { ChargeSheet } from '@/features/selling';
 import { arrival, listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
@@ -28,6 +29,7 @@ import {
   toast,
 } from '@/ui';
 
+import type { Acted } from './acting.ts';
 import { useBring } from './bring.tsx';
 import { HandoverSheet } from './HandoverSheet.tsx';
 import { useAssignments, useNow, useOpenOrders, useRoster, useViewer } from './hooks.ts';
@@ -76,6 +78,10 @@ export function DeliverScreen(): ReactNode {
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [pushHandled, setPushHandled] = useState<string | undefined>();
   const [handoverId, setHandoverId] = useState<OrderId | undefined>();
+  // Who opened the handover sheet, on a shared device: its change keeps their name.
+  const [handoverActor, setHandoverActor] = useState<Acted>({});
+  // Each change asks «Qui ets?» first on a shared device with nobody picked (bar/ActingMember.tsx › withActor).
+  const asActor = useWithActor();
   const [charging, setCharging] = useState<Order | undefined>();
 
   const board = deliveryBoard(orders, viewer.memberId, assignments);
@@ -113,22 +119,32 @@ export function DeliverScreen(): ReactNode {
   };
 
   const takeSelected = (): void => {
-    const ids = [...board.mine, ...board.others]
-      .flatMap((group) => group.items)
-      .filter((order) => picked.includes(order.id))
-      .map((order) => order.id);
-    if (ids.length === 0 || viewer.memberId === undefined) return;
-    take.mutate({ eventId, orderIds: ids, memberId: viewer.memberId });
-    setSelected(new Set());
-    toast.show({ message: s.deliver.taken(ids.length) });
+    asActor(({ actor }) => {
+      const ids = [...board.mine, ...board.others]
+        .flatMap((group) => group.items)
+        .filter((order) => picked.includes(order.id))
+        .map((order) => order.id);
+      const who = actor.actingMember ?? viewer.memberId;
+      if (ids.length === 0 || who === undefined) return;
+      take.mutate({ eventId, orderIds: ids, memberId: who, ...actor });
+      setSelected(new Set());
+      toast.show({ message: s.deliver.taken(ids.length) });
+    });
   };
 
   const act = (order: Order): void => {
+    asActor(({ actor }) => {
+      handOverMine(order, actor);
+    });
+  };
+
+  const handOverMine = (order: Order, actor: Acted): void => {
     // What I carry: the whole order, or my part of it (another member may carry the rest, ADR 0012).
     const mine = linesICarry(order, viewer.memberId);
     const part = mine.length < linesLeft(order).length;
     // Alcohol shows the no-under-18 notice; a part that still owes is handed over first and charged after, in the sheet.
     if (mine.some((line) => line.alcohol) || (part && order.money.balanceCents > 0)) {
+      setHandoverActor(actor);
       setHandoverId(order.id);
       return;
     }
@@ -141,7 +157,8 @@ export function DeliverScreen(): ReactNode {
       eventId,
       orderId: order.id,
       lineIds: part ? mine.map((line) => line.id) : undefined,
-      memberId: viewer.memberId,
+      memberId: actor.actingMember ?? viewer.memberId,
+      ...actor,
     });
     haptics.success();
     toast.show({ message: part ? s.handover.donePart(order.number) : s.handover.done(order.number) });
@@ -205,7 +222,10 @@ export function DeliverScreen(): ReactNode {
                     carriers={carriersOf(order)}
                     venue={venue}
                     onOpen={() => {
-                      setHandoverId(order.id);
+                      asActor(({ actor }) => {
+                        setHandoverActor(actor);
+                        setHandoverId(order.id);
+                      });
                     }}
                     onAct={() => {
                       act(order);
@@ -223,7 +243,9 @@ export function DeliverScreen(): ReactNode {
                     order={order}
                     now={now}
                     onBring={() => {
-                      bring(order);
+                      asActor(({ actor }) => {
+                        bring(order, actor);
+                      });
                     }}
                   />
                 ))}
@@ -265,6 +287,7 @@ export function DeliverScreen(): ReactNode {
         <HandoverSheet
           key={handoverId}
           orderId={handoverId}
+          actor={handoverActor}
           open
           onClose={() => {
             setHandoverId(undefined);

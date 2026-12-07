@@ -9,6 +9,7 @@ import type {
   CustomerOrderingInput,
   EnrolInput,
   HandOverInput,
+  LeaveInput,
   SharedDeviceEnrolled,
   TicketInput,
 } from './types.ts';
@@ -95,6 +96,14 @@ export function createApproval(
     },
     headersFor(request, options),
   );
+}
+
+/**
+ * «Sortir del mode tauleta»: this shared device revokes itself (`DELETE /devices/{deviceId}`), which ends its session at
+ * once. It carries the manager's approval and names that manager as who acts: their PIN proves it.
+ */
+export function revokeThisDevice(client: BarClient, input: LeaveInput, options: SendOptions): Promise<void> {
+  return client.devices.revoke({ params: { deviceId: input.deviceId } }, headersFor(input, options));
 }
 
 /** Makes this device the station's shared device. Its new session replaces the manager's on it. */

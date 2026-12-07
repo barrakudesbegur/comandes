@@ -342,8 +342,22 @@ describe('PINs, shared devices and approvals', () => {
     // Only its own event's.
     const otherEvent = await createEvent(owner, 'Una altra');
     expectStatus(await call(`/events/${otherEvent.id}/roster`, { headers: shared }), 403);
-    // Anything else must name who acts.
-    expectStatus(await call(`/events/${event.id}/stations`, { headers: shared }), 403);
+    // Reading isn't acting: with nobody picked, the bar view still reads its event (as the device, never with a
+    // manager's views: the enrolling manager's tools stay shut). A change must name who acts.
+    expectStatus(await call(`/events/${event.id}/stations`, { headers: shared }), 200);
+    expectStatus(await call(`/events/${event.id}/orders`, { headers: shared }), 200);
+    expectStatus(await call(`/events/${otherEvent.id}/stations`, { headers: shared }), 403);
+    const unnamedBoxes = await call(`/events/${event.id}/cash-boxes`, { headers: shared });
+    expectStatus(unnamedBoxes, 200);
+    expect(field(unnamedBoxes.body, 'items')).toEqual([
+      expect.objectContaining({ id: `box_${'0'.repeat(22)}barr`, kind: 'station' }),
+    ]);
+    const unnamedChange = await call(`/events/${event.id}/stations`, {
+      method: 'POST',
+      headers: { ...shared, 'idempotency-key': idempotencyKey() },
+      json: { name: 'Cuina' },
+    });
+    expectStatus(unnamedChange, 403);
     expect(field(roster.body, 'members')).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: manager.id, manager: true, hasPin: true }),
@@ -447,5 +461,84 @@ describe('PINs, shared devices and approvals', () => {
     const approved = await approve('4826');
     // menu.edit has no event here, so it's refused for not being a manager, but the PIN was accepted.
     expect(field(approved.body, 'code')).toBe('forbidden');
+  });
+
+  it('lets a shared device end its own tablet mode with a manager’s PIN, done by that manager', async () => {
+    const owner = await admin();
+    const event = await createEvent(owner);
+    const { callRoom } = await import('../src/room/stub.ts');
+    const { parseId } = await import('@comandes/domain');
+    const eventId = parseId('event', event.id);
+    if (eventId === undefined) throw new Error('bad id');
+    const stationId = `sta_${'0'.repeat(22)}dddd`;
+    await callRoom(
+      env,
+      eventId,
+      'template.import',
+      {
+        stations: [
+          {
+            id: stationId,
+            name: 'Barra',
+            sortOrder: 0,
+            cashBoxId: `box_${'0'.repeat(22)}dddd`,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      },
+      { caller: { kind: 'system' } },
+    );
+    const managerEmail = `${unique('exit-manager')}@barrakudesbegur.org`;
+    const manager = await devLogin(managerEmail);
+    expectStatus(await call(`/events/${event.id}/managers/${manager.id}`, { method: 'PUT', headers: owner.auth }), 200);
+    expectStatus(await call('/me/pin', { method: 'PUT', headers: manager.auth, json: { pin: '4826' } }), 204);
+    const member = await devLogin(`${unique('exit-member')}@barrakudesbegur.org`);
+    // The manager enrolls a tablet they signed in on, then signs in again on their phone.
+    const enrolled = await call(`/events/${event.id}/shared-devices`, {
+      method: 'POST',
+      headers: manager.auth,
+      json: { stationId, name: 'Tauleta barra' },
+    });
+    expectStatus(enrolled, 201);
+    const deviceId = text(enrolled.body, 'device', 'id');
+    const shared = { authorization: `Bearer ${text(enrolled.body, 'session', 'accessToken')}` };
+    const phone = await devLogin(managerEmail);
+
+    // Nobody may end it without a manager's PIN: not with nobody picked, not as a member picked on it.
+    expectStatus(await call(`/devices/${deviceId}`, { method: 'DELETE', headers: shared }), 403);
+    const asMember = await call(`/devices/${deviceId}`, {
+      method: 'DELETE',
+      headers: { ...shared, 'comandes-acting-member': member.id },
+    });
+    expectStatus(asMember, 403);
+    expect(field(asMember.body, 'code')).toBe('approvalRequired');
+
+    // The manager types their PIN on the tablet, for this device only.
+    const granted = await call('/approvals', {
+      method: 'POST',
+      headers: { ...shared, 'idempotency-key': idempotencyKey() },
+      json: { memberId: manager.id, pin: '4826', action: 'device.revoke', eventId: event.id, targetId: deviceId },
+    });
+    expectStatus(granted, 201);
+    const approval = text(granted.body, 'approval');
+    // The app names the approver as who acts: the PIN proves it's them.
+    const ended = await call(`/devices/${deviceId}`, {
+      method: 'DELETE',
+      headers: { ...shared, 'comandes-acting-member': manager.id, 'comandes-approval': approval },
+    });
+    expectStatus(ended, 204);
+    // Its session ended at once; the manager's own phone didn't.
+    expectStatus(await call('/me', { headers: shared }), 401);
+    expectStatus(await call('/me', { headers: phone.auth }), 200);
+    const audit = await call(`/audit?eventId=${event.id}`, { headers: owner.auth });
+    expect(field(audit.body, 'items')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'device.revoke',
+          actor: { kind: 'member', memberId: manager.id, identification: 'pin' },
+          target: { kind: 'device', id: deviceId },
+        }),
+      ]),
+    );
   });
 });

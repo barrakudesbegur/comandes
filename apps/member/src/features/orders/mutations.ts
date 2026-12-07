@@ -33,6 +33,7 @@ import {
 import { haptics } from '@/platform/haptics';
 import { toast } from '@/ui';
 
+import { sendAs, type Acted } from './acting.ts';
 import {
   optimisticBring,
   optimisticCancel,
@@ -57,11 +58,14 @@ import { s } from './strings.ts';
  *
  * A conflict (`versionConflict`: somebody changed the order first) plays the warning haptic, says so, and refetches
  * the order instead of the plain error toast.
+ *
+ * On a shared device each input keeps its acting member (`actingMember`, acting.ts), picked at the tap, so a change
+ * replayed after a drop or a restart is still in that member's name. Inputs persisted without one still run.
  */
 
 const now = (): string => new Date().toISOString();
 
-interface OrderTarget {
+interface OrderTarget extends Acted {
   readonly eventId: EventId;
   readonly orderId: OrderId;
 }
@@ -174,7 +178,7 @@ export const handOver = defineMutation({
   run: (input: HandOverInput, { idempotencyKey }) =>
     api.orders.handOver(
       { params: { eventId: input.eventId, orderId: input.orderId }, ...linesBody(input.lineIds) },
-      { idempotencyKey },
+      sendAs(idempotencyKey, input, {}),
     ),
   optimistic: (client, input) =>
     changeOrder(client, input, (order) => optimisticHandOver(order, now(), input.lineIds, input.memberId)),
@@ -201,7 +205,7 @@ export const markTicketReady = defineMutation({
         params: { eventId: input.eventId, orderId: input.orderId, stationId: input.stationId },
         ...linesBody(input.lineIds),
       },
-      { idempotencyKey },
+      sendAs(idempotencyKey, input, {}),
     ),
   optimistic: (client, input) =>
     changeOrder(client, input, (order) => optimisticTicketReady(order, input.stationId, now(), input.lineIds)),
@@ -215,7 +219,7 @@ export const undoTicketReady = defineMutation({
   run: (input: TicketTarget, { idempotencyKey }) =>
     api.orders.undoTicketReady(
       { params: { eventId: input.eventId, orderId: input.orderId, stationId: input.stationId } },
-      { idempotencyKey },
+      sendAs(idempotencyKey, input, {}),
     ),
   optimistic: (client, input) =>
     changeOrder(client, input, (order) => optimisticTicketUnready(order, input.stationId, now())),
@@ -223,13 +227,20 @@ export const undoTicketReady = defineMutation({
   errorMessage: (error, input) => orderError(input)(error),
 });
 
+export interface TakeInput extends Acted {
+  readonly eventId: EventId;
+  readonly orderIds: readonly OrderId[];
+  /** Who takes them, on the optimistic copies (the server records the real one). */
+  readonly memberId: MemberId;
+}
+
 /** «M'ho emporto»: they show as taken for everyone, at once. All or nothing, like the API. */
 export const takeOrders = defineMutation({
   key: ['orders', 'take'],
-  run: (input: { readonly eventId: EventId; readonly orderIds: readonly OrderId[]; readonly memberId: MemberId }, r) =>
+  run: (input: TakeInput, r) =>
     api.orders.take(
       { params: { eventId: input.eventId }, body: { orderIds: [...input.orderIds] } },
-      { idempotencyKey: r.idempotencyKey },
+      sendAs(r.idempotencyKey, input, {}),
     ),
   optimistic: async (client, input) => {
     const at = now();
@@ -290,7 +301,7 @@ export const bringOrder = defineMutation({
         params: { eventId: input.eventId, orderId: input.orderId },
         body: { take: true, ...destinationBody(input.destination) },
       },
-      { idempotencyKey },
+      sendAs(idempotencyKey, input, {}),
     ),
   optimistic: (client, input) =>
     changeOrder(client, input, (order) => optimisticBring(order, input.memberId, now(), input.destination)),
@@ -314,7 +325,7 @@ export const failIdCheck = defineMutation({
     for (const [index, lineId] of input.lineIds.entries()) {
       const result = await api.orders.removeLine(
         { params: { eventId: input.eventId, orderId: input.orderId, lineId }, body: { reason: 'idCheckFailed' } },
-        { idempotencyKey: `${idempotencyKey}.${String(index)}`, ifMatch: version },
+        sendAs(`${idempotencyKey}.${String(index)}`, input, { ifMatch: version }),
       );
       order = result.order;
       version = result.order.version;
@@ -352,7 +363,10 @@ export const removeLine = defineMutation({
         params: { eventId: input.eventId, orderId: input.orderId, lineId: input.lineId },
         body: { reason: input.reason, ...(input.note === undefined ? {} : { note: input.note }) },
       },
-      { idempotencyKey, ifMatch: input.version, ...(input.approval === undefined ? {} : { approval: input.approval }) },
+      sendAs(idempotencyKey, input, {
+        ifMatch: input.version,
+        ...(input.approval === undefined ? {} : { approval: input.approval }),
+      }),
     ),
   optimistic: (client, input) =>
     changeOrder(client, input, (order) =>
@@ -384,7 +398,10 @@ export const giveAwayLine = defineMutation({
         params: { eventId: input.eventId, orderId: input.orderId, lineId: input.lineId },
         body: { reason: input.reason, ...(input.note === undefined ? {} : { note: input.note }) },
       },
-      { idempotencyKey, ifMatch: input.version, ...(input.approval === undefined ? {} : { approval: input.approval }) },
+      sendAs(idempotencyKey, input, {
+        ifMatch: input.version,
+        ...(input.approval === undefined ? {} : { approval: input.approval }),
+      }),
     ),
   optimistic: (client, input) =>
     changeOrder(client, input, (order) =>
@@ -412,7 +429,10 @@ export const cancelOrder = defineMutation({
         params: { eventId: input.eventId, orderId: input.orderId },
         ...(input.reason === undefined ? {} : { body: { reason: input.reason } }),
       },
-      { idempotencyKey, ifMatch: input.version, ...(input.approval === undefined ? {} : { approval: input.approval }) },
+      sendAs(idempotencyKey, input, {
+        ifMatch: input.version,
+        ...(input.approval === undefined ? {} : { approval: input.approval }),
+      }),
     ),
   optimistic: (client, input) =>
     changeOrder(client, input, (order) => optimisticCancel(order, input.reason, input.memberId, now())),
@@ -431,7 +451,10 @@ export const rejectOrder = defineMutation({
   run: (input: RejectInput, { idempotencyKey }) =>
     api.orders.reject(
       { params: { eventId: input.eventId, orderId: input.orderId }, body: { reason: input.reason } },
-      { idempotencyKey, ifMatch: input.version, ...(input.approval === undefined ? {} : { approval: input.approval }) },
+      sendAs(idempotencyKey, input, {
+        ifMatch: input.version,
+        ...(input.approval === undefined ? {} : { approval: input.approval }),
+      }),
     ),
   optimistic: (client, input) =>
     changeOrder(client, input, (order) => optimisticReject(order, input.reason, input.memberId, now())),
@@ -471,7 +494,10 @@ export const refundOrder = defineMutation({
   run: (input: RefundOrderInput, { idempotencyKey }) =>
     api.payments.refund(
       { params: { eventId: input.eventId, orderId: input.orderId }, body: input.body },
-      { idempotencyKey, ifMatch: input.version, ...(input.approval === undefined ? {} : { approval: input.approval }) },
+      sendAs(idempotencyKey, input, {
+        ifMatch: input.version,
+        ...(input.approval === undefined ? {} : { approval: input.approval }),
+      }),
     ),
   optimistic: async (client, input) => {
     let routes: readonly RefundRouteTotal[] = [];

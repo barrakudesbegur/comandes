@@ -133,24 +133,24 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - Who I am: photo, name and email. On a shared device, the acting member's chip, which opens the name picker.
 - My cash box: expected cash so far.
 - **Eines:** «Barra» (the bar view, where it can open), metrics, the manager tools (below) for managers, «Mode tauleta» for managers on a wide screen (make this device a station's tablet, the enrolment below), «Administració» for admins.
-- "Fet al teu nom", the actions done in my name on shared devices.
+- "Fet al teu nom", the actions done in my name on shared devices (on a shared device, only while someone is picked).
 - **Aquest dispositiu:** the theme, notifications, Tap to Pay's settings (native builds).
-- **Compte:** my PIN (not on a shared device), switching events, logging out.
+- **Compte:** my PIN (not on a shared device), switching events, logging out (on a shared device, «Sortir del mode tauleta», with a manager's PIN).
 
 **Tablet mode offer:** on a wide screen, a manager (or an admin) signed in on their own device sees a banner in «Nova» while the event isn't closed: «Aquesta pantalla pot ser la tauleta de la barra», with «Activar» (the enrolment) and «Ara no». «Ara no» hides it on that device for good, and a toast says where it lives: «Ho trobaràs a Perfil › Mode tauleta».
 
 ## Bar view (the member app at a station: a tablet, or anyone's phone)
 
 **No device is required.** The bar view is the same screen on a station's shared tablet and on any member's own phone or tablet, so the station's work never waits for its tablet: whoever is free marks a comanda «Llesta» from their phone.
-- **A shared device** (a tablet, or a spare phone standing in for a dead one) always opens on its bar view.
-- **On your own phone or tablet:** the profile's «Barra» opens it. It asks «On prepares?» once (skipped when the event has one station), and «Estació» in the header changes it. «Sortir» goes back.
+- **A shared device** (a tablet, or a spare phone standing in for a dead one) always opens on its bar view, whole, even with nobody picked (below, Who is acting).
+- **On your own phone or tablet:** the profile's «Barra» opens it. It asks «On prepares?» once (skipped when only one station prepares), and «Estació» in the header changes it (shown when more than one does). A station that prepares nothing, such as «Cartrons», is never offered there or on enrolment; a device already at one keeps working. «Sortir», at the top left before the station's name at every width, goes back.
 - **Phone layout** (narrower than 760 pt): the header takes two rows (the station, «Sortir» or the acting member, and the connection dot; then the switch and the actions, with «Estoc», «Menú» and «Cobrades» as icons), the queue is one column, and «Per fer», «Recompte» and «Llestes» take turns as tabs. «Venda» stacks its menu over its cart.
 - Everything below works on both. A «Venda» from a phone at the bar is done at once for the bar's own lines, as on its tablet (`atStationId`).
 - Every change made anywhere shows on every open bar view within a second or two, through the live socket.
 
 **Header**
 - The station's name.
-- The **acting member** chip ("Ara: Pau"), on a shared device. One tap opens the name picker, a grid of short names.
+- The **acting member** chip («Ara: Pau», or «Ningú» with an empty face), on a shared device. One tap opens the name picker (below). It springs in whenever someone else takes the tablet.
 - The "Comandes de clients" switch. A manager on their own device just confirms; anyone else is asked for a manager's PIN.
 - The connection state.
 - «Estoc» and «Menú» (prices and «Esgotat»), for a manager or on a shared device (behind a manager's PIN); «Cobrades»; «Venda».
@@ -171,10 +171,26 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 **Sidebar**
 - **All-day counts:** units of each entry still to prepare, such as "Cervesa ×14".
 - **Ready shelf:** ready pickups with "Recollida", which hands over the part ready here, and ready deliveries waiting for a member. A pickup shows how long it has waited, and «Portar-la» (ADR 0014).
+- **What no station prepares** (a bingo card, from «Cartrons») isn't on the counter, so the shelf lists it under its order's row: each line with its sticker and line name on the cards' rose («2 Cartrons normals»), read as «Per donar: …».
+  - It's ready from placing, so a pickup whose only ready part is cards is on the shelf at once (its number is on the ready board), and «Recollida» hands the cards over with whatever is ready here.
+  - A delivery lists them too, for whoever takes it, until a member carries them.
+  - With several preparing stations, every one lists them, and the first to hand them over clears them everywhere.
+  - The queue's tickets don't show them: a ticket holds only what its station prepares.
 
 **Counter sale**
 - A "Venda" panel with the same menu grid and charge sheet as the phone, with on the spot as the default.
 - Cash goes to the station's box.
+
+**Who is acting** (a shared device)
+- **Nobody picked («Ningú») is a normal state**: right after enrolment, after a restart with nothing kept, or when someone frees the tablet. Everything stays in view: the queue, the counts, the shelf, «Cobrades», an order's detail. Lines can be struck (they're the device's own).
+- **The name picker** («Qui fa servir la tauleta?», from the chip): the short names, then «Ningú · Deixar-la lliure», which frees the tablet with a toast («Tauleta lliure»). Picking a name shows «Ara: Pau» in a toast, with the success haptic. Its foot holds «Sortir del mode tauleta», apart from the names (below).
+- **A change asks for a name first.** With nobody picked, «Llest», «Desfer», «Recollida», «Portar-la», «Cobrar», «Venda» (as it opens), «Retornar» in «Cobrades», «Estoc», «Menú», the «Comandes de clients» switch, and an order's actions opened from the bar, open «Qui ets?» (the names and the same note: not verified, it goes to the history). One tap on a name picks them («Ara: Pau») and the change goes on, with no second tap. Closing it drops the change; nothing is sent. Whatever also needs a manager's PIN asks for it after the name.
+- The bar's changes and payments keep who did them, so one queued by Laia is still Laia's when it's sent, whoever is picked by then.
+- The tablet never goes back to «Ningú» by itself.
+
+**Leaving tablet mode, on the tablet itself**
+- «Sortir del mode tauleta», at the foot of the name picker (and in the shared device's profile, where signing out would be): «Sortir del mode tauleta?» says the tablet goes back to the sign-in screen, then a manager types their PIN.
+- The device then ends itself (it's revoked, in the manager's name, verified by the PIN), forgets everything as signing out does, and shows the sign-in screen. Changes still waiting to be sent stop it until they're out. A manager can also do it from another device: Persones › Dispositius › «Treure».
 
 **Manager actions on the tablet**
 - These ask for a PIN on a pad, for example refunds and menu changes.
@@ -190,6 +206,12 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
   - «Aturar la venda» stops an entry with an optional reason («Motiu», which customers see): «No disponible» for everyone, or «Només per a clients», which members still sell. A stopped one shows why, with «Tornar a obrir» and a switch between the two.
   - "Afegir del catàleg" adds a product from the catalog.
   - Every change asks for confirmation, and the price history is shown.
+  - Its «Estoc» section links one variant or option at a time, with how many units each one takes (×1 unless changed).
+- **Estoc** (stock items):
+  - A card per item: its count big, «de N», and where it's sold («Es ven com: Refresc · Nestea, Combinat · Nestea») with «Canviar» («Triar» when it's sold nowhere yet). − and + correct the count; tapping it types the count after counting.
+  - «Afegir» starts from the menu: «Què vols comptar?» lists each product's variants (a product with one hidden variant reads as the product) and its option groups' options, with their stickers, ticked to pick several, and searchable, accents aside, once the list is long. Something that already takes from another item says so («Estoc: Fanta»), and ticking it moves it after a confirm. Then the name, taken from the pick and free to change, and «Quantes n'hi ha?» (empty: counted later). The item and its links are one change.
+  - «Canviar» opens the same list, with what the item counts ticked. Unticking something asks first («Deixar de descomptar …?»), since it then sells without a limit. All of it is one change.
+  - No menu yet: «Primer afegeix productes al Menú», and the button goes to «Menú».
 - **Stations.**
 - **Col·laboradors:** the DJ, the band, the crew, the town hall. Each shows its kind, what it was given and its allowance with quick ±; add, edit, and remove one that was given nothing.
 - **Venue map builder:**

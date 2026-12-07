@@ -29,6 +29,7 @@ import {
   type GlyphName,
 } from '@/ui';
 
+import type { Acted } from './acting.ts';
 import { useRoster, useViewer } from './hooks.ts';
 import { lineDetail, lineTitle, namedLine, type OrderLine, type RefundRouteTotal } from './model.ts';
 import { refundOrder } from './mutations.ts';
@@ -61,6 +62,11 @@ export interface RefundSheetProps {
   readonly order: Order;
   readonly open: boolean;
   readonly onClose: () => void;
+  /**
+   * Who does it, on a shared device: the member picked at the tap that opened this (useWithActor), kept with the
+   * change. Left out, nobody is named (a personal device).
+   */
+  readonly actor?: Acted;
 }
 
 type Mode = 'lines' | 'amount';
@@ -84,8 +90,9 @@ const ROUTE_GLYPH: Readonly<Record<RefundRoute, GlyphName>> = {
   externalTerminal: 'terminal',
 };
 
-export function RefundSheet({ order, open, onClose }: RefundSheetProps): ReactNode {
+export function RefundSheet({ order, open, onClose, actor = {} }: RefundSheetProps): ReactNode {
   const viewer = useViewer();
+  const who = actor.actingMember ?? viewer.memberId;
   const roster = useRoster();
   const online = useOnline();
   const cashBox = useDeviceCashBox(order.eventId);
@@ -121,10 +128,10 @@ export function RefundSheet({ order, open, onClose }: RefundSheetProps): ReactNo
   };
 
   const confirm = async (): Promise<void> => {
-    if (body === undefined || viewer.memberId === undefined || asking) return;
+    if (body === undefined || who === undefined || asking) return;
     let approval: { readonly token: `apr_${string}`; readonly id: MemberId; readonly name: string } | undefined;
     if (pin) {
-      const name = roster.name(viewer.memberId);
+      const name = roster.name(who);
       setAsking(true);
       const outcome = await requestApproval({
         action: 'refund.create',
@@ -132,7 +139,7 @@ export function RefundSheet({ order, open, onClose }: RefundSheetProps): ReactNo
         targetId: order.id,
         title: s.refund.approvalTitle(back),
         detail: s.refund.approvalDetail(what, order.number),
-        ...(viewer.shared && name !== undefined ? { askedBy: { memberId: viewer.memberId, shortName: name } } : {}),
+        ...(viewer.shared && name !== undefined ? { askedBy: { memberId: who, shortName: name } } : {}),
       });
       setAsking(false);
       if (outcome === undefined) return;
@@ -142,7 +149,8 @@ export function RefundSheet({ order, open, onClose }: RefundSheetProps): ReactNo
       eventId: order.eventId,
       orderId: order.id,
       version: order.version,
-      memberId: viewer.memberId,
+      memberId: who,
+      ...actor,
       body,
       box: cashBox.box,
       ...(approval === undefined ? {} : { approval: approval.token, approverId: approval.id }),
@@ -169,7 +177,7 @@ export function RefundSheet({ order, open, onClose }: RefundSheetProps): ReactNo
           size="lg"
           haptic={false}
           loading={asking}
-          disabled={body === undefined || viewer.memberId === undefined}
+          disabled={body === undefined || who === undefined}
           onPress={() => {
             void confirm();
           }}

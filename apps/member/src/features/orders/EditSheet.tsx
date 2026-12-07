@@ -8,6 +8,7 @@ import { useEventId } from '@/shell/event-context';
 import { useTheme } from '@/theme';
 import { Button, Chip, Sheet, Text, TextField, toast } from '@/ui';
 
+import type { Acted } from './acting.ts';
 import { ApprovalPad } from './approval.tsx';
 import { useRoster, useViewer } from './hooks.ts';
 import {
@@ -69,9 +70,14 @@ export interface EditSheetProps {
   readonly order: Order;
   readonly open: boolean;
   readonly onClose: () => void;
+  /**
+   * Who does it, on a shared device: the member picked at the tap that opened this (useWithActor), kept with the
+   * change. Left out, nobody is named (a personal device).
+   */
+  readonly actor?: Acted;
 }
 
-export function EditSheet({ kind, order, open, onClose }: EditSheetProps): ReactNode {
+export function EditSheet({ kind, order, open, onClose, actor = {} }: EditSheetProps): ReactNode {
   const eventId = useEventId();
   const { colors } = useTheme();
   const viewer = useViewer();
@@ -162,12 +168,14 @@ export function EditSheet({ kind, order, open, onClose }: EditSheetProps): React
             : s.edit.giveAway(lineShort(line));
 
   const confirm = (): void => {
-    if (!ready || viewer.memberId === undefined) return;
+    const who = actor.actingMember ?? viewer.memberId;
+    if (!ready || who === undefined) return;
     const base = {
       eventId,
       orderId: order.id,
       version: order.version,
-      memberId: viewer.memberId,
+      memberId: who,
+      ...actor,
       ...(approved === undefined ? {} : { approval: approved }),
     };
     const refundNote = rule !== undefined && rule.refundCents > 0 ? ` ${s.capitalized(refundText)}.` : '';

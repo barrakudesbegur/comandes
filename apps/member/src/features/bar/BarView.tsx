@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { LineId, MemberId, OrderId, StationId } from '@comandes/domain';
+import type { LineId, OrderId, StationId } from '@comandes/domain';
 
 import {
   eventQuery,
@@ -34,13 +34,15 @@ import {
   toast,
 } from '@/ui';
 
-import { ActingChip, NamePickerDialog, WhoIsUsing } from './ActingMember.tsx';
+import type { Actor, ActorTurn } from './acting-gate.ts';
+import { ActingChip, announceNobody, announcePick, NamePickerDialog, withActor } from './ActingMember.tsx';
 import { requestApproval } from './Approval.tsx';
 import { useScreenAwake } from './awake.ts';
 import { BarHeader } from './BarHeader.tsx';
 import { useClockOnForeground, useNow } from './clock.ts';
 import { useBarConnection, useBarDevice } from './device.tsx';
 import { usePendingIntents } from './intents.ts';
+import { leaveTabletMode } from './leave.ts';
 import { columnsFor } from './masonry.ts';
 import {
   allDayCounts,
@@ -60,7 +62,8 @@ import { QueueHead } from './QueueHead.tsx';
 import { SalePanel } from './SalePanel.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { StationPicker } from './StationPicker.tsx';
-import { chooseStation, clearActingMember, restoreActingMember, useActingMember, useStrikes } from './stores.ts';
+import { onlyPreparingStation, preparingStations } from './stations.ts';
+import { chooseStation, restoreActingMember, useActingMember, useStrikes, type ActingMember } from './stores.ts';
 import { tb } from './strings.ts';
 import { TicketCard } from './TicketCard.tsx';
 import { TicketMasonry } from './TicketMasonry.tsx';
@@ -135,19 +138,22 @@ export function BarView(): ReactNode {
   useEffect(() => {
     restoreActingMember(eventId, shared);
   }, [eventId, shared]);
+  // Who is using a shared device. Nobody («Ningú») is a normal state: the bar stays in view, and a change asks
+  // «Qui ets?» first, then goes on with the same tap (`act`).
   const acting = useActingMember(eventId);
-  const [confirming, setConfirming] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saleOpen, setSaleOpen] = useState(false);
   const [queueWidth, setQueueWidth] = useState(0);
   // Changes held back for a few seconds so «Desfer» can stop them: the API has no way back from a handover.
   const [collecting, setCollecting] = useState<ReadonlySet<OrderId>>(() => new Set());
   const [finishing, setFinishing] = useState<ReadonlySet<string>>(() => new Set());
-  // A pickup the customer pays at the bar: charged first, then handed over.
-  const [charging, setCharging] = useState<{ readonly order: Order; readonly item: ShelfItem } | undefined>();
+  // A pickup the customer pays at the bar: charged first, then handed over, both by whoever tapped «Recollida».
+  const [charging, setCharging] = useState<
+    { readonly order: Order; readonly item: ShelfItem; readonly actor: Actor } | undefined
+  >();
   // «Cobrades», and the order being refunded from it.
   const [paidOpen, setPaidOpen] = useState(false);
-  const [refunding, setRefunding] = useState<Order | undefined>();
+  const [refunding, setRefunding] = useState<{ readonly order: Order; readonly actor: Actor } | undefined>();
   // On a phone, the queue, the counts and the shelf take turns (a tablet shows them side by side).
   const [phoneTab, setPhoneTab] = useState<PhoneTab>('queue');
 
@@ -161,7 +167,9 @@ export function BarView(): ReactNode {
   const unreadable = useUnreadableOrders(eventId);
   const connection = useBarConnection();
 
-  const onlyStation = stations.data?.length === 1 ? stations.data[0]?.id : undefined;
+  // Only stations that prepare are offered («Cartrons» has no queue); a device already at another keeps working there.
+  const preparing = stations.data === undefined ? undefined : preparingStations(stations.data);
+  const onlyStation = onlyPreparingStation(stations.data)?.id;
   const stationId: StationId | undefined = device.stationId ?? onlyStation;
   const station = stations.data?.find((candidate) => candidate.id === stationId);
   const strikes = useStrikes(eventId, stationId);
@@ -170,7 +178,9 @@ export function BarView(): ReactNode {
   const queue =
     stationId === undefined ? [] : stationQueue(effective, stationId).filter((ticket) => !finishing.has(ticket.key));
   const shelf =
-    stationId === undefined ? [] : readyShelf(effective, stationId).filter((item) => !collecting.has(item.orderId));
+    stationId === undefined
+      ? []
+      : readyShelf(effective, stationId, stations.data).filter((item) => !collecting.has(item.orderId));
   const counts = allDayCounts(queue, strikes.struck);
 
   // New tickets: a sound and a tap of the haptics, once per batch (a reconnect can bring several at once).
@@ -200,8 +210,14 @@ export function BarView(): ReactNode {
   const handOver = useOptimisticMutation(handOverOrder);
   const ordering = useOptimisticMutation(setCustomerOrdering);
 
-  const actor: { readonly actingMember?: MemberId } =
-    shared && acting !== undefined ? { actingMember: acting.memberId } : {};
+  /**
+   * Runs a change with who does it: at once, or after «Qui ets?» when nobody is picked on a shared device. Every
+   * change below takes its actor from here, never from a value read before the tap (the picker may have just set it),
+   * and keeps it in its input, so a change queued by Laia is still Laia's when it's sent.
+   */
+  const act = (run: (turn: ActorTurn<ActingMember>) => void): void => {
+    withActor(eventId, shared, run);
+  };
 
   const stationName = (id: StationId): string =>
     stations.data?.find((candidate) => candidate.id === id)?.name ?? tb.header.station;
@@ -213,6 +229,12 @@ export function BarView(): ReactNode {
   };
 
   const onReady = (ticket: StationTicket, lineIds?: readonly LineId[]): void => {
+    act(({ actor }) => {
+      markReady(ticket, actor, lineIds);
+    });
+  };
+
+  const markReady = (ticket: StationTicket, actor: Actor, lineIds?: readonly LineId[]): void => {
     const part = lineIds !== undefined && lineIds.length < ticket.lines.length;
     const input = {
       eventId,
@@ -279,16 +301,18 @@ export function BarView(): ReactNode {
   // «Recollida» on a pickup that still owes (the customer chose to pay at the bar) charges it first: the charge sheet
   // opens, and the order is handed over once nothing is left to pay. Handing it over unpaid would lose that money.
   const onCollect = (item: ShelfItem): void => {
-    const order = effective.find((candidate) => candidate.id === item.orderId);
-    if (item.handover.kind === 'pickup' && item.owedCents > 0 && order !== undefined) {
-      haptics.selection();
-      setCharging({ order, item });
-      return;
-    }
-    collect(item);
+    act(({ actor }) => {
+      const order = effective.find((candidate) => candidate.id === item.orderId);
+      if (item.handover.kind === 'pickup' && item.owedCents > 0 && order !== undefined) {
+        haptics.selection();
+        setCharging({ order, item, actor });
+        return;
+      }
+      collect(item, actor);
+    });
   };
 
-  const collect = (item: ShelfItem): void => {
+  const collect = (item: ShelfItem, actor: Actor): void => {
     haptics.success();
     // Handed over after a moment, so «Desfer» can still stop it: the API has no way back from a handover.
     setCollecting((current) => new Set(current).add(item.orderId));
@@ -323,13 +347,20 @@ export function BarView(): ReactNode {
   const onBring =
     device.demo === undefined
       ? (item: ShelfItem): void => {
-          const order = effective.find((candidate) => candidate.id === item.orderId);
-          if (order !== undefined) bring(order);
+          act(({ actor }) => {
+            const order = effective.find((candidate) => candidate.id === item.orderId);
+            if (order !== undefined) bring(order, actor);
+          });
         }
       : undefined;
 
   const paused = event.data?.customerOrdering.paused ?? false;
-  const toggleOrdering = async (): Promise<void> => {
+  const toggleOrdering = (): void => {
+    act((turn) => {
+      void switchOrdering(turn);
+    });
+  };
+  const switchOrdering = async ({ acting: asker, actor }: ActorTurn<ActingMember>): Promise<void> => {
     const next = !paused;
     const title = next ? tb.ordering.pauseTitle : tb.ordering.resumeTitle;
     const detail = next ? tb.ordering.pauseDetail : tb.ordering.resumeDetail;
@@ -339,7 +370,7 @@ export function BarView(): ReactNode {
         eventId,
         title,
         detail,
-        ...(acting === undefined ? {} : { askedBy: { memberId: acting.memberId, shortName: acting.shortName } }),
+        ...(asker === undefined ? {} : { askedBy: { memberId: asker.memberId, shortName: asker.shortName } }),
       });
       if (outcome === undefined) return;
       ordering.mutate(
@@ -377,29 +408,10 @@ export function BarView(): ReactNode {
   const sidePadding = narrow ? 14 : 22;
 
   let body: ReactNode;
-  if (shared && (acting === undefined || confirming)) {
-    body = (
-      <WhoIsUsing
-        eventId={eventId}
-        acting={acting}
-        confirming={confirming}
-        onPicked={() => {
-          haptics.success();
-          setConfirming(true);
-        }}
-        onNotMe={() => {
-          clearActingMember(eventId);
-          setConfirming(false);
-        }}
-        onDone={() => {
-          setConfirming(false);
-        }}
-      />
-    );
-  } else if (stationId === undefined) {
+  if (stationId === undefined) {
     body = (
       <StationPicker
-        stations={stations.data}
+        stations={preparing}
         onPick={(picked) => {
           chooseStation(eventId, picked.id);
         }}
@@ -516,7 +528,7 @@ export function BarView(): ReactNode {
     );
   }
 
-  const working = stationId !== undefined && !(shared && (acting === undefined || confirming));
+  const working = stationId !== undefined;
   return (
     <View
       style={{ flex: 1, backgroundColor: theme.colors.bg }}
@@ -532,29 +544,30 @@ export function BarView(): ReactNode {
           compact={compact}
           narrow={narrow}
           connection={connection.state}
+          // On someone's own phone or tablet, the way out comes first, before the station's name, at every width.
+          leading={
+            shared || device.demo !== undefined ? undefined : (
+              <BackChip
+                label={tb.header.leave}
+                onPress={() => {
+                  if (router.canGoBack()) router.back();
+                  else router.replace({ pathname: '/[eventId]/nova', params: { eventId } });
+                }}
+              />
+            )
+          }
           left={
             shared ? (
-              working || acting !== undefined ? (
-                <ActingChip
-                  acting={acting}
-                  onPress={() => {
-                    setPickerOpen(true);
-                  }}
-                />
-              ) : null
+              <ActingChip
+                acting={acting}
+                onPress={() => {
+                  setPickerOpen(true);
+                }}
+              />
             ) : (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                {device.demo === undefined ? (
-                  <BackChip
-                    label={tb.header.leave}
-                    onPress={() => {
-                      if (router.canGoBack()) router.back();
-                      else router.replace({ pathname: '/[eventId]/nova', params: { eventId } });
-                    }}
-                  />
-                ) : null}
                 {/* Someone's own phone or tablet can move to another station; a shared one belongs to its own. */}
-                {device.stationId !== undefined && (stations.data?.length ?? 0) > 1 && station !== undefined ? (
+                {device.stationId !== undefined && (preparing?.length ?? 0) > 1 && station !== undefined ? (
                   <Chip
                     label={tb.header.changeStation}
                     glyph="station"
@@ -583,16 +596,17 @@ export function BarView(): ReactNode {
             working
               ? {
                   paused,
-                  onPress: () => {
-                    void toggleOrdering();
-                  },
+                  onPress: toggleOrdering,
                 }
               : undefined
           }
+          // «Venda» asks who sells as it opens: the sale, its cash and its give-aways go in their name.
           onSale={
             working
               ? () => {
-                  setSaleOpen(true);
+                  act(() => {
+                    setSaleOpen(true);
+                  });
                 }
               : undefined
           }
@@ -606,33 +620,52 @@ export function BarView(): ReactNode {
           onStock={
             working && (shared || device.manager) && device.demo === undefined
               ? () => {
-                  router.push({ pathname: '/[eventId]/manage/stock', params: { eventId } });
+                  act(() => {
+                    router.push({ pathname: '/[eventId]/manage/stock', params: { eventId } });
+                  });
                 }
               : undefined
           }
           onMenu={
             working && (shared || device.manager) && device.demo === undefined
               ? () => {
-                  router.push({ pathname: '/[eventId]/manage/menu', params: { eventId } });
+                  act(() => {
+                    router.push({ pathname: '/[eventId]/manage/menu', params: { eventId } });
+                  });
                 }
               : undefined
           }
         />
         {body}
       </SafeAreaView>
-      <NamePickerDialog
-        eventId={eventId}
-        open={pickerOpen}
-        acting={acting}
-        onClose={() => {
-          setPickerOpen(false);
-        }}
-        onPicked={(picked) => {
-          setPickerOpen(false);
-          haptics.success();
-          toast.info(tb.header.acting(picked.shortName));
-        }}
-      />
+      {shared ? (
+        <NamePickerDialog
+          eventId={eventId}
+          open={pickerOpen}
+          acting={acting}
+          purpose="switch"
+          onClose={() => {
+            setPickerOpen(false);
+          }}
+          onPicked={(picked) => {
+            setPickerOpen(false);
+            announcePick(picked);
+          }}
+          onNobody={() => {
+            setPickerOpen(false);
+            announceNobody();
+          }}
+          // The way out of tablet mode, on the tablet itself (not in the demo, whose session is the dev's own).
+          onLeave={
+            device.demo === undefined
+              ? () => {
+                  setPickerOpen(false);
+                  void leaveTabletMode(eventId);
+                }
+              : undefined
+          }
+        />
+      ) : null}
       {stationId === undefined ? null : (
         <SalePanel
           open={saleOpen}
@@ -654,15 +687,19 @@ export function BarView(): ReactNode {
           }}
           eventId={eventId}
           stationId={stationId}
+          // Looking through «Cobrades» needs nobody; giving money back is done in someone's name.
           onRefund={(order) => {
             setPaidOpen(false);
-            setRefunding(order);
+            act(({ actor }) => {
+              setRefunding({ order, actor });
+            });
           }}
         />
       )}
       {refunding === undefined ? null : (
         <RefundFromBar
-          order={refunding}
+          order={refunding.order}
+          actor={refunding.actor}
           onClose={() => {
             setRefunding(undefined);
           }}
@@ -673,12 +710,12 @@ export function BarView(): ReactNode {
         <ChargeSheet
           open
           order={charging.order}
-          {...(actor.actingMember === undefined ? {} : { actingMember: actor.actingMember })}
+          {...(charging.actor.actingMember === undefined ? {} : { actingMember: charging.actor.actingMember })}
           onClose={() => {
             setCharging(undefined);
           }}
           onCharged={(result) => {
-            if (result.settled) collect(charging.item);
+            if (result.settled) collect(charging.item, charging.actor);
           }}
         />
       )}

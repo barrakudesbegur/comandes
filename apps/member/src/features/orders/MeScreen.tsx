@@ -7,8 +7,10 @@ import { formatEur, ZERO_CENTS } from '@comandes/domain';
 
 import { errorMessage, toApiError, useOnline, type Me } from '@/api';
 import { signOut, useMe } from '@/auth/session';
-import { ActingChip, NamePickerDialog } from '@/features/bar/ActingMember';
+import { ActingChip, announceNobody, announcePick, NamePickerDialog } from '@/features/bar/ActingMember';
+import { leaveTabletMode } from '@/features/bar/leave';
 import { useActingMember } from '@/features/bar/stores';
+import { tb } from '@/features/bar/strings';
 import { ProfileTools } from '@/features/manage/MoreScreen';
 import { TAP_TO_PAY_NAME } from '@/features/selling/tap-to-pay/tap-name';
 import { useSetPin } from '@/features/session/mutations';
@@ -47,7 +49,9 @@ import { s } from './strings.ts';
  * notifications, Tap to Pay) and the account (PIN, events, signing out).
  *
  * On a shared device it's the acting member's: their name heads it, with the picker to change it; the PIN, which
- * would be the device's account's, isn't offered.
+ * would be the device's account's, isn't offered. «Fet al teu nom» shows only while someone is picked (with nobody, it
+ * would be the enrolling manager's), and signing out is «Sortir del mode tauleta», behind a manager's PIN, as at the
+ * foot of the bar's name picker.
  */
 export function ProfileScreen(): ReactNode {
   const { me } = useMe();
@@ -57,6 +61,7 @@ export function ProfileScreen(): ReactNode {
   const { colors } = useTheme();
   const [pinOpen, setPinOpen] = useState(false);
   const shared = me?.device.kind === 'shared';
+  const acting = useActingMember(eventId);
 
   const logout = (): void => {
     void (async () => {
@@ -94,7 +99,7 @@ export function ProfileScreen(): ReactNode {
 
       {me === undefined ? null : <MyCashBox me={me} />}
       <ProfileTools />
-      <MyActivity />
+      {shared && acting === undefined ? null : <MyActivity />}
 
       <Section title={t.profile.device}>
         <SegmentedControl<ThemePreference>
@@ -143,7 +148,18 @@ export function ProfileScreen(): ReactNode {
             }}
           />
         </Card>
-        <Button label={t.auth.logout} variant="danger" icon="logout" onPress={logout} />
+        {shared ? (
+          <Button
+            label={tb.leave.action}
+            variant="danger"
+            icon="logout"
+            onPress={() => {
+              void leaveTabletMode(eventId);
+            }}
+          />
+        ) : (
+          <Button label={t.auth.logout} variant="danger" icon="logout" onPress={logout} />
+        )}
       </Section>
 
       {pinOpen ? (
@@ -187,11 +203,21 @@ function SharedIdentity(): ReactNode {
         eventId={eventId}
         open={picking}
         acting={acting}
+        purpose="switch"
         onClose={() => {
           setPicking(false);
         }}
-        onPicked={() => {
+        onPicked={(picked) => {
           setPicking(false);
+          announcePick(picked);
+        }}
+        onNobody={() => {
+          setPicking(false);
+          announceNobody();
+        }}
+        onLeave={() => {
+          setPicking(false);
+          void leaveTabletMode(eventId);
         }}
       />
     </Card>

@@ -12,7 +12,8 @@ import { pruneStrikes, toggleStrike } from './strikes.ts';
 /**
  * What the bar view remembers on this device, in its storage (checked with Zod on every read):
  * - the acting member of a shared device (domain.md › Who may do what): picked with one tap, sent with every change
- *   as `Comandes-Acting-Member`, kept across restarts until someone else picks their name;
+ *   as `Comandes-Acting-Member`, kept across restarts until someone else picks their name or «Ningú» frees the device
+ *   (nobody picked is a normal state: a change then asks «Qui ets?» first, acting-gate.ts);
  * - the station a personal tablet works at (a shared device's comes with its session);
  * - the lines struck through, per station.
  */
@@ -69,7 +70,12 @@ export function pickActingMember(
   return acting;
 }
 
-/** Forgets the acting member (the device stopped being shared, or signed out). */
+/** The acting member now, outside React (a tap that needs one: acting-gate.ts). */
+export function currentActingMember(eventId: EventId): ActingMember | undefined {
+  return readActing(eventId);
+}
+
+/** Forgets the acting member: «Ningú» on the name picker, or the device stopped being shared. */
 export function clearActingMember(eventId: EventId): void {
   storage.remove(storageKeys.barActing(eventId));
   actingCache.set(eventId, null);

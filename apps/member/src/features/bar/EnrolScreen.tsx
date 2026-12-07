@@ -22,6 +22,7 @@ import { useBarConnectionFor } from './device.tsx';
 import { enrolSharedDevice } from './mutations.ts';
 import { stationsQuery } from './queries.ts';
 import { StationTiles, stationSticker } from './StationPicker.tsx';
+import { preparingStations } from './stations.ts';
 import { clearActingMember } from './stores.ts';
 import { tb } from './strings.ts';
 
@@ -29,8 +30,10 @@ import { tb } from './strings.ts';
  * Making this tablet the station's shared device (SharedDevice › (c), domain.md › Devices). A manager signs in on it
  * as themself, opens the bar view and taps «Fer-la compartida»: they pick the station and a name, and
  * `POST /events/{id}/shared-devices` gives the device a session of its own (theirs on it ends). From then on the
- * tablet asks «Qui fa servir la tauleta?», and each action names the acting member. It expires when the event closes;
- * a manager can revoke it from Perfil › Eines de responsable › Persones.
+ * tablet opens on its bar view with nobody picked, and each action names the acting member («Qui ets?» asks for one
+ * when nobody is). It expires when the event closes; a manager takes it out of tablet mode on the tablet itself (the
+ * name picker's «Sortir del mode tauleta», with their PIN) or from Perfil › Eines de responsable › Persones. Only
+ * stations that prepare are offered: one like «Cartrons» has no queue to show.
  */
 export function EnrolScreen(): ReactNode {
   const eventId = useEventId();
@@ -47,7 +50,8 @@ export function EnrolScreen(): ReactNode {
   const [done, setDone] = useState<{ readonly station: string } | undefined>(undefined);
   const enrol = useOptimisticMutation(enrolSharedDevice);
 
-  const picked = stations.data?.find((station) => station.id === stationId) ?? stations.data?.[0];
+  const offered = stations.data === undefined ? undefined : preparingStations(stations.data);
+  const picked = offered?.find((station) => station.id === stationId) ?? offered?.[0];
   const deviceName = name ?? (picked === undefined ? '' : tb.enrol.defaultName(picked.name));
   const status = event.data?.status ?? current.status;
   const closed = status === 'closed';
@@ -220,7 +224,7 @@ export function EnrolScreen(): ReactNode {
               <View style={{ gap: 8 }}>
                 <Text variant="bodyStrong">{tb.enrol.station}</Text>
                 <StationTiles
-                  stations={stations.data}
+                  stations={offered}
                   selected={picked?.id}
                   detail={() => tb.enrol.stationBox}
                   onPick={(station) => {

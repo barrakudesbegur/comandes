@@ -11,14 +11,15 @@ import { fontFamily, useTheme } from '@/theme';
 import { AgeSign, Button, Divider, Pill, readAs, Sticker, Text, type StickerSource } from '@/ui';
 
 import { useNow } from './clock.ts';
-import { ageMinutes, waitedTooLong, type CountRow, type ShelfItem } from './model.ts';
+import { ageMinutes, waitedTooLong, type CountRow, type ShelfItem, type TicketLine } from './model.ts';
 import { tb } from './strings.ts';
 import { ticketLabel } from './TicketCard.tsx';
 
 /**
  * The bar view's sidebar (BarView › `.side`): what's left to prepare, all day, by entry («Cervesa ×14»), and the
  * ready shelf: pickups to hand over with «Recollida», and deliveries waiting for a member to take them. A pickup says
- * how long it has waited; once nobody seems to be coming (ADR 0014) it offers «Portar-la» too.
+ * how long it has waited; once nobody seems to be coming (ADR 0014) it offers «Portar-la» too. What no station
+ * prepares (a bingo card) isn't on the counter, so each row lists it, in the cards' rose, to give with the order.
  */
 export interface SidebarProps {
   readonly counts: readonly CountRow[];
@@ -210,102 +211,147 @@ function ShelfRow({
   const unpaid = item.paymentState === 'unpaid' || item.paymentState === 'partlyPaid';
   const taker = item.takenBy === undefined ? undefined : memberName(item.takenBy);
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={tb.ticket.openAria(ticketLabel(item.number))}
-        disabled={onOpen === undefined}
-        onPress={() => {
-          haptics.selection();
-          onOpen?.(item);
-        }}
-        style={({ pressed }) => ({
-          flex: 1,
-          minWidth: 0,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-          minHeight: 54,
-          borderRadius: 16,
-          opacity: pressed ? 0.7 : 1,
-        })}
-      >
-        <View
-          style={{
-            width: 54,
-            height: 54,
-            borderRadius: 27,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: ground,
+    <View style={{ paddingVertical: 9, gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={tb.ticket.openAria(ticketLabel(item.number))}
+          disabled={onOpen === undefined}
+          onPress={() => {
+            haptics.selection();
+            onOpen?.(item);
           }}
+          style={({ pressed }) => ({
+            flex: 1,
+            minWidth: 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            minHeight: 54,
+            borderRadius: 16,
+            opacity: pressed ? 0.7 : 1,
+          })}
         >
-          <Text
-            variant="number"
-            size={26}
-            style={{ fontFamily: fontFamily('display', 800), lineHeight: 30 }}
-            numberOfLines={1}
-            adjustsFontSizeToFit
+          <View
+            style={{
+              width: 54,
+              height: 54,
+              borderRadius: 27,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: ground,
+            }}
           >
-            {item.number === undefined ? tb.ticket.onTheSpot : String(item.number)}
-          </Text>
-        </View>
-        <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start', gap: 2 }}>
-          <Text variant="bodyStrong" numberOfLines={1}>
-            {shelfTitle(item, memberName)}
-          </Text>
-          <Text variant="sub" numberOfLines={1} {...(late ? { color: colors.warnText } : {})}>
-            {spot === undefined ? since : `${since} · ${spot}`}
-          </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-            {pickup && unpaid ? <Pill label={tb.ticket.unpaid(item.owedCents)} tone="bad" /> : null}
-            {item.alcohol && pickup ? <AgeSign size={22} /> : null}
-            {item.collectable && item.waitingStations.length > 0 ? (
-              <Pill
-                label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))}
-                tone="neutral"
-              />
+            <Text
+              variant="number"
+              size={26}
+              style={{ fontFamily: fontFamily('display', 800), lineHeight: 30 }}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {item.number === undefined ? tb.ticket.onTheSpot : String(item.number)}
+            </Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start', gap: 2 }}>
+            <Text variant="bodyStrong" numberOfLines={1}>
+              {shelfTitle(item, memberName)}
+            </Text>
+            <Text variant="sub" numberOfLines={1} {...(late ? { color: colors.warnText } : {})}>
+              {spot === undefined ? since : `${since} · ${spot}`}
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+              {pickup && unpaid ? <Pill label={tb.ticket.unpaid(item.owedCents)} tone="bad" /> : null}
+              {item.alcohol && pickup ? <AgeSign size={22} /> : null}
+              {item.collectable && item.waitingStations.length > 0 ? (
+                <Pill
+                  label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))}
+                  tone="neutral"
+                />
+              ) : null}
+            </View>
+          </View>
+        </Pressable>
+        {item.collectable ? (
+          <View style={{ gap: 6, alignItems: 'stretch' }}>
+            <Button
+              label={tb.sidebar.collect}
+              variant="tint"
+              size="sm"
+              haptic={false}
+              accessibilityLabel={tb.sidebar.collectAria(item.number)}
+              onPress={() => {
+                onCollect(item);
+              }}
+            />
+            {late && onBring !== undefined ? (
+              <Animated.View entering={arrival.entering} exiting={arrival.exiting}>
+                <Button
+                  label={tb.sidebar.bring}
+                  variant="soft"
+                  size="sm"
+                  icon="take"
+                  haptic={false}
+                  accessibilityLabel={tb.sidebar.bringAria(item.number)}
+                  onPress={() => {
+                    onBring(item);
+                  }}
+                />
+              </Animated.View>
             ) : null}
           </View>
-        </View>
-      </Pressable>
-      {item.collectable ? (
-        <View style={{ gap: 6, alignItems: 'stretch' }}>
-          <Button
-            label={tb.sidebar.collect}
-            variant="tint"
-            size="sm"
-            haptic={false}
-            accessibilityLabel={tb.sidebar.collectAria(item.number)}
-            onPress={() => {
-              onCollect(item);
-            }}
-          />
-          {late && onBring !== undefined ? (
-            <Animated.View entering={arrival.entering} exiting={arrival.exiting}>
-              <Button
-                label={tb.sidebar.bring}
-                variant="soft"
-                size="sm"
-                icon="take"
-                haptic={false}
-                accessibilityLabel={tb.sidebar.bringAria(item.number)}
-                onPress={() => {
-                  onBring(item);
-                }}
-              />
+        ) : item.waitingStations.length > 0 ? (
+          <Pill label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))} tone="neutral" />
+        ) : item.handover.kind === 'delivery' ? (
+          item.takenBy === undefined ? (
+            <Pill label={tb.sidebar.waitingMember} tone="warn" />
+          ) : (
+            <Pill label={taker === undefined ? tb.sidebar.takenSomeone : tb.sidebar.taken(taker)} tone="info" />
+          )
+        ) : null}
+      </View>
+      {item.toGive.length === 0 ? null : (
+        <View style={{ gap: 6 }}>
+          {item.toGive.map((line) => (
+            <Animated.View
+              key={line.key}
+              entering={listItem.entering}
+              exiting={listItem.exiting}
+              layout={listItem.layout}
+            >
+              <GiveLine line={line} />
             </Animated.View>
-          ) : null}
+          ))}
         </View>
-      ) : item.waitingStations.length > 0 ? (
-        <Pill label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))} tone="neutral" />
-      ) : item.handover.kind === 'delivery' ? (
-        item.takenBy === undefined ? (
-          <Pill label={tb.sidebar.waitingMember} tone="warn" />
-        ) : (
-          <Pill label={taker === undefined ? tb.sidebar.takenSomeone : tb.sidebar.taken(taker)} tone="info" />
-        )
-      ) : null}
+      )}
+    </View>
+  );
+}
+
+/**
+ * A line to give with the order (a bingo card): nobody prepares it, so it isn't on the counter. Its sticker and its
+ * name on the cards' rose, read as «Per donar: 2 Cartrons normals».
+ */
+function GiveLine({ line }: { readonly line: TicketLine }): ReactNode {
+  const theme = useTheme();
+  const picks = line.otherPicks.length === 0 ? '' : ` · ${tb.ticket.picks(line.otherPicks)}`;
+  return (
+    <View
+      {...readAs(tb.sidebar.giveAria(line.title, line.otherPicks))}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingVertical: 6,
+        paddingLeft: 8,
+        paddingRight: 14,
+        borderRadius: theme.radii.pill,
+        backgroundColor: theme.colors.catCard,
+      }}
+    >
+      <Sticker source={line.illustration} size={30} accessibilityLabel={tb.sidebar.giveSticker} />
+      <Text variant="lead" size={16} numberOfLines={2} style={{ flex: 1, minWidth: 0 }}>
+        {`${line.title}${picks}`}
+      </Text>
     </View>
   );
 }

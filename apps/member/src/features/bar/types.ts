@@ -6,7 +6,7 @@ import type {
   SharedDeviceEnrolled as SharedDeviceEnrolledSchema,
   Station as StationSchema,
 } from '@comandes/contract';
-import type { Action, ApprovalToken, EventId, LineId, MemberId, OrderId, StationId } from '@comandes/domain';
+import type { Action, ApprovalToken, DeviceId, EventId, LineId, MemberId, OrderId, StationId } from '@comandes/domain';
 
 import type { Api } from '@/api';
 
@@ -24,7 +24,7 @@ export interface BarClient {
   readonly orders: Pick<Api['orders'], 'markTicketReady' | 'undoTicketReady' | 'handOver'>;
   readonly events: Pick<Api['events'], 'setCustomerOrdering'>;
   readonly approvals: Pick<Api['approvals'], 'create'>;
-  readonly devices: Pick<Api['devices'], 'enrollShared'>;
+  readonly devices: Pick<Api['devices'], 'enrollShared' | 'revoke'>;
 }
 
 /** Who did it, on a shared device: kept with the change, so a change sent later still names its member. */
@@ -57,6 +57,16 @@ export interface ApprovalRequest {
   readonly action: Action;
   readonly eventId: EventId;
   readonly targetId?: string;
+}
+
+/**
+ * «Sortir del mode tauleta»: this shared device ends itself, with a manager's approval for `device.revoke` on it. The
+ * approver is who acts, so the audit log has the manager, verified by their PIN.
+ */
+export interface LeaveInput {
+  readonly deviceId: DeviceId;
+  readonly approval: ApprovalToken;
+  readonly actingMember: MemberId;
 }
 
 export interface EnrolInput {

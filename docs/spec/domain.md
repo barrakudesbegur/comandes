@@ -33,7 +33,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 **Device**
 - `kind` is `personal` or `shared`.
 - A personal device belongs to its member's session.
-- A shared device is enrolled by a manager for one event and one station, and expires when that event closes. It can be revoked at any time.
+- A shared device is enrolled by a manager for one event and one station, and expires when that event closes. It can be revoked at any time: by a manager from another device, or on the device itself with a manager's PIN («Sortir del mode tauleta»).
 - It can hold its own push token, from Apple (APNs) or Google (FCM) (ADR 0016).
 
 **Event** (the registry entry; its contents live in its Durable Object)
@@ -91,7 +91,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 
 **Station**
 - `name`, e.g. "Barra".
-- `prepares` (true by default). A station that prepares nothing, such as «Cartrons», starts its tickets ready for every handover, has no bar queue, and never makes an on-the-spot sale wait.
+- `prepares` (true by default). A station that prepares nothing, such as «Cartrons», starts its tickets ready for every handover, has no bar queue, and never makes an on-the-spot sale wait. Its lines are handed out wherever the order is collected: every preparing station's shelf lists them with the order, and the first handover clears them everywhere.
 - It has a cash box, used for cash taken on the station's shared devices.
 
 **Menu entry**
@@ -110,7 +110,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
     - `{ kind: 'available' }` puts it back on sale to everyone.
   - quina's cloud sets the card entries off sale to customers only from a round's Intro until its win («Durant la quina»), in the same PATCH as their prices and price label: the players can't buy a card mid-round, and members sell them at any moment.
 - `soldOutOptions[]`: options sold out by hand
-- **Stock links:** a variant or an option may be linked to one of the event's stock items, with a quantity per unit (1 by default). See Rules › Stock items.
+- **Stock links:** a variant or an option may be linked to one of the event's stock items, with a quantity per unit (1 by default). «Estoc» sets an item's links as a whole; the menu editor sets one at a time. See Rules › Stock items.
 - **Suggestions:** up to 4 whole picks the product sheet offers as one-tap chips («Suggeriments»), best first (`suggestCombinations` in `packages/domain`):
   1. the picks ordered most tonight, by units, each in at least 3 placed orders that weren't cancelled;
   2. then the catalog's combinations, in their order.
@@ -129,6 +129,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - One physical thing counted for the event, such as the Nestea cans: `name`, `remaining` (absent: not counted), `initial` (the first count it was given), and a `version` for `If-Match`.
 - The same can is sold two ways, as Refresc · Nestea and as the Nestea in a Combinat, so both are linked to one stock item and take from one count.
 - Managers add them, set the count after counting, and add or take with ± (a box arrived, a can broke), in «Estoc».
+- A new one starts from what it counts, picked from the menu (its variants and options), and is named after the pick (the name they share, else the first one's), which a manager can change. The item and its links are made in one step.
 - Copying an event copies its stock items, starting again from their first count.
 
 **Collaborator**
@@ -310,6 +311,7 @@ stateDiagram-v2
 - Not enough left: the order is refused with `soldOut` (a variant's item, with `variantId`) or `optionSoldOut` (an option's), saying how many more can be ordered.
 - Each line keeps what it took. A cancelled or expired order, or a removed line, gives back exactly that, even if the links changed since. An item that isn't counted (no `remaining`) limits nothing and takes nothing.
 - Shown: a linked variant or option whose item can't cover one more is sold out (`soldOut`, cause `stock`); with 5 or fewer left it shows «Queden N» (`remaining`). An option sold out by hand stays so (cause `manual`). An entry with no whole pick left on sale shows «Esgotat».
+- An item's links can be set as a whole, in the same step as the item is made or later (`links`): each variant or option listed takes from it with its quantity (one linked to another item moves), and each one it had that isn't listed is unlinked. Every entry whose links change goes out once as `menu.entry_updated` (already showing a count set in the same change), with its links before and after in the audit. Links don't depend on the count, so a sale since doesn't refuse them; a name or a count still needs `If-Match`.
 - The entry-level `limited` count still works for the simple cases (a product counted on its own).
 - Customers see an entry change (`menu.entry_updated`) only when what it shows changes: sold out, back on sale, or its «Queden N». Members see every count.
 
@@ -388,6 +390,8 @@ stateDiagram-v2
 - **Admins:** everything managers can do at every event, plus members, invitations to any event, the catalog, events, API clients and the audit log.
 - **On a shared device:**
   - Actions are done in the name of the **acting member**, who is chosen with one tap.
+  - Nobody may be acting. The device still reads its event, as nobody in particular (no admin, manager or member of its own: the station's box, no «mine»); a change asks who is acting first, and is refused without one.
+  - Taking the device out of tablet mode on the device itself is `device.revoke` on it, approved with a manager's PIN; that manager is recorded as who did it, identified by `pin`.
   - A manager action asks for a manager's 4-digit PIN. That gives a one-use approval, recorded as the approver.
   - Five wrong PINs lock that member's PIN until they log in again on their own phone.
 
