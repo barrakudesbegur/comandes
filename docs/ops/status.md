@@ -1,6 +1,6 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 7 Dec night) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 7 Dec, late evening) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
 ## Live
 
@@ -30,7 +30,14 @@ Four findings from the user's test, relayed by quina (`quina-musical-76`). coman
 - **Reviewed:** `/code-review` (high) found eight issues, two of them important: an unnamed tablet read showed an admin's cash boxes, and «Canviar» opened empty before the menu loaded. All fixed, with tests. `npm run check` is green (1,870 tests).
 - **Released (7 Dec, ~02:30):** commits 457a03b, 6ecb287, 2d6222f. Staging: API fc3fecc1, member web 09626c22, prova via `member-prova`. Production: API 46aec76e, member web 6802670d, `update:production` iOS 8a64e730 and Android 219cdd91. No event was open.
 - **quina** has the openapi diff (57c5415 → 2d6222f, none of it in its subset) and the «De camí» answer: only a phone's «M'ho emporto» on a delivery sets it; the bar can't.
-- **Waiting on the user:** two choices on the artifact «comandes: choices for 8 Dec» (https://claude.ai/artifact/7hGs9NVqms7jAuCm5PK8u8): (1) going back to «Ningú» by itself after being idle (recommended: 5 min); (2) «M'ho emporto» on the bar's shelf (recommended: no, keep it on the phones). Nothing is built for either until the user picks.
+- **The user's two choices (7 Dec, evening), both option B, built and released (90a60dc):**
+  - a shared tablet goes back to «Ningú» after five minutes untouched, never while something is open (`ACTING_IDLE_MS`, bar/idle.ts);
+  - «De camí» on the bar's shelf for a delivery nobody carries: «Qui se l'emporta?» picks the runner (their table first), and the take is sent in the runner's name with a 5 s «Desfer». On someone's own device it reads «M'ho emporto».
+  - No API change. Released: member web staging be4a26b9 and production 9b7c44de; prova via `member-prova` (CI green); `update:production` iOS b75376b0 and Android 1ba14302. The rehearsal script has the steps (§ 6, steps 8 and 9).
+
+## In progress: Redsys as the default online provider (from 7 Dec)
+
+Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Redsys as a third online provider and the default, with PAYCOMET and Stripe kept. An agent is researching and planning (`docs/research/2026-12-07-redsys-sabadell.md`, `docs/plan-redsys.md`, ADR 0017), then builds it against Redsys's public test terminal. The user has no Redsys credentials yet: the plan ends with what to ask Sabadell for and the go-live steps. Before the API deploy, quina gets the contract shape (new provider values widen response enums).
 
 ## Done: hotfixes reach every phone (5 Dec)
 
