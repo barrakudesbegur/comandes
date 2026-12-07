@@ -27,6 +27,11 @@ export interface ComponentMeta {
   readonly strategy?: 'input' | 'output';
 }
 
+/**
+ * Marked free of side effects for bundlers: registering only matters to the openapi build, which imports every
+ * route. A web app that bundles the contract (the customer app) can then drop the components it never uses.
+ */
+/* @__NO_SIDE_EFFECTS__ */
 export function component<T extends z.ZodType>(name: string, schema: T, meta: ComponentMeta = {}): T {
   // In a dev server a re-registration replaces the entry: Fast Refresh re-runs a module that was edited.
   if (registry.has(name) && STRICT_NAMES) throw new Error(`Two components are named ${name}`);
