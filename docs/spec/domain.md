@@ -391,6 +391,8 @@ stateDiagram-v2
 - **On a shared device:**
   - Actions are done in the name of the **acting member**, who is chosen with one tap.
   - Nobody may be acting. The device still reads its event, as nobody in particular (no admin, manager or member of its own: the station's box, no «mine»); a change asks who is acting first, and is refused without one.
+  - The acting member is forgotten after five minutes without a touch (never while something is open), so a member who walked away doesn't keep acting.
+  - A change made for someone else names them, not the acting member: a delivery the bar marks «De camí» is taken in its runner's name.
   - Taking the device out of tablet mode on the device itself is `device.revoke` on it, approved with a manager's PIN; that manager is recorded as who did it, identified by `pin`.
   - A manager action asks for a manager's 4-digit PIN. That gives a one-use approval, recorded as the approver.
   - Five wrong PINs lock that member's PIN until they log in again on their own phone.

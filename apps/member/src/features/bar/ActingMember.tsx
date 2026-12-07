@@ -17,6 +17,7 @@ import { Avatar, Button, Glyph, PressableScale, Skeleton, Tag, Text, toast } fro
 import { createQuestion, sharedOf, withActorTurn, type ActorTurn, type SharedOrUnknown } from './acting-gate.ts';
 import { BarModal } from './BarModal.tsx';
 import { rosterQuery } from './queries.ts';
+import { runnerOrder } from './runner.ts';
 import { clearActingMember, currentActingMember, pickActingMember, type ActingMember } from './stores.ts';
 import { tb } from './strings.ts';
 import type { RosterMember } from './types.ts';
@@ -147,23 +148,27 @@ function MemberTile({
   member,
   selected,
   size,
+  mark,
   onPick,
 }: {
   readonly member: RosterMember;
   readonly selected: boolean;
   readonly size: 'large' | 'compact';
+  /** A word on the tile («La seva taula»): why they're among the first. */
+  readonly mark?: string | undefined;
   readonly onPick: (member: RosterMember) => void;
 }): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
   const large = size === 'large';
+  const label = tb.picker.memberAria(member.shortName, member.manager);
   return (
     <PressableScale
       onPress={() => {
         sounds.unlock();
         onPick(member);
       }}
-      accessibilityLabel={tb.picker.memberAria(member.shortName, member.manager)}
+      accessibilityLabel={mark === undefined ? label : `${label}, ${mark.toLocaleLowerCase('ca')}`}
       accessibilityState={{ selected }}
       style={{
         minHeight: large ? 150 : 116,
@@ -187,7 +192,11 @@ function MemberTile({
       >
         {member.shortName}
       </Text>
-      {member.manager && large ? (
+      {mark !== undefined ? (
+        <View style={{ position: 'absolute', top: 8, right: 6 }}>
+          <Tag label={mark} ink="ok" tilt="right" />
+        </View>
+      ) : member.manager && large ? (
         <View style={{ position: 'absolute', top: 12, right: 10 }}>
           <Tag label={tb.picker.manager} ink="info" tilt="right" />
         </View>
@@ -236,6 +245,8 @@ function MemberGrid({
   size,
   onPick,
   nobody,
+  first = [],
+  firstMark,
 }: {
   readonly eventId: EventId;
   readonly selected: MemberId | undefined;
@@ -243,7 +254,11 @@ function MemberGrid({
   readonly onPick: (member: RosterMember) => void;
   /** «Ningú», after the names: only when switching from the header's chip. */
   readonly nobody?: { readonly selected: boolean; readonly onPick: () => void };
+  /** Members to put first, marked with `firstMark` (a delivery's runners: whoever has its table). */
+  readonly first?: readonly MemberId[];
+  readonly firstMark?: string;
 }): ReactNode {
+  const theme = useTheme();
   const roster = useQuery({ ...rosterQuery(eventId), refetchOnMount: 'always' });
   const { width } = useWindowDimensions();
   const columns = width < 700 ? 3 : 4;
@@ -257,7 +272,7 @@ function MemberGrid({
         accessibilityLabel={tb.picker.loading}
       >
         {Array.from({ length: 8 }, (_, index) => (
-          <Skeleton key={index} width={basis} height={size === 'large' ? 150 : 116} radius={22} />
+          <Skeleton key={index} width={basis} height={size === 'large' ? 150 : 116} radius={theme.radii.card} />
         ))}
       </View>
     );
@@ -271,9 +286,15 @@ function MemberGrid({
   }
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, justifyContent: 'center' }}>
-      {roster.data.map((member) => (
+      {runnerOrder(roster.data, first).map((member) => (
         <View key={member.id} style={{ flexBasis: basis, flexGrow: 0 }}>
-          <MemberTile member={member} selected={member.id === selected} size={size} onPick={onPick} />
+          <MemberTile
+            member={member}
+            selected={member.id === selected}
+            size={size}
+            mark={first.includes(member.id) ? firstMark : undefined}
+            onPick={onPick}
+          />
         </View>
       ))}
       {nobody === undefined ? null : (
@@ -409,6 +430,46 @@ export function NamePickerDialog({
         />
         <UnverifiedNote loud={asking} />
         {asking || onLeave === undefined ? null : <LeaveFooter onLeave={onLeave} />}
+      </ScrollView>
+    </BarModal>
+  );
+}
+
+/**
+ * «Qui se l'emporta?» (screens.md › Sidebar): who carries a delivery the bar marks on its way. The same grid, with
+ * whoever has the delivery's table first («La seva taula»). It picks a runner: who is using the tablet doesn't change.
+ */
+export function RunnerPickerDialog({
+  eventId,
+  open,
+  first,
+  carrier,
+  onClose,
+  onPick,
+}: {
+  readonly eventId: EventId;
+  readonly open: boolean;
+  /** Whoever has the delivery's table: the likely runners. */
+  readonly first: readonly MemberId[];
+  /** Who carries it now, when changing the runner. */
+  readonly carrier: MemberId | undefined;
+  readonly onClose: () => void;
+  readonly onPick: (runner: RosterMember) => void;
+}): ReactNode {
+  return (
+    <BarModal open={open} onClose={onClose} title={tb.picker.runnerTitle} maxWidth={640}>
+      <ScrollView contentContainerStyle={{ gap: 16 }}>
+        <MemberGrid
+          eventId={eventId}
+          selected={carrier}
+          size="compact"
+          first={first}
+          firstMark={tb.picker.theirTable}
+          onPick={onPick}
+        />
+        <Text variant="body" tone="secondary">
+          {tb.picker.runnerNote}
+        </Text>
       </ScrollView>
     </BarModal>
   );

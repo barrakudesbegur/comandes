@@ -42,6 +42,11 @@ export function noteActivity(): void {
   touched = true;
 }
 
+/** When the screen was last touched, if it has been since the app started (a shared tablet's idle rule reads it). */
+export function lastTouchAt(): number | undefined {
+  return touched ? lastTouch : undefined;
+}
+
 function lastReload(): number | undefined {
   return storage.getNumber(storageKeys.updatesLastReload);
 }

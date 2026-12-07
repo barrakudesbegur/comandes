@@ -3,6 +3,7 @@ import {
   isLineReady,
   latest,
   lineNameFor,
+  linesToTake,
   orderLineName,
   PICKUP_WAIT_BEFORE_BRINGING_MS,
   pickupWaitingSince,
@@ -95,6 +96,11 @@ export interface ShelfItem {
   readonly toGive: readonly TicketLine[];
   /** A pickup with something ready here: the station hands it over («Recollida»). */
   readonly collectable: boolean;
+  /**
+   * A delivery with ready lines nobody carries: the bar can mark it on its way, as a runner's («De camí» on a shared
+   * tablet, «M'ho emporto» on someone's own device). Taking marks every ready line nobody carries (ADR 0012).
+   */
+  readonly takeable: boolean;
   /**
    * A pickup: since when something of it has waited to be collected (the first part ready, at any station), for
    * «Espera fa 6 min». Undefined for other handovers.
@@ -290,6 +296,7 @@ export function readyShelf(
       placedBy: order.placedBy?.memberId,
       waitingStations,
       collectable: order.handover.kind === 'pickup',
+      takeable: order.handover.kind === 'delivery' && linesToTake(order).length > 0,
       waitingSince: pickupWaitingSince(order),
       alcohol: order.lines.some((line) => line.removed === undefined && line.alcohol),
     });

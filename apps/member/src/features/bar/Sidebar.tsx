@@ -5,10 +5,10 @@ import Animated from 'react-native-reanimated';
 import type { MemberId, StationId } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
-import { arrival, listItem } from '@/motion';
+import { arrival, fade, listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { fontFamily, useTheme } from '@/theme';
-import { AgeSign, Button, Divider, Pill, readAs, Sticker, Text, type StickerSource } from '@/ui';
+import { AgeSign, Button, Chip, Divider, Pill, readAs, Sticker, Text, type StickerSource } from '@/ui';
 
 import { useNow } from './clock.ts';
 import { ageMinutes, waitedTooLong, type CountRow, type ShelfItem, type TicketLine } from './model.ts';
@@ -17,7 +17,8 @@ import { ticketLabel } from './TicketCard.tsx';
 
 /**
  * The bar view's sidebar (BarView › `.side`): what's left to prepare, all day, by entry («Cervesa ×14»), and the
- * ready shelf: pickups to hand over with «Recollida», and deliveries waiting for a member to take them. A pickup says
+ * ready shelf: pickups to hand over with «Recollida», and deliveries waiting for a member to take them, which the bar
+ * can mark on their way for a runner («De camí», DeliveryState below). A pickup says
  * how long it has waited; once nobody seems to be coming (ADR 0014) it offers «Portar-la» too. What no station
  * prepares (a bingo card) isn't on the counter, so each row lists it, in the cards' rose, to give with the order.
  */
@@ -30,6 +31,13 @@ export interface SidebarProps {
   readonly onCollect: (item: ShelfItem) => void;
   /** «Portar-la» on a pickup nobody came for: brought where the customer said they'd be, or «On és?» first. */
   readonly onBring?: (item: ShelfItem) => void;
+  /**
+   * A delivery with ready lines nobody carries: marked on its way. `runner` on a shared tablet («De camí», then
+   * «Qui se l'emporta?»), `mine` on someone's own device («M'ho emporto»).
+   */
+  readonly take?: { readonly as: 'runner' | 'mine'; readonly onTake: (item: ShelfItem) => void };
+  /** A delivery one member carries, on a shared tablet: «De camí · Marta» changes who carries it. */
+  readonly onChangeRunner?: (item: ShelfItem) => void;
   /** Opens the order: charging a delivery, removing a line, cancelling. */
   readonly onOpen?: (item: ShelfItem) => void;
   /** Beside the queue (a tablet): its width. On a phone it fills the screen instead, as one of the bar's tabs. */
@@ -46,6 +54,8 @@ export function Sidebar({
   memberName,
   onCollect,
   onBring,
+  take,
+  onChangeRunner,
   onOpen,
   width = 322,
   sections = 'both',
@@ -124,6 +134,8 @@ export function Sidebar({
                     memberName={memberName}
                     onCollect={onCollect}
                     {...(onBring === undefined ? {} : { onBring })}
+                    {...(take === undefined ? {} : { take })}
+                    {...(onChangeRunner === undefined ? {} : { onChangeRunner })}
                     {...(onOpen === undefined ? {} : { onOpen })}
                   />
                   <Divider />
@@ -176,6 +188,8 @@ function ShelfRow({
   memberName,
   onCollect,
   onBring,
+  take,
+  onChangeRunner,
   onOpen,
 }: {
   readonly item: ShelfItem;
@@ -183,6 +197,8 @@ function ShelfRow({
   readonly memberName: (memberId: MemberId) => string | undefined;
   readonly onCollect: (item: ShelfItem) => void;
   readonly onBring?: (item: ShelfItem) => void;
+  readonly take?: SidebarProps['take'];
+  readonly onChangeRunner?: (item: ShelfItem) => void;
   readonly onOpen?: (item: ShelfItem) => void;
 }): ReactNode {
   const { colors } = useTheme();
@@ -262,7 +278,7 @@ function ShelfRow({
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
               {pickup && unpaid ? <Pill label={tb.ticket.unpaid(item.owedCents)} tone="bad" /> : null}
               {item.alcohol && pickup ? <AgeSign size={22} /> : null}
-              {item.collectable && item.waitingStations.length > 0 ? (
+              {(item.collectable || item.handover.kind === 'delivery') && item.waitingStations.length > 0 ? (
                 <Pill
                   label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))}
                   tone="neutral"
@@ -299,14 +315,15 @@ function ShelfRow({
               </Animated.View>
             ) : null}
           </View>
+        ) : item.handover.kind === 'delivery' ? (
+          <DeliveryState
+            item={item}
+            taker={taker}
+            {...(take === undefined ? {} : { take })}
+            {...(onChangeRunner === undefined ? {} : { onChangeRunner })}
+          />
         ) : item.waitingStations.length > 0 ? (
           <Pill label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))} tone="neutral" />
-        ) : item.handover.kind === 'delivery' ? (
-          item.takenBy === undefined ? (
-            <Pill label={tb.sidebar.waitingMember} tone="warn" />
-          ) : (
-            <Pill label={taker === undefined ? tb.sidebar.takenSomeone : tb.sidebar.taken(taker)} tone="info" />
-          )
         ) : null}
       </View>
       {item.toGive.length === 0 ? null : (
@@ -353,5 +370,63 @@ function GiveLine({ line }: { readonly line: TicketLine }): ReactNode {
         {`${line.title}${picks}`}
       </Text>
     </View>
+  );
+}
+
+/**
+ * A delivery's side of the shelf row: what nobody carries yet can be marked on its way («De camí» or «M'ho emporto»);
+ * once one member carries it, «De camí · Marta», which a shared tablet can tap to change who carries it. Several
+ * carriers read «De camí». Without the means to take (the demo), what's left waits for a member.
+ */
+function DeliveryState({
+  item,
+  taker,
+  take,
+  onChangeRunner,
+}: {
+  readonly item: ShelfItem;
+  readonly taker: string | undefined;
+  readonly take?: SidebarProps['take'];
+  readonly onChangeRunner?: (item: ShelfItem) => void;
+}): ReactNode {
+  if (item.takeable) {
+    if (take === undefined) return <Pill label={tb.sidebar.waitingMember} tone="warn" />;
+    const runner = take.as === 'runner';
+    return (
+      <Animated.View entering={arrival.entering} exiting={arrival.exiting}>
+        <Button
+          label={runner ? tb.sidebar.onItsWay : tb.sidebar.takeMine}
+          accessibilityLabel={runner ? tb.sidebar.onItsWayAria(item.number) : tb.sidebar.takeMineAria(item.number)}
+          variant="tint"
+          size="sm"
+          icon="take"
+          // The take plays its own success haptic; opening «Qui se l'emporta?» is a selection.
+          haptic={runner ? 'selection' : false}
+          onPress={() => {
+            take.onTake(item);
+          }}
+        />
+      </Animated.View>
+    );
+  }
+  const label = item.takenBy === undefined || taker === undefined ? tb.sidebar.takenSomeone : tb.sidebar.taken(taker);
+  if (item.takenBy !== undefined && onChangeRunner !== undefined) {
+    return (
+      <Animated.View entering={fade.entering}>
+        <Chip
+          label={label}
+          glyph="take"
+          accessibilityLabel={tb.sidebar.changeRunnerAria(taker)}
+          onPress={() => {
+            onChangeRunner(item);
+          }}
+        />
+      </Animated.View>
+    );
+  }
+  return (
+    <Animated.View entering={fade.entering}>
+      <Pill label={label} tone="info" />
+    </Animated.View>
   );
 }

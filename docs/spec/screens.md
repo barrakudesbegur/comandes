@@ -171,6 +171,12 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 **Sidebar**
 - **All-day counts:** units of each entry still to prepare, such as "Cervesa ×14".
 - **Ready shelf:** ready pickups with "Recollida", which hands over the part ready here, and ready deliveries waiting for a member. A pickup shows how long it has waited, and «Portar-la» (ADR 0014).
+- **«De camí» on a delivery:** a delivery with ready lines nobody carries can be marked on its way from the bar, for a runner whose phone is away.
+  - On a shared tablet the button reads «De camí» and asks «Qui se l'emporta?»: the same name grid, with whoever has the delivery's table first, marked «La seva taula». It picks the runner, not who uses the tablet, and the take goes in the runner's name (not verified, as any pick on a tablet).
+  - On someone's own phone or tablet it reads «M'ho emporto» and takes it as them, as their «Per portar» does.
+  - The row reads «De camí · Marta» at once, with the success haptic and a «Desfer» toast: the take is sent five seconds later, as «Recollida» is. Once sent there's no undo, only another take: on a shared tablet, tapping «De camí · Marta» asks «Qui se l'emporta?» again, and the new runner's take moves it to them (as a take on another phone would).
+  - The runner's phone then has it under «Les que portes», to hand over at the table. With no phone at hand, the row opens the order, and its «Lliurar» at the bar hands everything ready over, whoever carries it.
+  - Pickups never get it: one waiting five minutes has «Portar-la», which takes it too.
 - **What no station prepares** (a bingo card, from «Cartrons») isn't on the counter, so the shelf lists it under its order's row: each line with its sticker and line name on the cards' rose («2 Cartrons normals»), read as «Per donar: …».
   - It's ready from placing, so a pickup whose only ready part is cards is on the shelf at once (its number is on the ready board), and «Recollida» hands the cards over with whatever is ready here.
   - A delivery lists them too, for whoever takes it, until a member carries them.
@@ -186,7 +192,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - **The name picker** («Qui fa servir la tauleta?», from the chip): the short names, then «Ningú · Deixar-la lliure», which frees the tablet with a toast («Tauleta lliure»). Picking a name shows «Ara: Pau» in a toast, with the success haptic. Its foot holds «Sortir del mode tauleta», apart from the names (below).
 - **A change asks for a name first.** With nobody picked, «Llest», «Desfer», «Recollida», «Portar-la», «Cobrar», «Venda» (as it opens), «Retornar» in «Cobrades», «Estoc», «Menú», the «Comandes de clients» switch, and an order's actions opened from the bar, open «Qui ets?» (the names and the same note: not verified, it goes to the history). One tap on a name picks them («Ara: Pau») and the change goes on, with no second tap. Closing it drops the change; nothing is sent. Whatever also needs a manager's PIN asks for it after the name.
 - The bar's changes and payments keep who did them, so one queued by Laia is still Laia's when it's sent, whoever is picked by then.
-- The tablet never goes back to «Ningú» by itself.
+- **Five minutes untouched, it goes back to «Ningú»**, so the next member isn't working in the last one's name. The chip springs back to «Ningú», with no toast. Never mid-flow: while a sheet, a dialog, the PIN pad, «Venda» or a payment is open it waits, and the five minutes count from when the last one closed; a change already started keeps its member. Coming back from sleep or the background after more than five minutes (or a cold start after the system closed the app) clears it at once.
 
 **Leaving tablet mode, on the tablet itself**
 - «Sortir del mode tauleta», at the foot of the name picker (and in the shared device's profile, where signing out would be): «Sortir del mode tauleta?» says the tablet goes back to the sign-in screen, then a manager types their PIN.

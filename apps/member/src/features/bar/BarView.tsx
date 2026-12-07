@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { LineId, OrderId, StationId } from '@comandes/domain';
+import type { LineId, MemberId, OrderId, StationId } from '@comandes/domain';
 
 import {
   eventQuery,
@@ -16,6 +16,8 @@ import {
   type Order,
 } from '@/api';
 import { useBring } from '@/features/orders/bring';
+import { takeOrders } from '@/features/orders/mutations';
+import { assignmentsQuery } from '@/features/orders/queries';
 import { ChargeSheet } from '@/features/selling';
 import { haptics } from '@/platform/haptics';
 import { sounds } from '@/platform/sounds';
@@ -35,12 +37,20 @@ import {
 } from '@/ui';
 
 import type { Actor, ActorTurn } from './acting-gate.ts';
-import { ActingChip, announceNobody, announcePick, NamePickerDialog, withActor } from './ActingMember.tsx';
+import {
+  ActingChip,
+  announceNobody,
+  announcePick,
+  NamePickerDialog,
+  RunnerPickerDialog,
+  withActor,
+} from './ActingMember.tsx';
 import { requestApproval } from './Approval.tsx';
 import { useScreenAwake } from './awake.ts';
 import { BarHeader } from './BarHeader.tsx';
 import { useClockOnForeground, useNow } from './clock.ts';
 import { useBarConnection, useBarDevice } from './device.tsx';
+import { useActingIdle } from './idle-watch.ts';
 import { usePendingIntents } from './intents.ts';
 import { leaveTabletMode } from './leave.ts';
 import { columnsFor } from './masonry.ts';
@@ -59,6 +69,7 @@ import { handOverOrder, markTicketReady, setCustomerOrdering, undoTicketReady } 
 import { PaidOrders, RefundFromBar } from './PaidOrders.tsx';
 import { rosterQuery, stationsQuery } from './queries.ts';
 import { QueueHead } from './QueueHead.tsx';
+import { runnersFor } from './runner.ts';
 import { SalePanel } from './SalePanel.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { StationPicker } from './StationPicker.tsx';
@@ -129,6 +140,8 @@ export function BarView(): ReactNode {
   const device = useBarDevice();
   const { eventId, shared } = device;
   useScreenAwake();
+  // A shared tablet left untouched for five minutes goes back to «Ningú» (idle.ts).
+  useActingIdle(device.eventId, device.shared);
   useClockOnForeground();
   const theme = useTheme();
   const router = useRouter();
@@ -156,6 +169,9 @@ export function BarView(): ReactNode {
   const [refunding, setRefunding] = useState<{ readonly order: Order; readonly actor: Actor } | undefined>();
   // On a phone, the queue, the counts and the shelf take turns (a tablet shows them side by side).
   const [phoneTab, setPhoneTab] = useState<PhoneTab>('queue');
+  // A delivery the bar marks on its way: whose runner to ask for, and the takes held back for «Desfer».
+  const [runnerFor, setRunnerFor] = useState<ShelfItem | undefined>();
+  const [taking, setTaking] = useState<ReadonlyMap<OrderId, MemberId>>(() => new Map());
 
   const event = useQuery(eventQuery(eventId));
   const orders = useQuery(openOrdersQuery(eventId));
@@ -180,7 +196,13 @@ export function BarView(): ReactNode {
   const shelf =
     stationId === undefined
       ? []
-      : readyShelf(effective, stationId, stations.data).filter((item) => !collecting.has(item.orderId));
+      : readyShelf(effective, stationId, stations.data)
+          .filter((item) => !collecting.has(item.orderId))
+          // A take held back for «Desfer» already reads «De camí · Marta».
+          .map((item) => {
+            const runner = taking.get(item.orderId);
+            return runner === undefined ? item : { ...item, takenBy: runner, takeable: false };
+          });
   const counts = allDayCounts(queue, strikes.struck);
 
   // New tickets: a sound and a tap of the haptics, once per batch (a reconnect can bring several at once).
@@ -209,6 +231,8 @@ export function BarView(): ReactNode {
   const unready = useOptimisticMutation(undoTicketReady);
   const handOver = useOptimisticMutation(handOverOrder);
   const ordering = useOptimisticMutation(setCustomerOrdering);
+  const take = useOptimisticMutation(takeOrders);
+  const assignments = useQuery(assignmentsQuery(eventId)).data?.assignments ?? [];
 
   /**
    * Runs a change with who does it: at once, or after «Qui ets?» when nobody is picked on a shared device. Every
@@ -354,6 +378,61 @@ export function BarView(): ReactNode {
         }
       : undefined;
 
+  // «De camí» on a delivery nobody carries (screens.md › Sidebar): marked as taken by the member who carries it. On a
+  // shared tablet that's a runner picked in «Qui se l'emporta?» (sent as them: the take marks its caller), and who
+  // uses the tablet doesn't change; on someone's own device, themselves («M'ho emporto», as on their phone). Held back
+  // for «Desfer» as «Recollida» is: the API has no way back from a take, only another take, which moves it.
+  const sendTake = (item: ShelfItem, runner: { readonly id: MemberId; readonly name: string }, actor: Actor): void => {
+    haptics.success();
+    setTaking((current) => new Map(current).set(item.orderId, runner.id));
+    const release = (): void => {
+      setTaking((current) => {
+        const next = new Map(current);
+        next.delete(item.orderId);
+        return next;
+      });
+    };
+    const timer = setTimeout(() => {
+      take.mutate(
+        { eventId, orderIds: [item.orderId], memberId: runner.id, ...actor },
+        // Until the cache has it, the row keeps reading «De camí · Marta».
+        { onSettled: release },
+      );
+    }, HANDOVER_UNDO_MS);
+    toast.show({
+      message: tb.sidebar.takenToast(item.number, runner.name),
+      duration: HANDOVER_UNDO_MS,
+      action: {
+        label: t.common.undo,
+        onPress: () => {
+          haptics.selection();
+          clearTimeout(timer);
+          release();
+        },
+      },
+    });
+  };
+  const takeOnShelf =
+    device.demo === undefined
+      ? {
+          as: shared ? ('runner' as const) : ('mine' as const),
+          onTake: (item: ShelfItem): void => {
+            if (shared) {
+              setRunnerFor(item);
+              return;
+            }
+            const me = device.member;
+            if (me !== undefined) sendTake(item, { id: me.id, name: me.shortName }, {});
+          },
+        }
+      : undefined;
+  const onChangeRunner =
+    shared && device.demo === undefined
+      ? (item: ShelfItem): void => {
+          setRunnerFor(item);
+        }
+      : undefined;
+
   const paused = event.data?.customerOrdering.paused ?? false;
   const toggleOrdering = (): void => {
     act((turn) => {
@@ -429,6 +508,8 @@ export function BarView(): ReactNode {
           memberName={memberName}
           onCollect={onCollect}
           {...(onBring === undefined ? {} : { onBring })}
+          {...(takeOnShelf === undefined ? {} : { take: takeOnShelf })}
+          {...(onChangeRunner === undefined ? {} : { onChangeRunner })}
           onOpen={openOrder}
           width="fill"
           sections={phoneTab}
@@ -520,6 +601,8 @@ export function BarView(): ReactNode {
             memberName={memberName}
             onCollect={onCollect}
             {...(onBring === undefined ? {} : { onBring })}
+            {...(takeOnShelf === undefined ? {} : { take: takeOnShelf })}
+            {...(onChangeRunner === undefined ? {} : { onChangeRunner })}
             onOpen={openOrder}
             width={sidebarWidth}
           />
@@ -706,6 +789,27 @@ export function BarView(): ReactNode {
         />
       )}
       {bringPicker}
+      {runnerFor === undefined ? null : (
+        <RunnerPickerDialog
+          eventId={eventId}
+          open
+          first={runnersFor(
+            runnerFor.handover.kind === 'delivery' ? runnerFor.handover.destination : { kind: 'place' },
+            assignments,
+          )}
+          carrier={runnerFor.takenBy}
+          onClose={() => {
+            setRunnerFor(undefined);
+          }}
+          onPick={(runner) => {
+            const item = runnerFor;
+            setRunnerFor(undefined);
+            // Taking it again as its carrier changes nothing.
+            if (runner.id === item.takenBy) return;
+            sendTake(item, { id: runner.id, name: runner.shortName }, { actingMember: runner.id });
+          }}
+        />
+      )}
       {charging === undefined ? null : (
         <ChargeSheet
           open

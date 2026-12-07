@@ -37,12 +37,20 @@ function createSignal() {
 
 // The acting member ------------------------------------------------------------------------------------------------
 
-const ActingSchema = z.object({ memberId: MemberId, shortName: z.string().min(1).max(40), pickedAt: z.string() });
+const ActingSchema = z.object({
+  memberId: MemberId,
+  shortName: z.string().min(1).max(40),
+  pickedAt: z.string(),
+  // Absent in picks stored before the idle rule (idle.ts): `pickedAt` stands in.
+  activeAt: z.string().exactOptional(),
+});
 
 export interface ActingMember {
   readonly memberId: MemberIdValue;
   readonly shortName: string;
   readonly pickedAt: string;
+  /** When the tablet was last touched (or busy) with this member picked: idle.ts judges a cold start by it. */
+  readonly activeAt?: string;
 }
 
 const actingSignal = createSignal();
@@ -75,7 +83,22 @@ export function currentActingMember(eventId: EventId): ActingMember | undefined 
   return readActing(eventId);
 }
 
-/** Forgets the acting member: «Ningú» on the name picker, or the device stopped being shared. */
+/**
+ * Notes when the tablet was last active with this pick (idle-watch.ts), so a cold start can tell how long it was left.
+ * Quiet: nothing on screen changes.
+ */
+export function markActingActive(eventId: EventId, at: number): void {
+  const acting = readActing(eventId);
+  if (acting === undefined) return;
+  const next: ActingMember = { ...acting, activeAt: new Date(at).toISOString() };
+  writeJson(storageKeys.barActing(eventId), next);
+  actingCache.set(eventId, next);
+}
+
+/**
+ * Forgets the acting member: «Ningú» on the name picker, five minutes untouched (idle.ts), or the device stopped being
+ * shared.
+ */
 export function clearActingMember(eventId: EventId): void {
   storage.remove(storageKeys.barActing(eventId));
   actingCache.set(eventId, null);

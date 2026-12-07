@@ -164,6 +164,20 @@ export const tb = {
     waitingMember: 'Esperant algú',
     taken: (name: string) => `De camí · ${name}`,
     takenSomeone: 'De camí',
+    /**
+     * A delivery nobody carries yet: on a shared tablet the bar marks it on its way, for whoever carries it
+     * («Qui se l'emporta?»); on someone's own device, they take it, as on their phone.
+     */
+    onItsWay: 'De camí',
+    onItsWayAria: (n: number | undefined) =>
+      n === undefined ? "De camí: tria qui se l'emporta" : `Comanda ${count(n)} de camí: tria qui se l'emporta`,
+    takeMine: "M'ho emporto",
+    takeMineAria: (n: number | undefined) => (n === undefined ? "M'ho emporto" : `M'emporto la comanda ${count(n)}`),
+    takenToast: (n: number | undefined, name: string) =>
+      n === undefined ? `De camí · ${name}` : `Comanda ${count(n)}: de camí · ${name}`,
+    /** On a shared tablet, the «De camí · Marta» chip changes who carries it (the domain moves it to them). */
+    changeRunnerAria: (name: string | undefined) =>
+      name === undefined ? 'De camí. Canviar qui la porta' : `De camí · ${name}. Canviar qui la porta`,
     waitingStations: (names: string) => `Falta ${names}`,
     /** What no station prepares (a bingo card), listed on its order's row: it isn't on the counter. */
     giveAria: (title: string, picks: readonly string[]) => `Per donar: ${[title, ...picks].join(', ')}`,
@@ -181,6 +195,10 @@ export const tb = {
     empty: 'Encara no hi ha ningú per triar.',
     loading: 'Carregant els membres…',
     memberAria: (name: string, manager: boolean) => (manager ? `${name}, responsable` : name),
+    /** Who carries a delivery the bar marks on its way: a runner, not who is using the tablet. */
+    runnerTitle: "Qui se l'emporta?",
+    runnerNote: "Quedarà al seu nom, sense verificar: es veu a l'historial.",
+    theirTable: 'La seva taula',
     nobody: 'Ningú',
     nobodyDetail: 'Deixar-la lliure',
     nobodyAria: 'Ningú: deixar la tauleta lliure',
