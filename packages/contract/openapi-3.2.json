@@ -8723,14 +8723,101 @@
             "minimum": 0,
             "maximum": 100000,
             "description": "The count. Leave it out to count later."
+          },
+          "links": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/StockItemLinkInput"
+            },
+            "description": "What takes from it, picked from the menu: Refresc · Nestea and the Combinat’s Nestea together. Made with the item, in one change; each entry whose links change goes out as `menu.entry_updated`."
           }
         },
         "required": ["name"],
-        "description": "A new stock item.",
+        "description": "A new stock item, and what takes from it.",
         "examples": [
           {
             "name": "Nestea",
             "remaining": 25
+          },
+          {
+            "name": "Nestea",
+            "remaining": 25,
+            "links": [
+              {
+                "kind": "variant",
+                "menuEntryId": "ent_01mawhdag11g00000000000001",
+                "variantId": "var_01mawhdag10w00000000000001"
+              },
+              {
+                "kind": "option",
+                "menuEntryId": "ent_01mawhdag21g00000000000002",
+                "optionId": "opt_01mawhdag11000000000000001"
+              }
+            ]
+          }
+        ]
+      },
+      "StockItemLinkInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "variant"
+              },
+              "menuEntryId": {
+                "$ref": "#/components/schemas/MenuEntryId"
+              },
+              "variantId": {
+                "$ref": "#/components/schemas/VariantId"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "Units of the item each one takes. Defaults to 1."
+              }
+            },
+            "required": ["kind", "menuEntryId", "variantId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "option"
+              },
+              "menuEntryId": {
+                "$ref": "#/components/schemas/MenuEntryId"
+              },
+              "optionId": {
+                "$ref": "#/components/schemas/OptionId"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "Units of the item each one takes. Defaults to 1."
+              }
+            },
+            "required": ["kind", "menuEntryId", "optionId"]
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind"
+        },
+        "description": "A variant or an option of a menu entry that takes from the stock item. One linked to another item moves here.",
+        "examples": [
+          {
+            "kind": "variant",
+            "menuEntryId": "ent_01mawhdag11g00000000000001",
+            "variantId": "var_01mawhdag10w00000000000001"
+          },
+          {
+            "kind": "option",
+            "menuEntryId": "ent_01mawhdag21g00000000000002",
+            "optionId": "opt_01mawhdag11000000000000001",
+            "quantity": 1
           }
         ]
       },
@@ -8754,12 +8841,29 @@
               }
             ],
             "description": "The count now (absolute), e.g. after counting the cans. `null` stops counting it."
+          },
+          "links": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/StockItemLinkInput"
+            },
+            "description": "Everything that takes from it now (absolute): what it had and isn’t listed is unlinked, and what took from another item moves here. Links don’t depend on the count, so `If-Match` doesn’t refuse them."
           }
         },
         "description": "Absolute values: sending the same again changes nothing.",
         "examples": [
           {
             "remaining": 24
+          },
+          {
+            "links": [
+              {
+                "kind": "variant",
+                "menuEntryId": "ent_01mawhdag11g00000000000001",
+                "variantId": "var_01mawhdag10w00000000000001"
+              }
+            ]
           }
         ]
       },
@@ -16389,7 +16493,7 @@
       "post": {
         "operationId": "createStockItem",
         "summary": "Add a stock item",
-        "description": "Link it to variants and options with `stockLinks` on `PATCH …/menu/entries/{entryId}`.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "description": "With `links`, the variants and options that take from it are linked in the same change (one linked to another item moves here). Links can also be set later, here with `PATCH`, or one by one with `stockLinks` on `PATCH …/menu/entries/{entryId}`.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
         "tags": ["Stock"],
         "parameters": [
           {
@@ -16547,11 +16651,21 @@
             }
           },
           "422": {
-            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request",
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request. `invalidSelection`: That pick doesn’t fit the menu entry",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidSelectionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
                 }
               }
             }
@@ -16600,8 +16714,8 @@
     "/events/{eventId}/stock-items/{stockItemId}": {
       "patch": {
         "operationId": "updateStockItem",
-        "summary": "Set a stock item’s count or name",
-        "description": "Absolute values, such as the count after counting the cans. `If-Match` is the version it was counted against: a sale meanwhile gets `versionConflict`, so look again and send the count again. Linked variants and options sell out, or come back, at once.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "summary": "Set a stock item’s count, name or links",
+        "description": "Absolute values, such as the count after counting the cans. `If-Match` is the version it was counted against: a sale meanwhile gets `versionConflict`, so look again and send the count again. Linked variants and options sell out, or come back, at once. `links` sets everything that takes from it, in one change; links don’t depend on the count, so `If-Match` only guards the name and the count.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
         "tags": ["Stock"],
         "parameters": [
           {
@@ -16752,6 +16866,16 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/VersionConflictProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalidSelection`: That pick doesn’t fit the menu entry",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSelectionProblem"
                 }
               }
             }

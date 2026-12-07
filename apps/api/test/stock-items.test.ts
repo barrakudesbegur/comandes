@@ -307,6 +307,147 @@ describe('stock items', () => {
     expectProblem(notCounted, 409, 'conflict');
   });
 
+  it('are made with what takes from them, in one change', async () => {
+    const d = await drinks();
+    const links = [
+      { kind: 'variant', menuEntryId: d.refresc.id, variantId: d.refresc.nestea },
+      { kind: 'option', menuEntryId: d.combinat.id, optionId: d.combinat.nestea },
+    ];
+    const key = idempotencyKey();
+    const create = () =>
+      call(`/events/${d.night.eventId}/stock-items`, {
+        method: 'POST',
+        headers: { ...d.night.owner.auth, 'idempotency-key': key },
+        json: { name: 'Nestea', remaining: 3, links },
+      });
+    const created = await create();
+    expectStatus(created, 201);
+    const stockItemId = text(created.body, 'id');
+    expect(created.body).toMatchObject({ name: 'Nestea', remaining: 3, initial: 3, version: 1 });
+    // One command: the item, then each entry it links, showing its count.
+    expect(await lastLogEntries(d.night.eventId)).toMatchObject([
+      { type: 'stock_item.created', members: { type: 'stock_item.updated', stockItem: { id: stockItemId } } },
+      {
+        type: 'menu.entry_updated',
+        public: { entry: { id: d.refresc.id } },
+        audit: {
+          action: 'menu.edit',
+          before: { stockLinks: {} },
+          after: { stockLinks: { [d.refresc.nestea]: `${stockItemId} × 1` } },
+        },
+      },
+      { type: 'menu.entry_updated', public: { entry: { id: d.combinat.id } } },
+    ]);
+    expect(await publicMenu(d)).toMatchObject({
+      nesteaVariant: { remaining: 3, stockLink: { stockItemId, quantity: 1 } },
+      nesteaOption: { remaining: 3, stockLink: { stockItemId, quantity: 1 } },
+    });
+
+    // The same key again gets the same item, and makes nothing more.
+    const replay = await create();
+    expectStatus(replay, 201);
+    expect(text(replay.body, 'id')).toBe(stockItemId);
+    const all = await call(`/events/${d.night.eventId}/stock-items`, { headers: d.night.owner.auth });
+    expect(list(field(all.body, 'items'))).toHaveLength(1);
+  });
+
+  it('move a link from another item, and change all of theirs at once whatever sold meanwhile', async () => {
+    const d = await drinks();
+    const nestea = await nesteaItem(d, 5);
+    const fanta = await createItem(d, {
+      name: 'Fanta',
+      links: [{ kind: 'variant', menuEntryId: d.refresc.id, variantId: d.refresc.nestea, quantity: 2 }],
+    });
+    expectStatus(fanta, 201);
+    const fantaId = text(fanta.body, 'id');
+    expect(await publicMenu(d)).toMatchObject({
+      nesteaVariant: { stockLink: { stockItemId: fantaId, quantity: 2 } },
+      nesteaOption: { stockLink: { stockItemId: nestea } },
+    });
+
+    // A sale moves Nestea's version; links don't depend on the count, so the old version still sets them.
+    expectStatus(
+      await memberOrder(d.night.owner, d.night.eventId, { lines: [combinatLine(d)], handover: PICKUP }),
+      201,
+    );
+    const path = `/events/${d.night.eventId}/stock-items/${nestea}`;
+    const relinked = await call(path, {
+      method: 'PATCH',
+      headers: { ...d.night.owner.auth, 'if-match': '"1"' },
+      json: { links: [{ kind: 'variant', menuEntryId: d.refresc.id, variantId: d.refresc.nestea }] },
+    });
+    expectStatus(relinked, 200);
+    expect(relinked.body).toMatchObject({ remaining: 4, version: 2 });
+    const menu = await publicMenu(d);
+    expect(menu).toMatchObject({ nesteaVariant: { stockLink: { stockItemId: nestea, quantity: 1 } } });
+    expect(menu.nesteaOption).not.toHaveProperty('stockLink');
+    const types = (await lastLogEntries(d.night.eventId)).map((entry) => field(entry, 'type'));
+    expect(types).toEqual(['menu.entry_updated', 'menu.entry_updated']);
+
+    // With a count against an old version, nothing of it applies.
+    const stale = await call(path, {
+      method: 'PATCH',
+      headers: { ...d.night.owner.auth, 'if-match': '"1"' },
+      json: { remaining: 10, links: [] },
+    });
+    expectProblem(stale, 412, 'versionConflict');
+    expect(await publicMenu(d)).toMatchObject({ nesteaVariant: { stockLink: { stockItemId: nestea } } });
+    expect(await itemOf(d, nestea)).toMatchObject({ remaining: 4 });
+  });
+
+  it('announce each entry once when a count and the links change together', async () => {
+    const d = await drinks();
+    const stockItemId = await nesteaItem(d, 8);
+    const changed = await call(`/events/${d.night.eventId}/stock-items/${stockItemId}`, {
+      method: 'PATCH',
+      headers: { ...d.night.owner.auth, 'if-match': '"1"' },
+      // Refresc keeps its link and shows the new count; the Combinat swaps Nestea for Tònica.
+      json: {
+        remaining: 2,
+        links: [
+          { kind: 'variant', menuEntryId: d.refresc.id, variantId: d.refresc.nestea },
+          { kind: 'option', menuEntryId: d.combinat.id, optionId: d.combinat.tonica },
+        ],
+      },
+    });
+    expectStatus(changed, 200);
+    const logged = await lastLogEntries(d.night.eventId);
+    const updates = logged.filter((entry) => field(entry, 'type') === 'menu.entry_updated');
+    // One each, in whichever order.
+    const ids = updates.map((entry) => field(entry, 'members', 'entry', 'id'));
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids)).toEqual(new Set([d.refresc.id, d.combinat.id]));
+    // The relinked Combinat goes out already showing the new count.
+    const combinat = updates.find((entry) => field(entry, 'members', 'entry', 'id') === d.combinat.id);
+    expect(field(combinat, 'members', 'entry', 'optionGroups', 0, 'options')).toMatchObject([
+      { id: d.combinat.tonica, remaining: 2, stockLink: { stockItemId } },
+      { id: d.combinat.nestea },
+    ]);
+    expect(field(combinat, 'members', 'entry', 'optionGroups', 0, 'options', 1)).not.toHaveProperty('stockLink');
+  });
+
+  it('refuse links to what the menu hasn’t got, and then make nothing', async () => {
+    const d = await drinks();
+    const unknownEntry = await createItem(d, {
+      name: 'Nestea',
+      links: [{ kind: 'variant', menuEntryId: 'ent_01jfz6c0000000000000000000', variantId: d.refresc.nestea }],
+    });
+    expectProblem(unknownEntry, 400, 'validation');
+    const wrongVariant = await createItem(d, {
+      name: 'Nestea',
+      links: [{ kind: 'variant', menuEntryId: d.combinat.id, variantId: d.refresc.nestea }],
+    });
+    expectProblem(wrongVariant, 422, 'invalidSelection');
+    expect(wrongVariant.body).toMatchObject({ issue: 'unknownVariant', menuEntryId: d.combinat.id });
+    const wrongOption = await createItem(d, {
+      name: 'Nestea',
+      links: [{ kind: 'option', menuEntryId: d.refresc.id, optionId: d.combinat.nestea }],
+    });
+    expectProblem(wrongOption, 422, 'invalidSelection');
+    const all = await call(`/events/${d.night.eventId}/stock-items`, { headers: d.night.owner.auth });
+    expect(list(field(all.body, 'items'))).toEqual([]);
+  });
+
   it('are a manager’s to change, and only members link them', async () => {
     const d = await drinks();
     const stockItemId = await nesteaItem(d, 5);

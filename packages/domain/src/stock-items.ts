@@ -9,7 +9,8 @@ import { err, ok, type Result } from './result.ts';
  * can is sold as Refresc · Nestea and as the Nestea in a Combinat, so both are linked to one item and take from one
  * count.
  *
- * - A variant or an option may be linked to a stock item, with a quantity per unit (1 by default).
+ * - A variant or an option may be linked to a stock item, with a quantity per unit (1 by default). «Estoc» sets an
+ *   item's links as a whole, picked from the menu (`withStockItemLinks`); the menu editor sets one at a time.
  * - A line takes, from each item, its variant's and its options' links × the line's quantity, when the order is
  *   created and in the same step, all or nothing for the whole order (`reserveStockItems`).
  * - Not enough left: the order is refused with `soldOut` (a variant's item) or `optionSoldOut` (an option's), saying
@@ -264,6 +265,142 @@ export function withoutStockAvailability<E extends LinkedEntry>(entry: E): E {
       ),
     })),
   };
+}
+
+// A stock item's links, set from «Estoc» ---------------------------------------------------------------------------
+
+/**
+ * One variant or option of a menu entry that takes from a stock item, `quantity` units each (1 when absent). «Estoc»
+ * picks them from the menu: Refresc · Nestea and the Combinat's Nestea, together.
+ */
+export type StockLinkTarget =
+  | {
+      readonly kind: 'variant';
+      readonly menuEntryId: MenuEntryId;
+      readonly variantId: VariantId;
+      readonly quantity?: number;
+    }
+  | {
+      readonly kind: 'option';
+      readonly menuEntryId: MenuEntryId;
+      readonly optionId: OptionId;
+      readonly quantity?: number;
+    };
+
+/** Why a target can't be linked: its entry isn't on the menu, or the entry has no such variant or option. */
+export type StockLinkTargetIssue =
+  | { readonly index: number; readonly issue: 'unknownEntry'; readonly menuEntryId: MenuEntryId }
+  | { readonly index: number; readonly issue: 'unknownVariant' | 'unknownOption'; readonly menuEntryId: MenuEntryId };
+
+/** The first target that names an entry, variant or option the menu hasn't got. Undefined when they all exist. */
+export function stockLinkTargetIssue(
+  entryOf: (menuEntryId: MenuEntryId) => LinkedEntry | undefined,
+  targets: readonly StockLinkTarget[],
+): StockLinkTargetIssue | undefined {
+  for (const [index, target] of targets.entries()) {
+    const entry = entryOf(target.menuEntryId);
+    if (entry === undefined) return { index, issue: 'unknownEntry', menuEntryId: target.menuEntryId };
+    const known =
+      target.kind === 'variant'
+        ? entry.variants.some((variant) => variant.id === target.variantId)
+        : entry.optionGroups.some((group) => group.options.some((option) => option.id === target.optionId));
+    if (!known) {
+      return {
+        index,
+        issue: target.kind === 'variant' ? 'unknownVariant' : 'unknownOption',
+        menuEntryId: target.menuEntryId,
+      };
+    }
+  }
+  return undefined;
+}
+
+/** Every variant and option that takes from the item, in the entries' order, with its quantity. */
+export function stockItemTargets(entries: Iterable<LinkedEntry>, stockItemId: StockItemId): StockLinkTarget[] {
+  const targets: StockLinkTarget[] = [];
+  for (const entry of entries) {
+    for (const variant of entry.variants) {
+      if (variant.stockLink?.stockItemId !== stockItemId) continue;
+      targets.push({
+        kind: 'variant',
+        menuEntryId: entry.id,
+        variantId: variant.id,
+        quantity: variant.stockLink.quantity,
+      });
+    }
+    for (const group of entry.optionGroups) {
+      for (const option of group.options) {
+        if (option.stockLink?.stockItemId !== stockItemId) continue;
+        targets.push({
+          kind: 'option',
+          menuEntryId: entry.id,
+          optionId: option.id,
+          quantity: option.stockLink.quantity,
+        });
+      }
+    }
+  }
+  return targets;
+}
+
+function sameLink(a: StockLink | undefined, b: StockLink | undefined): boolean {
+  return a?.stockItemId === b?.stockItemId && a?.quantity === b?.quantity;
+}
+
+/** A variant or option with its link set, or taken off (`undefined`). */
+function relinked<T extends { readonly stockLink?: StockLink }>(
+  item: T,
+  link: StockLink | undefined,
+): Omit<T, 'stockLink'> & { readonly stockLink?: StockLink } {
+  const { stockLink: _stockLink, ...rest } = item;
+  return link === undefined ? rest : { ...rest, stockLink: link };
+}
+
+/**
+ * A stock item's links, set as a whole: each target takes from it, `quantity` units each (1 by default), moved from
+ * the item it took from before; every other variant or option that took from it is unlinked. Returns only the entries
+ * whose links changed, as they are after, in the order given. A target naming something the menu hasn't got is
+ * skipped: check them first (`stockLinkTargetIssue`). Two targets for one variant or option: the last one counts.
+ */
+export function withStockItemLinks<E extends LinkedEntry>(
+  entries: Iterable<E>,
+  stockItemId: StockItemId,
+  targets: readonly StockLinkTarget[],
+): E[] {
+  // Per entry, the links its targets want: `variant:<id>` or `option:<id>`.
+  const wanted = new Map<MenuEntryId, Map<string, StockLink>>();
+  for (const target of targets) {
+    const links = wanted.get(target.menuEntryId) ?? new Map<string, StockLink>();
+    const key = target.kind === 'variant' ? `variant:${target.variantId}` : `option:${target.optionId}`;
+    links.set(key, { stockItemId, quantity: target.quantity ?? 1 });
+    wanted.set(target.menuEntryId, links);
+  }
+  /** The link after: the target's, else none if it took from this item, else the one it had. */
+  const after = (current: StockLink | undefined, link: StockLink | undefined): StockLink | undefined => {
+    if (link !== undefined) return link;
+    return current?.stockItemId === stockItemId ? undefined : current;
+  };
+  const changed: E[] = [];
+  for (const entry of entries) {
+    const links = wanted.get(entry.id);
+    // Each variant, option and group that keeps its links is the same object, so what changed is what isn't.
+    const variants = entry.variants.map((variant) => {
+      const link = after(variant.stockLink, links?.get(`variant:${variant.id}`));
+      return sameLink(link, variant.stockLink) ? variant : relinked(variant, link);
+    });
+    const optionGroups = entry.optionGroups.map((group) => {
+      const options = group.options.map((option) => {
+        const link = after(option.stockLink, links?.get(`option:${option.id}`));
+        return sameLink(link, option.stockLink) ? option : relinked(option, link);
+      });
+      return options.every((option, index) => option === group.options[index]) ? group : { ...group, options };
+    });
+    const touched =
+      variants.some((variant, index) => variant !== entry.variants[index]) ||
+      optionGroups.some((group, index) => group !== entry.optionGroups[index]);
+    if (touched) changed.push({ ...entry, variants, optionGroups });
+  }
+  return changed;
 }
 
 /** The stock items an entry's variants and options are linked to. */

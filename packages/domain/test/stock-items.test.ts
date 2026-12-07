@@ -25,11 +25,14 @@ import {
   type StockItemId,
   type StockItemLookup,
   type StockItemQuantity,
+  stockItemTargets,
+  stockLinkTargetIssue,
   sumStockItemQuantities,
   unitsLeft,
   vatRate,
   withoutStockAvailability,
   withStockAvailability,
+  withStockItemLinks,
 } from '../src/index.ts';
 import { BAR, DRINKS, EVENT, id, LATER, MEMBER, NOW } from './fixtures.ts';
 
@@ -330,6 +333,86 @@ describe('withStockAvailability', () => {
 
   it('lists the items an entry is linked to', () => {
     expect([...linkedStockItems(COMBINAT)]).toEqual([NESTEA, RED_BULL]);
+  });
+});
+
+describe('a stock item’s links, set from «Estoc»', () => {
+  const FANTA = id('stockItem');
+  const nesteaTargets = [
+    { kind: 'variant', menuEntryId: REFRESC.id, variantId: NESTEA_CAN.id },
+    { kind: 'option', menuEntryId: COMBINAT.id, optionId: WITH_NESTEA.id, quantity: 1 },
+  ] as const;
+
+  it('lists what takes from an item, with its quantity', () => {
+    expect(stockItemTargets([REFRESC, COMBINAT], NESTEA)).toEqual([
+      { kind: 'variant', menuEntryId: REFRESC.id, variantId: NESTEA_CAN.id, quantity: 1 },
+      { kind: 'option', menuEntryId: COMBINAT.id, optionId: WITH_NESTEA.id, quantity: 1 },
+    ]);
+    expect(stockItemTargets([REFRESC, COMBINAT], FANTA)).toEqual([]);
+  });
+
+  it('links a new item to a variant and an option together, 1 each unless said', () => {
+    const changed = withStockItemLinks([REFRESC, COMBINAT], FANTA, [
+      { kind: 'variant', menuEntryId: REFRESC.id, variantId: COCA.id, quantity: 2 },
+      { kind: 'option', menuEntryId: COMBINAT.id, optionId: WITH_COCA.id },
+    ]);
+    expect(changed.map((entry) => entry.id)).toEqual([REFRESC.id, COMBINAT.id]);
+    expect(at(at(changed, 0).variants, 0).stockLink).toEqual({ stockItemId: FANTA, quantity: 2 });
+    expect(at(at(at(changed, 1).optionGroups, 0).options, 0).stockLink).toEqual({ stockItemId: FANTA, quantity: 1 });
+    // The rest keep theirs.
+    expect(at(at(changed, 0).variants, 1).stockLink).toEqual(NESTEA_CAN.stockLink);
+  });
+
+  it('moves a variant from the item it took from', () => {
+    const [moved, ...rest] = withStockItemLinks([REFRESC, COMBINAT], FANTA, [
+      { kind: 'variant', menuEntryId: REFRESC.id, variantId: NESTEA_CAN.id },
+    ]);
+    expect(rest).toEqual([]);
+    expect(moved?.variants.map((variant) => variant.stockLink?.stockItemId)).toEqual([undefined, FANTA, RED_BULL]);
+  });
+
+  it('unlinks what took from the item and isn’t listed any more', () => {
+    const [combinat, ...rest] = withStockItemLinks([REFRESC, COMBINAT], NESTEA, [at(nesteaTargets, 0)]);
+    expect(rest).toEqual([]);
+    expect(combinat?.id).toBe(COMBINAT.id);
+    expect(at(at(combinat?.optionGroups ?? [], 0).options, 1)).not.toHaveProperty('stockLink');
+    expect(withStockItemLinks([REFRESC, COMBINAT], NESTEA, [])).toHaveLength(2);
+  });
+
+  it('changes nothing when the links are already so, and leaves the entries untouched', () => {
+    expect(withStockItemLinks([REFRESC, COMBINAT], NESTEA, nesteaTargets)).toEqual([]);
+    const [refresc] = withStockItemLinks([REFRESC, COMBINAT], NESTEA, [
+      { ...at(nesteaTargets, 0), quantity: 2 },
+      at(nesteaTargets, 1),
+    ]);
+    expect(refresc?.variants[1]?.stockLink).toEqual({ stockItemId: NESTEA, quantity: 2 });
+    expect(refresc?.variants[0]).toBe(COCA);
+    expect(REFRESC.variants[1]?.stockLink).toEqual({ stockItemId: NESTEA, quantity: 1 });
+  });
+
+  it('links only within the entry a target names', () => {
+    const wrongEntry = { kind: 'variant', menuEntryId: COMBINAT.id, variantId: COCA.id } as const;
+    expect(withStockItemLinks([REFRESC, COMBINAT], FANTA, [wrongEntry])).toEqual([]);
+  });
+
+  it('says which target names something the menu hasn’t got', () => {
+    const entryOf = (menuEntryId: string) => [REFRESC, COMBINAT].find((entry) => entry.id === menuEntryId);
+    expect(stockLinkTargetIssue(entryOf, nesteaTargets)).toBeUndefined();
+    const elsewhere = id('menuEntry');
+    expect(
+      stockLinkTargetIssue(entryOf, [
+        ...nesteaTargets,
+        { kind: 'variant', menuEntryId: elsewhere, variantId: COCA.id },
+      ]),
+    ).toEqual({ index: 2, issue: 'unknownEntry', menuEntryId: elsewhere });
+    expect(stockLinkTargetIssue(entryOf, [{ kind: 'variant', menuEntryId: COMBINAT.id, variantId: COCA.id }])).toEqual({
+      index: 0,
+      issue: 'unknownVariant',
+      menuEntryId: COMBINAT.id,
+    });
+    expect(
+      stockLinkTargetIssue(entryOf, [{ kind: 'option', menuEntryId: REFRESC.id, optionId: WITH_NESTEA.id }]),
+    ).toEqual({ index: 0, issue: 'unknownOption', menuEntryId: REFRESC.id });
   });
 });
 

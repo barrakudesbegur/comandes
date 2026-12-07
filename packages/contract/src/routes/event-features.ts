@@ -146,12 +146,15 @@ export const createStockItem = operation({
   path: '/events/{eventId}/stock-items',
   operationId: 'createStockItem',
   summary: 'Add a stock item',
-  description: 'Link it to variants and options with `stockLinks` on `PATCH …/menu/entries/{entryId}`.',
+  description:
+    'With `links`, the variants and options that take from it are linked in the same change (one linked to another ' +
+    'item moves here). Links can also be set later, here with `PATCH`, or one by one with `stockLinks` on ' +
+    '`PATCH …/menu/entries/{entryId}`.',
   tag: 'Stock',
   auth: ['member'],
   access: 'manager',
   successStatus: 201,
-  problems: ['approvalRequired', 'conflict', ...IDEMPOTENCY],
+  problems: ['approvalRequired', 'conflict', 'invalidSelection', ...IDEMPOTENCY],
 })
   .input(z.object({ params: eventParams, headers: creating, body: StockItemInput }))
   .output(StockItem);
@@ -160,15 +163,16 @@ export const updateStockItem = operation({
   method: 'PATCH',
   path: '/events/{eventId}/stock-items/{stockItemId}',
   operationId: 'updateStockItem',
-  summary: 'Set a stock item’s count or name',
+  summary: 'Set a stock item’s count, name or links',
   description:
     'Absolute values, such as the count after counting the cans. `If-Match` is the version it was counted against: ' +
     'a sale meanwhile gets `versionConflict`, so look again and send the count again. Linked variants and options ' +
-    'sell out, or come back, at once.',
+    'sell out, or come back, at once. `links` sets everything that takes from it, in one change; links don’t ' +
+    'depend on the count, so `If-Match` only guards the name and the count.',
   tag: 'Stock',
   auth: ['member'],
   access: 'manager',
-  problems: ['approvalRequired', 'conflict', ...GUARD],
+  problems: ['approvalRequired', 'conflict', 'invalidSelection', ...GUARD],
 })
   .input(z.object({ params: stockItemParams, headers: guarded, body: StockItemPatch }))
   .output(StockItem);

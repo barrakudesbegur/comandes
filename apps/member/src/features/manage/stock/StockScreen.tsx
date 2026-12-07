@@ -1,10 +1,10 @@
 import { useMutationState, useQuery } from '@tanstack/react-query';
-import { getRandomBytes } from 'expo-crypto';
+import { router } from 'expo-router';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from 'react-native-reanimated';
 
-import { createIdFactory, MAX_STOCK_ITEM_NAME_LENGTH, type EventId, type StockItemId } from '@comandes/domain';
+import type { EventId, StockItemId } from '@comandes/domain';
 
 import { keys, queryClient, useOptimisticMutation, type StockItem } from '@/api';
 import { listItem, springs } from '@/motion';
@@ -14,6 +14,7 @@ import { useTheme } from '@/theme';
 import {
   Button,
   Card,
+  Chip,
   EmptyState,
   IconButton,
   PressableScale,
@@ -31,15 +32,15 @@ import { NotAllowed } from '../components.tsx';
 import { menuEntriesQuery, stockItemsQuery } from '../data/queries.ts';
 import { guardChange, useManagerAccess } from '../guard.tsx';
 import { m } from '../strings.ts';
-import { parseCount, shownCount, stockUses, TapBurst, type PendingTaps, type StockUse } from './model.ts';
+import { parseCount, shownCount, stockSticker, stockUses, TapBurst, type PendingTaps, type StockUse } from './model.ts';
 import { createStockItem, sendStockAdjust, setStockCount } from './mutations.ts';
-
-const newId = createIdFactory({ now: () => Date.now(), randomBytes: (length) => getRandomBytes(length) });
+import { AddSheet, LinksSheet } from './StockSheets.tsx';
 
 /**
  * «Estoc»: the event's stock items, one card each with its count big, «de 25», where it's sold (Refresc · Nestea,
- * Combinat · Nestea), − and + to correct it, and the count to type after counting. Managers only; on a shared
- * tablet behind «Cal un responsable», and each burst of taps asks one PIN.
+ * Combinat · Nestea) with «Canviar» to pick that again, − and + to correct it, and the count to type after counting.
+ * «Afegir» starts from the menu: what to count, then its name. Managers only; on a shared tablet behind «Cal un
+ * responsable», and each burst of taps asks one PIN.
  *
  * ± taps show at once and go as one change once they stop for a second (model.ts › TapBurst). A typed count goes
  * against the version the member saw: if a sale got there first, it says so and shows the count as it is now.
@@ -113,7 +114,10 @@ function localIdOf(variables: unknown): string | undefined {
 
 function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
   const items = useQuery(stockItemsQuery(eventId));
-  const entries = useQuery(menuEntriesQuery(eventId)).data ?? [];
+  const menu = useQuery(menuEntriesQuery(eventId));
+  const entries = menu.data ?? [];
+  // Nothing on the menu yet: there's nothing to count, so «Afegir» sends to the menu first.
+  const noMenu = menu.data?.length === 0;
   const uses = stockUses(entries);
   const { burst, pending } = useTapBurst(eventId);
   const creating = new Set<string | undefined>(
@@ -124,7 +128,11 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
   );
   const [adding, setAdding] = useState(false);
   const [counting, setCounting] = useState<StockItem | undefined>(undefined);
+  const [linking, setLinking] = useState<StockItemId | undefined>(undefined);
   const list = items.data ?? [];
+  const toMenu = (): void => {
+    router.push({ pathname: '/[eventId]/manage/menu', params: { eventId } });
+  };
 
   const tap = (item: StockItem, step: 1 | -1): void => {
     const shown = shownCount(item, pending.get(item.id));
@@ -147,8 +155,8 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
         <SkeletonCard />
       ) : list.length === 0 ? (
         <EmptyState
-          title={m.stock.empty}
-          detail={m.stock.emptyDetail}
+          title={noMenu ? m.stock.noMenu : m.stock.empty}
+          detail={noMenu ? m.stock.noMenuDetail : m.stock.emptyDetail}
           stickers={['variant-refresc-nestea', 'product-refresc', 'combination-combinat-gin-tonica']}
         />
       ) : (
@@ -165,6 +173,7 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
                 count={shownCount(item, pending.get(item.id))}
                 uses={uses.get(item.id) ?? []}
                 busy={creating.has(item.id)}
+                menuReady={menu.data !== undefined}
                 onStep={(step) => {
                   tap(item, step);
                 }}
@@ -172,25 +181,43 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
                   burst.discard(item.id);
                   setCounting(item);
                 }}
+                onUses={() => {
+                  setLinking(item.id);
+                }}
               />
             </Animated.View>
           ))}
         </View>
       )}
-      <Button
-        label={m.stock.add}
-        icon="plus"
-        variant="primary"
-        onPress={() => {
-          setAdding(true);
-        }}
-      />
+      {noMenu ? (
+        <Button label={m.stock.toMenu} icon="menu" variant="primary" onPress={toMenu} />
+      ) : (
+        <Button
+          label={m.stock.add}
+          icon="plus"
+          variant="primary"
+          disabled={menu.data === undefined}
+          onPress={() => {
+            setAdding(true);
+          }}
+        />
+      )}
       <AddSheet
         eventId={eventId}
         open={adding}
-        taken={list.map((item) => item.name)}
+        entries={entries}
+        items={list}
         onClose={() => {
           setAdding(false);
+        }}
+      />
+      <LinksSheet
+        eventId={eventId}
+        item={list.find((item) => item.id === linking)}
+        entries={entries}
+        items={list}
+        onClose={() => {
+          setLinking(undefined);
         }}
       />
       <CountSheet
@@ -209,19 +236,25 @@ function StockCard({
   count,
   uses,
   busy,
+  menuReady,
   onStep,
   onCount,
+  onUses,
 }: {
   readonly item: StockItem;
   readonly count: number | undefined;
   readonly uses: readonly StockUse[];
   readonly busy: boolean;
+  /** Whether the menu is here: «Canviar» waits for it, since it lists the menu with what the item counts ticked. */
+  readonly menuReady: boolean;
   readonly onStep: (step: 1 | -1) => void;
   readonly onCount: () => void;
+  /** «Canviar» on where it's sold: the menu picker, with what it counts now ticked. */
+  readonly onUses: () => void;
 }): ReactNode {
   const { colors } = useTheme();
   const out = count === 0;
-  const sticker = uses.find((use) => use.illustration !== undefined)?.illustration;
+  const sticker = stockSticker(item.name, uses);
   return (
     <Card padding={16} style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -237,14 +270,23 @@ function StockCard({
               </Animated.View>
             ) : null}
           </View>
-          <Text variant="sub" numberOfLines={2}>
-            {uses.length === 0
-              ? m.stock.unused
-              : `${m.stock.usedBy}: ${uses
-                  .map((use) => (use.quantity === 1 ? use.label : `${use.label} ${m.stock.perUnit(use.quantity)}`))
-                  .join(', ')}`}
-          </Text>
         </View>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Text variant="sub" numberOfLines={3} style={{ flex: 1, minWidth: 0 }}>
+          {uses.length === 0
+            ? m.stock.unused
+            : `${m.stock.usedBy}: ${uses
+                .map((use) => (use.quantity === 1 ? use.label : `${use.label} ${m.stock.perUnit(use.quantity)}`))
+                .join(', ')}`}
+        </Text>
+        <Chip
+          variant="soft"
+          label={uses.length === 0 ? m.stock.pickUses : m.stock.changeUses}
+          accessibilityLabel={m.stock.usesAria(item.name)}
+          disabled={busy || !menuReady}
+          onPress={onUses}
+        />
       </View>
       {count === undefined ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -322,104 +364,6 @@ function Count({ value, out }: { readonly value: number; readonly out: boolean }
         {String(value)}
       </Text>
     </Animated.View>
-  );
-}
-
-/** «Afegir»: a name and, if it's counted already, how many there are. */
-function AddSheet({
-  eventId,
-  open,
-  taken,
-  onClose,
-}: {
-  readonly eventId: EventId;
-  readonly open: boolean;
-  readonly taken: readonly string[];
-  readonly onClose: () => void;
-}): ReactNode {
-  const create = useOptimisticMutation(createStockItem);
-  const [name, setName] = useState('');
-  const [count, setCount] = useState('');
-  const [tried, setTried] = useState(false);
-  const trimmed = name.trim();
-  const clash = taken.some((other) => other.localeCompare(trimmed, 'ca', { sensitivity: 'base' }) === 0);
-  const remaining = count.trim() === '' ? undefined : parseCount(count);
-  const nameError = trimmed === '' ? m.stock.nameMissing : clash ? m.stock.nameTaken : undefined;
-  const countError = count.trim() !== '' && remaining === undefined ? m.stock.countInvalid : undefined;
-
-  const close = (): void => {
-    setName('');
-    setCount('');
-    setTried(false);
-    onClose();
-  };
-
-  const add = async (): Promise<void> => {
-    setTried(true);
-    if (nameError !== undefined || countError !== undefined) {
-      haptics.warning();
-      return;
-    }
-    const guard = await guardChange({ title: m.stock.addTitle, confirmed: true, action: 'menu.edit', eventId });
-    if (guard === null) return;
-    create.mutate(
-      {
-        eventId,
-        localId: newId('stockItem'),
-        name: trimmed,
-        ...(remaining === undefined ? {} : { remaining }),
-        ...guard,
-      },
-      {
-        onSuccess: () => {
-          haptics.success();
-          toast.show({ message: m.stock.added(trimmed) });
-        },
-      },
-    );
-    close();
-  };
-
-  return (
-    <Sheet
-      open={open}
-      onClose={close}
-      title={m.stock.addTitle}
-      footer={
-        <Button
-          label={m.stock.add}
-          variant="primary"
-          onPress={() => {
-            void add();
-          }}
-        />
-      }
-    >
-      <TextField
-        label={m.stock.name}
-        placeholder={m.stock.namePlaceholder}
-        value={name}
-        onChangeText={setName}
-        maxLength={MAX_STOCK_ITEM_NAME_LENGTH}
-        autoCapitalize="sentences"
-        returnKeyType="next"
-        {...(tried && nameError !== undefined ? { error: nameError } : {})}
-      />
-      <TextField
-        label={m.stock.startCount}
-        hint={m.stock.startCountHint}
-        value={count}
-        onChangeText={setCount}
-        keyboardType="number-pad"
-        inputMode="numeric"
-        maxLength={6}
-        returnKeyType="done"
-        onSubmitEditing={() => {
-          void add();
-        }}
-        {...(countError === undefined ? {} : { error: countError })}
-      />
-    </Sheet>
   );
 }
 

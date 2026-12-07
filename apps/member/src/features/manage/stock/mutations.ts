@@ -3,11 +3,14 @@
  * changes the count on screen at once, and the menu with it (what the linked variants and options show), rolls back if
  * the API refuses, and carries its Idempotency-Key and, on a shared device, the manager's one-use approval.
  *
+ * A new item and what it counts are one change (`links` on create), and so are an item's links later (`links` on the
+ * update): one request, one PIN on a shared tablet, all of it or nothing.
+ *
  * They run in their own scope, one after another: a ± burst and a count typed after it reach the server in order.
  */
 import { MutationObserver, type QueryClient } from '@tanstack/react-query';
 
-import type { EventId, StockItemId } from '@comandes/domain';
+import type { EventId, StockItemId, StockLinkTarget } from '@comandes/domain';
 
 import {
   defineMutation,
@@ -30,7 +33,15 @@ import { backend } from '../data/backend.ts';
 import { w9Keys } from '../data/queries.ts';
 import { guarded, type Guard } from '../guard.tsx';
 import { m } from '../strings.ts';
-import { newStockItem, putStockItem, withAdjustedCount, withCount, withStockOnEntries } from './model.ts';
+import {
+  newStockItem,
+  putStockItem,
+  withAdjustedCount,
+  withCount,
+  withLinksOnEntries,
+  withStockItemIdReplaced,
+  withStockOnEntries,
+} from './model.ts';
 
 interface InEvent extends Guard {
   readonly eventId: EventId;
@@ -47,6 +58,30 @@ function showOnMenu(client: QueryClient, eventId: EventId, touched: ReadonlySet<
   );
   client.setQueryData<Menu>(keys.event.menu(eventId), (menu) =>
     menu === undefined ? undefined : { ...menu, entries: withStockOnEntries(menu.entries, items, touched) },
+  );
+}
+
+/** Stops reads of both menus in flight, so none lands over the links set on screen. */
+async function cancelMenus(client: QueryClient, eventId: EventId): Promise<void> {
+  await Promise.all([
+    client.cancelQueries({ queryKey: w9Keys.entries(eventId) }),
+    client.cancelQueries({ queryKey: keys.event.menu(eventId) }),
+  ]);
+}
+
+/** Sets an item's links in both cached menus (the editor's and the selling one), shown from the cached items. */
+function relinkOnMenu(
+  client: QueryClient,
+  eventId: EventId,
+  stockItemId: StockItemId,
+  links: readonly StockLinkTarget[],
+): void {
+  const items = client.getQueryData<StockItem[]>(keys.event.stockItems(eventId)) ?? [];
+  client.setQueryData<MenuEntry[]>(w9Keys.entries(eventId), (entries) =>
+    entries === undefined ? undefined : withLinksOnEntries(entries, stockItemId, links, items),
+  );
+  client.setQueryData<Menu>(keys.event.menu(eventId), (menu) =>
+    menu === undefined ? undefined : { ...menu, entries: withLinksOnEntries(menu.entries, stockItemId, links, items) },
   );
 }
 
@@ -159,6 +194,8 @@ export interface CreateStockItemInput extends InEvent {
   readonly localId: StockItemId;
   readonly name: string;
   readonly remaining?: number;
+  /** What it counts, picked from the menu: linked in the same change. */
+  readonly links?: readonly StockLinkTarget[];
 }
 
 export const createStockItem = defineMutation({
@@ -167,20 +204,28 @@ export const createStockItem = defineMutation({
     await backend.stock.create(
       {
         params: { eventId: input.eventId },
-        body: { name: input.name, ...(input.remaining === undefined ? {} : { remaining: input.remaining }) },
+        body: {
+          name: input.name,
+          ...(input.remaining === undefined ? {} : { remaining: input.remaining }),
+          ...(input.links === undefined || input.links.length === 0 ? {} : { links: [...input.links] }),
+        },
       },
       guarded(idempotencyKey, input),
     ),
   optimistic: async (client, input) => {
     const key = keys.event.stockItems(input.eventId);
+    await cancelMenus(client, input.eventId);
     await client.cancelQueries({ queryKey: key });
-    const snapshot = takeSnapshot(client, key);
+    const snapshot = takeSnapshot(client, key, w9Keys.entries(input.eventId), keys.event.menu(input.eventId));
     const item = newStockItem(
       input.localId,
       { name: input.name, ...(input.remaining === undefined ? {} : { remaining: input.remaining }) },
       new Date().toISOString(),
     );
     client.setQueryData<StockItem[]>(key, (items) => putStockItem(items ?? [], item));
+    if (input.links !== undefined && input.links.length > 0) {
+      relinkOnMenu(client, input.eventId, input.localId, input.links);
+    }
     return snapshot;
   },
   onSuccess: (client, item, input) => {
@@ -190,10 +235,51 @@ export const createStockItem = defineMutation({
         item,
       ),
     );
+    // The socket's `menu.entry_updated` may be here already; if not, the links move to the server's id.
+    client.setQueryData<MenuEntry[]>(w9Keys.entries(input.eventId), (entries) =>
+      entries === undefined ? undefined : withStockItemIdReplaced(entries, input.localId, item.id),
+    );
+    client.setQueryData<Menu>(keys.event.menu(input.eventId), (menu) =>
+      menu === undefined
+        ? undefined
+        : { ...menu, entries: withStockItemIdReplaced(menu.entries, input.localId, item.id) },
+    );
   },
   errorMessage: (error, input) => {
     void queryClient.invalidateQueries({ queryKey: keys.event.stockItems(input.eventId) });
     return error.is('conflict') ? m.stock.nameTaken : errorMessage(error);
+  },
+  scope: SCOPE,
+});
+
+export interface SetStockLinksInput extends InEvent {
+  readonly stockItemId: StockItemId;
+  /** Everything that takes from it now: what it had and isn't here is unlinked, and what took from another moves. */
+  readonly links: readonly StockLinkTarget[];
+  /** The version the member saw. The API doesn't refuse links for a sale since; it's sent because `If-Match` is. */
+  readonly version: number;
+}
+
+/** «Es ven com» › «Canviar»: everything the item counts, as a whole, in one change. */
+export const setStockLinks = defineMutation({
+  key: ['manage', 'stock', 'links'],
+  run: async (input: SetStockLinksInput, { idempotencyKey }) =>
+    await backend.stock.update(
+      { params: { eventId: input.eventId, stockItemId: input.stockItemId }, body: { links: [...input.links] } },
+      { ...guarded(idempotencyKey, input), ifMatch: input.version },
+    ),
+  optimistic: async (client, input) => {
+    await cancelMenus(client, input.eventId);
+    const snapshot = takeSnapshot(client, w9Keys.entries(input.eventId), keys.event.menu(input.eventId));
+    relinkOnMenu(client, input.eventId, input.stockItemId, input.links);
+    return snapshot;
+  },
+  onSuccess: (client, item, input) => {
+    upsertStockItem(client, input.eventId, item, 'replace');
+  },
+  errorMessage: (error, input) => {
+    void queryClient.invalidateQueries({ queryKey: w9Keys.entries(input.eventId) });
+    return errorMessage(error);
   },
   scope: SCOPE,
 });

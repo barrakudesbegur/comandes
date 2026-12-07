@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { MAX_STOCK_COUNT, MAX_STOCK_ITEM_NAME_LENGTH, MAX_STOCK_LINK_QUANTITY } from '@comandes/domain';
 
-import { exampleId, StockItemId, text, Timestamp } from '../primitives.ts';
+import { exampleId, MenuEntryId, OptionId, StockItemId, text, Timestamp, VariantId } from '../primitives.ts';
 import { component } from '../registry.ts';
 
 /**
@@ -59,13 +59,58 @@ export const StockItem = component(
   },
 );
 
+const linkQuantity = z
+  .int()
+  .min(1)
+  .max(MAX_STOCK_LINK_QUANTITY)
+  .exactOptional()
+  .meta({ description: 'Units of the item each one takes. Defaults to 1.' });
+
+export const StockItemLinkInput = component(
+  'StockItemLinkInput',
+  z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('variant'), menuEntryId: MenuEntryId, variantId: VariantId, quantity: linkQuantity }),
+    z.object({ kind: z.literal('option'), menuEntryId: MenuEntryId, optionId: OptionId, quantity: linkQuantity }),
+  ]),
+  {
+    strategy: 'input',
+    description:
+      'A variant or an option of a menu entry that takes from the stock item. One linked to another item moves here.',
+    examples: [
+      { kind: 'variant', menuEntryId: exampleId('menuEntry'), variantId: exampleId('variant') },
+      { kind: 'option', menuEntryId: exampleId('menuEntry', 2), optionId: exampleId('option'), quantity: 1 },
+    ],
+  },
+);
+
+const links = z.array(StockItemLinkInput).max(200);
+
 export const StockItemInput = component(
   'StockItemInput',
   z.object({
     name: text(MAX_STOCK_ITEM_NAME_LENGTH),
     remaining: count.exactOptional().meta({ description: 'The count. Leave it out to count later.' }),
+    links: links.exactOptional().meta({
+      description:
+        'What takes from it, picked from the menu: Refresc · Nestea and the Combinat’s Nestea together. Made with ' +
+        'the item, in one change; each entry whose links change goes out as `menu.entry_updated`.',
+    }),
   }),
-  { strategy: 'input', description: 'A new stock item.', examples: [{ name: 'Nestea', remaining: 25 }] },
+  {
+    strategy: 'input',
+    description: 'A new stock item, and what takes from it.',
+    examples: [
+      { name: 'Nestea', remaining: 25 },
+      {
+        name: 'Nestea',
+        remaining: 25,
+        links: [
+          { kind: 'variant', menuEntryId: exampleId('menuEntry'), variantId: exampleId('variant') },
+          { kind: 'option', menuEntryId: exampleId('menuEntry', 2), optionId: exampleId('option') },
+        ],
+      },
+    ],
+  },
 );
 
 export const StockItemPatch = component(
@@ -75,11 +120,19 @@ export const StockItemPatch = component(
     remaining: count.nullable().exactOptional().meta({
       description: 'The count now (absolute), e.g. after counting the cans. `null` stops counting it.',
     }),
+    links: links.exactOptional().meta({
+      description:
+        'Everything that takes from it now (absolute): what it had and isn’t listed is unlinked, and what took ' +
+        'from another item moves here. Links don’t depend on the count, so `If-Match` doesn’t refuse them.',
+    }),
   }),
   {
     strategy: 'input',
     description: 'Absolute values: sending the same again changes nothing.',
-    examples: [{ remaining: 24 }],
+    examples: [
+      { remaining: 24 },
+      { links: [{ kind: 'variant', menuEntryId: exampleId('menuEntry'), variantId: exampleId('variant') }] },
+    ],
   },
 );
 

@@ -10,14 +10,26 @@ import { strictSocketMessage } from '../src/api/strict.ts';
 import type { MenuEntry, StockItem } from '../src/api/types.ts';
 import { applyEntryPatch, manualSoldOutOptionIds } from '../src/features/manage/menu/model.ts';
 import {
+  allLinkables,
+  currentPicks,
+  linkableCount,
+  linkableProducts,
+  linkedPicks,
+  nameFromPicks,
   newStockItem,
   parseCount,
   putStockItem,
+  samePicks,
+  searchLinkables,
   shownCount,
+  stockSticker,
   stockUses,
   TapBurst,
+  targetsOf,
   withAdjustedCount,
   withCount,
+  withLinksOnEntries,
+  withStockItemIdReplaced,
   withStockOnEntries,
 } from '../src/features/manage/stock/model.ts';
 import { fakeMenu } from '../src/features/selling/fake/fake-menu.ts';
@@ -100,6 +112,155 @@ describe('«Estoc»: where an item is sold', () => {
       ['Combinat · Nestea', 'option'],
     ]);
     expect(uses.get(cocaColaId)).toBeUndefined();
+  });
+
+  it('shows the drawing of what’s called like the item, else the first one drawn', () => {
+    const fanta = { url: 'https://example.test/fanta.svg' };
+    const nestea = { url: 'https://example.test/nestea.svg' };
+    const uses = [
+      {
+        entryId: exampleId('menuEntry', 1),
+        label: 'Refresc · Fanta',
+        kind: 'variant',
+        quantity: 1,
+        illustration: fanta,
+      },
+      {
+        entryId: exampleId('menuEntry', 1),
+        label: 'Refresc · Nestea',
+        kind: 'variant',
+        quantity: 1,
+        illustration: nestea,
+      },
+    ] as const;
+    expect(stockSticker('Nestea', uses)).toBe(nestea);
+    expect(stockSticker('Llauna', uses)).toBe(fanta);
+    expect(stockSticker('Nestea', [])).toBeUndefined();
+  });
+});
+
+describe('«Estoc»: what on the menu an item can count', () => {
+  /** The menu plus Aigua, a product with one hidden variant. */
+  function withWater(): MenuEntry[] {
+    const [first] = menu();
+    if (first === undefined) throw new Error('No entry');
+    return [
+      ...menu(),
+      {
+        ...first,
+        id: exampleId('menuEntry', 3),
+        name: 'Aigua',
+        sortOrder: 3,
+        variants: [{ id: exampleId('variant', 4), name: 'Ampolla', priceCents: cents(150) }],
+        optionGroups: [],
+        illustration: { url: 'https://example.test/aigua.svg', mediaType: 'image/svg+xml' },
+      },
+    ];
+  }
+
+  it('lists each product’s variants and option groups, in the menu’s order, with what they take from now', () => {
+    const products = linkableProducts(withWater());
+    expect(products.map((product) => product.name)).toStrictEqual(['Refresc', 'Combinat', 'Aigua']);
+    expect(linkableCount(products)).toBe(6);
+    const [refresc, combinat, aigua] = products;
+    expect(refresc?.sections[0]?.items.map((thing) => [thing.name, thing.what])).toStrictEqual([
+      ['Coca-Cola', 'Refresc · Coca-Cola'],
+      ['Nestea', 'Refresc · Nestea'],
+    ]);
+    expect(refresc?.sections[0]?.items[1]?.link).toStrictEqual({ stockItemId: nesteaId, quantity: 1 });
+    expect(combinat?.sections.map((section) => section.title)).toStrictEqual([undefined, 'Amb què?']);
+    expect(combinat?.sections[1]?.items.map((thing) => thing.what)).toStrictEqual([
+      'Combinat · Tònica',
+      'Combinat · Nestea',
+    ]);
+    // A single hidden variant reads as the product itself, with its drawing.
+    expect(aigua?.sections[0]?.items[0]).toMatchObject({
+      name: 'Aigua',
+      what: 'Aigua',
+      illustration: { url: 'https://example.test/aigua.svg' },
+      target: { kind: 'variant', variantId: exampleId('variant', 4) },
+    });
+  });
+
+  it('is searched by product, group or name, case and accents aside', () => {
+    const products = linkableProducts(withWater());
+    const found = (query: string) => allLinkables(searchLinkables(products, query)).map((thing) => thing.what);
+    expect(found('nestea')).toStrictEqual(['Refresc · Nestea', 'Combinat · Nestea']);
+    expect(found('COMBINAT tonica')).toStrictEqual(['Combinat · Tònica']);
+    expect(found('amb que')).toStrictEqual(['Combinat · Tònica', 'Combinat · Nestea']);
+    expect(found('  ')).toHaveLength(6);
+    expect(found('fanta')).toStrictEqual([]);
+  });
+
+  it('names a new item after what it counts: the shared name, else the first picked', () => {
+    expect(nameFromPicks([{ name: 'Nestea' }, { name: 'Nestea' }])).toBe('Nestea');
+    expect(nameFromPicks([{ name: ' Tònica ' }, { name: 'Nestea' }])).toBe('Tònica');
+    expect(nameFromPicks([{ name: 'x'.repeat(60) }])).toHaveLength(40);
+    expect(nameFromPicks([])).toBe('');
+  });
+
+  it('keeps each pick’s quantity per unit, and tells whether the picks changed', () => {
+    const things = allLinkables(linkableProducts(menu()));
+    const nesteas = things.filter((thing) => thing.name === 'Nestea');
+    const linked = menu().map((entry) => ({
+      ...entry,
+      variants: entry.variants.map((variant) =>
+        variant.stockLink === undefined ? variant : { ...variant, stockLink: { ...variant.stockLink, quantity: 2 } },
+      ),
+    }));
+    const doubled = allLinkables(linkableProducts(linked)).filter((thing) => thing.name === 'Nestea');
+    expect(targetsOf(doubled).map((target) => target.quantity)).toStrictEqual([2, 1]);
+    expect(targetsOf(things.filter((thing) => thing.name === 'Coca-Cola'))[0]).toStrictEqual({
+      kind: 'variant',
+      menuEntryId: exampleId('menuEntry', 1),
+      variantId: exampleId('variant', 1),
+      quantity: 1,
+    });
+    const current = targetsOf(nesteas);
+    expect(samePicks([...nesteas].reverse(), current)).toBe(true);
+    expect(samePicks(nesteas.slice(0, 1), current)).toBe(false);
+  });
+
+  it('opens «Canviar» with what the item counts ticked, and sends the quantities the menu has now', () => {
+    const before = linkableProducts(menu());
+    const ticked = linkedPicks(before, nesteaId);
+    expect(ticked.map((thing) => thing.what)).toStrictEqual(['Refresc · Nestea', 'Combinat · Nestea']);
+    expect(linkedPicks(linkableProducts([]), nesteaId)).toStrictEqual([]);
+
+    // Meanwhile another manager made Refresc · Nestea take 2, and took the Combinat off the menu.
+    const now = linkableProducts(
+      menu()
+        .filter((entry) => entry.name === 'Refresc')
+        .map((entry) => ({
+          ...entry,
+          variants: entry.variants.map((variant) =>
+            variant.stockLink === undefined
+              ? variant
+              : { ...variant, stockLink: { ...variant.stockLink, quantity: 2 } },
+          ),
+        })),
+    );
+    expect(targetsOf(currentPicks(now, ticked))).toStrictEqual([
+      { kind: 'variant', menuEntryId: exampleId('menuEntry', 1), variantId: exampleId('variant', 2), quantity: 2 },
+    ]);
+  });
+
+  it('links at once, showing what the item says, and moves the links to the server’s id', () => {
+    const localId = exampleId('stockItem', 9);
+    const entries = menu();
+    const coca = allLinkables(linkableProducts(entries)).filter((thing) => thing.name === 'Coca-Cola');
+    const linked = withLinksOnEntries(entries, localId, targetsOf(coca), [item(localId, 'Coca-Cola', 0)]);
+    const refresc = linked.find((entry) => entry.name === 'Refresc');
+    expect(refresc?.variants[0]).toMatchObject({ stockLink: { stockItemId: localId, quantity: 1 }, soldOut: true });
+    // Untouched entries keep their identity.
+    expect(linked.find((entry) => entry.name === 'Combinat')).toBe(entries.find((entry) => entry.name === 'Combinat'));
+
+    const moved = withStockItemIdReplaced(linked, localId, cocaColaId);
+    expect(moved.find((entry) => entry.name === 'Refresc')?.variants[0]?.stockLink).toStrictEqual({
+      stockItemId: cocaColaId,
+      quantity: 1,
+    });
+    expect(withStockItemIdReplaced(moved, localId, cocaColaId)).toStrictEqual(moved);
   });
 });
 

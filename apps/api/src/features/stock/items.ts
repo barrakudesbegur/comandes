@@ -4,18 +4,23 @@ import { StockAdjustInput, StockItemId as StockItemIdSchema, StockItemInput, Sto
 import {
   adjustedCount,
   linkedStockItems,
+  type MenuEntryId,
   restoreStockItems,
   type StockItemChange,
   type StockItemId,
   type StockItemQuantity,
+  type StockLinkTarget,
+  stockLinkTargetIssue,
   withStockAvailability,
+  withStockItemLinks,
 } from '@comandes/domain';
 
 import { newId } from '../../auth/crypto.ts';
-import { ApiProblem } from '../../http/problem.ts';
+import { ApiProblem, validationProblem } from '../../http/problem.ts';
 import { type CommandContext, defineCommand, defineQuery } from '../../room/framework.ts';
 import type { MenuEntryDoc, RoomState, StockItemDoc } from '../../room/state.ts';
 import { entryView } from '../../room/views.ts';
+import { emitEntry, stockLinkMap } from '../menu/entries.ts';
 
 /**
  * Stock items (domain.md › Stock items): one physical thing counted for the event, such as the Nestea cans, shared by
@@ -26,12 +31,15 @@ import { entryView } from '../../room/views.ts';
  *   and give back what each line took (`giveBackStockItems`), so the count is never oversold: the room runs one
  *   command at a time.
  * - Managers add items, set a count (absolute, with `If-Match`) and adjust it by ± (idempotent).
+ * - What takes from an item (`links`) is picked from the menu when it's made, and changed as a whole later: one
+ *   command for the item and every entry it touches, so a shared tablet asks one PIN.
  * - Every change is a `stock_item.updated` member message. Customers and apps only see the menu entries linked to the
  *   item, so an entry goes out as `menu.entry_updated` only when what it shows changed: a variant or option sold out
  *   or came back, or its «Queden N» (5 or fewer) moved. Most sales therefore send nothing to customers.
  *
  * Rows written: one per stock item touched, however many lines took from it. Entries aren't rewritten (their stock
- * availability is worked out when shown), and the log takes one row per command.
+ * availability is worked out when shown), except the ones whose links change, one row each; the log takes one row
+ * per command.
  */
 
 const byName = (a: StockItemDoc, b: StockItemDoc): number => a.name.localeCompare(b.name, 'ca');
@@ -53,6 +61,8 @@ interface WriteOptions {
   readonly action?: 'menu.edit' | 'menu.stock';
   readonly before?: unknown;
   readonly after?: unknown;
+  /** Entries the same command announces itself (their links change too): one message per entry per command. */
+  readonly except?: ReadonlySet<MenuEntryId>;
 }
 
 /**
@@ -64,12 +74,12 @@ export function writeStockItems(
   items: readonly StockItemDoc[],
   options: WriteOptions = {},
 ): void {
-  const { type = 'stock_item.updated', action = 'menu.stock', ...audit } = options;
+  const { type = 'stock_item.updated', action = 'menu.stock', except, ...audit } = options;
   if (items.length === 0) return;
   const { room } = ctx;
   const touched = new Set(items.map((item) => item.id));
-  const linked = [...room.entries().values()].filter((entry) =>
-    [...linkedStockItems(entry)].some((id) => touched.has(id)),
+  const linked = [...room.entries().values()].filter(
+    (entry) => except?.has(entry.id) !== true && [...linkedStockItems(entry)].some((id) => touched.has(id)),
   );
   const before = new Map(linked.map((entry) => [entry.id, stockShown(room, entry)]));
   for (const item of items) {
@@ -145,6 +155,41 @@ function checkNameFree(room: RoomState, name: string, except?: StockItemId): voi
   if (taken) throw new ApiProblem('conflict', {}, 'Another stock item has that name.');
 }
 
+/**
+ * The entries whose links change when an item's links are set as a whole (`withStockItemLinks`), as they'll be.
+ * Checked like `stockLinks`: an entry that isn't on the menu is `validation`, a variant or option it hasn't got is
+ * `invalidSelection`. Writes nothing, so a command checks everything before it writes.
+ */
+function planLinks(room: RoomState, stockItemId: StockItemId, targets: readonly StockLinkTarget[]): MenuEntryDoc[] {
+  const issue = stockLinkTargetIssue((id) => room.entry(id), targets);
+  if (issue?.issue === 'unknownEntry') {
+    throw validationProblem([
+      { path: ['links', issue.index, 'menuEntryId'], message: 'No such menu entry at this event' },
+    ]);
+  }
+  if (issue !== undefined) {
+    throw new ApiProblem('invalidSelection', { issue: issue.issue, menuEntryId: issue.menuEntryId });
+  }
+  return withStockItemLinks(room.entries().values(), stockItemId, targets);
+}
+
+/**
+ * Writes the relinked entries and announces each as the entry PATCH's `stockLinks` would (`menu.entry_updated`, its
+ * links before and after in the audit). After the item is written, so they go out showing its count («Queden 3»).
+ */
+function applyLinks(ctx: CommandContext<unknown>, relinked: readonly MenuEntryDoc[]): void {
+  for (const entry of relinked) {
+    const before = ctx.room.entry(entry.id);
+    if (before === undefined) continue;
+    const next: MenuEntryDoc = { ...entry, updatedAt: ctx.now };
+    ctx.room.putEntry(next);
+    emitEntry(ctx, 'menu.entry_updated', before, next, {
+      before: { stockLinks: stockLinkMap(before) },
+      after: { stockLinks: stockLinkMap(next) },
+    });
+  }
+}
+
 // Commands ---------------------------------------------------------------------------------------------------------
 
 export const createItem = defineCommand({
@@ -153,8 +198,10 @@ export const createItem = defineCommand({
   idempotent: true,
   run(ctx, input) {
     checkNameFree(ctx.room, input.name);
+    const id = newId('stockItem');
+    const relinked = input.links === undefined ? [] : planLinks(ctx.room, id, input.links);
     const item: StockItemDoc = {
-      id: newId('stockItem'),
+      id,
       name: input.name,
       ...(input.remaining === undefined ? {} : { remaining: input.remaining, initial: input.remaining }),
       version: 1,
@@ -165,11 +212,16 @@ export const createItem = defineCommand({
       action: 'menu.edit',
       after: { name: item.name, remaining: item.remaining },
     });
+    applyLinks(ctx, relinked);
     return item;
   },
 });
 
-/** Absolute: a name, or the count after counting (`null` stops counting). The same values again change nothing. */
+/**
+ * Absolute: a name, the count after counting (`null` stops counting), or everything that takes from it (`links`). The
+ * same values again change nothing. `If-Match` guards the name and the count; links don't depend on the count, so a
+ * sale since doesn't refuse them.
+ */
 export const updateItem = defineCommand({
   input: z.object({ stockItemId: StockItemIdSchema, ifMatch: z.int(), patch: StockItemPatch }),
   access: { callers: ['member'], action: 'menu.edit', target: (input) => input.stockItemId },
@@ -178,15 +230,21 @@ export const updateItem = defineCommand({
     const { patch } = input;
     const name = patch.name ?? item.name;
     const remaining = patch.remaining === undefined ? item.remaining : (patch.remaining ?? undefined);
-    if (name === item.name && remaining === item.remaining) return item;
-    checkVersion(item, input.ifMatch);
-    if (name !== item.name) checkNameFree(ctx.room, name, item.id);
-    const next = { ...counted(ctx, item, remaining), name };
-    writeStockItems(ctx, [next], {
-      action: 'menu.edit',
-      before: { name: item.name, remaining: item.remaining },
-      after: { name: next.name, remaining: next.remaining },
-    });
+    const relinked = patch.links === undefined ? [] : planLinks(ctx.room, item.id, patch.links);
+    let next = item;
+    if (name !== item.name || remaining !== item.remaining) {
+      checkVersion(item, input.ifMatch);
+      if (name !== item.name) checkNameFree(ctx.room, name, item.id);
+      next = { ...counted(ctx, item, remaining), name };
+      // An entry relinked here goes out once, from `applyLinks`, already showing the new count.
+      writeStockItems(ctx, [next], {
+        action: 'menu.edit',
+        before: { name: item.name, remaining: item.remaining },
+        after: { name: next.name, remaining: next.remaining },
+        except: new Set(relinked.map((entry) => entry.id)),
+      });
+    }
+    applyLinks(ctx, relinked);
     return next;
   },
 });

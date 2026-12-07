@@ -1,17 +1,24 @@
 import {
   adjustedCount,
+  foldForSearch,
   MAX_STOCK_COUNT,
+  MAX_STOCK_ITEM_NAME_LENGTH,
   showsVariants,
+  stockItemTargets,
   withStockAvailability,
+  withStockItemLinks,
   type MenuEntryId,
   type StockItemId,
+  type StockLink,
+  type StockLinkTarget,
 } from '@comandes/domain';
 
 import type { MenuEntry, StockItem } from '@/api';
 
 /**
  * The «Estoc» screen's rules, free of React Native (unit tested in test/manage-stock.test.ts): where each stock item is
- * sold, how a change looks before the server answers, and how a burst of ± taps becomes one change.
+ * sold, what on the menu it can count, how a change looks before the server answers, and how a burst of ± taps becomes
+ * one change.
  */
 
 // Where an item is sold -------------------------------------------------------------------------------------------
@@ -63,6 +70,203 @@ export function stockUses(entries: readonly MenuEntry[]): ReadonlyMap<StockItemI
     }
   }
   return uses;
+}
+
+/**
+ * The item's sticker on «Estoc»: the drawing of what's called like it (Refresc · Nestea's for Nestea), else the first
+ * one with a drawing.
+ */
+export function stockSticker(name: string, uses: readonly StockUse[]): { readonly url: string } | undefined {
+  const folded = foldForSearch(name);
+  const drawn = uses.filter((use) => use.illustration !== undefined);
+  return (drawn.find((use) => foldForSearch(use.label).endsWith(folded)) ?? drawn[0])?.illustration;
+}
+
+// What can be counted: the menu's variants and options ------------------------------------------------------------
+
+/**
+ * One variant or option of the menu that a stock item can count, as «Què vols comptar?» lists it: Refresc · Nestea,
+ * or the Combinat's Nestea. A product with a single, hidden variant reads as the product itself («Aigua»).
+ */
+export interface Linkable {
+  /** `variant:<id>` or `option:<id>`: unique across the menu. */
+  readonly key: string;
+  readonly target: StockLinkTarget;
+  /** Its own name, «Nestea»: what a new item is called after it. The product's, for a single hidden variant. */
+  readonly name: string;
+  /** «Refresc · Nestea», «Combinat · Nestea», «Aigua». */
+  readonly what: string;
+  /** Its drawing, else the product's. */
+  readonly illustration?: { readonly url: string };
+  /** The item it takes from now, if any. */
+  readonly link?: StockLink;
+  /** Its product's name, its group's and its own, folded for search. */
+  readonly folded: string;
+}
+
+/** A product's variants (no title), or one of its option groups («Amb què?»). */
+export interface LinkableSection {
+  readonly key: string;
+  readonly title?: string;
+  readonly items: readonly Linkable[];
+}
+
+export interface LinkableProduct {
+  readonly entryId: MenuEntryId;
+  readonly name: string;
+  readonly sections: readonly LinkableSection[];
+}
+
+/** The key of a variant or an option, the same however the target is written. */
+export function targetKey(target: StockLinkTarget): string {
+  return target.kind === 'variant' ? `variant:${target.variantId}` : `option:${target.optionId}`;
+}
+
+/** Everything on the menu a stock item can count, by product in the menu's order. */
+export function linkableProducts(entries: readonly MenuEntry[]): LinkableProduct[] {
+  const ordered = [...entries].sort((a, b) => a.sortOrder - b.sortOrder);
+  return ordered.map((entry) => {
+    const named = showsVariants(entry);
+    const variants = entry.variants.map((variant): Linkable => {
+      const name = named ? variant.name : entry.name;
+      const illustration = variant.illustration ?? entry.illustration;
+      return {
+        key: `variant:${variant.id}`,
+        target: { kind: 'variant', menuEntryId: entry.id, variantId: variant.id },
+        name,
+        what: named ? `${entry.name} · ${variant.name}` : entry.name,
+        ...(illustration === undefined ? {} : { illustration }),
+        ...(variant.stockLink === undefined ? {} : { link: variant.stockLink }),
+        folded: foldForSearch(`${entry.name} ${name}`),
+      };
+    });
+    const groups = entry.optionGroups
+      .filter((group) => group.options.length > 0)
+      .map((group): LinkableSection => ({
+        key: group.id,
+        title: group.name,
+        items: group.options.map((option): Linkable => {
+          const illustration = option.illustration ?? entry.illustration;
+          return {
+            key: `option:${option.id}`,
+            target: { kind: 'option', menuEntryId: entry.id, optionId: option.id },
+            name: option.name,
+            what: `${entry.name} · ${option.name}`,
+            ...(illustration === undefined ? {} : { illustration }),
+            ...(option.stockLink === undefined ? {} : { link: option.stockLink }),
+            folded: foldForSearch(`${entry.name} ${group.name} ${option.name}`),
+          };
+        }),
+      }));
+    return { entryId: entry.id, name: entry.name, sections: [{ key: 'variants', items: variants }, ...groups] };
+  });
+}
+
+/** How many things the list offers. */
+export function linkableCount(products: readonly LinkableProduct[]): number {
+  return products.reduce(
+    (sum, product) => sum + product.sections.reduce((inner, section) => inner + section.items.length, 0),
+    0,
+  );
+}
+
+/** Every thing the list offers, in its order. */
+export function allLinkables(products: readonly LinkableProduct[]): Linkable[] {
+  return products.flatMap((product) => product.sections.flatMap((section) => section.items));
+}
+
+/**
+ * What matches the search: every word typed is in the product's, the group's or the thing's name, case and accents
+ * aside («nestea», «combinat tonica»). Products and groups with nothing left are dropped.
+ */
+export function searchLinkables(products: readonly LinkableProduct[], query: string): LinkableProduct[] {
+  const words = foldForSearch(query)
+    .split(' ')
+    .filter((word) => word !== '');
+  if (words.length === 0) return [...products];
+  return products
+    .map((product) => ({
+      ...product,
+      sections: product.sections
+        .map((section) => ({
+          ...section,
+          items: section.items.filter((item) => words.every((word) => item.folded.includes(word))),
+        }))
+        .filter((section) => section.items.length > 0),
+    }))
+    .filter((product) => product.sections.length > 0);
+}
+
+/**
+ * A new item's name, from what it counts, in the order picked: the name they all share («Nestea» for Refresc · Nestea
+ * and the Combinat's Nestea), else the first one's. Empty when nothing is picked. Never longer than a name may be.
+ */
+export function nameFromPicks(picks: readonly Pick<Linkable, 'name'>[]): string {
+  const [first] = picks;
+  return first === undefined ? '' : first.name.trim().slice(0, MAX_STOCK_ITEM_NAME_LENGTH).trim();
+}
+
+/** What takes from the item now, as the list shows it: what «Canviar» opens with ticked. */
+export function linkedPicks(products: readonly LinkableProduct[], stockItemId: StockItemId): Linkable[] {
+  return allLinkables(products).filter((thing) => thing.link?.stockItemId === stockItemId);
+}
+
+/**
+ * The picks as the menu has them now, by key, for sending: a quantity per unit another manager changed since they
+ * were ticked is kept, and a pick no longer on the menu is left out (it couldn't be linked).
+ */
+export function currentPicks(products: readonly LinkableProduct[], picks: readonly Linkable[]): Linkable[] {
+  const byKey = new Map(allLinkables(products).map((thing) => [thing.key, thing]));
+  return picks.flatMap((pick) => {
+    const now = byKey.get(pick.key);
+    return now === undefined ? [] : [now];
+  });
+}
+
+/**
+ * The links to send for the picks: each keeps the quantity per unit it has now (a «Pack de 2» still takes two), and a
+ * new one takes 1. Send `currentPicks`, so the quantities are today's.
+ */
+export function targetsOf(picks: readonly Linkable[]): StockLinkTarget[] {
+  return picks.map((pick) => ({ ...pick.target, quantity: pick.link?.quantity ?? 1 }));
+}
+
+/** Whether the picks are the item's links as they are now, quantities aside (they're kept). */
+export function samePicks(picks: readonly Linkable[], current: readonly StockLinkTarget[]): boolean {
+  const keys = new Set(picks.map((pick) => pick.key));
+  return keys.size === current.length && current.every((target) => keys.has(targetKey(target)));
+}
+
+/**
+ * The entries with an item's links set as a whole (`withStockItemLinks`), each changed one shown again from the items
+ * (`withStockAvailability`): «Queden 3» or «Esgotat» shows as soon as it's linked. Entries not touched keep their
+ * identity.
+ */
+export function withLinksOnEntries<E extends MenuEntry>(
+  entries: readonly E[],
+  stockItemId: StockItemId,
+  targets: readonly StockLinkTarget[],
+  items: readonly StockItem[],
+): E[] {
+  const changed = new Map(withStockItemLinks(entries, stockItemId, targets).map((entry) => [entry.id, entry]));
+  if (changed.size === 0) return [...entries];
+  const byId = new Map(items.map((item) => [item.id, item]));
+  return entries.map((entry) => {
+    const next = changed.get(entry.id);
+    return next === undefined ? entry : withStockAvailability(next, (id) => byId.get(id));
+  });
+}
+
+/** The entries with every link to `from` pointing at `to`: a new item's own id, once the server gave it. */
+export function withStockItemIdReplaced<E extends MenuEntry>(
+  entries: readonly E[],
+  from: StockItemId,
+  to: StockItemId,
+): E[] {
+  const targets = stockItemTargets(entries, from);
+  if (targets.length === 0) return [...entries];
+  const moved = new Map(withStockItemLinks(entries, to, targets).map((entry) => [entry.id, entry]));
+  return entries.map((entry) => moved.get(entry.id) ?? entry);
 }
 
 // Changes before the server answers --------------------------------------------------------------------------------

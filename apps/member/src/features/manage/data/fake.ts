@@ -5,7 +5,7 @@
  */
 import { getRandomBytes } from 'expo-crypto';
 
-import { EventPatch, Problem, problemType, VenueMapInput } from '@comandes/contract';
+import { EventPatch, Problem, problemType, StockItemLinkInput, VenueMapInput } from '@comandes/contract';
 import {
   adjustedCount,
   cents,
@@ -18,8 +18,10 @@ import {
   newToken,
   normalizeTableId,
   resolveLineName,
+  stockLinkTargetIssue,
   vatRate,
   withStockAvailability,
+  withStockItemLinks,
   type ApiClientId,
   type AreaId,
   type CashBoxId,
@@ -33,6 +35,7 @@ import {
   type ProductId,
   type StationId,
   type StockItemId,
+  type StockLinkTarget,
   type TableId,
   type VariantId,
   type WebhookEndpointId,
@@ -885,6 +888,33 @@ function checkStockName(target: Room, name: string, except?: StockItemId): void 
   if (taken) fail('conflict', 409, 'Another stock item has that name');
 }
 
+/** A request's links with their ids checked, as the API reads them. */
+function linksOf(links: unknown): StockLinkTarget[] {
+  return StockItemLinkInput.array().parse(links);
+}
+
+/** Refuses links to what the menu hasn't got, as the API does. */
+function checkStockLinks(target: Room, links: readonly StockLinkTarget[] | undefined): void {
+  if (links === undefined) return;
+  const issue = stockLinkTargetIssue((id) => target.entries.find((entry) => entry.id === id), links);
+  if (issue?.issue === 'unknownEntry') {
+    fail('validation', 400, 'No such menu entry', {
+      issues: [{ path: ['links', issue.index, 'menuEntryId'], message: 'No such menu entry at this event' }],
+    });
+  }
+  if (issue !== undefined) {
+    fail('invalidSelection', 422, 'That pick doesn’t fit', { issue: issue.issue, menuEntryId: issue.menuEntryId });
+  }
+}
+
+/** An item's links set as a whole, as the API does (`links` on a stock item's create and update). */
+function setStockLinks(target: Room, stockItemId: StockItemId, links: readonly StockLinkTarget[]): void {
+  checkStockLinks(target, links);
+  for (const entry of withStockItemLinks(target.entries, stockItemId, links)) {
+    replace(target.entries, { ...entry, updatedAt: now() });
+  }
+}
+
 type StoredLink = NonNullable<MenuEntry['variants'][number]['stockLink']>;
 
 /** A link after a patch's row: kept when the patch doesn't name it, gone with `null`. */
@@ -1677,6 +1707,8 @@ export const fakeBackend: Backend = {
       await wait();
       const target = room(params.eventId);
       checkStockName(target, body.name);
+      const links = body.links === undefined ? undefined : linksOf(body.links);
+      checkStockLinks(target, links);
       const item: StockItem = {
         id: newId('stockItem'),
         name: body.name,
@@ -1685,20 +1717,28 @@ export const fakeBackend: Backend = {
         updatedAt: now(),
       };
       target.stockItems.push(item);
+      if (links !== undefined) setStockLinks(target, item.id, links);
       return item;
     },
     update: async ({ params, body }, call) => {
       await wait();
       const target = room(params.eventId);
       const item = stockItem(target, params.stockItemId);
+      // Everything is checked before anything changes, as the API's one command: a refused PATCH changes nothing.
+      const links = body.links === undefined ? undefined : linksOf(body.links);
+      checkStockLinks(target, links);
       const name = body.name ?? item.name;
       const remaining = body.remaining === undefined ? item.remaining : (body.remaining ?? undefined);
-      if (name === item.name && remaining === item.remaining) return item;
-      const version = typeof call.ifMatch === 'number' ? call.ifMatch : call.ifMatch.version;
-      if (version !== item.version) {
-        fail('versionConflict', 412, 'Somebody changed it first', { currentVersion: item.version });
+      const counted = name !== item.name || remaining !== item.remaining;
+      if (counted) {
+        const version = typeof call.ifMatch === 'number' ? call.ifMatch : call.ifMatch.version;
+        if (version !== item.version) {
+          fail('versionConflict', 412, 'Somebody changed it first', { currentVersion: item.version });
+        }
+        if (name !== item.name) checkStockName(target, name, item.id);
       }
-      if (name !== item.name) checkStockName(target, name, item.id);
+      if (links !== undefined) setStockLinks(target, item.id, links);
+      if (!counted) return item;
       const { remaining: _remaining, ...rest } = item;
       const next: StockItem = {
         ...rest,

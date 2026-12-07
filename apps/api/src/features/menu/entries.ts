@@ -260,7 +260,7 @@ function applyStockLinks(
 }
 
 /** Each linked variant's and option's stock item, for the audit: `{ var_…: 'sti_… × 1' }`. */
-function stockLinkMap(entry: MenuEntryDoc): Record<string, string> {
+export function stockLinkMap(entry: MenuEntryDoc): Record<string, string> {
   const result: Record<string, string> = {};
   const add = (id: string, link: StockLinkValue): void => {
     if (link !== undefined) result[id] = `${link.stockItemId} × ${String(link.quantity)}`;

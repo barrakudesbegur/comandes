@@ -19,12 +19,29 @@ export const stockStrings = {
   soldOut: 'Esgotat',
   countIt: 'Comptar',
   usedBy: 'Es ven com',
-  unused: 'Encara no es ven enlloc. Lliga-la des del Menú.',
+  unused: 'Encara no es ven enlloc.',
   perUnit: (n: number) => `×${String(n)}`,
+  changeUses: 'Canviar',
+  pickUses: 'Triar',
+  usesAria: (name: string) => `On es ven: ${name}`,
+  usesTitle: (name: string) => `On es ven: ${name}`,
   add: 'Afegir',
   addTitle: "Afegir a l'estoc",
+  // «Afegir» starts by picking what to count from the menu
+  pickTitle: 'Què vols comptar?',
+  pickHint: "Pots triar-ne més d'un, com el Nestea del Refresc i el del Combinat.",
+  search: 'Cercar al Menú',
+  noMatch: 'Res amb aquest nom',
+  next: 'Continuar',
+  picked: (n: number) => plural(n, 'triat', 'triats'),
+  moveAsk: (what: string) => `Canviar l'estoc de ${what}?`,
+  moveDetail: (from: string) => `Ara es descompta de l'estoc: ${from}.`,
+  noMenu: 'Primer afegeix productes al Menú',
+  noMenuDetail: "Aquí triaràs què vols comptar d'entre el que es ven.",
+  toMenu: 'Anar al Menú',
   name: 'Nom',
   namePlaceholder: 'Nestea',
+  nameHint: 'El pots canviar.',
   nameMissing: 'Posa-hi un nom',
   nameTaken: "Ja n'hi ha una amb aquest nom",
   startCount: "Quantes n'hi ha?",
@@ -47,7 +64,10 @@ export const stockStrings = {
     initial === undefined ? `${name}: ${remaining(n)}` : `${name}: ${remaining(n)} de ${String(initial)}`,
   setCountAria: (name: string) => `Posar el compte: ${name}`,
   empty: 'Encara no comptes res',
-  emptyDetail: 'Afegeix el que es ven de diverses maneres, com el Nestea del Refresc i del Combinat.',
+  emptyDetail: 'Tria del Menú què vols comptar, com el Nestea del Refresc i el del Combinat.',
+  /** «Refresc · Nestea i Combinat · Nestea», «A, B i C». */
+  list: (names: readonly string[]) =>
+    names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} i ${names.at(-1) ?? ''}`,
 
   // The menu editor's links
   link: {
