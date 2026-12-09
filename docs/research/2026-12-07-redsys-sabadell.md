@@ -299,6 +299,16 @@ The tool may need the bank to switch it on. Two looks can be active, chosen per 
   - Tell the bank exactly what's sold.
 - **PAYCOMET and Redsys come from the same bank and the same support team.** A second Sabadell terminal costs €3 a month (€6 on the third-sector terms).
 
+## Sabadell's answers (9 Dec)
+
+From PAYCOMET's support (Necomplus), which answers for Sabadell's Redsys terminals too, and Sabadell's WhatsApp assistant:
+- **Apple Pay and Google Pay aren't available with Sabadell**, on Redsys or PAYCOMET (PAYCOMET's partners team: not before Q1 2027). Card and Bizum only.
+- **Bizum** needs a Bizum contract signed at the branch; then support switches it on.
+- **Credentials:** the FUC, the terminal and Canales access come once the terminal is registered. The SHA-256 key is read in Canales › Comercio › «Ver clave de firma» (shown for 10 seconds).
+- **Settings:** notification, synchronisation and the URL parameters are set by us in Canales. REST refunds, the SOAP query and `HMAC_SHA512_V2` are asked for by email to serviciotpv@paycomet.com once the terminal exists.
+- **Velocity checks:** changed through the branch once the terminal is active. An IP can also be whitelisted, which suits the venue's Wi-Fi.
+- **Fees, MCC, merchant name:** from the branch, not from support.
+
 ## What to ask Sabadell, and what to switch on
 
 Written in Catalan, to be read out or sent as is. The technical terms are Redsys's own, in Spanish, so the bank's staff and PAYCOMET's support will recognise them.
