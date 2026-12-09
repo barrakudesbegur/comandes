@@ -43,7 +43,7 @@ Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Red
 - **Released 9 Dec, off (no Redsys secrets anywhere):** staging API 1fbad4af and member web faff3918; production API 71d618ae and member web 129fc550; migration 0012 applied on both; `update:production` iOS 4b67aff9 and Android faee650e; prova via `member-prova` (CI green). Checked: the public events show `stripe` and no `redsys`. quina synced to af467bc, its contract test passes; no quina deploy needed. Tell quina before staging gets the test secrets.
 - **Nothing changes anywhere until Redsys's secrets are set.** Then every event without a provider of its own pays on Redsys (requests that name no provider, quina's player today, still pay with Stripe). The order of things is docs/plan-redsys.md › Go-live checklist: deploy (staging, production), the member app update, then staging on Redsys's public test terminal, then Sabadell's.
 - **Waiting on the user:** Sabadell's «TPV Virtual Redsys» (test and live), its settings, and above all **the velocity checks lifted** (3 payments per IP or card in 24 h by default).
-- **Risk the research found:** Stripe's terms prohibit games of chance and lotteries, and the Quina's cards are sold through Stripe today. For the association to check.
+- **Settled:** the research flagged that Stripe's terms prohibit games of chance and lotteries, while the Quina's cards are sold through Stripe. The user says Stripe is okay with it (9 Dec).
 
 ## Done: hotfixes reach every phone (5 Dec)
 

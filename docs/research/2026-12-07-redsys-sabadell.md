@@ -294,6 +294,7 @@ The tool may need the bank to switch it on. Two looks can be active, chosen per 
 - **Stripe forbids games of chance and lotteries.** Its restricted-businesses list (checked, last updated 22 Sep 2026, https://stripe.com/legal/restricted-businesses) prohibits «Games of chance including gambling…» and «Lotteries». It supports charity raffles only in eight countries, Spain not among them.
   - comandes sells the Quina's cards («Cartrons») through Stripe today.
   - Whether a charity *quina* counts is a question for the association, not settled here.
+  - **Settled, 9 Dec:** the user says Stripe is okay with it. The cards stay on Stripe, as the fallback and for Tap to Pay.
   - PAYCOMET's high-risk list puts remote games of chance (MCC 7995 and others) under a Visa and Mastercard registration of USD 500 a year per scheme (https://www.paycomet.com/files/PAYCOMET_Productos_Comercios_Alto_Riesgo.pdf).
   - Tell the bank exactly what's sold.
 - **PAYCOMET and Redsys come from the same bank and the same support team.** A second Sabadell terminal costs €3 a month (€6 on the third-sector terms).
