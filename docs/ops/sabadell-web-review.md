@@ -1,0 +1,34 @@
+# Sabadell's review of the website
+
+Before it sends the Redsys terminal's login details, Banco Sabadell reviews the website registered for it, https://comandes.barrakudesbegur.org. This page lists what the bank asks, where the site meets it, and what's left for the user. The association's details are never in this repo: every page reads them from the organization (`GET /v1/organization`), which an admin edits in the member app.
+
+## What the bank asks, and where the site meets it
+
+| Requirement | Where it's met |
+|---|---|
+| The site is reachable | `/`: the front page, for anyone without a table QR. |
+| What's sold complies with the rules in force | `/` › «Esdeveniments» › «Menú»: drinks, food and the event's own items (the Quina's cards), with prices including VAT, and the no-under-18 sign on alcohol. `/condicions` › «La venda» says alcohol isn't sold to minors. |
+| Tax details: name, NIF, address, phone | `/` › «Qui ven»; `/condicions`; `/avis-legal`; each event's «Qui ven» (`/<event>/qui-ven`). The phone shows wherever the seller does, once it's set (see below). |
+| Returns policy | `/condicions` («Condicions de venda i devolucions» on `/`) › «Cancel·lacions i devolucions»: no right of withdrawal; a paid order cancelled before it's ready is refunded; something served wrong or in bad shape is replaced or refunded; refunds go back the way it was paid. The same text is each event's «Qui ven» and quina's «Qui ven i condicions». |
+| Shipping policy | `/` › «Qui ven», and `/condicions` › «Sense enviaments»: nothing is shipped; the order is collected at the bar or brought to the table. |
+| A test purchase is possible | See "Test purchase" below. |
+| The merchant's address and country during payment | The checkout (`/<event>/cistella`), above «Pagar»: «Ven: name · NIF · address · phone». The same on the pay page of a member's pay QR (`/<event>/pagar/…`). comandes' own page that opens Redsys's (`/v1/redsys/pay/{ref}`) says it under the amount. The order page's footer repeats it. PAYCOMET's flow goes straight to PAYCOMET's page, with no page of ours in between. The country shows once the address carries it (see below). |
+
+## Test purchase
+
+- **Production.** `/` lists the next real event: today the Quina, as a draft («Aviat»), whose menu and prices can be browsed. Orders open when a manager opens the event, and from then on a purchase is real. Nothing is listed after an event closes.
+- **Without real money: staging,** https://comandes-staging.barrakudesbegur.org. It's the same app, with Stripe in test mode. Once it's deployed, its `/` lists the open «Assaig»: «Menú» › add something › «La cistella» › «Pagar», with Stripe's test card `4242 4242 4242 4242` (any future date, any CVC). Once staging has Redsys's test secrets (`docs/plan-redsys.md` › Go-live checklist), the same path ends on Redsys's test page, with Redsys's test cards.
+- **Not the demo event «Demostració».** On production it pays with Stripe in live mode, and once Redsys's secrets are set it would pay on Redsys live by default (ADR 0017): a "test" there charges a real card for an order nobody serves. It's also the app stores' review event (ADR 0009). `/` never lists it. Leave its customer ordering paused.
+
+## Left for the user
+
+1. **The phone.** The member app, signed in as an admin: on the event picker, «Administració» (or, inside an event, the profile behind your photo › «Administració») › «Organització» › «Telèfon (opcional)» › «Desar» › «Sí, desar». On a laptop: https://equip-comandes.barrakudesbegur.org/admin/organization.
+2. **The country.** On the same screen, end «Adreça» with «, Espanya». Today it has the street and postal code but no country.
+3. **Deploy** the API and the customer app, staging first, then production. quina gets the shape first: `GET /v1/events/upcoming` is new, and the texts of «Qui ven» and the privacy policy changed (not their shape).
+4. **If the bank wants to test-buy before the Quina opens,** give it staging's address above. Don't open the real Quina early, and don't unpause the demo.
+5. **Before deploying, check no event has a reserved slug** (a site page's name, `v1` or `assets`: the API now refuses them). It should print no rows, on `--env staging` and on `--env production`:
+
+   ```sh
+   npx wrangler d1 execute DB --remote --env production --json --cwd apps/api \
+     --command "SELECT id, slug, status FROM events WHERE slug IN ('condicions', 'privadesa', 'avis-legal', 'galetes', 'v1', 'assets')"
+   ```

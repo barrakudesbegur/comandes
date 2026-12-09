@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEFAULT_EVENT_NOTICES,
   LEGAL_DOCUMENT_IDS,
   type LegalBlock,
   type LegalDocument,
@@ -66,7 +67,13 @@ describe('legalDocuments', () => {
   });
 
   it('never has an empty block, an empty span or a doubled space', () => {
-    for (const document of [...legalDocuments(input), ...legalDocuments({ ...input, seller: undefined })]) {
+    const site = { seller, notices: DEFAULT_EVENT_NOTICES };
+    for (const document of [
+      ...legalDocuments(input),
+      ...legalDocuments({ ...input, seller: undefined }),
+      saleTerms(site),
+      saleTerms({ ...site, seller: undefined }),
+    ]) {
       for (const block of document.blocks) {
         const spans = spansOf(block);
         expect(spans.length).toBeGreaterThan(0);
@@ -104,10 +111,41 @@ describe('saleTerms', () => {
       ],
     });
     const text = textOf(document);
-    expect(text).toContain("Venem a l'esdeveniment Quina Musical");
-    expect(text).toContain(`${notices.noWithdrawal} ${notices.ageRestriction}`);
-    expect(text).toContain(notices.notAnInvoice);
+    expect(document.title).toBe('Qui ven');
+    expect(text).toContain("A l'esdeveniment Quina Musical venem");
+    expect(text).toContain("Els preus inclouen l'IVA.");
+    for (const notice of Object.values(notices)) expect(text).toContain(notice);
     expect(text).toContain('et tornem els diners pel mateix mitjà');
+    expect(text).toContain(`escriu a ${seller.email}.`);
+    expect(text).not.toContain('Stripe');
+  });
+
+  it('says plainly that nothing is shipped, and how cancellations and refunds work', () => {
+    const document = saleTerms(input);
+    const headings = document.blocks.flatMap((block) => (block.type === 'heading' ? [block.text] : []));
+    expect(headings).toStrictEqual(['La venda', 'Sense enviaments', 'Pagar', 'Cancel·lacions i devolucions']);
+    const text = textOf(document);
+    expect(text).toContain('No enviem res a domicili');
+    expect(text).toContain('la recculls a la barra o te la portem a la taula');
+    expect(text).toContain('Si cancel·les una comanda pagada abans que estigui llesta, et tornem els diners.');
+    expect(text).toContain("t'ho canviem o et tornem els diners");
+  });
+
+  it('is the site-wide «Condicions de venda» without an event, for every event', () => {
+    const document = saleTerms({ seller, notices: DEFAULT_EVENT_NOTICES });
+    expect(document.id).toBe('sale');
+    expect(document.title).toBe('Condicions de venda');
+    expect(document.blocks[0]?.type).toBe('facts');
+    const text = textOf(document);
+    expect(text).toContain("Als esdeveniments de l'associació venem");
+    expect(text).not.toContain("l'esdeveniment ");
+    for (const notice of Object.values(DEFAULT_EVENT_NOTICES)) expect(text).toContain(notice);
+    expect(text).toContain('No enviem res a domicili');
+  });
+
+  it('points to the association in general for anything else while there is no seller', () => {
+    const text = textOf(saleTerms({ ...input, seller: undefined }));
+    expect(text).toContain("Per a qualsevol altra cosa, escriu a l'adreça de contacte de l'associació.");
   });
 
   it('leaves the phone out when there is none', () => {
@@ -156,6 +194,13 @@ describe('privacyPolicy', () => {
     expect(text).toContain("Apple: els avisos de l'app Comandes als iPhone.");
     expect(text).toContain('Cloudflare, Google i Apple ho fan per encàrrec nostre');
     expect(text).not.toContain('Expo');
+  });
+
+  it('names both online payment providers, and the bank as the EU one', () => {
+    const text = textOf(privacyPolicy(seller));
+    expect(text).toContain("el fa Stripe o, segons l'esdeveniment, el Banc Sabadell (amb Redsys o PAYCOMET)");
+    expect(text).toContain('Banc Sabadell, quan pagues a la seva pàgina segura');
+    expect(text).toContain('Fora del Banc Sabadell, aquests proveïdors');
   });
 
   it("links the association's own privacy policy only when it has one", () => {

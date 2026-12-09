@@ -6,7 +6,7 @@ import { idempotencyHeaders, IfMatch, memberHeaders, pageQuery, page } from '../
 import { EventId, PayToken, PushSubscriptionId, StationId, StreamTicket, TableId, Timestamp } from '../primitives.ts';
 import { CustomerStreamEvent, PublicStreamEvent } from '../realtime/streams.ts';
 import { CustomerIdentity, PushSubscription, PushSubscriptionInput } from '../resources/customer.ts';
-import { PublicEvent, Slug } from '../resources/event.ts';
+import { PublicEvent, Slug, UpcomingEvents } from '../resources/event.ts';
 import { LegalTexts } from '../resources/legal.ts';
 import { Menu, MenuEntry, MenuEntryPatch } from '../resources/menu.ts';
 import {
@@ -449,6 +449,22 @@ export const getEventBySlug = operation({
 })
   .input(z.object({ params: z.object({ slug: Slug }) }))
   .output(PublicEvent);
+
+export const listUpcomingEvents = operation({
+  method: 'GET',
+  path: '/events/upcoming',
+  operationId: 'listUpcomingEvents',
+  summary: 'List the open and upcoming events',
+  description:
+    'What the customer app’s front page lists, so that someone without a table QR finds where to order: every open ' +
+    'event, and every draft with a start date whose end (`endsAt`, else 12 hours after `startsAt`) is still ahead. ' +
+    'Never a closed event, a draft without a date, or the app stores’ demo event (ADR 0009).',
+  tag: 'Events',
+  auth: ['client', 'member', 'secret'],
+  problems: [],
+})
+  .input(z.object({}))
+  .output(UpcomingEvents);
 
 const payParams = z.object({ eventId: EventId, payToken: PayToken });
 

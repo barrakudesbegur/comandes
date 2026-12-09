@@ -18,8 +18,11 @@
   <dd>{organization.address}</dd>
   <dt>Contacte</dt>
   <dd>
-    <a href="mailto:{organization.email}">{organization.email}</a>{#if organization.phone !== undefined}
-      · <a href="tel:{organization.phone}">{organization.phone}</a>{/if}
+    <a href="mailto:{organization.email}">{organization.email}</a>{#if organization.phone !== undefined}&nbsp;· <a
+        href="tel:{organization.phone.replaceAll(/[^\d+]/gu, '')}"
+      >
+        {organization.phone}
+      </a>{/if}
   </dd>
 </dl>
 

@@ -61,8 +61,16 @@ export interface LegalNotices {
   readonly notAnInvoice: string;
 }
 
+/** An event's notices until a manager writes its own: the API's default, and the site-wide terms' (`/condicions`). */
+export const DEFAULT_EVENT_NOTICES: LegalNotices = {
+  ageRestriction: 'No venem alcohol a menors de 18 anys.',
+  noWithdrawal: 'No hi ha dret de desistiment: el que demanes es prepara a l’acte.',
+  notAnInvoice: 'Això no és una factura.',
+};
+
 export interface SaleTermsInput {
-  readonly eventName: string;
+  /** The event the terms are for. Left out, they're the site-wide terms, for every event («Condicions de venda»). */
+  readonly eventName?: string;
   readonly seller: LegalSeller | undefined;
   readonly notices: LegalNotices;
 }
@@ -72,8 +80,8 @@ export const SELLER_MISSING = "Les dades de l'associació encara no hi són. Tor
 
 /** When each text last changed. */
 export const LEGAL_UPDATED_ON: Readonly<Record<LegalDocumentId, string>> = {
-  sale: '2026-12-04',
-  privacy: '2026-12-05',
+  sale: '2026-12-09',
+  privacy: '2026-12-09',
 };
 
 const span = (text: string): LegalSpan => ({ text });
@@ -104,25 +112,53 @@ function sellerFacts(seller: LegalSeller | undefined): LegalBlock {
   };
 }
 
-/** «Qui ven»: who sells, and the terms of the sale (consumer law: identity, VAT, no withdrawal, refunds). */
+/**
+ * «Qui ven»: who sells, and the terms of the sale (consumer law: identity, VAT, no withdrawal, refunds), including
+ * that nothing is shipped. Without `eventName` it's the same text for every event: the site's «Condicions de venda»
+ * (`/condicions`), which the front page links to. It names no payment provider: each event chooses its own (ADR 0017).
+ */
 export function saleTerms({ eventName, seller, notices }: SaleTermsInput): LegalDocument {
+  const where = eventName === undefined ? "Als esdeveniments de l'associació" : `A l'esdeveniment ${eventName}`;
   const blocks: LegalBlock[] = [
     sellerFacts(seller),
     heading('La venda'),
-    paragraph(span(`Venem a l'esdeveniment ${eventName} productes per consumir-hi. Els preus inclouen l'IVA.`)),
-    paragraph(span(`${notices.noWithdrawal} ${notices.ageRestriction}`)),
-    heading('Pagar i cancel·lar'),
+    paragraph(
+      span(`${where} venem begudes, menjar i altres productes per gaudir-ne allà mateix. Els preus inclouen l'IVA.`),
+    ),
+    paragraph(span(notices.ageRestriction)),
+    heading('Sense enviaments'),
+    paragraph(
+      span("No enviem res a domicili: la comanda la recculls a la barra o te la portem a la taula, a l'esdeveniment."),
+    ),
+    heading('Pagar'),
     paragraph(
       span(
-        'Pots pagar amb el mòbil (ho gestiona Stripe) o, quan es pot, en rebre la comanda. Si cancel·les una comanda pagada abans que estigui llesta, et tornem els diners pel mateix mitjà.',
+        'Pots pagar des del mòbil o, quan es pot, en rebre la comanda. La targeta la llegeix una passarel·la de pagament segura: nosaltres no la veiem ni la guardem.',
       ),
     ),
     paragraph(span(`${notices.notAnInvoice} Si necessites un justificant, demana'l a la barra.`)),
+    heading('Cancel·lacions i devolucions'),
+    paragraph(span(notices.noWithdrawal)),
+    list(
+      [span('Si cancel·les una comanda pagada abans que estigui llesta, et tornem els diners.')],
+      [
+        span(
+          "Si el que t'hem servit no és el que has demanat o no està bé, digues-ho a la barra: t'ho canviem o et tornem els diners.",
+        ),
+      ],
+    ),
+    paragraph(
+      span('En tots dos casos, et tornem els diners pel mateix mitjà amb què has pagat. Per a qualsevol altra cosa, '),
+      ...(seller === undefined
+        ? [span("escriu a l'adreça de contacte de l'associació.")]
+        : [span('escriu a '), link(seller.email, `mailto:${seller.email}`), span('.')]),
+    ),
   ];
   if (seller?.legalUrl !== undefined) {
     blocks.push(paragraph(link("Avís legal complet de l'associació", seller.legalUrl)));
   }
-  return { id: 'sale', title: 'Qui ven', language: 'ca', updatedOn: LEGAL_UPDATED_ON.sale, blocks };
+  const title = eventName === undefined ? 'Condicions de venda' : 'Qui ven';
+  return { id: 'sale', title, language: 'ca', updatedOn: LEGAL_UPDATED_ON.sale, blocks };
 }
 
 /**
@@ -152,7 +188,9 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
       ],
       [
         strong('El pagament'),
-        span(": el fa Stripe. No veiem ni guardem la targeta: només l'import, l'estat i la referència del pagament."),
+        span(
+          ": el fa Stripe o, segons l'esdeveniment, el Banc Sabadell (amb Redsys o PAYCOMET). No veiem ni guardem la targeta: només l'import, l'estat i la referència del pagament.",
+        ),
       ],
       [strong('Els avisos'), span(", si els actives: l'adreça d'avisos del navegador.")],
     ),
@@ -216,6 +254,12 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
         link('política de privadesa', 'https://stripe.com/es/privacy'),
         span('.'),
       ],
+      [
+        strong('Banc Sabadell'),
+        span(
+          ', quan pagues a la seva pàgina segura (Redsys o PAYCOMET), que fa el pagament com a responsable independent.',
+        ),
+      ],
       [strong('Cloudflare'), span(': hi corre Comandes, en guarda les dades i fa entrar els membres.')],
       [
         strong('Google'),
@@ -235,7 +279,7 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
     heading('Fora de la Unió Europea'),
     paragraph(
       span(
-        'Guardem les dades a la Unió Europea. Aquests proveïdors, o empreses del seu grup, són als Estats Units i hi poden tractar dades. Ho fan amb les garanties del RGPD: el Marc de privacitat de dades UE-EUA, si hi estan adherits, o les clàusules contractuals tipus de la Comissió Europea.',
+        'Guardem les dades a la Unió Europea. Fora del Banc Sabadell, aquests proveïdors, o empreses del seu grup, són als Estats Units i hi poden tractar dades. Ho fan amb les garanties del RGPD: el Marc de privacitat de dades UE-EUA, si hi estan adherits, o les clàusules contractuals tipus de la Comissió Europea.',
       ),
     ),
 

@@ -4,8 +4,9 @@
   import { paths } from '../lib/routes.ts';
 
   /**
-   * What consumer law asks to show before paying: who sells (from the API, never written here), the total with VAT,
-   * that there's no right of withdrawal, and the privacy notice.
+   * What consumer law asks to show before paying: who sells (from the API, never written here: name, NIF, address and
+   * phone, as Redsys asks a merchant's site to show during payment), the total with VAT, that there's no right of
+   * withdrawal, and the privacy notice.
    */
   interface Props {
     event: PublicEvent;
@@ -21,7 +22,9 @@
   <span class="total"><span>Total amb IVA</span><span class="disp">{eur(totalCents)}</span></span>
   {#if vatCents > 0}<span class="sub">Inclou {eur(vatCents)} d'IVA.</span>{/if}
   {#if seller !== undefined}
-    <span class="sub">Ven: {seller.name} · NIF {seller.taxId} · {seller.address}</span>
+    <span class="sub">
+      Ven: {seller.name} · NIF {seller.taxId} · {seller.address}{seller.phone === undefined ? '' : ` · ${seller.phone}`}
+    </span>
   {/if}
   <span class="sub">{event.notices.noWithdrawal}</span>
   <span class="links">

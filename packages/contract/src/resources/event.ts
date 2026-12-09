@@ -241,6 +241,49 @@ export const PublicEvent = component('PublicEvent', z.object(publicEventShape), 
   ],
 });
 
+export const EventSummary = component(
+  'EventSummary',
+  z.object({
+    id: EventId,
+    slug: Slug,
+    name: text(80),
+    status: EventStatus,
+    startsAt: Timestamp.exactOptional(),
+    endsAt: Timestamp.exactOptional(),
+    customerOrdering: CustomerOrdering.meta({
+      description:
+        'Whether customers can order now, as on `GET /events/{eventId}`: only an open event not paused takes orders.',
+    }),
+  }),
+  { description: 'An event in a list: enough to show it and link to it. Its public info is `GET /events/{eventId}`.' },
+);
+
+export const UpcomingEvents = component(
+  'UpcomingEvents',
+  z.object({
+    events: z.array(EventSummary).meta({
+      description: 'The open events first, then the drafts, soonest first. Empty when there are none.',
+    }),
+  }),
+  {
+    description: 'The events anyone can see listed, as the customer app’s front page shows them.',
+    examples: [
+      {
+        events: [
+          {
+            id: exampleId('event'),
+            slug: 'quina-2026',
+            name: 'Quina Musical 2026',
+            status: 'draft',
+            startsAt: EXAMPLE_TIME,
+            customerOrdering: { paused: false },
+          },
+        ],
+      },
+    ],
+  },
+);
+
 export const RateLimit = component(
   'RateLimit',
   z.object({ limit: z.int().min(1), periodSeconds: z.union(RATE_LIMIT_PERIODS.map((p) => z.literal(p))) }),

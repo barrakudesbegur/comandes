@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
+  import PageShown from '../components/PageShown.svelte';
   import Sticker from '../components/Sticker.svelte';
   import { session } from '../lib/event.svelte.ts';
   import { PLACEHOLDER_ILLUSTRATION } from '../lib/illustration.ts';
@@ -16,6 +17,7 @@
 
 {#if session.status === 'ready' && session.event !== undefined}
   {@render children()}
+  <PageShown />
 {:else if session.status === 'notFound'}
   <NotFound message="Aquest esdeveniment no existeix, o ja s'ha acabat." />
 {:else if session.status === 'error'}

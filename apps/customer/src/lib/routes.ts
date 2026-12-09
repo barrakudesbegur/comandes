@@ -1,4 +1,4 @@
-import { isTableId, isToken, type PayToken, type TableId } from '@comandes/domain';
+import { isTableId, isToken, type PayToken, SITE_PAGE_SLUGS, type SitePageSlug, type TableId } from '@comandes/domain';
 
 /**
  * The app's URLs. `/:event` is the event's slug, so the table QRs (`/quina-2026/t/k7m2q`) and the pay QRs work
@@ -9,11 +9,19 @@ export const LEGAL_PAGES = ['qui-ven', 'privadesa', 'galetes'] as const;
 export type LegalPage = (typeof LEGAL_PAGES)[number];
 
 /**
- * The legal pages that belong to no event (`/privadesa`): the privacy policy the app stores link to, for members and
- * customers alike. They take these three names from the event slugs, so an event can't be called `privadesa`.
+ * The legal pages that belong to no event (`/privadesa`): the sale terms for every event (`/condicions`, linked from
+ * the front page), and the privacy policy the app stores link to, for members and customers alike. The domain keeps
+ * the list, and the API refuses these names as event slugs (`RESERVED_EVENT_SLUGS`).
  */
-export const SITE_PAGES = ['privadesa', 'avis-legal', 'galetes'] as const;
-export type SitePage = (typeof SITE_PAGES)[number];
+export const SITE_PAGES = SITE_PAGE_SLUGS;
+export type SitePage = SitePageSlug;
+
+export const SITE_PAGE_TITLES: Readonly<Record<SitePage, string>> = {
+  condicions: 'Condicions de venda',
+  privadesa: 'Privadesa',
+  'avis-legal': 'Avís legal',
+  galetes: 'Galetes',
+};
 
 export type Route =
   | { readonly name: 'root' }

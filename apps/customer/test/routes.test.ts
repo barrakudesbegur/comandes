@@ -21,6 +21,7 @@ describe('the URLs', () => {
   });
 
   it('reads the legal pages that belong to no event', () => {
+    expect(matchRoute('/condicions')).toEqual({ name: 'site', page: 'condicions' });
     expect(matchRoute('/privadesa')).toEqual({ name: 'site', page: 'privadesa' });
     expect(matchRoute('/avis-legal')).toEqual({ name: 'site', page: 'avis-legal' });
     expect(matchRoute('/galetes/')).toEqual({ name: 'site', page: 'galetes' });

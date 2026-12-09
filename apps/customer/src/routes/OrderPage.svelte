@@ -564,7 +564,8 @@
     {#if session.event !== undefined}
       <p class="sub tiny center">
         {session.event.notices.notAnInvoice}
-        {#if session.event.seller !== undefined}Ven: {session.event.seller.name}, NIF {session.event.seller.taxId}.{/if}
+        {#if session.event.seller !== undefined}{@const seller = session.event.seller}Ven: {seller.name}, NIF {seller.taxId},
+          {seller.address}{seller.phone === undefined ? '' : `, ${seller.phone}`}.{/if}
       </p>
     {/if}
   {/if}

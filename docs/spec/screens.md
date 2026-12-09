@@ -261,6 +261,12 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 
 ## Customer app (web)
 
+- **Front page (`/`), for whoever comes without a QR** (a bank's reviewer, say):
+  - «Comandes», and «Demana i paga des del mòbil als nostres esdeveniments, o escaneja el QR de la teva taula.»;
+  - «Esdeveniments»: the open events, then the drafts with a date still ahead, soonest first (`GET /events/upcoming`). Each card has the name, the day and time, a pill («Comandes obertes» for an open event taking orders, «Comandes en pausa» while its customer ordering is paused, «Aviat» for a draft), and «Menú», and opens the event. Never a closed event, an undated draft, or the app stores' demo event. None: «Ara no n'hi ha cap a la vista. Torna-hi aviat.»;
+  - «Qui ven»: the organization's name, NIF, address and contact (email, and the phone when it's set), from `GET /organization`; what's sold («Venem begudes, menjar i altres productes per gaudir-ne allà mateix, a l'esdeveniment. Els preus inclouen l'IVA.»); «No enviem res a domicili: la comanda la recculls a la barra o te la portem a la taula.»; and «Condicions de venda i devolucions», to `/condicions`;
+  - the legal links: «Condicions de venda», «Privadesa», «Avís legal», «Galetes».
+  - Opening the bare domain (or the Home Screen app) still goes straight to the last event this phone opened, but only as the visit's first page: going back to `/`, or «Inici», shows the front page.
 - **From a table QR:** the link carries the event and the table. The table is saved on the phone, can be changed ("Canviar taula"), and is preselected when ordering.
 - **Event home:**
   - the event's name;
@@ -279,7 +285,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
       - **The fallback:** if the API answers that this order must pay with Stripe (`paymentProviderChanged`: the event was just switched, or the bank can't start a payment), Stripe's buttons and card form show for it, with «Paga aquí mateix».
     - "Pagar quan m'ho portin" (a pickup: «Pagar en recollir-la»): shown only within the unpaid limits.
   - **Before paying:**
-    - the seller's identity;
+    - the seller's identity: name, NIF, address (with the country) and phone when set, as Redsys asks a merchant's site to show during payment. comandes' own page that opens Redsys's says it in short under the amount;
     - the total with VAT;
     - "no hi ha dret de desistiment";
     - a link to the privacy notice.
@@ -296,7 +302,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
     - paid (`payment=ok`): «Confirmant el pagament…» until the order's stream says it's paid, then the number. After 60 s: «Encara no ens ha arribat. Si t'han cobrat, no tornis a pagar: arribarà en uns minuts.» With the bank's reference for the payment under it, small, for a manager.
     - not paid (`payment=ko`, or Back from Redsys's page): «No s'ha pogut pagar» and «Tornar-ho a provar», a new try on the bank's page, or Stripe's form here if the event was switched meanwhile.
 - **Pay page:** opened from a member's pay QR. It shows the amount and pays the same way as the cart: Stripe's buttons and card form, or the bank's page, coming back to the pay page with the same states.
-- **Legal pages:** who sells (the association's name, NIF, address and contact), privacy, cookies (strictly necessary only).
+- **Legal pages:** who sells and the terms of sale («Qui ven»: the association's name, NIF, address and contact; what's sold, VAT included; no shipping, collected at the bar or brought to the table; paying; cancellations and refunds), privacy, cookies (strictly necessary only). The same terms for every event at `/condicions` («Condicions de venda»), next to `/privadesa`, `/avis-legal` and `/galetes`. They load on demand, off the order path; one that can't load says «No s'ha pogut carregar» with «Tornar-ho a provar», which reloads. No event may take a site page's name as its slug.
 
 ## Ready board (web, public, full screen)
 - The event's ready pickup numbers, large, in a grid. The newest one is highlighted with a chime.

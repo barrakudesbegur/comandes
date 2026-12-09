@@ -34,8 +34,8 @@
     del mòbil, i els membres les preparen, les serveixen i les cobren amb l'app Comandes.
   </p>
   <p>
-    Les condicions de cada venda (qui ven, els preus amb IVA, l'edat mínima per a l'alcohol i que no hi ha dret de
-    desistiment) surten a la pàgina «Qui ven» de cada esdeveniment i abans de pagar.
+    Les <a href={paths.site('condicions')}>condicions de venda</a> diuen qui ven, que els preus inclouen l'IVA, que no fem
+    enviaments i com es cancel·la i es retorna. Cada esdeveniment les mostra a «Qui ven» i abans de pagar.
   </p>
 
   <h2 class="h">Les teves dades</h2>

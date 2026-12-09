@@ -1,23 +1,24 @@
 <script lang="ts">
   import { untrack } from 'svelte';
 
+  import LoadFailed from './components/LoadFailed.svelte';
   import OfflineBanner from './components/OfflineBanner.svelte';
+  import PageShown from './components/PageShown.svelte';
   import Toasts from './components/Toasts.svelte';
   import { cart } from './lib/cart.svelte.ts';
   import { checkoutOutcome, readCheckout, writeCheckout } from './lib/checkout.ts';
   import { customer } from './lib/customer.svelte.ts';
   import { session } from './lib/event.svelte.ts';
   import { router } from './lib/router.svelte.ts';
+  import { SITE_PAGE_TITLES } from './lib/routes.ts';
   import { announce } from './lib/toasts.svelte.ts';
   import CartPage from './routes/CartPage.svelte';
   import EventGate from './routes/EventGate.svelte';
   import Home from './routes/Home.svelte';
-  import LegalPage from './routes/LegalPage.svelte';
   import MenuPage from './routes/MenuPage.svelte';
   import NotFound from './routes/NotFound.svelte';
   import OrderPage from './routes/OrderPage.svelte';
   import Root from './routes/Root.svelte';
-  import SitePage from './routes/SitePage.svelte';
 
   const route = $derived(router.route);
   const slug = $derived('slug' in route ? route.slug : undefined);
@@ -73,7 +74,7 @@
         case 'legal':
           return { 'qui-ven': 'Qui ven', privadesa: 'Privadesa', galetes: 'Galetes' }[route.page];
         case 'site':
-          return { privadesa: 'Privadesa', 'avis-legal': 'Avís legal', galetes: 'Galetes' }[route.page];
+          return SITE_PAGE_TITLES[route.page];
         case 'notFound':
           return 'No existeix';
         default:
@@ -112,21 +113,41 @@
   <OfflineBanner {reconnecting} />
 {/if}
 
+<!--
+  Pages off the order path load on demand, to keep the first load small (scripts/size.ts). `PageShown` moves the focus
+  to their heading once they're there; one that can't load says so, with a reload.
+-->
+{#snippet failed()}
+  <LoadFailed />
+  <PageShown />
+{/snippet}
+
 {#if route.name === 'root'}
   <Root />
 {:else if route.name === 'site'}
-  <SitePage page={route.page} />
+  {#await import('./routes/SitePage.svelte') then module}
+    <module.default page={route.page} />
+    <PageShown />
+  {:catch}
+    {@render failed()}
+  {/await}
 {:else if route.name === 'notFound'}
   <NotFound />
 {:else if route.name === 'board'}
   {#await import('./routes/ReadyBoard.svelte') then module}
     <module.default />
+    <PageShown />
+  {:catch}
+    {@render failed()}
   {/await}
 {:else if route.name === 'pay'}
+  <!-- EventGate's own `PageShown` moves the focus once the event and the page are both there. -->
   {#await import('./routes/PayPage.svelte') then module}
     <EventGate>
       <module.default payToken={route.payToken} />
     </EventGate>
+  {:catch}
+    {@render failed()}
   {/await}
 {:else if route.name !== 'table'}
   <EventGate>
@@ -139,7 +160,12 @@
     {:else if route.name === 'order'}
       <OrderPage orderId={route.orderId} />
     {:else}
-      <LegalPage page={route.page} />
+      {#await import('./routes/LegalPage.svelte') then module}
+        <module.default page={route.page} />
+        <PageShown />
+      {:catch}
+        {@render failed()}
+      {/await}
     {/if}
   </EventGate>
 {/if}

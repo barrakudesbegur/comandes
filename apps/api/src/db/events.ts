@@ -11,11 +11,13 @@ import {
 } from '@comandes/contract';
 import {
   DEFAULT_CUSTOMER_RATE_LIMITS,
+  DEFAULT_EVENT_NOTICES,
   DEFAULT_UNPAID_ORDER_LIMITS,
   defaultTableLinkTemplate,
   DEFAULT_VAT_RATE,
   EVENT_STATUSES,
   type EventId,
+  isUpcoming,
   type EventStatus,
   type MemberId,
   PAYMENT_PROVIDERS,
@@ -43,11 +45,8 @@ export function tableLinkTemplateOf(settings: EventSettings, publicOrigin: strin
   return settings.tableLinkTemplate ?? defaultTableLinkTemplate(publicOrigin);
 }
 
-export const DEFAULT_NOTICES: z.output<typeof EventNotices> = {
-  ageRestriction: 'No venem alcohol a menors de 18 anys.',
-  noWithdrawal: 'No hi ha dret de desistiment: el que demanes es prepara a l’acte.',
-  notAnInvoice: 'Això no és una factura.',
-};
+/** The domain's, which the site-wide sale terms (`/condicions`) use too. */
+export const DEFAULT_NOTICES: z.output<typeof EventNotices> = { ...DEFAULT_EVENT_NOTICES };
 
 export function defaultSettings(publicOrigin: string): EventSettings {
   return {
@@ -119,6 +118,17 @@ export async function countOpenEvents(db: D1Database): Promise<number> {
     [DEMO_EVENT_SLUG],
   );
   return row?.n ?? 0;
+}
+
+/** The listed events: the open ones first, then the drafts, each soonest first. */
+export async function listUpcomingEvents(db: D1Database, now: Date): Promise<EventRecord[]> {
+  const events = await all(db, EventRow, `SELECT ${COLUMNS} FROM events WHERE status IN ('open', 'draft')`);
+  const startOf = (event: EventRecord) => Date.parse(event.startsAt ?? event.createdAt);
+  return events
+    .filter((event) => isUpcoming(event, now))
+    .toSorted((a, b) =>
+      a.status === b.status ? startOf(a) - startOf(b) : Number(b.status === 'open') - Number(a.status === 'open'),
+    );
 }
 
 export function listEvents(db: D1Database, options: { readonly status?: EventStatus } = {}): Promise<EventRecord[]> {

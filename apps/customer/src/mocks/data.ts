@@ -79,12 +79,13 @@ export function mockEvent(): PublicEvent {
     defaultVatRate: vatRate(10),
     customerOrdering: { paused: false },
     unpaidOrderLimits: { maxOpenOrders: 1, maxTotalCents: cents(3000) },
-    // A placeholder NIF and email: the real ones come from the API and never live in this public repo.
+    // A placeholder NIF, address, email and phone: the real ones come from the API and never live in this public repo.
     seller: {
       name: 'Associació Juvenil Barrakudes',
       taxId: 'G00000000',
-      address: 'Begur (Baix Empordà)',
+      address: 'Carrer de prova 1, 17255 Begur, Espanya',
       email: 'hola@example.org',
+      phone: '+34 600 000 000',
     },
     notices: {
       ageRestriction: 'No venem alcohol a menors de 18 anys.',

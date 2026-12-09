@@ -1,7 +1,15 @@
 import { z } from 'zod';
 
 import { LegalTexts, MemberId as MemberIdSchema } from '@comandes/contract';
-import { canWorkAt, defaultTableLinkTemplate, type EventId, legalDocuments, type MemberId } from '@comandes/domain';
+import {
+  canWorkAt,
+  defaultTableLinkTemplate,
+  type EventId,
+  isReservedEventSlug,
+  legalDocuments,
+  type MemberId,
+  RESERVED_EVENT_SLUGS,
+} from '@comandes/domain';
 
 import { newId } from '../../auth/crypto.ts';
 import { audit } from '../../db/audit.ts';
@@ -14,6 +22,7 @@ import {
   getEventBySlug,
   insertEvent,
   listEvents,
+  listUpcomingEvents,
   tableLinkTemplateOf,
   updateEvent,
 } from '../../db/events.ts';
@@ -129,6 +138,22 @@ export const getBySlug = os.events.getBySlug.handler(async ({ context: ctx, inpu
   return publicEvent(ctx, event.id);
 });
 
+/** The customer app's front page: where to order without a table QR. Read from D1, whose status mirrors the rooms'. */
+export const listUpcoming = os.events.listUpcoming.handler(async ({ context: ctx }) => {
+  const events = await listUpcomingEvents(ctx.env.DB, ctx.now);
+  return {
+    events: events.map((event) => ({
+      id: event.id,
+      slug: event.slug,
+      name: event.name,
+      status: event.status,
+      ...(event.startsAt === undefined ? {} : { startsAt: event.startsAt }),
+      ...(event.endsAt === undefined ? {} : { endsAt: event.endsAt }),
+      customerOrdering: event.settings.customerOrdering,
+    })),
+  };
+});
+
 /**
  * The legal texts quina and other apps show before paying, from the same source as the customer app's pages. The seller
  * and the notices are the public event's, so they follow every edit. Parsed into the contract's shape, whose arrays
@@ -166,9 +191,20 @@ export const list = os.events.list.handler(async ({ context: ctx, input }) => {
   return start + input.query.limit < visible.length && last !== undefined ? { items, nextCursor: last.id } : { items };
 });
 
+/** A site page's name, or a path the Worker runs itself, can't be an event's slug: `/<slug>` would never open it. */
+function refuseReservedSlug(slug: string): void {
+  if (!isReservedEventSlug(slug)) return;
+  throw new ApiProblem(
+    'validation',
+    { issues: [{ path: ['slug'], message: 'That slug is taken by a page of the site.' }] },
+    `\`${slug}\` is reserved: ${RESERVED_EVENT_SLUGS.join(', ')}.`,
+  );
+}
+
 export const create = os.events.create.handler(async ({ context: ctx, input }) => {
   const who = await authorizeMember(ctx, 'event.create');
   const { body } = input;
+  refuseReservedSlug(body.slug);
   return once(
     ctx,
     'createEvent',
@@ -241,6 +277,7 @@ export const update = os.events.update.handler(async ({ context: ctx, input }) =
       throw new ApiProblem('featureDisabled', { feature: 'stripe' });
     }
     if (body.slug !== undefined && body.slug !== event.slug) {
+      refuseReservedSlug(body.slug);
       const other = await getEventBySlug(ctx.env.DB, body.slug);
       if (other !== undefined) throw new ApiProblem('conflict', {}, 'Another event has that slug.');
     }

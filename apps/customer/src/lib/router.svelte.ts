@@ -29,15 +29,25 @@ function isHistoryState(value: unknown): value is HistoryState {
 }
 
 /**
- * After a page change the link that was tapped is gone, so focus moves to the new page's heading: a screen reader
- * then reads where you are, and the keyboard carries on from the top of the page.
+ * A page leaving with an outro (the cart bar's) stays in the DOM until the outro ends, before the new page. Svelte
+ * makes the element it animates out inert, so a page holding an inert element is on its way out.
  */
-function focusHeading(): void {
-  // The last one: a page leaving with an outro (the cart bar's) is still in the DOM, before the new page.
-  const heading = [...document.querySelectorAll('main h1')].at(-1);
-  if (!(heading instanceof HTMLElement)) return;
+function leaving(page: Element): boolean {
+  return page.querySelector('[inert]') !== null;
+}
+
+/**
+ * After a page change the link that was tapped is gone, so focus moves to the new page's heading: a screen reader
+ * then reads where you are, and the keyboard carries on from the top of the page. Whether there was one to focus:
+ * the newest page that isn't leaving may have none yet (loaded on demand, or waiting for its event).
+ */
+function focusHeading(): boolean {
+  const page = [...document.querySelectorAll('main')].filter((main) => !leaving(main)).at(-1);
+  const heading = page?.querySelector('h1');
+  if (!(heading instanceof HTMLElement)) return false;
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
+  return true;
 }
 
 /** Scroll positions by history entry. Plain data, not reactive state. */
@@ -67,6 +77,8 @@ class Router {
 
   #index: number;
   #path = location.pathname;
+  /** A page change found no heading to focus: its page loads on demand, or waits for its event. */
+  #focusPending = false;
 
   constructor() {
     history.scrollRestoration = 'manual';
@@ -103,6 +115,15 @@ class Router {
     this.#apply(options.direction ?? 'forward', sameScreen ? window.scrollY : 0, sameScreen);
   }
 
+  /**
+   * A page that comes a moment after its page change (loaded on demand, or once its event has loaded) is on screen:
+   * it takes the focus the change couldn't move (`PageShown.svelte`).
+   */
+  pageShown(): void {
+    // Shown too early (the event loaded, but its page is still on its way), it waits for the next one.
+    if (this.#focusPending) this.#focusPending = !focusHeading();
+  }
+
   /** Back in history if the previous entry is ours, else to `fallback`. */
   back(fallback: string): void {
     if (currentState().index > 0) history.back();
@@ -116,7 +137,7 @@ class Router {
       this.search = new URLSearchParams(location.search);
       flushSync();
       window.scrollTo({ top: scrollTo, behavior: 'instant' });
-      if (!sameScreen) focusHeading();
+      if (!sameScreen) this.#focusPending = !focusHeading();
     };
     const animate = !sameScreen && !prefersReducedMotion.current && typeof document.startViewTransition === 'function';
     if (!animate) {

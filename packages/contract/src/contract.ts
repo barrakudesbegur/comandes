@@ -36,6 +36,7 @@ import {
   getMyCustomer,
   getOrder,
   health,
+  listUpcomingEvents,
   listOrders,
   listTables,
   streamCustomerOrders,
@@ -66,6 +67,7 @@ export const contract = {
   events: {
     get: getEvent,
     getBySlug: getEventBySlug,
+    listUpcoming: listUpcomingEvents,
     getLegalTexts,
     list: events.listEvents,
     create: events.createEvent,

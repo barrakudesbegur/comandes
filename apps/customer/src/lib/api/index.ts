@@ -12,6 +12,7 @@ import {
   PublicStreamEvent,
   PushSubscription,
   Tables,
+  UpcomingEvents,
 } from '@comandes/contract';
 
 import { API_BASE, request } from './http.ts';
@@ -45,6 +46,8 @@ const enc = encodeURIComponent;
 export const api = {
   organization: () => request(Organization, '/organization'),
   eventBySlug: (slug: string) => request(PublicEvent, `/events/by-slug/${enc(slug)}`),
+  /** The open and upcoming events, for the front page. */
+  upcomingEvents: () => request(UpcomingEvents, '/events/upcoming'),
   menu: (eventId: string) => request(Menu, `/events/${enc(eventId)}/menu`),
   tables: (eventId: string) => request(Tables, `/events/${enc(eventId)}/tables`),
 

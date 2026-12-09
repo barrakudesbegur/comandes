@@ -15,8 +15,9 @@ import {
   PublicEvent,
   PushSubscriptionInput,
   Tables,
+  UpcomingEvents,
 } from '@comandes/contract';
-import type { ProblemCode } from '@comandes/domain';
+import { isUpcoming, type ProblemCode } from '@comandes/domain';
 
 import { EVENT_SLUG, mockId } from './data.ts';
 import type { MockServer } from './server.ts';
@@ -135,6 +136,21 @@ export function handlers(server: MockServer) {
       await network();
       const { seller } = event();
       return seller === undefined ? problem({ code: 'notFound' }) : checked(Organization, seller);
+    }),
+    http.get(`${BASE}/events/upcoming`, async () => {
+      await network();
+      // The API's own rule (`isUpcoming`), so the mock never lists what the API wouldn't.
+      const { id, slug, name, status, startsAt, endsAt, customerOrdering } = event();
+      const summary = {
+        id,
+        slug,
+        name,
+        status,
+        ...(startsAt === undefined ? {} : { startsAt }),
+        ...(endsAt === undefined ? {} : { endsAt }),
+        customerOrdering,
+      };
+      return checked(UpcomingEvents, { events: isUpcoming(summary, new Date()) ? [summary] : [] });
     }),
     http.get(`${BASE}/events/by-slug/:slug`, async ({ params }) => {
       await network();

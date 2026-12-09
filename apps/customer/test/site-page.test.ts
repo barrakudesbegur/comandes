@@ -45,7 +45,7 @@ describe('/privadesa', () => {
     for (const heading of ['Si demanes com a client', 'Si ets membre', 'Fora de la Unió Europea', 'Els teus drets']) {
       expect(screen.getByRole('heading', { level: 2, name: heading })).toBeTruthy();
     }
-    for (const recipient of ['Stripe', 'Cloudflare', 'Google', 'Apple']) {
+    for (const recipient of ['Stripe', 'Banc Sabadell', 'Cloudflare', 'Google', 'Apple']) {
       expect(screen.getAllByText(recipient).length).toBeGreaterThan(0);
     }
     // The text is `privacyPolicy`'s spans: links and bold runs join the words around them without stray spaces.
@@ -54,7 +54,7 @@ describe('/privadesa', () => {
     const aepd = screen.getByRole('link', { name: 'Agència Espanyola de Protecció de Dades' });
     expect(aepd.parentElement?.textContent).toMatch(/pots reclamar a l'Agència Espanyola de Protecció de Dades\.$/u);
     expect(aepd.getAttribute('rel')).toBe('external noopener');
-    expect(screen.getByText(/^Actualitzada el 5 de desembre del 2026\.$/u)).toBeTruthy();
+    expect(screen.getByText(/^Actualitzada el 9 de desembre del 2026\.$/u)).toBeTruthy();
   });
 
   it("says so when the association isn't filled in yet, and still shows the policy", async () => {
@@ -82,6 +82,37 @@ describe('/privadesa', () => {
   });
 });
 
+describe('/condicions', () => {
+  it('gives the sale terms for every event: who sells, no shipping, cancellations and refunds', async () => {
+    stubOrganization(() => answer(200, ORGANIZATION));
+    render(SitePage, { page: 'condicions' });
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Condicions de venda' })).toBeTruthy();
+    expect(await screen.findByText(ORGANIZATION.name)).toBeTruthy();
+    expect(screen.getByText(ORGANIZATION.taxId)).toBeTruthy();
+    expect(screen.getByText(ORGANIZATION.address)).toBeTruthy();
+    for (const heading of ['La venda', 'Sense enviaments', 'Pagar', 'Cancel·lacions i devolucions']) {
+      expect(screen.getByRole('heading', { level: 2, name: heading })).toBeTruthy();
+    }
+    expect(screen.getByText(/^No enviem res a domicili/u)).toBeTruthy();
+    expect(screen.getByText(/No hi ha dret de desistiment/u)).toBeTruthy();
+    expect(screen.getByText(/^Si cancel·les una comanda pagada/u)).toBeTruthy();
+    const refunds = screen.getByText(/pel mateix mitjà/u);
+    expect(refunds.textContent).toContain(`escriu a ${ORGANIZATION.email}.`);
+    const nav = screen.getByRole('navigation', { name: 'Informació legal' });
+    expect(within(nav).getByRole('link', { name: 'Condicions de venda' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it("shows the terms while the association isn't filled in yet", async () => {
+    stubOrganization(notFound);
+    render(SitePage, { page: 'condicions' });
+
+    expect(await screen.findByText(/encara no hi són/u)).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Cancel·lacions i devolucions' })).toBeTruthy();
+    expect(screen.getByText(/escriu a l'adreça de contacte de l'associació/u)).toBeTruthy();
+  });
+});
+
 describe('/avis-legal and /galetes', () => {
   it('shows who is behind the app', async () => {
     stubOrganization(() => answer(200, { ...ORGANIZATION, phone: '+34 600 000 000' }));
@@ -89,8 +120,12 @@ describe('/avis-legal and /galetes', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Avís legal' })).toBeTruthy();
     expect(await screen.findByText(ORGANIZATION.address)).toBeTruthy();
-    expect(screen.getByRole('link', { name: '+34 600 000 000' }).getAttribute('href')).toBe('tel:+34 600 000 000');
+    const phone = screen.getByRole('link', { name: '+34 600 000 000' });
+    // `tel:` takes no spaces (RFC 3966), as in the domain's texts.
+    expect(phone.getAttribute('href')).toBe('tel:+34600000000');
+    expect(phone.parentElement?.textContent).toBe(`${ORGANIZATION.email}\u00A0· +34 600 000 000`);
     expect(screen.getByRole('link', { name: 'política de privadesa' }).getAttribute('href')).toBe('/privadesa');
+    expect(screen.getByRole('link', { name: 'condicions de venda' }).getAttribute('href')).toBe('/condicions');
   });
 
   it('lists only the strictly necessary cookies', () => {

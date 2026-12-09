@@ -4,6 +4,7 @@ import type * as C from '@comandes/contract';
 
 /** The API's resources as the app sees them: the output types of @comandes/contract's schemas. */
 export type PublicEvent = z.output<typeof C.PublicEvent>;
+export type EventSummary = z.output<typeof C.EventSummary>;
 export type Menu = z.output<typeof C.Menu>;
 export type MenuEntry = z.output<typeof C.MenuEntry>;
 export type MenuSuggestion = z.output<typeof C.MenuSuggestion>;

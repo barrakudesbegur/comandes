@@ -34,6 +34,7 @@ export const PLATFORM_PROCEDURES = {
   events: {
     get: events.get,
     getBySlug: events.getBySlug,
+    listUpcoming: events.listUpcoming,
     getLegalTexts: events.getLegalTexts,
     list: events.list,
     create: events.create,

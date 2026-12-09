@@ -17,7 +17,7 @@ export const REVIEW_ACCOUNT_NAME = 'Revisió';
  * it. The release guards don't count it as open (`GET /health` › `openEvents`, scripts/deploy.ts): a deploy only
  * reconnects the reviewer.
  */
-export const DEMO_EVENT_SLUG = 'demostracio';
+export { DEMO_EVENT_SLUG } from '@comandes/domain';
 
 // An address on our own domain would make the account a barrakudes member, who works at every event.
 if (memberKindForEmail(REVIEW_ACCOUNT_EMAIL) !== 'external') {

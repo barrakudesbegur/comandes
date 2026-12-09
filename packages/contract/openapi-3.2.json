@@ -2364,6 +2364,42 @@
         "type": "string",
         "description": "`draft` while it’s prepared, `open` while orders happen, `closed` after. Only an open event takes orders."
       },
+      "EventSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "description": "Used in links, e.g. `quina-2026`.",
+            "examples": ["quina-2026"]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "status": {
+            "$ref": "#/components/schemas/EventStatus"
+          },
+          "startsAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "endsAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "customerOrdering": {
+            "$ref": "#/components/schemas/CustomerOrdering",
+            "description": "Whether customers can order now, as on `GET /events/{eventId}`: only an open event not paused takes orders."
+          }
+        },
+        "required": ["id", "slug", "name", "status", "customerOrdering"],
+        "description": "An event in a list: enough to show it and link to it. Its public info is `GET /events/{eventId}`."
+      },
       "EventWebhook": {
         "type": "object",
         "properties": {
@@ -9382,6 +9418,36 @@
           }
         ]
       },
+      "UpcomingEvents": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            },
+            "description": "The open events first, then the drafts, soonest first. Empty when there are none."
+          }
+        },
+        "required": ["events"],
+        "description": "The events anyone can see listed, as the customer app’s front page shows them.",
+        "examples": [
+          {
+            "events": [
+              {
+                "id": "evt_01mawhdag10000000000000001",
+                "slug": "quina-2026",
+                "name": "Quina Musical 2026",
+                "status": "draft",
+                "startsAt": "2026-12-27T20:00:00.000Z",
+                "customerOrdering": {
+                  "paused": false
+                }
+              }
+            ]
+          }
+        ]
+      },
       "ValidationIssue": {
         "type": "object",
         "properties": {
@@ -12638,6 +12704,109 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "clientKey": []
+          },
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          },
+          {
+            "secretKey": []
+          }
+        ]
+      }
+    },
+    "/events/upcoming": {
+      "get": {
+        "operationId": "listUpcomingEvents",
+        "summary": "List the open and upcoming events",
+        "description": "What the customer app’s front page lists, so that someone without a table QR finds where to order: every open event, and every draft with a start date whose end (`endsAt`, else 12 hours after `startsAt`) is still ahead. Never a closed event, a draft without a date, or the app stores’ demo event (ADR 0009).\n\n**Auth:** a client key, or a member session, or a secret key.",
+        "tags": ["Events"],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpcomingEvents"
                 }
               }
             }

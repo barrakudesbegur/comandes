@@ -246,8 +246,18 @@ describe('comandes’ page that posts the form', () => {
       urlKo: 'https://comandes.example.org/ko',
       merchantUrl: 'https://comandes.example.org/n',
     });
-    const html = payPageHtml(form, cents(1250), 'https://comandes.example.org/v1/redsys/return/RDSX/back');
+    const html = payPageHtml(form, cents(1250), 'https://comandes.example.org/v1/redsys/return/RDSX/back', {
+      name: 'Barrakudes <prova>',
+      taxId: 'G00000000',
+      address: 'Begur, Espanya',
+      phone: '+34 600 000 000',
+    });
     expect(html).toContain('action="https://sis-t.redsys.es:25443/sis/realizarPago"');
+    // Who sells, during payment, escaped.
+    expect(html).toContain(
+      '<p class="seller">Ven: Barrakudes &lt;prova&gt; · NIF G00000000 · Begur, Espanya · +34 600 000 000</p>',
+    );
+    expect(payPageHtml(form, cents(1250), 'https://comandes.example.org/b', undefined)).not.toContain('Ven:');
     expect(html).toContain(`name="Ds_MerchantParameters" value="${form.fields.Ds_MerchantParameters}"`);
     expect(html).toContain('Obrint la pàgina del banc…');
     expect(html).toContain('12,50');
@@ -476,6 +486,7 @@ describe('the local fake', () => {
     const ref = refOf(text(placed.body, 'redirect', 'url'));
     const page = await call(`/redsys/pay/${ref}`, { redirect: 'manual' });
     const html = await page.response.text();
+    expect(html).toContain('<p class="seller">Ven: Barrakudes (prova) · NIF G00000000 · Begur</p>');
     const fields = new URLSearchParams();
     for (const [, name, value] of html.matchAll(/name="(Ds_\w+)" value="([^"]*)"/gu)) {
       fields.set(name ?? '', value ?? '');

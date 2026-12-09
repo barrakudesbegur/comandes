@@ -1,6 +1,7 @@
 import { type Cents, formatEur } from '@comandes/domain';
 import { themeCss } from '@comandes/theme/css';
 
+import { getOrganization } from '../../db/organization.ts';
 import { config } from '../../env.ts';
 import { redsysGateway } from '../../features/payments/gateway.ts';
 import { queryRoom } from '../../room/stub.ts';
@@ -12,6 +13,9 @@ import { findRedsysRef, markOpened, type RedsysRef } from './refs.ts';
  * (a GET is refused, `SIS0114`), while every client follows `PaymentRedirect.url`: this page signs the try's form and
  * posts it at once. For that instant the customer sees what the cart's busy state showed: the lock, «Obrint la pàgina
  * del banc…» and the amount, with «Continuar al banc» appearing after 2.5 s in case the post stalls.
+ *
+ * Under the amount it names who sells (`GET /organization`: name, NIF, address, phone), as Redsys asks a merchant's site
+ * to show during payment. Without the organization, the page goes on without the line.
  *
  * It posts a try's form once, while the try is still current. Opened again (Back from Redsys's page, a reload), after
  * the try expired or was superseded by a newer one, or with Redsys off, it sends the customer to the return
@@ -35,6 +39,7 @@ main { display: flex; flex-direction: column; align-items: center; gap: 14px; ma
   background: var(--surface); box-shadow: var(--shadow); color: var(--primary); }
 h1 { margin: 0; font-family: var(--font-display); font-size: 1.875rem; font-weight: 800; line-height: 1.1; }
 p { margin: 0; color: var(--text-2); font-size: 1.125rem; }
+.seller { font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
 button { min-height: var(--primary-button); min-width: 12rem; margin-top: 12px; padding: 0 22px; border: 0;
   border-radius: var(--radius-pill); background: var(--primary); box-shadow: var(--shadow); color: var(--on-primary);
   font: inherit; font-weight: 700; font-size: 1.0625rem; opacity: 0; animation: appear 200ms ease-out 2.5s forwards; }
@@ -65,8 +70,32 @@ function attribute(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-/** The page's HTML, for a form and the amount. */
-export function payPageHtml(form: RedsysForm, amountCents: Cents, backUrl: string): string {
+/** Who sells, as the organization has it. */
+export interface PayPageSeller {
+  readonly name: string;
+  readonly taxId: string;
+  readonly address: string;
+  readonly phone?: string | undefined;
+}
+
+/** «Ven: name · NIF … · address · phone», escaped. */
+function sellerLine(seller: PayPageSeller): string {
+  const parts = [
+    seller.name,
+    `NIF ${seller.taxId}`,
+    seller.address,
+    ...(seller.phone === undefined ? [] : [seller.phone]),
+  ];
+  return `<p class="seller">Ven: ${parts.map(attribute).join(' · ')}</p>`;
+}
+
+/** The page's HTML, for a form, the amount and who sells. */
+export function payPageHtml(
+  form: RedsysForm,
+  amountCents: Cents,
+  backUrl: string,
+  seller: PayPageSeller | undefined,
+): string {
   const amount = formatEur(amountCents);
   const fields = Object.entries(form.fields)
     .map(([name, value]) => `<input type="hidden" name="${name}" value="${attribute(value)}" />`)
@@ -91,6 +120,7 @@ export function payPageHtml(form: RedsysForm, amountCents: Cents, backUrl: strin
       </span>
       <h1>Obrint la pàgina del banc…</h1>
       <p>${amount}</p>
+      ${seller === undefined ? '' : sellerLine(seller)}
       <form id="pay" method="post" action="${attribute(form.action)}" data-back="${attribute(backUrl)}">
         ${fields}
         <button type="submit">Continuar al banc</button>
@@ -140,6 +170,11 @@ export async function redsysPayPageRoute(env: Env, ref: string): Promise<Respons
   const now = new Date();
   if (gateway === undefined || Date.parse(found.expiresAt) <= now.getTime()) return redirect(back);
   if (found.openedAt !== undefined || !(await stillCurrent(env, found))) return redirect(back);
+  // Who sells, for the line under the amount: the page goes on without it if it can't be read.
+  const seller = await getOrganization(env.DB).catch((error: unknown) => {
+    console.warn('Couldn’t read the organization for Redsys’s page', { ref: found.ref, error });
+    return undefined;
+  });
   // Signed first: a failure here mustn't use up the try's one open.
   const form = await gateway.form({
     order: found.redsysOrder,
@@ -151,7 +186,7 @@ export async function redsysPayPageRoute(env: Env, ref: string): Promise<Respons
     merchantUrl: `${cfg.publicOrigin}/v1/redsys/notifications`,
   });
   if (!(await markOpened(env.DB, ref, now.toISOString()))) return redirect(back);
-  return new Response(payPageHtml(form, found.amountCents, back), {
+  return new Response(payPageHtml(form, found.amountCents, back, seller), {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'content-security-policy': await payPageCsp(),

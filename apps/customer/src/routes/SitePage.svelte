@@ -1,23 +1,25 @@
 <script lang="ts">
+  import { DEFAULT_EVENT_NOTICES, saleTerms } from '@comandes/domain';
+
   import Icon from '../components/Icon.svelte';
   import CookiePolicy from '../components/legal/CookiePolicy.svelte';
+  import LegalDocument from '../components/legal/LegalDocument.svelte';
   import LegalNotice from '../components/legal/LegalNotice.svelte';
   import PrivacyPolicy from '../components/legal/PrivacyPolicy.svelte';
   import { api, ApiProblem, type Organization } from '../lib/api/index.ts';
-  import { paths, SITE_PAGES, type SitePage } from '../lib/routes.ts';
+  import { paths, SITE_PAGE_TITLES as titles, SITE_PAGES, type SitePage } from '../lib/routes.ts';
 
   /**
-   * The legal pages that belong to no event (`/privadesa`, `/avis-legal`, `/galetes`): the URLs the app stores and
-   * everything outside an event link to. They work before any event exists. Who's responsible is read from
-   * `GET /v1/organization`; until an admin fills it in, the pages say so and show the rest.
+   * The legal pages that belong to no event (`/condicions`, `/privadesa`, `/avis-legal`, `/galetes`): the URLs the app
+   * stores, the front page and everything outside an event link to. They work before any event exists. Who's
+   * responsible is read from `GET /v1/organization`; until an admin fills it in, the pages say so and show the rest.
+   * `/condicions` is `saleTerms` without an event: the same text as each event's «Qui ven», with the default notices.
    */
   interface Props {
     page: SitePage;
   }
 
   const { page }: Props = $props();
-
-  const titles: Record<SitePage, string> = { privadesa: 'Privadesa', 'avis-legal': 'Avís legal', galetes: 'Galetes' };
 
   type Loaded =
     | { readonly status: 'loading' }
@@ -70,7 +72,9 @@
     <span class="spacer"></span>
   </header>
 
-  {#if page === 'privadesa'}
+  {#if page === 'condicions'}
+    <LegalDocument document={saleTerms({ seller: organization, notices: DEFAULT_EVENT_NOTICES })} {missing} />
+  {:else if page === 'privadesa'}
     <PrivacyPolicy {organization} {missing} />
   {:else if page === 'avis-legal'}
     <LegalNotice {organization} {missing} />
