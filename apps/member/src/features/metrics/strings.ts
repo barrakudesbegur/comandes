@@ -33,7 +33,7 @@ export const ms = {
     cash: 'Efectiu',
   } satisfies Record<PaymentMethod, string>,
   /** Who took the payments on the customer's phone (ADR 0015): the report splits them, to check each one's panel. */
-  providers: { stripe: 'Stripe', paycomet: 'Paycomet' } satisfies Record<PaymentProvider, string>,
+  providers: { stripe: 'Stripe', paycomet: 'Paycomet', redsys: 'Redsys' } satisfies Record<PaymentProvider, string>,
   noIncome: 'Encara no hi ha cap cobrament.',
 
   waiting: 'Comandes esperant',

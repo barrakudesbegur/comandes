@@ -4,7 +4,6 @@ import {
   type DomainProblem,
   EVENT_STATUSES,
   ORDER_STATUSES,
-  PAYMENT_PROVIDERS,
   PROBLEM_CODES,
   type ProblemCode,
   SELECTION_ISSUES,
@@ -235,11 +234,13 @@ export const PROBLEMS = {
     status: 409,
     title: 'Pay with the other provider',
     extra: {
-      provider: z.enum(PAYMENT_PROVIDERS).meta({ description: 'Pay with this one instead. Always `stripe` for now.' }),
+      // Pinned, not PAYMENT_PROVIDERS: it's always `stripe`, and the problem's schema mustn't widen (ADR 0017), so
+      // clients that copy it as a closed enum keep reading it.
+      provider: z.enum(['stripe', 'paycomet']).meta({ description: 'Pay with this one instead. Always `stripe`.' }),
       reason: z.enum(['switched', 'unavailable']).meta({
         description:
-          '`switched`: a manager changed the event’s provider (read the event again). `unavailable`: PAYCOMET can’t ' +
-          'start payments right now. Nothing was created either way.',
+          '`switched`: a manager changed the event’s provider (read the event again). `unavailable`: the bank’s page ' +
+          '(PAYCOMET or Redsys) can’t start payments right now. Nothing was created either way.',
       }),
     },
   },

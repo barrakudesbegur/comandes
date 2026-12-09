@@ -10,7 +10,9 @@ import {
   countCash,
   EURO_DENOMINATIONS,
   expectedCash,
+  isPageProvider,
   ONLINE_MINIMUM_CENTS,
+  onlineProviderFor,
   orderMoney,
   overpaidCents,
   paymentStateOf,
@@ -283,7 +285,9 @@ describe('what an order owes', () => {
     expect(refundRouteFor('customerPhone')).toBe('stripe');
     expect(refundRouteFor('customerPhone', 'stripe')).toBe('stripe');
     expect(refundRouteFor('customerPhone', 'paycomet')).toBe('paycomet');
+    expect(refundRouteFor('customerPhone', 'redsys')).toBe('redsys');
     expect(refundRouteFor('tapToPay', 'paycomet')).toBe('stripe');
+    expect(refundRouteFor('tapToPay', 'redsys')).toBe('stripe');
     expect(refundRouteFor('tapToPay')).toBe('stripe');
     expect(refundRouteFor('cash')).toBe('cashBox');
     expect(refundRouteFor('externalTerminal')).toBe('externalTerminal');
@@ -388,5 +392,27 @@ describe('cash boxes', () => {
     expect(expectedCash({ paymentsCents: [cents(100)], refundsCents: [] })).toBe(100);
     expect(countCash(expected, cents(5700))).toEqual({ expectedCents: 5750, countedCents: 5700, differenceCents: -50 });
     expect(countCash(expected, cents(5800)).differenceCents).toBe(50);
+  });
+});
+
+describe('the online provider (ADR 0017)', () => {
+  it('is the manager’s choice whenever there is one, set up here or not', () => {
+    expect(onlineProviderFor('stripe', ['stripe', 'paycomet', 'redsys'])).toBe('stripe');
+    expect(onlineProviderFor('paycomet', ['redsys', 'stripe'])).toBe('paycomet');
+    expect(onlineProviderFor('redsys', ['stripe'])).toBe('redsys');
+  });
+
+  it('is Redsys by default where it’s set up, and Stripe otherwise, as before Redsys', () => {
+    expect(onlineProviderFor(undefined, ['stripe', 'paycomet', 'redsys'])).toBe('redsys');
+    expect(onlineProviderFor(undefined, ['redsys'])).toBe('redsys');
+    expect(onlineProviderFor(undefined, ['stripe', 'paycomet'])).toBe('stripe');
+    expect(onlineProviderFor(undefined, [])).toBe('stripe');
+  });
+
+  it('tells the providers paid on their own page', () => {
+    expect(isPageProvider('paycomet')).toBe(true);
+    expect(isPageProvider('redsys')).toBe(true);
+    expect(isPageProvider('stripe')).toBe(false);
+    expect(isPageProvider(undefined)).toBe(false);
   });
 });

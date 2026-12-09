@@ -40,7 +40,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - `id`, `slug` (used in links), `name`, planned dates
 - `status`: `draft` | `open` | `closed`
 - `venueAddress`: needed to create the event's Stripe Terminal Location
-- `onlinePaymentProvider`: who takes payments on customers' phones, `stripe` (the default) or `paycomet` (ADR 0015). See Rules › Paying on the customer's phone.
+- `onlinePaymentProvider`: who takes payments on customers' phones, `stripe`, `paycomet` or `redsys`, a manager's choice. Without one, the event's provider is Redsys where Redsys is set up, else Stripe (ADR 0015, 0017). See Rules › Paying on the customer's phone.
 - Copying from an earlier event copies its menu, stations, venue map and collaborators.
 
 **Catalog**
@@ -211,19 +211,20 @@ Progress:
 
 **Payment**
 - `method`: `customerPhone` | `tapToPay` | `externalTerminal` | `cash`
-- `provider`, on a `customerPhone` payment: `stripe` or `paycomet` (ADR 0015). Absent means Stripe, as on every payment made before PAYCOMET.
+- `provider`, on a `customerPhone` payment: `stripe`, `paycomet` or `redsys` (ADR 0015, 0017). Absent means Stripe, as on every payment made before PAYCOMET.
 - `amount`, `status` (`pending` | `succeeded` | `failed` | `cancelled`)
 - `idempotencyKey`, the member and device that took it
 - Stripe payments also record the PaymentIntent id. A Tap to Pay payment records whether it was taken in the member app or in Stripe's Terminal app.
 - PAYCOMET payments also record PAYCOMET's reference for them (`paycometOrder`, new for every try, so a manager can find it in PAYCOMET's panel) and the authorization code its refunds need.
+- Redsys payments also record Redsys's order number for them (`redsysOrder`, new for every try, so a manager can find it in Redsys's admin module).
 - Cash payments also record `tendered`, `change` and the `cashBoxId`.
 - **Pay QR:** a member can show a QR so the customer pays on their own phone. Its link holds a **pay token**: random, stored hashed, and valid only for paying what that one order still owes. It doesn't give access to anything else.
 
 **Refund**
 - `paymentId`, `amount`, the lines it covers, `reason`
 - the member who did it, and the approver when a PIN was needed
-- `route`: `stripe`, `paycomet`, `cashBox` or `externalTerminal`. A payment goes back the way it came, a phone payment through its own provider (`refundRouteFor`).
-- the Stripe refund id, PAYCOMET's refund, or the cash box the cash came out of
+- `route`: `stripe`, `paycomet`, `redsys`, `cashBox` or `externalTerminal`. A payment goes back the way it came, a phone payment through its own provider (`refundRouteFor`).
+- the Stripe refund id, the bank's refund, or the cash box the cash came out of
 - `status`
 
 **What an order owes, and its payment state**
@@ -333,23 +334,23 @@ stateDiagram-v2
 - When a member hands over an order with alcohol, the member app shows "Demana el DNI".
 - If the ID check fails, the handing-over member removes the alcohol lines with the reason `idCheckFailed`, without a manager's PIN. That's only the lines being handed over. Lines already handed over stay.
   - If those lines were paid, comandes refunds them by the method they were paid with:
-    - a card payment is refunded through its provider: Stripe for Tap to Pay, Stripe or PAYCOMET for a payment on the customer's phone;
+    - a card payment is refunded through its provider: Stripe for Tap to Pay, Stripe, PAYCOMET or Redsys for a payment on the customer's phone;
     - a cash payment is refunded from the member's cash box;
     - an external-terminal payment shows "refund it on the terminal", and the refund is recorded.
 
-### Paying on the customer's phone (ADR 0015)
-- **Two providers.** Stripe takes the payment in the app's own page (Stripe.js). PAYCOMET (Banco Sabadell's TPV Virtual) takes it on its own page, by card, Apple Pay, Google Pay or Bizum, and sends the customer back.
-- **One per event.** A manager switches the event's `onlinePaymentProvider`, and the next «Pagar ara» uses it, with no reload. Only providers set up in the environment can be chosen (`featureDisabled` otherwise).
-- **What clients see.** `PublicEvent.paycomet` is present while the event's provider is PAYCOMET and PAYCOMET is set up. `stripe` is present whenever Stripe is set up, for clients that stay on it and for the fallback. With `paycomet`, a client pays on PAYCOMET's page; with only `stripe`, with Stripe.js; with neither, it offers only paying at handover.
-- **The client chooses per order** (`paymentProvider`, default `stripe`), so an API client stays on Stripe until it asks for PAYCOMET.
-- **The fallback is a refusal.** A request for PAYCOMET while the event is on Stripe (`switched`), or while PAYCOMET can't start a payment (`unavailable`), gets `paymentProviderChanged`, and nothing is created. The app pays that order with Stripe on the spot.
+### Paying on the customer's phone (ADR 0015, 0017)
+- **Three providers.** Stripe takes the payment in the app's own page (Stripe.js). Banco Sabadell's two TPV Virtual gateways take it on their own page and send the customer back: Redsys (card and Bizum, plus Apple Pay and Google Pay once the bank switches them on), reached through comandes' own page that posts its signed form; and PAYCOMET (card, Apple Pay, Google Pay, Bizum).
+- **One per event, Redsys by default.** A manager switches the event's `onlinePaymentProvider`, and the next «Pagar ara» uses it, with no reload. Without a choice the event is on Redsys wherever Redsys is set up and its key works, and on Stripe otherwise (`onlineProviderFor`). A choice stays. Only providers set up in the environment can be chosen (`featureDisabled` otherwise).
+- **What clients see.** `PublicEvent.redsys` or `PublicEvent.paycomet` is present while that bank is the event's provider and set up, never both. `stripe` is present whenever Stripe is set up, for clients that stay on it and for the fallback. With `redsys` or `paycomet`, a client pays on that bank's page; with only `stripe`, with Stripe.js; with none, it offers only paying at handover.
+- **The client chooses per order** (`paymentProvider`, default `stripe`), so an API client stays on Stripe until it asks for a bank's page, whatever the event's provider.
+- **The fallback is a refusal.** A request for a bank's page while the event is on another provider (`switched`), or while that bank can't start a payment (`unavailable`), gets `paymentProviderChanged`, and nothing is created. The app pays that order with Stripe on the spot. Stripe is always the fallback.
 - **Only the customer's phone.** Tap to Pay and Stripe's Terminal app stay on Stripe. Cash and the external card terminal never used a provider.
-- **The minimum** is `ONLINE_MINIMUM_CENTS` (0,50 €) with either provider. `STRIPE_MINIMUM_CENTS` (the same 0,50 €) stays for Tap to Pay. Below it, `amountTooLow`: offer paying at handover.
-- **PAYCOMET's notification is the source of truth.** It's a signed form POST. Coming back from PAYCOMET's page with `payment=ok` only means the customer finished there, so apps say «Confirmant el pagament…» until the payment is recorded.
-- **A notification that never comes:** the room asks PAYCOMET about each pending PAYCOMET payment at about 30 s, 2, 5, 15 and 30 minutes. An unpaid order still expires at 15 minutes.
-- **Each try is a new payment** with a new reference. PAYCOMET can't cancel a try already started, so a new try supersedes the one before, which is cancelled here.
-- **Money that arrives is never lost.** A success for a superseded try still counts toward the order. Whatever goes beyond what the order owes goes back through PAYCOMET with the reason `overpaid`: the second of two paid tries, or all of a payment made after its order expired or was cancelled (it owes 0 then). That's the same rule as two payments that raced past what was due.
-- **Refunds** of PAYCOMET payments go back through PAYCOMET, whole or in part, with the same retries as Stripe's. A chargeback reported by PAYCOMET is logged for the managers.
+- **The minimum** is `ONLINE_MINIMUM_CENTS` (0,50 €) with any provider. `STRIPE_MINIMUM_CENTS` (the same 0,50 €) stays for Tap to Pay. Below it, `amountTooLow`: offer paying at handover.
+- **The bank's notification is the source of truth.** It's a signed form POST. Coming back from the bank's page with `payment=ok` only means the customer finished there, so apps say «Confirmant el pagament…» until the payment is recorded. Redsys's return carries the same signed fields when the bank sends them, and they count as an early copy.
+- **A notification that never comes:** the room asks the bank about each pending try at about 30 s, 2, 5, 15 and 30 minutes. An unpaid order still expires at 15 minutes.
+- **Each try is a new payment** with a new reference. Neither bank can cancel a try already started, so a new try supersedes the one before, which is cancelled here. A PAYCOMET try for the same amount may be handed out again; a Redsys one never is, since Redsys refuses an order number twice.
+- **Money that arrives is never lost.** A success for a superseded try still counts toward the order. Whatever goes beyond what the order owes goes back through the bank with the reason `overpaid`: the second of two paid tries, or all of a payment made after its order expired or was cancelled (it owes 0 then). That's the same rule as two payments that raced past what was due.
+- **Refunds** of a bank's payments go back through that bank, whole or in part, with the same retries as Stripe's. Neither bank has an idempotency key, so a refund is recorded as being tried before the first call, and the bank is asked before any retry: never refunded twice, never blind. A chargeback reported by PAYCOMET is logged for the managers.
 
 ### Collaborators' allowances
 - A collaborator's `used` is the units of the give-away lines naming them, on orders placed, ready or handed over, without removed lines. A cancelled order gives them back.
@@ -458,6 +459,6 @@ stateDiagram-v2
 
   The purchase-price history on products is the first piece.
 - **Invoices:** Verifactu-compliant simplified invoices (ADR 0008).
-- **Bizum in person** (PAYCOMET's request-to-pay), tips, combos, and moving cash between boxes. Bizum on the customer's phone is on PAYCOMET's page.
-- **Our own Apple Pay button with PAYCOMET**, on Apple devices, once PAYCOMET confirms its calls (`applepaybuttoninfo`), and a third provider (a Redsys bank).
+- **Bizum in person** (PAYCOMET's request-to-pay), tips, combos, and moving cash between boxes. Bizum on the customer's phone is on the bank's page.
+- **Our own Apple Pay button with PAYCOMET**, on Apple devices, once PAYCOMET confirms its calls (`applepaybuttoninfo`). Redsys inSite and Redsys's per-payment links (PayGold).
 - **Recording token swaps at the bar**, by a tap per type or by scanning the token's NFC tag, linked with Fitxes' scan log. The report would then show tokens sold against tokens swapped for each type. For now, tokens are only sold (see Catalog).

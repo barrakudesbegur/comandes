@@ -30,6 +30,13 @@
   import TableSheet from '../components/TableSheet.svelte';
   import { api, ApiProblem, newIdempotencyKey, type Order, type OrderCreateInput } from '../lib/api/index.ts';
   import { lineProblemText } from '../lib/availability.ts';
+  import {
+    BANK_METHODS,
+    isBankProvider,
+    type OnlineProvider,
+    onlineProvider,
+    providerFallback,
+  } from '../lib/bank-page.ts';
   import { cart } from '../lib/cart.svelte.ts';
   import { cartLineName, orderLines, priceCart, repricedLines } from '../lib/cart.ts';
   import {
@@ -49,7 +56,6 @@
   import { handoverInput } from '../lib/handover.ts';
   import { illustrationUrl, PLACEHOLDER_ILLUSTRATION } from '../lib/illustration.ts';
   import { openUnpaidBalances, pickExtras } from '../lib/orders.ts';
-  import { type OnlineProvider, onlineProvider, providerFallback } from '../lib/paycomet.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
   import { readItem, writeItem } from '../lib/storage.ts';
@@ -130,7 +136,7 @@
   });
   /**
    * Set when the API said to pay with Stripe instead (`paymentProviderChanged`): this checkout stays on Stripe's form,
-   * even while the event still offers PAYCOMET (it couldn't start a payment).
+   * even while the event still offers a bank's page (it couldn't start a payment).
    */
   let fellBack = $state(draft?.fellBack ?? false);
   /** Who takes «Pagar ara» now (ADR 0015): it follows a manager's switch, read from the event as it is. */
@@ -145,7 +151,7 @@
     busy = value;
   }
 
-  /** Paying on the phone is off when the event has no provider (no Stripe key, no PAYCOMET): only paying at handover. */
+  /** Paying on the phone is off when the event has no provider (no Stripe key, no bank): only paying at handover. */
   const cardsOn = $derived(liveProvider !== undefined);
   const payment = $derived.by((): 'payNow' | 'atHandover' | undefined => {
     if (choice === 'atHandover' && laterAllowed) return 'atHandover';
@@ -181,7 +187,7 @@
   /**
    * The order being paid now. One idempotency key per version of the order, so retrying never places it twice; a
    * declined card retries on the same order and PaymentIntent. If the cart changes after a failed payment, the old
-   * order (which holds stock) is cancelled and a new one placed. With PAYCOMET the signature carries
+   * order (which holds stock) is cancelled and a new one placed. With a bank's page the signature carries
    * `paymentProvider`, so the two providers never share a key, and it's kept on the phone (lib/checkout.ts): the
    * customer leaves for the bank's page and may come back here.
    */
@@ -192,12 +198,12 @@
   /**
    * No update reload in place while paying, nor after a declined card: Stripe's order and its PaymentIntent are only
    * in `pending`, and a reload would place a second order (the first would hold its stock until it expires). Leaving the
-   * page drops them anyway, so a page change still reloads. PAYCOMET's are on the phone (lib/checkout.ts).
+   * page drops them anyway, so a page change still reloads. A bank's are on the phone (lib/checkout.ts).
    */
   holdUpdatesWhile(() => busy || pending?.clientSecret !== undefined);
   keepForUpdate('cart', () => ({ handover, destination, place, name, choice, fellBack }));
 
-  /** PAYCOMET's pending order, also on the phone. */
+  /** The pending order on a bank's page, also on the phone. */
   function keepRedirect(value: { signature: string; key: string; orderId?: string } | undefined): void {
     pending = value;
     writeCheckout(slug, value);
@@ -240,11 +246,13 @@
       placeFailed(error);
       return undefined;
     }
-    // The cart's PAYCOMET order, paid before Stripe's form took over: its page, never a second order for it.
+    // The cart's order on a bank's page, paid before Stripe's form took over: its page, never a second order for it.
     if (
       stale !== undefined &&
       checkoutOutcome(stale) === 'paid' &&
-      pending?.signature === JSON.stringify({ ...input, paymentProvider: 'paycomet' })
+      (['paycomet', 'redsys'] as const).some(
+        (bank) => pending?.signature === JSON.stringify({ ...input, paymentProvider: bank }),
+      )
     ) {
       alreadyPaid(stale.id);
       return undefined;
@@ -308,17 +316,18 @@
   }
 
   /**
-   * «Pagar» with PAYCOMET (ADR 0015): places the order with `paymentProvider: 'paycomet'` and returns the bank's
-   * page. A second «Pagar» for an order that still waits (Back from the bank's page, or a reload) asks for another try
-   * on it, with a new key per try, instead of placing another; one that was paid meanwhile shows its page. If the API
-   * says to pay with Stripe, nothing was created and Stripe's form takes over.
+   * «Pagar» on the bank's page, PAYCOMET's or Redsys's (ADR 0015, 0017): places the order with that
+   * `paymentProvider` and returns the bank's page. A second «Pagar» for an order that still waits (Back from the bank's
+   * page, or a reload) asks for another try on it, with a new key per try, instead of placing another; one that was
+   * paid meanwhile shows its page. If the API says to pay with Stripe, nothing was created and Stripe's form takes over.
    */
   async function startRedirect(): Promise<string | undefined> {
     const current = session.event;
+    const bank = onlineProvider(current, fellBack);
     // Switched to Stripe since the button showed: Stripe's form is there now.
-    if (!canOrder || current?.paycomet === undefined) return undefined;
+    if (!canOrder || current === undefined || !isBankProvider(bank)) return undefined;
     remember();
-    const input: OrderCreateInput = { ...body('payNow'), paymentProvider: 'paycomet' };
+    const input: OrderCreateInput = { ...body('payNow'), paymentProvider: bank };
     const signature = JSON.stringify(input);
     let step: CheckoutStep<Order>;
     try {
@@ -663,8 +672,8 @@
           <span class="sub" class:bad={!cardsOn}>
             {!cardsOn
               ? 'Ara no es pot pagar amb el mòbil'
-              : liveProvider === 'paycomet'
-                ? 'Targeta, Apple Pay, Google Pay o Bizum'
+              : isBankProvider(liveProvider)
+                ? BANK_METHODS[liveProvider]
                 : 'Apple Pay, Google Pay o targeta, aquí mateix'}
           </span>
         </span>
@@ -734,8 +743,9 @@
       <SaleTerms {event} totalCents={priced.totalCents} {vatCents} />
     {/if}
 
-    {#if payment === 'payNow' && provider === 'paycomet'}
+    {#if payment === 'payNow' && isBankProvider(provider)}
       <RedirectPay
+        bank={provider}
         amountCents={priced.totalCents}
         disabled={!canOrder}
         start={startRedirect}
@@ -949,7 +959,7 @@
     gap: 10px;
   }
 
-  /* PAYCOMET couldn't take it: Stripe's form, here on the page, does. */
+  /* The bank couldn't take it: Stripe's form, here on the page, does. */
   .fallback {
     display: flex;
     align-items: center;

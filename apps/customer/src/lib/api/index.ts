@@ -69,7 +69,7 @@ export const api = {
     }),
 
   /**
-   * Another try on PAYCOMET's page for the order (ADR 0015): after `payment=ko`, or on a second «Pagar». No
+   * Another try on the bank's page for the order (ADR 0015, 0017): after `payment=ko`, or on a second «Pagar». No
    * `returnUrl`: comandes' own app comes back to its order page. A new idempotency key per try.
    */
   paymentRedirect: (eventId: string, orderId: string, idempotencyKey: string, token: string) =>
@@ -85,7 +85,7 @@ export const api = {
       method: 'POST',
       idempotencyKey,
     }),
-  /** A pay QR on PAYCOMET's page: it always comes back to the pay page. */
+  /** A pay QR on the bank's page: it always comes back to the pay page. */
   payLinkRedirect: (eventId: string, payToken: string, idempotencyKey: string) =>
     request(PaymentRedirect, `/events/${enc(eventId)}/pay/${enc(payToken)}/payment-redirect`, {
       method: 'POST',

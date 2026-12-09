@@ -3,32 +3,34 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, scale } from 'svelte/transition';
 
+  import { BANK_METHODS, type BankProvider, leaveFor } from '../../lib/bank-page.ts';
   import { haptics } from '../../lib/feedback.ts';
   import { eur } from '../../lib/format.ts';
-  import { leaveFor } from '../../lib/paycomet.ts';
   import { announce } from '../../lib/toasts.svelte.ts';
   import Icon from '../Icon.svelte';
 
   /**
-   * Paying on PAYCOMET's page (ADR 0015), where StripePay sits when the event has `paycomet`: one button, the ways to
+   * Paying on the bank's page (ADR 0015, 0017), where StripePay sits when the event has `redsys` or `paycomet`: one button, the ways to
    * pay there under it, and a busy state while the order is placed and the bank's page loads. `start` does the API's
    * part and returns the page's URL; this goes there in the same tab, never a frame. Coming back with the browser's
    * Back (a page restored from its cache) wakes the button up again.
    */
   interface Props {
+    /** Whose page: its line says what it takes. */
+    bank: BankProvider;
     amountCents: number;
     /** «Pagar 12,50 €» unless said («Tornar-ho a provar»). */
     label?: string | undefined;
     /** Paying isn't possible now: a tap calls `onblocked` (which says why) and nothing else. */
     disabled?: boolean;
-    /** Places the order, or asks for another try, and returns PAYCOMET's page; `undefined` if it didn't (and said why). */
+    /** Places the order, or asks for another try, and returns the bank's page; `undefined` if it didn't (and said why). */
     start: () => Promise<string | undefined>;
     onblocked?: () => void;
     /** While it's busy, until the bank's page replaces this one. */
     onbusy?: (busy: boolean) => void;
   }
 
-  const { amountCents, label, disabled = false, start, onblocked, onbusy }: Props = $props();
+  const { bank, amountCents, label, disabled = false, start, onblocked, onbusy }: Props = $props();
   const id = $props.id();
   const reduced = $derived(prefersReducedMotion.current);
   let busy = $state(false);
@@ -86,7 +88,7 @@
     <Icon name="lock" size={20} stroke={2.4} />
     {busy ? 'Obrint el banc…' : (label ?? `Pagar ${eur(amountCents)}`)}
   </button>
-  <p class="sub how" id="{id}-how">Targeta, Apple Pay, Google Pay o Bizum, a la pàgina segura del Banc Sabadell.</p>
+  <p class="sub how" id="{id}-how">{BANK_METHODS[bank]}, a la pàgina segura del Banc Sabadell.</p>
 </div>
 
 <!-- Said by the announcer: an overlay added with its text isn't read reliably. -->

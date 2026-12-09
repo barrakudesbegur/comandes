@@ -58,8 +58,8 @@ export const getEvent = operation({
   summary: 'Get an event’s public info',
   description:
     'Name, whether it’s open, whether customer ordering is paused, the unpaid-order limits, the seller and the ' +
-    'notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` while customers pay on ' +
-    'PAYCOMET’s page.',
+    'notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` or `redsys` while customers ' +
+    'pay on that bank’s page.',
   tag: 'Events',
   auth: ['client', 'member', 'secret'],
   quina: true,
@@ -169,8 +169,8 @@ export const createOrder = operation({
     '',
     '- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, ' +
       'the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm ' +
-      '`payment.clientSecret` with Stripe.js, or, with `paymentProvider: "paycomet"`, send the customer to ' +
-      '`redirect.url` (ADR 0015). It gets its number once the payment succeeds, and expires after 15 minutes without ' +
+      '`payment.clientSecret` with Stripe.js, or, with `paymentProvider` `paycomet` or `redsys`, send the customer to ' +
+      '`redirect.url` (ADR 0015, 0017). It gets its number once the payment succeeds, and expires after 15 minutes without ' +
       'one. A `payNow` total under the online minimum (0,50 €) is refused with `amountTooLow`: offer `atHandover` ' +
       'instead. With `atHandover` it must fit the event’s unpaid limits.',
     '- **Members:** also `onTheSpot`, custom amounts and give-aways. An on-the-spot order is created handed over when ' +
@@ -339,13 +339,15 @@ export const createPaymentRedirect = operation({
   method: 'POST',
   path: '/events/{eventId}/orders/{orderId}/payment-redirect',
   operationId: 'createPaymentRedirect',
-  summary: 'Pay on PAYCOMET’s page',
+  summary: 'Pay on the bank’s page',
   description:
-    'Creates, or reuses, a payment on PAYCOMET’s page for what the order still owes, for the order’s own customer: ' +
+    'Creates, or reuses, a payment on the bank’s page for what the order still owes, for the order’s own customer: ' +
     'another try after `payment=ko`, or paying now an order placed to pay at handover. Only while the event has ' +
-    '`paycomet`; otherwise `paymentProviderChanged`, and the order pays with Stripe (`POST …/online-payment`). A ' +
-    'try for the same amount that hasn’t expired is reused; any other is superseded. If a superseded try is paid ' +
-    'anyway, it still counts, and whatever goes beyond what the order owes is refunded (`overpaid`). ' +
+    '`paycomet` or `redsys`, on that one; otherwise `paymentProviderChanged`, and the order pays with Stripe ' +
+    '(`POST …/online-payment`). A PAYCOMET try for the same amount that hasn’t expired is reused. A Redsys try ' +
+    'never is: Redsys refuses an order number twice, so each call makes a new one. Call it when the customer taps. ' +
+    'Any other try is superseded. If a superseded try is paid anyway, it still counts, and whatever goes beyond what ' +
+    'the order owes is refunded (`overpaid`). ' +
     'A member’s pay QR uses `POST /events/{eventId}/pay/{payToken}/payment-redirect`.',
   tag: 'Payments',
   auth: ['customer'],
@@ -492,7 +494,7 @@ export const createPayLinkRedirect = operation({
   method: 'POST',
   path: '/events/{eventId}/pay/{payToken}/payment-redirect',
   operationId: 'createPayLinkRedirect',
-  summary: 'Pay a pay link on PAYCOMET’s page',
+  summary: 'Pay a pay link on the bank’s page',
   description:
     'As `POST …/orders/{orderId}/payment-redirect`, for a member’s pay QR. The customer comes back to the pay page ' +
     'in comandes’ customer app.',

@@ -232,7 +232,8 @@ export const Report = component(
         method: PaymentMethod,
         provider: PaymentProvider.exactOptional().meta({
           description:
-            '`customerPhone` only: one row per provider, to check against Stripe’s dashboard and PAYCOMET’s panel.',
+            '`customerPhone` only: one row per provider, to check against Stripe’s dashboard, PAYCOMET’s panel and ' +
+            'Redsys’s admin module.',
         }),
         count: z.int().min(0),
         paymentsCents: NonNegativeCents,

@@ -89,25 +89,28 @@ try {
 - **`ComandesNetworkError`** means the API couldn't be reached. `timedOut` says whether it was a timeout.
 - **`ComandesResponseError`** means the response can't be read (it isn't JSON), or, with `validation: 'strict'`, it doesn't match the contract.
 
-### Paying on PAYCOMET's page
+### Paying on the bank's page
 
-While the event has `paycomet` (ADR 0015), «Pagar ara» places the order with `paymentProvider: 'paycomet'` and a `returnUrl` on one of your client's `allowedOrigins`, then sends the customer to PAYCOMET's page. They come back with `payment=ok` or `payment=ko` (and `orderId`) in the query; the order is paid when its stream says so.
+While the event has `redsys` (ADR 0017) or `paycomet` (ADR 0015), «Pagar ara» places the order with that `paymentProvider` and a `returnUrl` on one of your client's `allowedOrigins`, then sends the customer to the bank's page. They come back with `payment=ok` or `payment=ko` (and `orderId`) in the query; the order is paid when its stream says so. Both banks work the same way for you: for Redsys, `redirect.url` is comandes' own page, which posts the signed form to Redsys at once. An order placed without `paymentProvider` pays with Stripe, whatever the event's provider.
 
 ```ts
+const event = await client.events.get({ params: { eventId } });
+// Without either, pay with Stripe.js (`event.stripe`).
+const provider = event.redsys !== undefined ? 'redsys' : 'paycomet';
 try {
   const created = await client.orders.create({
     params: { eventId },
-    body: { ...body, paymentChoice: 'payNow', paymentProvider: 'paycomet', returnUrl: `${location.origin}/comanda` },
+    body: { ...body, paymentChoice: 'payNow', paymentProvider: provider, returnUrl: `${location.origin}/comanda` },
   });
   if (created.redirect !== undefined) location.assign(created.redirect.url);
 } catch (error) {
-  // Switched to Stripe, or PAYCOMET can't start payments now: nothing was created. Pay with Stripe.js instead.
+  // Switched to Stripe, or the bank's page can't start payments now: nothing was created. Pay with Stripe.js instead.
   if (isComandesError(error, 'paymentProviderChanged')) payWithStripe();
   else throw error;
 }
 ```
 
-Another try, after `payment=ko`: `client.payments.createRedirect({ params: { eventId, orderId }, body: { returnUrl } })`. A member's pay QR: `client.payments.createPayLinkRedirect(…)`.
+Another try, after `payment=ko`: `client.payments.createRedirect({ params: { eventId, orderId }, body: { returnUrl } })`. On Redsys each call makes a new try (Redsys refuses an order number twice), so call it when the customer taps. A member's pay QR: `client.payments.createPayLinkRedirect(…)`.
 
 ## When the API is newer than the app
 

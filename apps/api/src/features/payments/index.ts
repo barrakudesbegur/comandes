@@ -4,12 +4,14 @@ import * as commands from './commands.ts';
 import * as online from './online.ts';
 import { outboxResult } from './outbox.ts';
 import * as paycomet from './paycomet.ts';
+import * as redsys from './redsys.ts';
 import * as stripe from './stripe.ts';
 
 /**
  * W2a's payment commands and queries, by room name. Registered in src/features/index.ts. W3's Stripe webhook calls
  * `payments.stripeIntentUpdated`, `payments.stripeRefundUpdated` and `payments.terminalAppPayment` as the system;
- * PAYCOMET's notification, return and polling call `payments.paycometUpdated` (ADR 0015).
+ * PAYCOMET's notification, return and polling call `payments.paycometUpdated` (ADR 0015), and Redsys's call
+ * `payments.redsysUpdated` (ADR 0017).
  */
 export const PAYMENT_COMMANDS = {
   'payments.create': commands.create,
@@ -21,6 +23,7 @@ export const PAYMENT_COMMANDS = {
   'payments.createRedirect': online.createRedirect,
   'payments.payLinkRedirect': online.payLinkRedirect,
   'payments.paycometUpdated': paycomet.paycometUpdated,
+  'payments.redsysUpdated': redsys.redsysUpdated,
   'payments.stripeIntentUpdated': stripe.stripeIntentUpdated,
   'payments.stripeRefundUpdated': stripe.stripeRefundUpdated,
   'payments.terminalAppPayment': stripe.terminalAppPayment,
@@ -33,5 +36,6 @@ export const PAYMENT_COMMANDS = {
 
 export const PAYMENT_QUERIES = {
   'payments.getPayLink': online.getPayLink,
+  'payments.redsysTryCurrent': redsys.redsysTryCurrent,
   'payments.listUnmatched': stripe.listUnmatched,
 } satisfies Record<string, AnyQuery>;

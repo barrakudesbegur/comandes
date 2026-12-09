@@ -4,7 +4,6 @@ import { problemType, PROBLEMS } from '@comandes/contract';
 import { cents } from '@comandes/domain';
 
 import { ApiProblem, isRetryable, NetworkError, type Order } from '../src/lib/api/index.ts';
-import { orderView } from '../src/lib/orders.ts';
 import {
   CONFIRM_TIMEOUT_MS,
   forgetReturn,
@@ -12,8 +11,9 @@ import {
   MOCK_PAYCOMET_ORIGIN,
   mockPaycometPath,
   onlineProvider,
+  bankReference,
+  isBankProvider,
   paidUp,
-  paycometReference,
   paymentReturn,
   providerFallback,
   recallReturn,
@@ -22,10 +22,14 @@ import {
   returnState,
   viewWithReturn,
   withoutReturn,
-} from '../src/lib/paycomet.ts';
+} from '../src/lib/bank-page.ts';
+import { orderView } from '../src/lib/orders.ts';
 import { id } from './fixtures.ts';
 
-/** Paying on PAYCOMET's page (ADR 0015): the provider, the fallback to Stripe, and the way back. */
+/**
+ * Paying on the bank's page, PAYCOMET's or Redsys's (ADR 0015, 0017): the provider, the fallback to Stripe, and the way
+ * back.
+ */
 
 const stripe = {
   publishableKey: 'pk_test_x',
@@ -34,6 +38,7 @@ const stripe = {
   paymentMethodConfiguration: 'pmc_x',
 };
 const paycomet = { livemode: false };
+const redsys = { livemode: false };
 
 describe('who takes «Pagar ara»', () => {
   it('is PAYCOMET while the event has it, Stripe while it has only Stripe, and nobody with neither', () => {
@@ -47,6 +52,17 @@ describe('who takes «Pagar ara»', () => {
   it('stays on Stripe once this checkout fell back, even while the event still offers PAYCOMET', () => {
     expect(onlineProvider({ stripe, paycomet }, true)).toBe('stripe');
     expect(onlineProvider({ paycomet }, true)).toBeUndefined();
+  });
+
+  it('is Redsys while the event has it (ADR 0017), falling back to Stripe the same way', () => {
+    expect(onlineProvider({ stripe, redsys }, false)).toBe('redsys');
+    // The API never sends both; if it did, Redsys is the default.
+    expect(onlineProvider({ stripe, paycomet, redsys }, false)).toBe('redsys');
+    expect(onlineProvider({ stripe, redsys }, true)).toBe('stripe');
+    expect(isBankProvider('redsys')).toBe(true);
+    expect(isBankProvider('paycomet')).toBe(true);
+    expect(isBankProvider('stripe')).toBe(false);
+    expect(isBankProvider(undefined)).toBe(false);
   });
 });
 
@@ -274,10 +290,16 @@ describe('the order page’s big card', () => {
     expect(view.headline).toBe('Confirmant el pagament…');
   });
 
-  it('shows PAYCOMET’s reference for the latest try', () => {
-    expect(paycometReference(waiting())).toBe('MK1234ABCD');
-    const { payments: _payments, ...rest } = waiting();
-    expect(paycometReference({ ...rest, payments: [] })).toBeUndefined();
+  it('shows the bank’s reference for the latest try: PAYCOMET’s, or Redsys’s order number', () => {
+    expect(bankReference(waiting())).toBe('MK1234ABCD');
+    const { payments, ...rest } = waiting();
+    expect(bankReference({ ...rest, payments: [] })).toBeUndefined();
+    const onRedsys = payments.map((payment) => {
+      if (payment.method !== 'customerPhone') return payment;
+      const { paycometOrder: _paycometOrder, ...rest } = payment;
+      return { ...rest, provider: 'redsys' as const, redsysOrder: '0412ABCDEFGH' };
+    });
+    expect(bankReference({ ...rest, payments: onRedsys })).toBe('0412ABCDEFGH');
   });
 });
 

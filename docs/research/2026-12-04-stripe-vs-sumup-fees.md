@@ -1,6 +1,6 @@
 # Stripe vs SumUp: fees for a €3,000 night (4 Dec 2026)
 
-Asked by the user: what each would cost if the Quina sells about €3,000. This follows `2026-12-01-payment-providers.md`. Update, 5 Dec: the user chose PAYCOMET through Sabadell for online payments, with Stripe kept (ADR 0015, `docs/plan-paycomet.md`).
+Asked by the user: what each would cost if the Quina sells about €3,000. This follows `2026-12-01-payment-providers.md`. Update, 5 Dec: the user chose PAYCOMET through Sabadell for online payments, with Stripe kept (ADR 0015, `docs/plan-paycomet.md`). Update, 7 Dec: Sabadell also sells a TPV Virtual on **Redsys**, which the user made the default, with PAYCOMET and Stripe kept (ADR 0017, `docs/plan-redsys.md`, `2026-12-07-redsys-sabadell.md`). The section «Banco Sabadell's TPV Virtual, explored» below is corrected.
 
 ## Rates (Spain, standard pricing, checked 4 Dec 2026)
 
@@ -62,7 +62,8 @@ Per event, at an average online payment of €12, with that month's fixed fees (
 |---|---|---|---|---|---|---|
 | Stripe (now): 1.5% + €0.25 | €0.40 | €36 | €108 | Both, one element | none | checked |
 | Coop bank on Redsys, e.g. Caixa d'Enginyers: ~0.35%, negotiated | ~€0.04 | ~€4 | ~€11 | Both through Redsys's direct integration, once the bank switches them on | Caixa d'Enginyers fee book: at most €25 setup, €48 a year | rate estimated from expired deals |
-| Banco Sabadell, Paycomet: 0.40% + €0.06 | €0.10 | €9 | €27 | Apple Pay: Paycomet's REST API returns a button for our page (checked). Google Pay: only inside Paycomet's iframe form; native "soon" (checked) | €9 in a month under 20 payments and €4,000 | price read by a search agent; Sabadell's page refused our fetch |
+| Banco Sabadell, Paycomet: 0.40% + €0.06 | €0.10 | €9 | €27 | Apple Pay: Paycomet's REST API returns a button for our page (checked). Google Pay: only inside Paycomet's iframe form; native "soon" (checked) | €9 in a month under 20 payments and €4,000 | price read by a search agent; Sabadell's page refused our fetch. **7 Dec:** checked on the page, with a €0.12 minimum and €0.02 fraud scoring per operation: €12 and €35 (`2026-12-07-redsys-sabadell.md`) |
+| Banco Sabadell, Redsys (added 7 Dec) | as Paycomet, unconfirmed | | | On Redsys's page once the bank enables them; nothing on our page | as Paycomet | `2026-12-07-redsys-sabadell.md` |
 | BBVA: 0.40% (min €0.04) + €0.10 | €0.14 | €17 | €37 | Both, Redsys direct | €100 setup; €25 in a month with no sales, €5 under €2,500 | BBVA fee schedule, Epígrafe 17 |
 | Monext Pack Start: 0.90% + €0.10 | €0.19 | €17 | €52 | Both; Monext validates the Apple merchant | none (checked) | French; Spanish onboarding unconfirmed |
 | CaixaBank Addon Payments: 0.9%, min €0.19 | €0.19 | €16 | €48 | Apple Pay only inside its JS cashier; Google Pay not documented | none | |
@@ -82,7 +83,12 @@ Per event, at an average online payment of €12, with that month's fixed fees (
 
 ## Banco Sabadell's TPV Virtual, explored
 
-Sabadell offered the association its «TPV Virtual». A pasted comparison from elsewhere described it as Redsys-based, with Redsys's InApp SDKs. It isn't: Sabadell's own page says the funds are held by PAYCOMET, and every 2026 source puts Sabadell on PAYCOMET (Sabadell's since 2018; the sale to Nexi fell through). Redsys's docs don't apply, and InApp is for native apps, while our customers pay in a web page.
+Sabadell offered the association its «TPV Virtual». A pasted comparison from elsewhere described it as Redsys-based, with Redsys's InApp SDKs. ~~It isn't: Sabadell's own page says the funds are held by PAYCOMET, and every 2026 source puts Sabadell on PAYCOMET (Sabadell's since 2018; the sale to Nexi fell through). Redsys's docs don't apply~~, and InApp is for native apps, while our customers pay in a web page.
+
+**Corrected on 7 Dec** (`2026-12-07-redsys-sabadell.md`, after Sabadell told the user first-hand it can set up Redsys):
+- **What stays true:** legally every Sabadell terminal is PAYCOMET's. Sabadell carved its acquiring business into PayComet S.L.U. (BORME-C-2023-6373), it's been in force since January 2024, and the sale to Nexi never closed. The marketing page describes only PAYCOMET's own gateway.
+- **What was wrong:** Sabadell sells **two** gateways. Its developer portal (https://www.bsdev.es/es) documents a current **«TPV Virtual Redsys»**, on Redsys's own endpoints, with a Sabadell-branded Redsys admin module. And Sabadell owns 9.9% of Redsys. So Redsys's docs do apply to that product, and «a Redsys bank as a third provider» turned out to be Sabadell itself.
+- **The price** below is now read on Sabadell's page itself (with curl; WebFetch gets a 403). It adds a **€0.12 minimum per operation** and **€0.02 fraud scoring**. So at €12 a payment it's €0.14, not €0.108: about €12 on €1,000 and €35 on €3,000. The page doesn't say whether these prices are for PAYCOMET's gateway, Redsys's, or both.
 
 - **What it is:** the bank's online card payment service, what Stripe does for the customer app: a card form, Apple Pay, Bizum on our page; the money lands in the Sabadell account. Only for Sabadell customers; the association already has Sabadell card terminals (Datàfon).
 - **Price (Sabadell's page, read through search excerpts; direct fetches answer 403):**

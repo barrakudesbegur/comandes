@@ -163,7 +163,7 @@ function Column(): ReactNode {
   const [chip, setChip] = useState(1);
   const [quantity, setQuantity] = useState(1);
   const [visible, setVisible] = useState(true);
-  const [provider, setProvider] = useState<PaymentProvider>('paycomet');
+  const [provider, setProvider] = useState<PaymentProvider>('redsys');
   const [search, setSearch] = useState('');
   const [sheet, setSheet] = useState(false);
   const [dialog, setDialog] = useState(false);
@@ -456,7 +456,10 @@ function Column(): ReactNode {
       </Section>
 
       <Section title="OnlinePaymentsSetting (Eines de responsable › Pagaments en línia)">
-        <OnlinePaymentsSetting onlinePayments={{ provider, available: ['stripe', 'paycomet'] }} onPick={setProvider} />
+        <OnlinePaymentsSetting
+          onlinePayments={{ provider, available: ['redsys', 'stripe', 'paycomet'] }}
+          onPick={setProvider}
+        />
         <OnlinePaymentsSetting
           onlinePayments={{ provider: 'stripe', available: ['stripe'] }}
           onPick={() => undefined}

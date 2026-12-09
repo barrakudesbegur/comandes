@@ -6,6 +6,7 @@ import { parseId } from '@comandes/domain';
 import { canonicalJson, sha256Hex } from '../auth/crypto.ts';
 import { openForReplay } from '../auth/sealed.ts';
 import { type Config, config } from '../env.ts';
+import { warmRedsys } from '../features/payments/gateway.ts';
 import { venueMapVersion } from '../features/venue/venue.ts';
 import { ApiProblem, toApiProblem, validationProblem, zodIssues } from '../http/problem.ts';
 import { type AlarmHost, nextAlarmAt, runDueTasks } from './alarms.ts';
@@ -166,7 +167,11 @@ export class EventRoom extends DurableObject<Env> {
     }
   }
 
-  query(envelope: QueryEnvelope): RoomReply {
+  async query(envelope: QueryEnvelope): Promise<RoomReply> {
+    // The event's views list Redsys only while it takes our key: make sure this isolate has asked lately.
+    await warmRedsys(this.env, this.#config).catch((error: unknown) => {
+      console.warn('The Redsys probe failed', error);
+    });
     this.#sql.resetCounters();
     try {
       const spec = Object.hasOwn(QUERY_TABLE, envelope.query) ? QUERY_TABLE[envelope.query] : undefined;

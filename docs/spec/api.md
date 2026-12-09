@@ -18,7 +18,7 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
   - `orderingPaused`, `unpaidLimitReached`, `eventNotOpen`
   - `approvalRequired`, `forbidden`
   - `versionConflict`, `invalidTransition`, `rateLimited`
-  - `paymentProviderChanged` (409, with `provider: 'stripe'` and `reason`, `switched` or `unavailable`): a request for PAYCOMET that must pay with Stripe instead. Nothing was created (ADR 0015).
+  - `paymentProviderChanged` (409, with `provider: 'stripe'` and `reason`, `switched` or `unavailable`): a request for a bank's page (PAYCOMET or Redsys) that must pay with Stripe instead. Nothing was created (ADR 0015, 0017).
   - `validation` (with `issues[]`)
 
 **Requests**
@@ -51,7 +51,7 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 
 | Method and path | What it does |
 |---|---|
-| `GET /events/{eventId}` | The event's public info: name, whether it's open, whether customer ordering is paused, the unpaid-order limits, the seller's identity and notices (consumer law, 18+), and `stripe: { publishableKey }`. A test-mode environment hands out the test key, so clients follow it without separate configuration. `paycomet: { livemode }` is there while the event's customers pay on PAYCOMET's page (ADR 0015); it comes and goes when a manager switches provider. |
+| `GET /events/{eventId}` | The event's public info: name, whether it's open, whether customer ordering is paused, the unpaid-order limits, the seller's identity and notices (consumer law, 18+), and `stripe: { publishableKey }`. A test-mode environment hands out the test key, so clients follow it without separate configuration. `paycomet: { livemode }` or `redsys: { livemode }` is there while the event's customers pay on that bank's page (ADR 0015, 0017), never both; it comes and goes when a manager switches provider. `stripe` stays whenever Stripe is set up. |
 | `GET /events/{eventId}/legal` | The legal texts to show before paying: «Qui ven» (who sells and the terms of the sale, refunds included) and the privacy policy, as structured blocks (headings, paragraphs of spans, lists, the seller's facts) any app renders without a parser or leaving. The seller and notices are the event's. Same texts as the customer app's pages (`saleTerms`, `privacyPolicy` in `packages/domain`). |
 | `GET /events/{eventId}/menu` | Categories (only those its entries use) and customer-visible menu entries, with variants, option groups, prices, availability (an `unavailable` one may say `audience: 'customers'`: off sale to customers only), each entry's own `tone` when it has one, sold-out options and variants (by hand, or because their stock item ran out) with «Queden N» (`remaining`) once 5 or fewer are left, the alcohol flag, whether notes are allowed, and the illustrations at every level (product, variant, option, combinations) as URLs. Clients pick which one to show with the rule in [domain.md](domain.md) › Catalog. The line names (`lineName`, `{ one, other }`) sit at the same levels, picked by the same kind of rule (`resolveLineName`, domain.md › Catalog › Line names). |
 | `GET /events/{eventId}/tables` | Tables (`id`, `label`, `areaId`) and areas, for pickers and for showing the label of a saved table id, plus `map`: the venue map to draw a picker on (each table's place, size and rotation, the landmarks, the areas; labels stay in `tables`). `version` is the venue map's. |
@@ -61,14 +61,14 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 | `GET /events/{eventId}/orders/{orderId}` (customer token) | One of this customer's orders. |
 | `POST /events/{eventId}/orders/{orderId}/cancel` (customer token) | Cancels the order. Allowed until it's ready. |
 | `POST /events/{eventId}/orders/{orderId}/online-payment` (customer token, or a pay token) | Creates or reuses a PaymentIntent for what's still owed, and returns its `clientSecret`. The customer app's pay page uses it after a member's pay QR. |
-| `POST /events/{eventId}/orders/{orderId}/payment-redirect` (customer token) | Body `{ returnUrl? }`. A payment on PAYCOMET's page for what's still owed (`PaymentRedirect`): another try after `payment=ko`, or paying now an order placed to pay at handover. A new try supersedes the one before. Only while the event has `paycomet`; otherwise `paymentProviderChanged`. In quina's subset. |
+| `POST /events/{eventId}/orders/{orderId}/payment-redirect` (customer token) | Body `{ returnUrl? }`. A payment on the bank's page for what's still owed (`PaymentRedirect`): another try after `payment=ko`, or paying now an order placed to pay at handover. A new try supersedes the one before; a PAYCOMET try for the same amount is reused, a Redsys one never is. Only while the event has `paycomet` or `redsys`; otherwise `paymentProviderChanged`. In quina's subset. |
 | `POST /events/{eventId}/pay/{payToken}/payment-redirect` | The same for a member's pay QR, with no body: the customer always comes back to the customer app's pay page. |
 | `GET /events/{eventId}/stream` | Public SSE stream: the event opening or closing, customer ordering paused or resumed, menu changes (prices, availability, a category's name or icon), the pickup numbers that are ready (for ready boards), and the venue map's new version when it's saved (`venue_map.updated`). |
 | `GET /events/{eventId}/customers/me/stream` (customer token) | SSE stream of this customer's order changes. |
 | `POST /events/{eventId}/customers/me/push-subscriptions` (customer token) | Saves a Web Push subscription. Only for API clients that use comandes' push. The customer app does; the quina player app doesn't. |
 
 ### Paying from the customer's phone
-Each event has an online provider, Stripe or PAYCOMET, which a manager switches (domain.md › Rules › Paying on the customer's phone). With Stripe:
+Each event has an online provider, Stripe, PAYCOMET or Redsys, which a manager switches; without a choice it's Redsys where Redsys is set up, else Stripe (domain.md › Rules › Paying on the customer's phone). A request that names no provider pays with Stripe, whatever the event's provider. With Stripe:
 
 1. The client places the order with `payNow` and gets a `clientSecret`. The order is now `awaitingPayment`, and it holds its stock.
 2. The client confirms the payment with Stripe.js: Apple Pay and Google Pay with the Express Checkout Element, or a card with the Payment Element.
@@ -90,7 +90,14 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 5. `payment=ok`: «Confirmant el pagament…» until the stream says it's paid. `payment=ko`: «No s'ha pogut pagar», and another try (`POST …/payment-redirect`).
 6. If PAYCOMET's notification never comes, the room asks PAYCOMET at about 30 s, 2, 5, 15 and 30 minutes. The order still expires after 15 minutes unpaid. Money that arrives for a superseded try still counts; whatever goes beyond what the order owes (all of it, once the order expired) is refunded as `overpaid`.
 
-**The fallback.** A request for PAYCOMET after a manager switched to Stripe (`reason: 'switched'`), or while PAYCOMET can't start a payment (`unavailable`), gets `paymentProviderChanged` (409) and nothing is created. The client pays with Stripe on the spot: it places the order without `paymentProvider`, or calls `…/online-payment` for an order it has. With `switched`, it reads the event again. It's a 409 and not a 503 because the client retries a 503 first, which is too slow at a bar.
+**With Redsys** (ADR 0017), while the event has `redsys`: the same steps, with `paymentProvider: 'redsys'`, and these differences.
+- `redirect.url` is comandes' own page, `/v1/redsys/pay/{ref}`. It posts the signed form to Redsys's `realizarPago` at once: Redsys's page opens only from a form POST. It posts a try once; opened again (Back, a reload) or after the try expired, it sends the customer to the order instead (`…/return/{ref}/back`), since Redsys refuses an order number twice.
+- Redsys notifies `POST /v1/redsys/notifications` (signed, `Ds_SignatureVersion`, `Ds_MerchantParameters`, `Ds_Signature`).
+- Redsys's page sends the customer to `/v1/redsys/return/{ref}/ok|ko`. When that GET carries the signed fields, they're the payment's state at once; otherwise the API asks Redsys's query service.
+- Each `POST …/payment-redirect` makes a new try with a new Redsys order number; a try is never reused.
+- A key Redsys refuses (a probe, at most every 10 minutes) counts as Redsys unavailable.
+
+**The fallback.** A request for a bank's page after a manager switched to another provider (`reason: 'switched'`), or while that bank can't start a payment (`unavailable`), gets `paymentProviderChanged` (409) and nothing is created. The client pays with Stripe on the spot: it places the order without `paymentProvider`, or calls `…/online-payment` for an order it has. With `switched`, it reads the event again. It's a 409 and not a 503 because the client retries a 503 first, which is too slow at a bar.
 
 ## Integrations (secret key)
 
@@ -180,7 +187,7 @@ Products are archived, never deleted.
 | `POST …/{orderId}/payments` | `{ method, amountCents, tenderedCents? }`. For `cash` and `externalTerminal` the payment succeeds at once; cash returns its change. For `tapToPay` it creates a `card_present` PaymentIntent and returns its client secret, which the Stripe Terminal SDK confirms on the device. |
 | `POST /terminal/connection-token` | A connection token for the Stripe Terminal SDK. |
 | `GET /events/{eventId}/terminal` | The event's Stripe Location id, plus whether Tap to Pay is enabled for this build and platform. |
-| `POST …/{orderId}/refunds` (manager) | `{ lineIds[] }` or `{ amountCents }`, plus a `reason`. Refunded by the original method: a phone payment through its provider, so `route` is `stripe`, `paycomet`, `cashBox` or `externalTerminal`. |
+| `POST …/{orderId}/refunds` (manager) | `{ lineIds[] }` or `{ amountCents }`, plus a `reason`. Refunded by the original method: a phone payment through its provider, so `route` is `stripe`, `paycomet`, `redsys`, `cashBox` or `externalTerminal`. |
 | `GET /events/{eventId}/cash-boxes` · `POST …/{boxId}/float` · `POST …/{boxId}/count` (manager) | The cash boxes · set a box's starting float · record its count. |
 | `GET /events/{eventId}/unmatched-payments` · `POST …/{paymentId}/attach` (manager) | Card payments taken in Stripe's own Terminal app whose note didn't match an order · attach one to an order. |
 
@@ -207,6 +214,10 @@ Products are archived, never deleted.
   - payments from Stripe's Terminal app, matched by the order number in `x_terminal_standalone_note`.
 - `POST /paycomet/notifications`: PAYCOMET's notifications, a form POST checked by its `NotificationHash`. It records authorizations (OK or KO), refunds and chargebacks, with the Idempotency-Key `paycomet:{Order}:{TransactionType}:{BankDateTime}`, and answers 200 quickly. A source IP outside PAYCOMET's list is logged.
 - `GET /paycomet/return/{ref}?r=ok|ko`: where PAYCOMET's page sends the customer (`urlOk`, `urlKo`). It asks PAYCOMET for the payment's state, then redirects (302) with `payment=ok|ko&orderId=…` (step 4 above).
-- Both sit next to the Stripe webhook, outside the oRPC contract, so they aren't in `openapi.json`.
+- `GET /redsys/pay/{ref}`: comandes' page that posts a Redsys try's signed form to Redsys, once (above).
+- `POST /redsys/notifications`: Redsys's notifications, a form POST checked by its signature (`HMAC_SHA512_V2`, or `HMAC_SHA256_V1`). It records payments (`Ds_Response` 0000–0099 paid, anything else refused) and refunds, with the Idempotency-Key `redsys:{order}:{type}:{response}:{authorisation}:{amount}:{date hour}`, and answers 200 quickly.
+- `GET /redsys/return/{ref}/{ok|ko|back}`: where Redsys's page sends the customer (`UrlOK`, `UrlKO`). It reads the signed fields or asks Redsys, then redirects (302) with `payment=ok|ko&orderId=…`.
+- `POST /redsys/fake/realizarPago` (and `…/result`): the local fake's page, a 404 everywhere else.
+- They all sit next to the Stripe webhook, outside the oRPC contract, so they aren't in `openapi.json`.
 - `GET /health`.
 - `GET /openapi.json`, plus the docs at `/docs`.

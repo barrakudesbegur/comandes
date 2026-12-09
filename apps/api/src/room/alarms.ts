@@ -16,6 +16,7 @@ import type { RoomState } from './state.ts';
  * - `payments`: W2's Stripe outbox (refunds and PaymentIntent cancels carried out after their command commits);
  * - `cardIntents`: Tap to Pay intents prepared ahead: expiring them, and their cancels and metadata at Stripe;
  * - `paycometPolls`: asks PAYCOMET about attempts it hasn't notified, at about 30 s, 2, 5, 15 and 30 min (ADR 0015);
+ * - `redsysPolls`: the same for Redsys's tries, through its query service (ADR 0017);
  * - `webhooks`: delivers the log to webhook endpoints, and retries with backoff (W3);
  * - `sheetRefresh`: rewrites the Google Sheet every 5 min while the event is open (W3);
  * - `closeTasks`: what closing the event leaves to do in the background (W2).
@@ -68,6 +69,7 @@ export const alarmTasks: Record<
   | 'payments'
   | 'cardIntents'
   | 'paycometPolls'
+  | 'redsysPolls'
   | 'webhooks'
   | 'sheetRefresh'
   | 'closeTasks',
@@ -78,6 +80,7 @@ export const alarmTasks: Record<
   payments: idle('payments'),
   cardIntents: idle('cardIntents'),
   paycometPolls: idle('paycometPolls'),
+  redsysPolls: idle('redsysPolls'),
   webhooks: idle('webhooks'),
   sheetRefresh: idle('sheetRefresh'),
   closeTasks: idle('closeTasks'),

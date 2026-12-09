@@ -106,8 +106,8 @@ class EventSession {
 
   /**
    * Reads the event's public info again. Its stream says only that the event changed (`event.updated` carries its
-   * status and customer ordering), so what else changed, such as `paycomet` coming and going when a manager switches
-   * the online provider (ADR 0015), is read here.
+   * status and customer ordering), so what else changed, such as `redsys` or `paycomet` coming and going when a
+   * manager switches the online provider (ADR 0015, 0017), is read here.
    */
   async refresh(): Promise<void> {
     const { slug } = this;
@@ -120,7 +120,7 @@ class EventSession {
         writeJson(`event:${slug}`, { event, menu: this.menu, tables: this.tables });
       }
     } catch {
-      // The next change or snapshot tries again; a stale `paycomet` is caught by `paymentProviderChanged` anyway.
+      // The next change or snapshot tries again; a stale bank is caught by `paymentProviderChanged` anyway.
     }
   }
 

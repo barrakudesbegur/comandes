@@ -2078,11 +2078,15 @@
           },
           "stripe": {
             "$ref": "#/components/schemas/StripePublic",
-            "description": "Present while Stripe is set up. Pay with Stripe.js when `paycomet` is absent, and as the fallback when the API answers `paymentProviderChanged`. With neither, offer only paying at handover."
+            "description": "Present while Stripe is set up. Pay with Stripe.js when `paycomet` and `redsys` are absent, and as the fallback when the API answers `paymentProviderChanged`. With none, offer only paying at handover."
           },
           "paycomet": {
             "$ref": "#/components/schemas/PaycometPublic",
             "description": "Present while this event’s customers pay on PAYCOMET’s page. It comes and goes when a manager switches provider (`event.updated`): read it at each «Pagar ara»."
+          },
+          "redsys": {
+            "$ref": "#/components/schemas/RedsysPublic",
+            "description": "Present while this event’s customers pay on Redsys’s page: place the order with `paymentProvider: \"redsys\"`. It comes and goes when a manager switches provider (`event.updated`), and is never there with `paycomet`: read it at each «Pagar ara»."
           },
           "webPush": {
             "type": "object",
@@ -2337,7 +2341,7 @@
           },
           "onlinePaymentProvider": {
             "$ref": "#/components/schemas/PaymentProvider",
-            "description": "Who customers pay with on their phone from now on: the next «Pagar ara» uses it, with no reload. One not set up in this environment gets `featureDisabled`. Tap to Pay stays on Stripe."
+            "description": "Who customers pay with on their phone from now on: the next «Pagar ara» uses it, with no reload. One not set up in this environment gets `featureDisabled` (`feature` names it). Tap to Pay stays on Stripe."
           }
         },
         "description": "Send only the fields that change; `null` clears an optional one."
@@ -5015,18 +5019,18 @@
         "properties": {
           "provider": {
             "$ref": "#/components/schemas/PaymentProvider",
-            "description": "Who the customer apps pay with now. Default `stripe`."
+            "description": "Who the customer apps pay with now: the manager’s choice; without one, `redsys` where it’s set up, else `stripe` (ADR 0017)."
           },
           "available": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PaymentProvider"
             },
-            "description": "The providers set up in this environment. A manager can choose among them."
+            "description": "The providers set up and working in this environment, Redsys first. A manager can choose among them."
           }
         },
         "required": ["provider", "available"],
-        "description": "Who takes payments on customers’ phones at this event (ADR 0015)."
+        "description": "Who takes payments on customers’ phones at this event (ADR 0015, 0017)."
       },
       "OptionGroupId": {
         "type": "string",
@@ -5333,7 +5337,7 @@
           },
           "redirect": {
             "$ref": "#/components/schemas/PaymentRedirect",
-            "description": "With `payNow` on PAYCOMET: send the customer to `redirect.url`."
+            "description": "With `payNow` on a bank’s page (PAYCOMET or Redsys): send the customer to `redirect.url`."
           }
         },
         "required": ["order"]
@@ -5371,13 +5375,13 @@
           },
           "paymentProvider": {
             "$ref": "#/components/schemas/PaymentProvider",
-            "description": "With `payNow`: who takes the payment. Default `stripe` (`payment` in the response). `paycomet` while the event has `paycomet` (`redirect` in the response); if it’s switched off meanwhile, or PAYCOMET can’t start it, the order is refused with `paymentProviderChanged`: pay with Stripe instead."
+            "description": "With `payNow`: who takes the payment. Default `stripe` (`payment` in the response). `paycomet` while the event has `paycomet`, `redsys` while it has `redsys` (`redirect` in the response); if it’s switched off meanwhile, or the bank’s page can’t start it, the order is refused with `paymentProviderChanged`: pay with Stripe instead."
           },
           "returnUrl": {
             "type": "string",
             "maxLength": 2000,
             "format": "uri",
-            "description": "With `paymentProvider: \"paycomet\"`: where the customer comes back to (`PaymentRedirect`)."
+            "description": "With `paymentProvider` `paycomet` or `redsys`: where the customer comes back to (`PaymentRedirect`)."
           }
         },
         "required": ["lines", "handover"],
@@ -6126,6 +6130,11 @@
               "paycometOrder": {
                 "type": "string",
                 "description": "PAYCOMET’s reference for it (`order`), to find it in PAYCOMET’s panel."
+              },
+              "redsysOrder": {
+                "type": "string",
+                "maxLength": 12,
+                "description": "Redsys’s order number for it (`Ds_Merchant_Order`), to find it in Redsys’s admin module."
               }
             },
             "required": ["id", "orderId", "amountCents", "status", "createdAt", "method"]
@@ -6404,12 +6413,12 @@
       "PaymentMethod": {
         "enum": ["customerPhone", "tapToPay", "externalTerminal", "cash"],
         "type": "string",
-        "description": "`customerPhone`: the customer pays on their own phone (Stripe.js, or PAYCOMET’s page). `tapToPay`: on a member’s phone. `externalTerminal`: a card terminal comandes doesn’t control, recorded by hand. `cash`."
+        "description": "`customerPhone`: the customer pays on their own phone (Stripe.js, or a bank’s page). `tapToPay`: on a member’s phone. `externalTerminal`: a card terminal comandes doesn’t control, recorded by hand. `cash`."
       },
       "PaymentProvider": {
-        "enum": ["stripe", "paycomet"],
+        "enum": ["stripe", "paycomet", "redsys"],
         "type": "string",
-        "description": "Who takes a payment on the customer’s phone. `stripe`: Stripe.js in the app’s own page (`OnlinePayment`). `paycomet`: PAYCOMET (Banco Sabadell’s TPV Virtual), on its own page (`PaymentRedirect`), with card, Apple Pay, Google Pay and Bizum."
+        "description": "Who takes a payment on the customer’s phone. `stripe`: Stripe.js in the app’s own page (`OnlinePayment`). `paycomet`: PAYCOMET (Banco Sabadell’s TPV Virtual), on its own page (`PaymentRedirect`), with card, Apple Pay, Google Pay and Bizum. `redsys`: Redsys (Banco Sabadell’s TPV Virtual Redsys), on its own page, reached through `PaymentRedirect.url`, with card and Bizum, and Apple Pay and Google Pay where the bank switches them on. The default where it’s set up (ADR 0017)."
       },
       "PaymentProviderChangedProblem": {
         "type": "object",
@@ -6439,12 +6448,12 @@
           "provider": {
             "enum": ["stripe", "paycomet"],
             "type": "string",
-            "description": "Pay with this one instead. Always `stripe` for now."
+            "description": "Pay with this one instead. Always `stripe`."
           },
           "reason": {
             "enum": ["switched", "unavailable"],
             "type": "string",
-            "description": "`switched`: a manager changed the event’s provider (read the event again). `unavailable`: PAYCOMET can’t start payments right now. Nothing was created either way."
+            "description": "`switched`: a manager changed the event’s provider (read the event again). `unavailable`: the bank’s page (PAYCOMET or Redsys) can’t start payments right now. Nothing was created either way."
           }
         },
         "required": ["type", "title", "status", "code", "provider", "reason"],
@@ -6490,7 +6499,7 @@
         "properties": {
           "provider": {
             "$ref": "#/components/schemas/PaymentProvider",
-            "description": "Always `paycomet` for now."
+            "description": "`paycomet` or `redsys`."
           },
           "paymentId": {
             "$ref": "#/components/schemas/PaymentId"
@@ -6498,7 +6507,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "PAYCOMET’s payment page. Send the customer there in the same tab (`location.assign`), not in a frame: Apple Pay and Google Pay show only there."
+            "description": "The bank’s payment page: PAYCOMET’s, or for Redsys comandes’ own page, which posts the signed form to Redsys’s page at once (Redsys’s page opens only from a form). Send the customer there in the same tab (`location.assign`), not in a frame: Apple Pay and Google Pay show only there."
           },
           "amountCents": {
             "$ref": "#/components/schemas/PositiveCents"
@@ -6513,7 +6522,7 @@
           }
         },
         "required": ["provider", "paymentId", "url", "amountCents", "currency", "expiresAt"],
-        "description": "A payment on PAYCOMET’s page, for what the order still owes. Send the customer to `url`. They pay there by card, Apple Pay, Google Pay or Bizum, and come back to `returnUrl` with `payment=ok` or `payment=ko`.\n\n`payment=ok` only says they finished on the page: the order is paid when its payment succeeds (`order.payment_updated` on the customer’s stream, `paymentState` `paid`). Show «Confirmant el pagament…» until then. With `payment=ko`, offer another try: `POST …/payment-redirect` again."
+        "description": "A payment on the bank’s page (PAYCOMET or Redsys), for what the order still owes. Send the customer to `url`. They pay there by card, Bizum, Apple Pay or Google Pay, and come back to `returnUrl` with `payment=ok` or `payment=ko`.\n\n`payment=ok` only says they finished on the page: the order is paid when its payment succeeds (`order.payment_updated` on the customer’s stream, `paymentState` `paid`). Show «Confirmant el pagament…» until then. With `payment=ko`, offer another try: `POST …/payment-redirect` again."
       },
       "PaymentRedirectInput": {
         "type": "object",
@@ -6522,7 +6531,7 @@
             "type": "string",
             "maxLength": 2000,
             "format": "uri",
-            "description": "Where PAYCOMET’s page sends the customer back, in your own app: on one of your API client’s `allowedOrigins`, or it’s refused with `validation`. comandes adds `payment=ok` or `payment=ko` and `orderId` to its query. Left out, the customer lands on the order in comandes’ customer app, so a client with its own app always sends it.",
+            "description": "Where the bank’s page (PAYCOMET or Redsys) sends the customer back, in your own app: on one of your API client’s `allowedOrigins`, or it’s refused with `validation`. comandes adds `payment=ok` or `payment=ko` and `orderId` to its query. Left out, the customer lands on the order in comandes’ customer app, so a client with its own app always sends it.",
             "examples": ["https://quina.barrakudesbegur.org/comanda"]
           }
         }
@@ -7345,11 +7354,15 @@
           },
           "stripe": {
             "$ref": "#/components/schemas/StripePublic",
-            "description": "Present while Stripe is set up. Pay with Stripe.js when `paycomet` is absent, and as the fallback when the API answers `paymentProviderChanged`. With neither, offer only paying at handover."
+            "description": "Present while Stripe is set up. Pay with Stripe.js when `paycomet` and `redsys` are absent, and as the fallback when the API answers `paymentProviderChanged`. With none, offer only paying at handover."
           },
           "paycomet": {
             "$ref": "#/components/schemas/PaycometPublic",
             "description": "Present while this event’s customers pay on PAYCOMET’s page. It comes and goes when a manager switches provider (`event.updated`): read it at each «Pagar ara»."
+          },
+          "redsys": {
+            "$ref": "#/components/schemas/RedsysPublic",
+            "description": "Present while this event’s customers pay on Redsys’s page: place the order with `paymentProvider: \"redsys\"`. It comes and goes when a manager switches provider (`event.updated`), and is never there with `paycomet`: read it at each «Pagar ara»."
           },
           "webPush": {
             "type": "object",
@@ -7793,6 +7806,17 @@
         "required": ["ready", "preparing"],
         "description": "What the ready board shows. Deliveries are never on it."
       },
+      "RedsysPublic": {
+        "type": "object",
+        "properties": {
+          "livemode": {
+            "type": "boolean",
+            "description": "False on a test terminal: no real money moves."
+          }
+        },
+        "required": ["livemode"],
+        "description": "Present while this event’s customers pay on Redsys’s page (Banco Sabadell): then «Pagar ara» places the order with `paymentProvider: \"redsys\"` and sends the customer to `redirect.url` (ADR 0017)."
+      },
       "RefreshInput": {
         "type": "object",
         "properties": {
@@ -7823,9 +7847,9 @@
             "$ref": "#/components/schemas/PaymentMethod"
           },
           "route": {
-            "enum": ["stripe", "paycomet", "cashBox", "externalTerminal"],
+            "enum": ["stripe", "paycomet", "redsys", "cashBox", "externalTerminal"],
             "type": "string",
-            "description": "`stripe`: refunded through Stripe. `paycomet`: refunded through PAYCOMET. `cashBox`: cash out of `cashBoxId`. `externalTerminal`: refunded by hand on the terminal, and recorded here."
+            "description": "`stripe`: refunded through Stripe. `paycomet`: refunded through PAYCOMET. `redsys`: refunded through Redsys. `cashBox`: cash out of `cashBoxId`. `externalTerminal`: refunded by hand on the terminal, and recorded here."
           },
           "amountCents": {
             "$ref": "#/components/schemas/PositiveCents"
@@ -8080,7 +8104,7 @@
                 },
                 "provider": {
                   "$ref": "#/components/schemas/PaymentProvider",
-                  "description": "`customerPhone` only: one row per provider, to check against Stripe’s dashboard and PAYCOMET’s panel."
+                  "description": "`customerPhone` only: one row per provider, to check against Stripe’s dashboard, PAYCOMET’s panel and Redsys’s admin module."
                 },
                 "count": {
                   "type": "integer",
@@ -12278,7 +12302,7 @@
       "get": {
         "operationId": "getEvent",
         "summary": "Get an event’s public info",
-        "description": "Name, whether it’s open, whether customer ordering is paused, the unpaid-order limits, the seller and the notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` while customers pay on PAYCOMET’s page.\n\n**Auth:** a client key, or a member session, or a secret key.",
+        "description": "Name, whether it’s open, whether customer ordering is paused, the unpaid-order limits, the seller and the notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` or `redsys` while customers pay on that bank’s page.\n\n**Auth:** a client key, or a member session, or a secret key.",
         "tags": ["Events"],
         "parameters": [
           {
@@ -12390,7 +12414,7 @@
       "patch": {
         "operationId": "updateEvent",
         "summary": "Change an event’s settings",
-        "description": "Name, dates, the venue address (for Stripe Terminal), VAT, the unpaid-order limits, rate limits, notices. Changing the venue address or the name also updates the event’s Stripe Terminal Location, once it has one: an address Stripe can’t take gets `validation` on `venueAddress`, and nothing is saved while Stripe can’t be reached. `onlinePaymentProvider` switches who customers pay with on their phone, at once (ADR 0015).\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "description": "Name, dates, the venue address (for Stripe Terminal), VAT, the unpaid-order limits, rate limits, notices. Changing the venue address or the name also updates the event’s Stripe Terminal Location, once it has one: an address Stripe can’t take gets `validation` on `venueAddress`, and nothing is saved while Stripe can’t be reached. `onlinePaymentProvider` switches who customers pay with on their phone, at once (ADR 0015, 0017).\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
         "tags": ["Events"],
         "parameters": [
           {
@@ -19520,7 +19544,7 @@
       "post": {
         "operationId": "createOrder",
         "summary": "Place an order",
-        "description": "A customer order (client key, plus the customer token if the phone has one) or a member order (member session).\n\n- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm `payment.clientSecret` with Stripe.js, or, with `paymentProvider: \"paycomet\"`, send the customer to `redirect.url` (ADR 0015). It gets its number once the payment succeeds, and expires after 15 minutes without one. A `payNow` total under the online minimum (0,50 €) is refused with `amountTooLow`: offer `atHandover` instead. With `atHandover` it must fit the event’s unpaid limits.\n- **Members:** also `onTheSpot`, custom amounts and give-aways. An on-the-spot order is created handed over when everything on it is done at once (the placing device’s own station prepares it, or there’s nothing to prepare). Otherwise it’s `placed`, with no number, until the other stations’ tickets are ready, and is then handed over by itself.\n\nThe server always computes the price. If it differs from `expectedTotalCents` the order is refused with `priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left. A line that sends `expectedPriceLabel` is refused the same way when its entry’s price label is different now, with the label and unit price now in the problem’s `lines` (ADR 0013).\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a client key and a customer token, or a client key, or a member session.",
+        "description": "A customer order (client key, plus the customer token if the phone has one) or a member order (member session).\n\n- **Customers:** `pickup` or `delivery`; `paymentChoice` and `expectedTotalCents` are required. Without a token, the response carries a new `customer`. With `payNow` the order is `awaitingPayment` and holds its stock; confirm `payment.clientSecret` with Stripe.js, or, with `paymentProvider` `paycomet` or `redsys`, send the customer to `redirect.url` (ADR 0015, 0017). It gets its number once the payment succeeds, and expires after 15 minutes without one. A `payNow` total under the online minimum (0,50 €) is refused with `amountTooLow`: offer `atHandover` instead. With `atHandover` it must fit the event’s unpaid limits.\n- **Members:** also `onTheSpot`, custom amounts and give-aways. An on-the-spot order is created handed over when everything on it is done at once (the placing device’s own station prepares it, or there’s nothing to prepare). Otherwise it’s `placed`, with no number, until the other stations’ tickets are ready, and is then handed over by itself.\n\nThe server always computes the price. If it differs from `expectedTotalCents` the order is refused with `priceChanged` and the new total; if stock ran out meanwhile, with `soldOut` and how many are left. A line that sends `expectedPriceLabel` is refused the same way when its entry’s price label is different now, with the label and unit price now in the problem’s `lines` (ADR 0013).\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a client key and a customer token, or a client key, or a member session.",
         "tags": ["Orders"],
         "parameters": [
           {
@@ -22484,8 +22508,8 @@
     "/events/{eventId}/orders/{orderId}/payment-redirect": {
       "post": {
         "operationId": "createPaymentRedirect",
-        "summary": "Pay on PAYCOMET’s page",
-        "description": "Creates, or reuses, a payment on PAYCOMET’s page for what the order still owes, for the order’s own customer: another try after `payment=ko`, or paying now an order placed to pay at handover. Only while the event has `paycomet`; otherwise `paymentProviderChanged`, and the order pays with Stripe (`POST …/online-payment`). A try for the same amount that hasn’t expired is reused; any other is superseded. If a superseded try is paid anyway, it still counts, and whatever goes beyond what the order owes is refunded (`overpaid`). A member’s pay QR uses `POST /events/{eventId}/pay/{payToken}/payment-redirect`.\n\n**Auth:** a client key and a customer token.",
+        "summary": "Pay on the bank’s page",
+        "description": "Creates, or reuses, a payment on the bank’s page for what the order still owes, for the order’s own customer: another try after `payment=ko`, or paying now an order placed to pay at handover. Only while the event has `paycomet` or `redsys`, on that one; otherwise `paymentProviderChanged`, and the order pays with Stripe (`POST …/online-payment`). A PAYCOMET try for the same amount that hasn’t expired is reused. A Redsys try never is: Redsys refuses an order number twice, so each call makes a new one. Call it when the customer taps. Any other try is superseded. If a superseded try is paid anyway, it still counts, and whatever goes beyond what the order owes is refunded (`overpaid`). A member’s pay QR uses `POST /events/{eventId}/pay/{payToken}/payment-redirect`.\n\n**Auth:** a client key and a customer token.",
         "tags": ["Payments"],
         "parameters": [
           {
@@ -22996,7 +23020,7 @@
     "/events/{eventId}/pay/{payToken}/payment-redirect": {
       "post": {
         "operationId": "createPayLinkRedirect",
-        "summary": "Pay a pay link on PAYCOMET’s page",
+        "summary": "Pay a pay link on the bank’s page",
         "description": "As `POST …/orders/{orderId}/payment-redirect`, for a member’s pay QR. The customer comes back to the pay page in comandes’ customer app.\n\n**Auth:** no credentials.",
         "tags": ["Payments"],
         "parameters": [

@@ -80,13 +80,14 @@ interface Done {
 }
 
 /**
- * Stripe's refunds keep the contactless waves (a Tap to Pay payment goes back that way too). PAYCOMET only takes
- * payments on the customer's phone, so its refunds show a card, never Tap to Pay's symbol.
+ * Stripe's refunds keep the contactless waves (a Tap to Pay payment goes back that way too). The banks (PAYCOMET,
+ * Redsys) only take payments on the customer's phone, so their refunds show a card, never Tap to Pay's symbol.
  */
 const ROUTE_GLYPH: Readonly<Record<RefundRoute, GlyphName>> = {
   cashBox: 'cash',
   stripe: 'tapToPay',
   paycomet: 'card',
+  redsys: 'card',
   externalTerminal: 'terminal',
 };
 
@@ -355,6 +356,7 @@ function routeText(route: RefundRouteTotal, cashBox: string): { readonly title: 
       return { title: s.refund.cash(route.amountCents, cashBox) };
     case 'stripe':
     case 'paycomet':
+    case 'redsys':
       return { title: s.refund.card(route.amountCents), detail: s.refund.cardDetail(route.route) };
     case 'externalTerminal':
       return { title: s.refund.terminal(route.amountCents), detail: s.refund.terminalDetail };

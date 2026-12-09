@@ -13,6 +13,23 @@
   import Sticker from '../components/Sticker.svelte';
   import Success from '../components/Success.svelte';
   import { api, newIdempotencyKey } from '../lib/api/index.ts';
+  import {
+    CONFIRM_TIMEOUT_MS,
+    forgetReturn,
+    isBankProvider,
+    onlineProvider,
+    bankReference,
+    paymentReturn,
+    providerFallback,
+    recallReturn,
+    rememberReturn,
+    returnIsFor,
+    type ReturnRecord,
+    type ReturnState,
+    returnState,
+    viewWithReturn,
+    withoutReturn,
+  } from '../lib/bank-page.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
@@ -28,22 +45,6 @@
     orderView,
     readyCount,
   } from '../lib/orders.ts';
-  import {
-    CONFIRM_TIMEOUT_MS,
-    forgetReturn,
-    onlineProvider,
-    paycometReference,
-    paymentReturn,
-    providerFallback,
-    recallReturn,
-    rememberReturn,
-    returnIsFor,
-    type ReturnRecord,
-    type ReturnState,
-    returnState,
-    viewWithReturn,
-    withoutReturn,
-  } from '../lib/paycomet.ts';
   import { isStandalone, pushSupport, subscribeToPush } from '../lib/push.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
@@ -65,7 +66,7 @@
   let paidNow = $state(router.search.has('pagat'));
 
   /**
-   * Back from PAYCOMET's page (ADR 0015): `?payment=ok|ko&orderId=…`. It's taken off the URL at once, so a reload
+   * Back from the bank's page (ADR 0015, 0017): `?payment=ok|ko&orderId=…`. It's taken off the URL at once, so a reload
    * doesn't repeat it, and kept on the phone for this order instead: a reload still knows, and the 60 s of
    * «Confirmant el pagament…» count from the return.
    */
@@ -124,14 +125,14 @@
     });
   });
 
-  // Another try: on the bank's page while the event has `paycomet`, else with Stripe's form here.
+  // Another try: on the bank's page while the event has `redsys` or `paycomet`, else with Stripe's form here.
   let fellBack = $state(false);
   const provider = $derived(onlineProvider(session.event, fellBack));
   let payer: { pay: () => Promise<void> } | undefined = $state();
   let paying = $state(false);
   const stripeKey = newIdempotencyKey();
 
-  /** «Tornar-ho a provar»: a new try on PAYCOMET's page, with a new key each time. */
+  /** «Tornar-ho a provar»: a new try on the bank's page, with a new key each time. */
   async function retryRedirect(): Promise<string | undefined> {
     const eventId = session.event?.id;
     const token = customer.token;
@@ -378,8 +379,8 @@
         <span class="headline disp" in:fade={{ duration: reduced ? 0 : 220 }}>{view.headline}</span>
       {/key}
       <span class="detail">{view.detail}</span>
-      {#if back === 'late' && paycometReference(order) !== undefined}
-        <span class="ref">Ref. {paycometReference(order)}</span>
+      {#if back === 'late' && bankReference(order) !== undefined}
+        <span class="ref">Ref. {bankReference(order)}</span>
       {/if}
       {#if view.broughtNote !== ''}
         <span
@@ -397,8 +398,13 @@
 
     {#if back === 'failed' && order.money.balanceCents > 0}
       <section class="retry" aria-label="Pagar la comanda" transition:slide={{ duration: reduced ? 0 : 220 }}>
-        {#if provider === 'paycomet'}
-          <RedirectPay amountCents={order.money.balanceCents} label="Tornar-ho a provar" start={retryRedirect} />
+        {#if isBankProvider(provider)}
+          <RedirectPay
+            bank={provider}
+            amountCents={order.money.balanceCents}
+            label="Tornar-ho a provar"
+            start={retryRedirect}
+          />
         {:else if provider === 'stripe' && session.event?.stripe !== undefined}
           <p class="fallback" in:fade={{ duration: reduced ? 0 : 180 }}>
             <Icon name="card" size={20} stroke={2.4} /> Paga aquí mateix.
@@ -636,7 +642,7 @@
     line-height: 1.05;
   }
 
-  /* PAYCOMET's reference, while the payment is late: a manager finds it by this in PAYCOMET's panel. */
+  /* The bank's reference, while the payment is late: a manager finds it by this in the bank's panel. */
   .ref {
     color: var(--text-2);
     font-size: 0.75rem;
@@ -831,7 +837,7 @@
     gap: 10px;
   }
 
-  /* PAYCOMET couldn't take it: Stripe's form, here on the page, does. */
+  /* The bank couldn't take it: Stripe's form, here on the page, does. */
   .fallback {
     display: flex;
     align-items: center;

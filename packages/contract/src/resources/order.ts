@@ -517,11 +517,13 @@ export const OrderCreateInput = component(
     paymentProvider: PaymentProvider.exactOptional().meta({
       description:
         'With `payNow`: who takes the payment. Default `stripe` (`payment` in the response). `paycomet` while the ' +
-        'event has `paycomet` (`redirect` in the response); if it’s switched off meanwhile, or PAYCOMET can’t start ' +
-        'it, the order is refused with `paymentProviderChanged`: pay with Stripe instead.',
+        'event has `paycomet`, `redsys` while it has `redsys` (`redirect` in the response); if it’s switched off ' +
+        'meanwhile, or the bank’s page can’t start it, the order is refused with `paymentProviderChanged`: pay with ' +
+        'Stripe instead.',
     }),
     returnUrl: ReturnUrl.exactOptional().meta({
-      description: 'With `paymentProvider: "paycomet"`: where the customer comes back to (`PaymentRedirect`).',
+      description:
+        'With `paymentProvider` `paycomet` or `redsys`: where the customer comes back to (`PaymentRedirect`).',
     }),
   }),
   {
@@ -563,7 +565,7 @@ export const OrderCreated = component(
     customer: IssuedCustomer.exactOptional().meta({ description: 'When this order created the customer.' }),
     payment: OnlinePayment.exactOptional().meta({ description: 'With `payNow` on Stripe: confirm it with Stripe.js.' }),
     redirect: PaymentRedirect.exactOptional().meta({
-      description: 'With `payNow` on PAYCOMET: send the customer to `redirect.url`.',
+      description: 'With `payNow` on a bank’s page (PAYCOMET or Redsys): send the customer to `redirect.url`.',
     }),
   }),
 );

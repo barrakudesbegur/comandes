@@ -5,8 +5,9 @@
   import type { MockServer } from './server.ts';
 
   /**
-   * The mock's pretend PAYCOMET page (`vite --mode mock`, `/__mock/paycomet/pagar/{ref}`): the amount, and «Pagar» or
-   * «Fallar». Either comes back as the API's return route does (`?payment=ok|ko&orderId=…`). Never in a real build.
+   * The mock's pretend bank page (`vite --mode mock`, `/__mock/paycomet/pagar/{ref}`), PAYCOMET's or Redsys's: the
+   * amount, and «Pagar» or «Fallar». Either comes back as the API's return route does (`?payment=ok|ko&orderId=…`).
+   * Never in a real build.
    */
   interface Props {
     server: MockServer;
@@ -31,7 +32,7 @@
 <main class="page bank">
   <header class="topbar">
     <span class="spacer"></span>
-    <h1 class="topbar-title">PAYCOMET</h1>
+    <h1 class="topbar-title">{attempt?.provider === 'redsys' ? 'Redsys' : 'PAYCOMET'}</h1>
     <span class="spacer"></span>
   </header>
   {#if attempt === undefined}

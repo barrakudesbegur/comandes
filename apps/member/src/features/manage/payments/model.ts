@@ -6,15 +6,16 @@ import type { ApiError } from '@/api/errors';
 import { m } from '../strings.ts';
 
 /**
- * «Eines de responsable» › «Pagaments en línia» (ADR 0015): who the event's customers pay with on their own phone, PAYCOMET («Banc
- * Sabadell») or Stripe. A manager switches it, and the next «Pagar ara» uses it. Tap to Pay stays on Stripe. Free of
- * React Native, so it's unit tested (test/manage-online-payments.test.ts).
+ * «Eines de responsable» › «Pagaments en línia» (ADR 0015, 0017): who the event's customers pay with on their own phone:
+ * Redsys or Paycomet (both Banc Sabadell's), or Stripe. Without a choice the event is on Redsys where it's set up, else
+ * on Stripe (the API's `onlinePayments.provider` says which). A manager switches it, and the next «Pagar ara» uses it.
+ * Tap to Pay stays on Stripe. Free of React Native, so it's unit tested (test/manage-online-payments.test.ts).
  */
 
 export type OnlinePayments = Event['onlinePayments'];
 
-/** The bank first, as the choice reads: «Banc Sabadell» or «Stripe». A record, so a new provider fails the typecheck. */
-const RANK: Readonly<Record<PaymentProvider, number>> = { paycomet: 0, stripe: 1 };
+/** Redsys first, the default (ADR 0017), then Paycomet, then Stripe. A record, so a new provider fails the typecheck. */
+const RANK: Readonly<Record<PaymentProvider, number>> = { redsys: 0, paycomet: 1, stripe: 2 };
 export const PROVIDER_ORDER: readonly PaymentProvider[] = [...PAYMENT_PROVIDERS].sort((a, b) => RANK[a] - RANK[b]);
 
 export interface ProviderOption {
@@ -53,8 +54,8 @@ export function onlinePaymentsView(online: OnlinePayments): OnlinePaymentsView {
 
 /**
  * Who customers pay with now: the event's provider while it's set up. Otherwise Stripe, if it is: the public event
- * carries `paycomet` only while PAYCOMET is both chosen and set up, and the apps pay with `stripe` without it. With
- * neither, nobody: customers pay at handover.
+ * carries `redsys` or `paycomet` only while that bank is both the event's and set up, and the apps pay with `stripe`
+ * without it. With none, nobody: customers pay at handover.
  */
 export function activeProvider(online: OnlinePayments): PaymentProvider | undefined {
   if (online.available.includes(online.provider)) return online.provider;

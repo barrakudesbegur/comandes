@@ -34,6 +34,7 @@ import {
   redirectOf,
   usePaycomet,
 } from './paycomet-fixtures.ts';
+import { noRedsys, quietRedsys } from './redsys-fixtures.ts';
 
 /**
  * Paying on PAYCOMET's page (ADR 0015), end to end against a fake PAYCOMET: the provider per event and the switch,
@@ -51,6 +52,7 @@ afterEach(() => {
   vi.useRealTimers();
   setPaycometGatewayForTests(null);
   setPaymentsGatewayForTests(null);
+  quietRedsys();
 });
 
 /** A customer's order paid now on PAYCOMET's page, from the customer app. */
@@ -106,7 +108,9 @@ async function roomOrderCount(eventId: string): Promise<number> {
 }
 
 describe('the provider per event', () => {
-  it('is Stripe by default; a manager switches it, which the public stream announces at once', async () => {
+  it('is Stripe by default where Redsys isn’t set up; a manager switches it, which the public stream announces at once', async () => {
+    // Where Redsys is set up it's the default (ADR 0017, test/redsys-payments.test.ts).
+    noRedsys();
     fakeStripe();
     fakePaycomet();
     const night = await openNight();
@@ -707,6 +711,7 @@ describe('a pay QR on PAYCOMET’s page', () => {
   });
 
   it('is refused with `paymentProviderChanged` while the event pays with Stripe', async () => {
+    noRedsys();
     fakeStripe();
     fakePaycomet();
     const night = await openNight();

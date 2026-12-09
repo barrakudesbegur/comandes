@@ -15,7 +15,7 @@ import type {
   PaymentRedirect,
   PublicStreamEvent,
 } from '../src/lib/api/index.ts';
-import { MOCK_PAYCOMET_ORIGIN, mockPaycometPath } from '../src/lib/paycomet.ts';
+import { MOCK_PAYCOMET_ORIGIN, mockPaycometPath } from '../src/lib/bank-page.ts';
 import { MockServer, type Problem } from '../src/mocks/server.ts';
 
 /**

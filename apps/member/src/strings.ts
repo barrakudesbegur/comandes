@@ -313,15 +313,17 @@ const declines: Readonly<Record<string, string>> = {
 const features: Readonly<Record<string, string>> = {
   tapToPay: 'Ara no es pot cobrar amb targeta al mòbil.',
   onlinePayments: 'Ara el QR per pagar no va.',
-  paycomet: 'El Banc Sabadell no està configurat.',
+  paycomet: 'Paycomet no està configurat.',
+  redsys: 'Redsys no està configurat.',
   webPush: 'Ara no es poden activar els avisos.',
   sheets: 'Ara no es pot passar al full de càlcul.',
 };
 
-/** «amb Stripe», «amb el Banc Sabadell»: who customers pay with on their phone (ADR 0015). */
+/** «amb Stripe», «amb Redsys»: who customers pay with on their phone (ADR 0015, 0017). */
 const payingWith: Readonly<Record<PaymentProvider, string>> = {
   stripe: 'amb Stripe',
-  paycomet: 'amb el Banc Sabadell',
+  paycomet: 'amb Paycomet',
+  redsys: 'amb Redsys',
 };
 
 /**

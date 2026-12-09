@@ -39,7 +39,7 @@
     });
   });
 
-  // The cart's order paid on PAYCOMET's page (ADR 0015): once it's paid, wherever that shows (the order page, a later
+  // The cart's order paid on the bank's page (ADR 0015, 0017): once it's paid, wherever that shows (the order page, a later
   // visit), the cart it came from is emptied. Expired or cancelled, the cart stays, to order again.
   $effect(() => {
     const orders = customer.list;

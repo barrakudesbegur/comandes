@@ -1,0 +1,232 @@
+import { z } from 'zod';
+
+import type { Cents, OrderId, PaymentId } from '@comandes/domain';
+
+import { sha256Hex } from '../../auth/crypto.ts';
+import { ApiProblem } from '../../http/problem.ts';
+import { outcomeOf, type RedsysPayments } from '../../integrations/redsys/payments.ts';
+import { insertRedsysRef, newRedsysOrder, newRedsysRef } from '../../integrations/redsys/refs.ts';
+import { alarmTasks } from '../../room/alarms.ts';
+import { defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
+import { findOrder } from '../orders/store.ts';
+import { redsysGateway, redsysWorks, stripeOnlineAvailable } from './gateway.ts';
+import {
+  applyOutcome,
+  applyRefund,
+  findAttempt,
+  Outcome,
+  type PageAttempt,
+  pageFallback,
+  type PageSpec,
+  pollTask,
+  polledExtra,
+  providerChanged,
+  requirePageProvider,
+  returnedExtra,
+  Where,
+} from './page.ts';
+
+/**
+ * Paying on Redsys's page (ADR 0017), in the room, over the rules every bank's page shares (`./page.ts`):
+ * - which provider a request for Redsys gets (`requireRedsys`): the event's must be Redsys, it must be set up, and
+ *   Redsys must take our key (the probe, at most every 10 minutes); otherwise Stripe takes it;
+ * - a try (`startRedsysAttempt`, in a command's `prepare`): a new row in D1 with our key and a new Redsys order number.
+ *   Nothing is asked of Redsys: comandes' page (`/v1/redsys/pay/{ref}`) signs the form and the customer's browser
+ *   posts it. A try is never handed out again: Redsys refuses an order number twice, so each call makes a new one;
+ * - what Redsys says (`payments.redsysUpdated`, as the system): its notification, the customer's return (with the
+ *   signed fields, or the query's answer), and the alarm's polling (`redsysPolls`).
+ */
+
+export const REDSYS: PageSpec = {
+  provider: 'redsys',
+  label: 'Redsys',
+  orderField: 'redsysOrder',
+  notifiedField: 'redsysNotified',
+  panelNote: 'Fet al portal de Redsys',
+};
+
+const REDSYS_COMMAND = 'payments.redsysUpdated';
+
+/**
+ * The Redsys calls for a request that asked for Redsys, or the problem that sends it elsewhere. A key Redsys refuses
+ * counts as Redsys being unavailable, so Stripe takes the payment.
+ */
+export async function requireRedsys(
+  ctx: Pick<PrepareContext, 'room' | 'env' | 'config' | 'now'>,
+): Promise<RedsysPayments> {
+  const gateway = requirePageProvider(ctx, 'redsys', redsysGateway(ctx.env, ctx.config));
+  if (!(await redsysWorks(ctx.config, gateway, Date.parse(ctx.now)))) throw pageFallback(ctx.config, 'unavailable');
+  return gateway;
+}
+
+/**
+ * Makes a try: its row in D1 (our key, a new Redsys order number, the amount, where to come back to), so comandes'
+ * page can sign its form and Redsys's notification finds the event. If it can't be written, nothing is created and
+ * Stripe takes the payment (`paymentProviderChanged`, `unavailable`), or `paymentProviderUnavailable` with Stripe off.
+ */
+export async function startRedsysAttempt(
+  ctx: PrepareContext,
+  gateway: RedsysPayments,
+  input: {
+    readonly orderId: OrderId;
+    readonly paymentId: PaymentId;
+    readonly amountCents: Cents;
+    readonly returnUrl: string;
+    readonly description: string;
+    /** Until when comandes' page posts the form (`attemptExpiry`). */
+    readonly expiresAt: string;
+  },
+): Promise<PageAttempt> {
+  const ref = newRedsysRef();
+  const returnHash = await sha256Hex(input.returnUrl);
+  const row = {
+    ref,
+    eventId: ctx.room.eventId,
+    orderId: input.orderId,
+    paymentId: input.paymentId,
+    amountCents: input.amountCents,
+    description: input.description,
+    returnUrl: input.returnUrl,
+    expiresAt: input.expiresAt,
+    createdAt: ctx.now,
+  };
+  let redsysOrder = newRedsysOrder();
+  let url: string;
+  try {
+    url = gateway.pageUrl(ref);
+    try {
+      await insertRedsysRef(ctx.env.DB, ctx.config.sessionPepper, { ...row, redsysOrder });
+    } catch (clash) {
+      // An order number already used (one in 2^54) breaks UNIQUE: once more with another.
+      console.warn('A Redsys try couldn’t be written; trying another order number', { ref, clash });
+      redsysOrder = newRedsysOrder();
+      await insertRedsysRef(ctx.env.DB, ctx.config.sessionPepper, { ...row, redsysOrder });
+    }
+  } catch (error) {
+    console.error('A Redsys try couldn’t be written', { ref, error });
+    if (stripeOnlineAvailable(ctx.config)) throw providerChanged('unavailable');
+    throw new ApiProblem(
+      'paymentProviderUnavailable',
+      { retryAfterSeconds: 5 },
+      'Redsys can’t take payments right now.',
+    );
+  }
+  return {
+    provider: 'redsys',
+    paymentId: input.paymentId,
+    order: redsysOrder,
+    url,
+    amountCents: input.amountCents,
+    returnHash,
+  };
+}
+
+// What Redsys says -------------------------------------------------------------------------------------------------
+
+const RedsysWhere = {
+  ...Where,
+  /** Redsys's order number: it must be the payment's own, so nothing else can name our payment. */
+  redsysOrder: z.string().min(4).max(12),
+};
+
+export const redsysUpdated = defineCommand({
+  input: z.discriminatedUnion('kind', [
+    /** A payment's result (`Ds_TransactionType` 0), from Redsys's notification. */
+    z.object({
+      kind: z.literal('authorization'),
+      ...RedsysWhere,
+      ...Outcome.shape,
+      /** How it was paid on the page (`Ds_ProcessedPayMethod`). */
+      payMethod: z.string().max(10).exactOptional(),
+    }),
+    /** A refund Redsys notified (`Ds_TransactionType` 3, `Ds_Response` 0900). */
+    z.object({
+      kind: z.literal('refund'),
+      ...RedsysWhere,
+      response: z.enum(['OK', 'KO']),
+      amountCents: z.int().min(0),
+    }),
+    /**
+     * The customer came back from the page; with its final state when there was one: the return's signed fields, or
+     * the query's answer.
+     */
+    z.object({
+      kind: z.literal('returned'),
+      ...RedsysWhere,
+      result: z.enum(['ok', 'ko']),
+      outcome: Outcome.exactOptional(),
+    }),
+    /** The alarm asked the query; with its answer when it was final. */
+    z.object({ kind: z.literal('polled'), ...RedsysWhere, outcome: Outcome.exactOptional() }),
+  ]),
+  access: { callers: [] },
+  run(ctx, input) {
+    const { doc, payment } = findAttempt(
+      REDSYS,
+      findOrder(ctx.room, input.orderId),
+      input.paymentId,
+      input.redsysOrder,
+    );
+    switch (input.kind) {
+      case 'authorization': {
+        const {
+          kind: _kind,
+          orderId: _orderId,
+          paymentId: _paymentId,
+          redsysOrder: _order,
+          payMethod,
+          ...outcome
+        } = input;
+        const extra = payMethod === undefined ? {} : { payMethod };
+        return { changed: applyOutcome(ctx, REDSYS, doc, payment, outcome, extra, 'notification') };
+      }
+      case 'returned':
+        return {
+          changed: applyOutcome(
+            ctx,
+            REDSYS,
+            doc,
+            payment,
+            input.outcome,
+            returnedExtra(payment, input.result),
+            'return',
+          ),
+        };
+      case 'polled':
+        return {
+          changed: applyOutcome(ctx, REDSYS, doc, payment, input.outcome, polledExtra(payment, ctx.nowMs), 'poll'),
+        };
+      case 'refund':
+        return { changed: applyRefund(ctx, REDSYS, doc, payment, input) };
+    }
+  },
+});
+
+/**
+ * Whether a try is still the one to pay: its payment pending, not superseded by a newer try (any provider's), not
+ * cancelled with an expired order. comandes' page asks before it posts a form, so a page left open in an old tab
+ * can't send the customer to pay a try that's no longer current (it'd be refunded as `overpaid` if they did).
+ */
+export const redsysTryCurrent = defineQuery({
+  input: z.object({ ...RedsysWhere }),
+  access: { callers: [] },
+  run(ctx, input) {
+    const payment = findOrder(ctx.room, input.orderId)?.payments.find(
+      (candidate) => candidate.id === input.paymentId && candidate.redsysOrder === input.redsysOrder,
+    );
+    return { current: payment?.status === 'pending' };
+  },
+});
+
+// Polling -----------------------------------------------------------------------------------------------------------
+
+alarmTasks.redsysPolls = pollTask(REDSYS, 'redsysPolls', REDSYS_COMMAND, async (host, order) => {
+  const gateway = redsysGateway(host.env, host.config);
+  if (gateway === undefined) return undefined;
+  try {
+    return outcomeOf(await gateway.status(order));
+  } catch (error) {
+    console.warn('The Redsys query failed while polling', { order, error });
+    return undefined;
+  }
+});

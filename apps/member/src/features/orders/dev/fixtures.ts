@@ -135,9 +135,9 @@ export function event(): Event {
       customersPerIp: { limit: 120, periodSeconds: 60 },
     },
     managerIds: [ARNAU, JULIA],
-    // Customers pay on PAYCOMET's page, with Stripe set up too (ADR 0015): the order detail names both.
-    onlinePayments: { provider: 'paycomet', available: ['stripe', 'paycomet'] },
-    paycomet: { livemode: false },
+    // Customers pay on Redsys's page, with Stripe and Paycomet set up too (ADR 0015, 0017): the order detail names each.
+    onlinePayments: { provider: 'redsys', available: ['redsys', 'stripe', 'paycomet'] },
+    redsys: { livemode: false },
     openedAt: at(-60),
     createdAt: at(-60 * 24 * 7),
     updatedAt: at(-60),
@@ -502,9 +502,14 @@ function payment(orderN: number, index: number, spec: PaymentSpec): Order['payme
   const takenBy = { memberId: spec.by ?? LAIA, deviceId: DEVICE };
   switch (spec.method) {
     case 'customerPhone':
-      return spec.provider === 'paycomet'
-        ? { ...base, method: 'customerPhone', provider: 'paycomet', paycometOrder: `cmd${String(orderN)}a1` }
-        : { ...base, method: 'customerPhone', stripePaymentIntentId: `pi_fixture${String(orderN)}` };
+      if (spec.provider === 'paycomet') {
+        return { ...base, method: 'customerPhone', provider: 'paycomet', paycometOrder: `cmd${String(orderN)}a1` };
+      }
+      if (spec.provider === 'redsys') {
+        const order = `${String(1000 + orderN)}FIXTURE0`;
+        return { ...base, method: 'customerPhone', provider: 'redsys', redsysOrder: order };
+      }
+      return { ...base, method: 'customerPhone', stripePaymentIntentId: `pi_fixture${String(orderN)}` };
     case 'tapToPay':
       return {
         ...base,
@@ -692,7 +697,7 @@ export const ORDER_SPECS: readonly OrderSpec[] = [
     readyMinutes: 9,
     taken: { by: PAU, minutes: 11 },
     lines: [{ entry: 'Combinat', options: ['Vodka', 'Red Bull'] }],
-    payments: [{ method: 'customerPhone', amount: 600, minutes: 5, provider: 'paycomet' }],
+    payments: [{ method: 'customerPhone', amount: 600, minutes: 5, provider: 'redsys' }],
   },
   {
     n: 6,

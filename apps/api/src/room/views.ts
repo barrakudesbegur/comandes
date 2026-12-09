@@ -10,10 +10,10 @@ import type {
   PublicEvent,
   ReadyBoard,
 } from '@comandes/contract';
-import { type CustomerId, defaultTableLinkTemplate, withStockAvailability } from '@comandes/domain';
+import { type CustomerId, defaultTableLinkTemplate, onlineProviderFor, withStockAvailability } from '@comandes/domain';
 
 import type { Config } from '../env.ts';
-import { availableProviders, paycometAvailable } from '../features/payments/gateway.ts';
+import { availableProviders, paycometAvailable, redsysAvailable } from '../features/payments/gateway.ts';
 import { stripeBlock } from '../integrations/stripe/payments.ts';
 import type { MenuEntryDoc, RoomState } from './state.ts';
 
@@ -111,12 +111,16 @@ function environmentParts(config: Config): Pick<EventView, 'stripe' | 'webPush'>
   };
 }
 
-/** Who customers pay with on their phone, and who could (ADR 0015). */
+/**
+ * Who customers pay with on their phone, and who could (ADR 0015, 0017): the manager's choice, else Redsys where it's
+ * set up and working, else Stripe.
+ */
 export function onlinePaymentsView(
   provider: EventView['onlinePayments']['provider'] | undefined,
   config: Config,
 ): EventView['onlinePayments'] {
-  return { provider: provider ?? 'stripe', available: availableProviders(config) };
+  const available = availableProviders(config);
+  return { provider: onlineProviderFor(provider, available), available };
 }
 
 /** The event as members see it. */
@@ -136,8 +140,9 @@ export function eventView(room: RoomState, config: Config): EventView {
 }
 
 /**
- * The event's public info, for customer apps. `paycomet` while its customers pay on PAYCOMET's page: the event's
- * provider is PAYCOMET and PAYCOMET is set up here.
+ * The event's public info, for customer apps. `paycomet` or `redsys` while its customers pay on that bank's page: the
+ * event's provider is that bank and it's set up here. Never both. `stripe` stays whenever Stripe is set up: requests
+ * that name no provider still pay with it, and it's the fallback.
  */
 export function publicEventView(room: RoomState, config: Config): PublicEventView {
   const {
@@ -154,7 +159,11 @@ export function publicEventView(room: RoomState, config: Config): PublicEventVie
     updatedAt: _updatedAt,
     ...rest
   } = eventView(room, config);
-  return onlinePayments.provider === 'paycomet' && paycometAvailable(config)
-    ? { ...rest, paycomet: { livemode: config.paycomet?.livemode ?? false } }
-    : rest;
+  if (onlinePayments.provider === 'paycomet' && paycometAvailable(config)) {
+    return { ...rest, paycomet: { livemode: config.paycomet?.livemode ?? false } };
+  }
+  if (onlinePayments.provider === 'redsys' && redsysAvailable(config)) {
+    return { ...rest, redsys: { livemode: config.redsys?.livemode ?? false } };
+  }
+  return rest;
 }

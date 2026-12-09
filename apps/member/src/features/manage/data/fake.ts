@@ -456,7 +456,7 @@ function seed(): FakeState {
   const arnau = memberIds.get('arnau') ?? notFound();
   const quina: Event = {
     ...baseEvent(newId('event'), 'quina-2026', 'Quina Musical 2026', 'open', [julia, arnau]),
-    ...onlinePaymentsOn('paycomet'),
+    ...onlinePaymentsOn('redsys'),
   };
   const assaig: Event = baseEvent(newId('event'), 'assaig-2026', 'Assaig', 'draft', [julia]);
   const last: Event = baseEvent(newId('event'), 'quina-2025', 'Quina Musical 2025', 'closed', [julia]);
@@ -519,13 +519,16 @@ function optionalVariant(id: VariantId | undefined): { variantId?: VariantId } {
 }
 
 /**
- * Who customers pay with on their phone (ADR 0015), with both providers set up, as on staging with PAYCOMET's
- * sandbox: the public `paycomet` is there only while the event is on it.
+ * Who customers pay with on their phone (ADR 0015, 0017), with all three providers set up, as on staging with the
+ * banks' test terminals: the public `redsys` or `paycomet` is there only while the event is on it.
  */
-function onlinePaymentsOn(provider: PaymentProvider): Pick<Event, 'onlinePayments'> & Partial<Pick<Event, 'paycomet'>> {
+function onlinePaymentsOn(
+  provider: PaymentProvider,
+): Pick<Event, 'onlinePayments'> & Partial<Pick<Event, 'paycomet' | 'redsys'>> {
   return {
-    onlinePayments: { provider, available: ['stripe', 'paycomet'] },
+    onlinePayments: { provider, available: ['redsys', 'stripe', 'paycomet'] },
     ...(provider === 'paycomet' ? { paycomet: { livemode: false } } : {}),
+    ...(provider === 'redsys' ? { redsys: { livemode: false } } : {}),
   };
 }
 
@@ -1204,9 +1207,9 @@ function metrics(target: Room): Metrics {
       byMethod: [
         { method: 'tapToPay', amountCents: cents(81_250) },
         { method: 'cash', amountCents: cents(51_200) },
-        // The customer's phone, one row per provider that took payments (ADR 0015): most on PAYCOMET, a few on
+        // The customer's phone, one row per provider that took payments (ADR 0015): most on Redsys, a few on
         // Stripe from before a switch.
-        { method: 'customerPhone', provider: 'paycomet', amountCents: cents(39_200) },
+        { method: 'customerPhone', provider: 'redsys', amountCents: cents(39_200) },
         { method: 'externalTerminal', amountCents: cents(27_550) },
         { method: 'customerPhone', provider: 'stripe', amountCents: cents(8750) },
       ],
@@ -1428,7 +1431,7 @@ export const fakeBackend: Backend = {
       const target = room(params.eventId);
       const { venueAddress, startsAt, endsAt, tableLinkTemplate, onlinePaymentProvider, ...rest } =
         EventPatch.parse(body);
-      // As the API: a provider not set up here is refused, and switching is at once (ADR 0015).
+      // As the API: a provider not set up here is refused, and switching is at once (ADR 0015, 0017).
       if (
         onlinePaymentProvider !== undefined &&
         !target.event.onlinePayments.available.includes(onlinePaymentProvider)
@@ -1440,6 +1443,7 @@ export const fakeBackend: Backend = {
         startsAt: oldStart,
         endsAt: oldEnd,
         paycomet: oldPaycomet,
+        redsys: oldRedsys,
         ...kept
       } = {
         ...target.event,
@@ -1449,8 +1453,9 @@ export const fakeBackend: Backend = {
           : { onlinePayments: { ...target.event.onlinePayments, provider: onlinePaymentProvider } }),
         updatedAt: now(),
       };
-      // The public `paycomet` is there only while customers pay on PAYCOMET's page.
+      // The public `paycomet` or `redsys` is there only while customers pay on that bank's page.
       const paycomet = kept.onlinePayments.provider === 'paycomet' ? (oldPaycomet ?? { livemode: false }) : undefined;
+      const redsys = kept.onlinePayments.provider === 'redsys' ? (oldRedsys ?? { livemode: false }) : undefined;
       const keep = (value: string | null | undefined, old: string | undefined) =>
         value === null ? undefined : (value ?? old);
       const address = keep(venueAddress, oldAddress);
@@ -1459,6 +1464,7 @@ export const fakeBackend: Backend = {
       const next: Event = {
         ...kept,
         ...(paycomet === undefined ? {} : { paycomet }),
+        ...(redsys === undefined ? {} : { redsys }),
         ...(address === undefined ? {} : { venueAddress: address }),
         ...(start === undefined ? {} : { startsAt: start }),
         ...(end === undefined ? {} : { endsAt: end }),

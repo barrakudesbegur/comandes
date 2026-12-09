@@ -47,6 +47,7 @@ Order on a release day: the API first (it may add what the web build calls), the
 - **Custom domains:** none of the four hostnames has a DNS record (infra.md), so the first deploy of each Worker creates the record and the certificate. The certificate can take a few minutes.
 - **The Stripe webhook endpoints** can only be created once the Worker answers (secrets.md › `STRIPE_WEBHOOK_SECRET`).
 - **PAYCOMET's notification URL** goes in its panel, one per terminal, once the Worker with `/v1/paycomet/notifications` is deployed (infra.md › PAYCOMET). Then the four `PAYCOMET_*` secrets (secrets.md › PAYCOMET); until all four are set, PAYCOMET stays off and customers pay with Stripe.
+- **Redsys** needs nothing in its admin module per URL (comandes sends the notification and return URLs with every payment), but the terminal's notification settings must be on (infra.md › Redsys) before its three secrets (secrets.md › Redsys). The deploy itself changes nothing until those secrets exist. **The third secret makes Redsys every event's default** in that environment, so it waits for docs/plan-redsys.md › Go-live checklist: quina's copy updated, the member app updated first (`update:production`), and no event open.
 
 After a deploy:
 ```sh

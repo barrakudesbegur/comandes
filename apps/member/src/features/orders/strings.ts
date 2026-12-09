@@ -40,16 +40,19 @@ function refundPhrase(route: RefundRoute, amount: Cents, ownBox: boolean): strin
       return `torna ${eur(amount)} amb el datàfon`;
     case 'stripe':
     case 'paycomet':
+    case 'redsys':
       return `es retornen ${eur(amount)} a la targeta del client`;
   }
 }
 
 /**
- * Who took a payment on the customer's phone, as the order detail names it («Al mòbil del client 8,00 € · Paycomet»).
- * The manager's setting says «Banc Sabadell» and shows «Paycomet» under it, so the two meet; here it's the name on
- * PAYCOMET's page and panel, where a member would look the payment up.
+ * Who took a payment on the customer's phone, as the order detail names it («Al mòbil del client 8,00 € · Redsys»): the
+ * name the manager's setting uses too, and the bank panel's, where a member would look the payment up (ADR 0017).
  */
-const providers = { stripe: 'Stripe', paycomet: 'Paycomet' } as const satisfies Record<PaymentProvider, string>;
+const providers = { stripe: 'Stripe', paycomet: 'Paycomet', redsys: 'Redsys' } as const satisfies Record<
+  PaymentProvider,
+  string
+>;
 
 /** «Comanda 12», or «Venda al moment» for one handed over on the spot. */
 function orderTitle(n: number | undefined): string {
@@ -166,8 +169,11 @@ export const s = {
     refundKind: 'Retornat',
     notFound: 'No trobem aquesta comanda.',
     approvedBy: (name: string) => `aprovat per ${name}`,
-    /** Under a PAYCOMET payment: its reference, to find it in PAYCOMET's panel (docs/ops/runbook.md). */
-    paycometRef: (reference: string) => `Ref. ${reference}`,
+    /**
+     * Under a payment on a bank's page: its reference (PAYCOMET's, or Redsys's order number), to find it in the bank's
+     * panel (docs/ops/runbook.md).
+     */
+    bankRef: (reference: string) => `Ref. ${reference}`,
   },
 
   /**
@@ -194,6 +200,7 @@ export const s = {
   refundVia: {
     stripe: 'a la targeta del client',
     paycomet: 'a la targeta del client',
+    redsys: 'a la targeta del client',
     cashBox: 'de la caixa',
     externalTerminal: 'al datàfon',
   } satisfies Record<RefundRoute, string>,

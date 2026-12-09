@@ -21,17 +21,17 @@ import { targetOrder } from '../orders/commands.ts';
 import { commitOrder } from '../orders/emit.ts';
 import { decisionMoney, findOrder, type OrderDoc, orderView, type PaymentDoc } from '../orders/store.ts';
 import { ms, opt } from '../orders/util.ts';
-import { paycometGateway, paymentsGateway } from './gateway.ts';
+import { eventProvider, paycometGateway, paymentsGateway, redsysAvailable } from './gateway.ts';
 import {
   attemptDescription,
+  attemptExpiry,
   attemptPayment,
   orderPageUrl,
-  type PaycometAttempt,
+  type PageAttempt,
   redirectView,
-  requirePaycomet,
-  reusableAttempt,
-  startAttempt,
-} from './paycomet.ts';
+} from './page.ts';
+import { requirePaycomet, reusableAttempt, startAttempt } from './paycomet.ts';
+import { requireRedsys, startRedsysAttempt } from './redsys.ts';
 
 /**
  * Paying on the customer's own phone (Stripe.js, the deferred-intent flow): for the order's own customer
@@ -43,10 +43,11 @@ import {
  * A pay token (`ptk_`, stored hashed in `pay_tokens`) reaches only its order, only to pay it, for 15 minutes (longer
  * once PAYCOMET's page is started from it: `PAY_LINK_RETURN_GRACE_MS`); once that balance is paid the link is spent.
  *
- * On PAYCOMET's page instead (ADR 0015): `POST …/payment-redirect`, for the order's customer or a pay token, "creates
- * or reuses" an attempt (`./paycomet.ts`) the same way. Only while the event's provider is PAYCOMET; otherwise
- * `paymentProviderChanged` sends the app to Stripe. Either provider's new attempt supersedes any pending one of the
- * other: the old one is cancelled here (and at Stripe, by the outbox; PAYCOMET can't cancel).
+ * On a bank's page instead (ADR 0015, 0017): `POST …/payment-redirect`, for the order's customer or a pay token, makes
+ * a try on the event's bank: PAYCOMET's "creates or reuses" (`./paycomet.ts`) the same way; Redsys's is always new,
+ * since Redsys refuses an order number twice (`./redsys.ts`). Only while the event's provider is that bank; otherwise
+ * `paymentProviderChanged` sends the app to Stripe. Any provider's new try supersedes any pending one of another: the
+ * old one is cancelled here (and at Stripe, by the outbox; the banks can't cancel).
  */
 
 export const PAY_LINK_TTL_MS = 15 * 60 * 1000;
@@ -204,11 +205,24 @@ export const createOnline = defineCommand({
 interface RedirectPrepared {
   readonly returnHash: string;
   /** The new attempt, unless `prepare` found a pending one to hand out again. */
-  readonly attempt?: PaycometAttempt;
+  readonly attempt?: PageAttempt;
 }
 
 async function prepareRedirect(ctx: PrepareContext, doc: OrderDoc, returnUrl: string): Promise<RedirectPrepared> {
   const amountCents = onlineAmount(ctx.room, doc, 'payment.redirect');
+  if (eventProvider(ctx.room.event, ctx.config) === 'redsys') {
+    const gateway = await requireRedsys(ctx);
+    const attempt = await startRedsysAttempt(ctx, gateway, {
+      orderId: doc.id,
+      paymentId: newId('payment'),
+      amountCents,
+      returnUrl,
+      description: attemptDescription(ctx.room, doc.number),
+      expiresAt: attemptExpiry(doc, Date.parse(ctx.now)),
+    });
+    return { returnHash: attempt.returnHash, attempt };
+  }
+  // PAYCOMET, or a refusal that sends the app to Stripe.
   const gateway = requirePaycomet(ctx);
   const returnHash = await sha256Hex(returnUrl);
   const reuse = reusableAttempt(doc, amountCents, returnHash, Date.parse(ctx.now));
@@ -303,11 +317,12 @@ export const createPayLink = defineCommand({
   input: z.object({ orderId: OrderIdSchema }),
   access: { callers: ['member'], action: 'payment.take', target: (input) => input.orderId },
   async prepare(ctx) {
-    // The pay page pays with Stripe, or on PAYCOMET's page while that's the event's provider.
-    const paycomet =
-      (ctx.room.event.onlinePaymentProvider ?? 'stripe') === 'paycomet' &&
-      paycometGateway(ctx.env, ctx.config) !== undefined;
-    if (paymentsGateway(ctx.env, ctx.config) === undefined && !paycomet) {
+    // The pay page pays with Stripe, or on the event's bank's page while it's set up.
+    const provider = eventProvider(ctx.room.event, ctx.config);
+    const bankPage =
+      (provider === 'paycomet' && paycometGateway(ctx.env, ctx.config) !== undefined) ||
+      (provider === 'redsys' && redsysAvailable(ctx.config));
+    if (paymentsGateway(ctx.env, ctx.config) === undefined && !bankPage) {
       throw new ApiProblem('featureDisabled', { feature: 'onlinePayments' });
     }
     const value: PayToken = token('pay');

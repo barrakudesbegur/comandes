@@ -136,12 +136,18 @@ export const PAYMENT_METHODS = ['customerPhone', 'tapToPay', 'externalTerminal',
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 /**
- * Who takes a payment on the customer's own phone (ADR 0015): Stripe (Stripe.js, in the app's page) or PAYCOMET
- * (Banco Sabadell's TPV Virtual, on its own page). Each event has one for its customer apps; Stripe stays on for API
- * clients and as the fallback.
+ * Who takes a payment on the customer's own phone (ADR 0015, 0017): Stripe (Stripe.js, in the app's page), PAYCOMET
+ * or Redsys (Banco Sabadell's two TPV Virtual gateways, each on its own page). Each event has one for its customer
+ * apps, Redsys by default where it's set up; Stripe stays on for API clients and as the fallback.
  */
-export const PAYMENT_PROVIDERS = ['stripe', 'paycomet'] as const;
+export const PAYMENT_PROVIDERS = ['stripe', 'paycomet', 'redsys'] as const;
 export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
+
+/**
+ * The providers paid on their own page: the client sends the customer to `PaymentRedirect.url` and back (ADR 0015).
+ */
+export const PAGE_PROVIDERS = ['paycomet', 'redsys'] as const satisfies readonly PaymentProvider[];
+export type PageProvider = (typeof PAGE_PROVIDERS)[number];
 
 export const PAYMENT_STATUSES = ['pending', 'succeeded', 'failed', 'cancelled'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
@@ -171,9 +177,10 @@ export const REFUND_REASONS = [
 export type RefundReason = (typeof REFUND_REASONS)[number];
 
 /**
- * How a refund goes back: through Stripe, through PAYCOMET, from a cash box, or by hand on the external card terminal.
+ * How a refund goes back: through Stripe, PAYCOMET or Redsys, from a cash box, or by hand on the external card
+ * terminal.
  */
-export const REFUND_ROUTES = ['stripe', 'paycomet', 'cashBox', 'externalTerminal'] as const;
+export const REFUND_ROUTES = ['stripe', 'paycomet', 'redsys', 'cashBox', 'externalTerminal'] as const;
 export type RefundRoute = (typeof REFUND_ROUTES)[number];
 
 /** What an order owes, from its lines and its payments. `refunded` is a separate flag. */

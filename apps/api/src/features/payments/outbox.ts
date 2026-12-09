@@ -6,12 +6,13 @@ import type { PaymentId, RefundId } from '@comandes/domain';
 import { toApiProblem } from '../../http/problem.ts';
 import { PAYCOMET_ERRORS, PaycometApiError } from '../../integrations/paycomet/client.ts';
 import type { PaycometStatus } from '../../integrations/paycomet/payments.ts';
+import { REDSYS_CODES, RedsysApiError } from '../../integrations/redsys/client.ts';
 import { type AlarmHost, type AlarmTask, alarmTasks } from '../../room/alarms.ts';
 import { defineCommand } from '../../room/framework.ts';
 import type { RoomState } from '../../room/state.ts';
 import { commitOrder } from '../orders/emit.ts';
 import { findOrder, type OrderDoc, orders, type PaymentDoc, putOrder, type RefundDoc } from '../orders/store.ts';
-import { paycometGateway, paymentsGateway } from './gateway.ts';
+import { paycometGateway, paymentsGateway, redsysGateway } from './gateway.ts';
 import { OUTBOX_RETRY_DELAYS_MS } from './outbox-delays.ts';
 import { applyStripeRefund } from './stripe.ts';
 
@@ -25,6 +26,10 @@ import { applyStripeRefund } from './stripe.ts';
  *   first call, and from then on asks `/info` whether it already went through before any other: a result that never
  *   landed (an eviction, a failed write) can't make it refund twice. A refund PAYCOMET refuses for good is marked
  *   failed at once.
+ * - Redsys refunds (ADR 0017), recorded `pending`: Redsys's REST refund (type 3) on the payment's order number. Redsys
+ *   has no idempotency key either, and refunds a repeat again after about 10 seconds, so it's PAYCOMET's rule with
+ *   Redsys's query service (`redsysTried`, then `Monitor` before any other try). If the query is off after an unclear
+ *   try, the refund is marked failed with a note to check Redsys's portal: never refunded blind.
  * Each outcome comes back as a system command (`payments.outboxResult`), so it's written and announced like any
  * other change. A failure is retried with backoff; after the last try the refund is marked failed (its money is
  * still owed back, and shows as such) and the cancel is dropped (a payment that still succeeds is refunded as
@@ -54,7 +59,16 @@ interface PaycometRefundJob {
   readonly dueAt: number;
 }
 
-type Job = RefundJob | CancelJob | PaycometRefundJob;
+interface RedsysRefundJob {
+  readonly kind: 'redsysRefund';
+  readonly order: OrderDoc;
+  readonly refund: RefundDoc;
+  readonly payment: PaymentDoc | undefined;
+  readonly dueAt: number;
+}
+
+type BankRefundJob = PaycometRefundJob | RedsysRefundJob;
+type Job = RefundJob | CancelJob | BankRefundJob;
 
 function jobs(room: RoomState, nowMs: number): Job[] {
   const found: Job[] = [];
@@ -64,6 +78,10 @@ function jobs(room: RoomState, nowMs: number): Job[] {
       const payment = order.payments.find((candidate) => candidate.id === refund.paymentId);
       if (refund.route === 'paycomet') {
         found.push({ kind: 'paycometRefund', order, refund, payment, dueAt: refund.retryAt ?? nowMs });
+        continue;
+      }
+      if (refund.route === 'redsys') {
+        found.push({ kind: 'redsysRefund', order, refund, payment, dueAt: refund.retryAt ?? nowMs });
         continue;
       }
       if (refund.route !== 'stripe' || refund.stripeRefundId !== undefined) continue;
@@ -82,24 +100,24 @@ function message(error: unknown): string {
 }
 
 /**
- * Whether PAYCOMET already made this refund: it lists more refunds of this amount than the order has done of it.
- * Only after a try whose outcome wasn't clear.
+ * Whether the bank already made this refund: it lists more refunds of this amount than the order has done of it
+ * through that bank. Only after a try whose outcome wasn't clear.
  */
-export function alreadyRefunded(order: OrderDoc, refund: RefundDoc, status: PaycometStatus): boolean {
-  const atPaycomet = status.refundedCents.filter((amount) => amount === refund.amountCents).length;
+export function alreadyRefunded(order: OrderDoc, refund: RefundDoc, refundedCents: readonly number[]): boolean {
+  const atBank = refundedCents.filter((amount) => amount === refund.amountCents).length;
   const done = order.refunds.filter(
     (candidate) =>
       candidate.id !== refund.id &&
       candidate.paymentId === refund.paymentId &&
-      candidate.route === 'paycomet' &&
+      candidate.route === refund.route &&
       candidate.status === 'succeeded' &&
       candidate.amountCents === refund.amountCents,
   ).length;
-  return atPaycomet > done;
+  return atBank > done;
 }
 
 /** The refund as the room has it now (an earlier job of this run may have changed its order), if still pending. */
-function pendingNow(room: RoomState, job: PaycometRefundJob): { order: OrderDoc; refund: RefundDoc } | undefined {
+function pendingNow(room: RoomState, job: BankRefundJob): { order: OrderDoc; refund: RefundDoc } | undefined {
   const order = findOrder(room, job.order.id);
   const refund = order?.refunds.find((candidate) => candidate.id === job.refund.id);
   return order === undefined || refund?.status !== 'pending' ? undefined : { order, refund };
@@ -134,7 +152,7 @@ async function runPaycometRefund(host: AlarmHost, job: PaycometRefundJob): Promi
     } catch (error) {
       return retry(`PAYCOMET couldn’t say whether it was refunded: ${message(error)}`);
     }
-    if (tried && alreadyRefunded(order, refund, status)) return done();
+    if (tried && alreadyRefunded(order, refund, status.refundedCents)) return done();
     authCode ??= status.authCode;
   }
   if (authCode === undefined) return retry('PAYCOMET has no authorization code for the payment');
@@ -152,9 +170,66 @@ async function runPaycometRefund(host: AlarmHost, job: PaycometRefundJob): Promi
   return done();
 }
 
+async function runRedsysRefund(host: AlarmHost, job: RedsysRefundJob): Promise<void> {
+  // Not the run's snapshot: two refunds of one amount on one payment must each be counted against Redsys's.
+  const now = pendingNow(host.room, job);
+  if (now === undefined) return;
+  const { order, refund } = now;
+  const payment = order.payments.find((candidate) => candidate.id === refund.paymentId);
+  const retry = (error: string, final = false) =>
+    host.system('payments.outboxResult', {
+      kind: 'refundRetry',
+      orderId: order.id,
+      refundId: refund.id,
+      error,
+      ...(final ? { final: true } : {}),
+    });
+  const done = () =>
+    host.system('payments.outboxResult', { kind: 'redsysRefund', orderId: order.id, refundId: refund.id });
+  const gateway = redsysGateway(host.env, host.config);
+  if (gateway === undefined) return retry('Redsys is off');
+  const redsysOrder = payment?.redsysOrder;
+  if (redsysOrder === undefined) return retry('The payment has no Redsys order number', true);
+  const tried = refund.redsysTried === true || (refund.attempts ?? 0) > 0;
+  if (tried) {
+    let refundedCents: readonly number[];
+    try {
+      refundedCents = (await gateway.status(redsysOrder)).refundedCents;
+    } catch (error) {
+      if (error instanceof RedsysApiError && error.code === REDSYS_CODES.queryOff) {
+        return retry(
+          'Redsys’s query service is off, so whether it was refunded can’t be told: comprova-ho al portal de Redsys ' +
+            'abans de tornar-ho a fer.',
+          true,
+        );
+      }
+      return retry(`Redsys couldn’t say whether it was refunded: ${message(error)}`);
+    }
+    if (alreadyRefunded(order, refund, refundedCents)) return done();
+  } else {
+    await host.system('payments.outboxResult', { kind: 'redsysRefundTried', orderId: order.id, refundId: refund.id });
+    // Only once that's written: whatever happens to this call's result, the next try asks Redsys first.
+    if (pendingNow(host.room, job)?.refund.redsysTried !== true) return;
+  }
+  try {
+    await gateway.refund({ order: redsysOrder, amountCents: refund.amountCents });
+  } catch (error) {
+    const refused =
+      error instanceof RedsysApiError &&
+      error.code !== undefined &&
+      REDSYS_CODES.refundRefused.some((code) => code === error.code);
+    return retry(`Redsys refused the refund: ${message(error)}`, refused);
+  }
+  return done();
+}
+
 async function runJob(host: AlarmHost, job: Job): Promise<void> {
   if (job.kind === 'paycometRefund') {
     await runPaycometRefund(host, job);
+    return;
+  }
+  if (job.kind === 'redsysRefund') {
+    await runRedsysRefund(host, job);
     return;
   }
   const gateway = paymentsGateway(host.env, host.config);
@@ -309,6 +384,10 @@ export const outboxResult = defineCommand({
     z.object({ kind: z.literal('paycometRefund'), orderId: OrderIdSchema, refundId: RefundIdSchema }),
     /** A PAYCOMET refund is about to be asked for, for the first time. */
     z.object({ kind: z.literal('paycometRefundTried'), orderId: OrderIdSchema, refundId: RefundIdSchema }),
+    /** A Redsys refund went through (its `0900`, or the query after an unclear try). */
+    z.object({ kind: z.literal('redsysRefund'), orderId: OrderIdSchema, refundId: RefundIdSchema }),
+    /** A Redsys refund is about to be asked for, for the first time. */
+    z.object({ kind: z.literal('redsysRefundTried'), orderId: OrderIdSchema, refundId: RefundIdSchema }),
   ]),
   access: { callers: [] },
   run(ctx, input) {
@@ -365,6 +444,18 @@ export const outboxResult = defineCommand({
         const refund = refundById(doc, input.refundId);
         if (refund?.status !== 'pending') return { changed: false };
         applyStripeRefund(ctx, doc, refund, { status: 'succeeded' }, 'refund.paycomet');
+        return { changed: true };
+      }
+      case 'redsysRefundTried': {
+        const refund = refundById(doc, input.refundId);
+        if (refund?.status !== 'pending' || refund.redsysTried === true) return { changed: false };
+        putOrder(ctx.room, replaceRefund(doc, { ...refund, redsysTried: true }));
+        return { changed: true };
+      }
+      case 'redsysRefund': {
+        const refund = refundById(doc, input.refundId);
+        if (refund?.status !== 'pending') return { changed: false };
+        applyStripeRefund(ctx, doc, refund, { status: 'succeeded' }, 'refund.redsys');
         return { changed: true };
       }
       case 'cancel':

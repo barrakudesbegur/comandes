@@ -130,15 +130,32 @@ export const PaycometPublic = component(
   },
 );
 
+export const RedsysPublic = component(
+  'RedsysPublic',
+  z.object({
+    livemode: z.boolean().meta({ description: 'False on a test terminal: no real money moves.' }),
+  }),
+  {
+    description:
+      'Present while this event’s customers pay on Redsys’s page (Banco Sabadell): then «Pagar ara» places the order ' +
+      'with `paymentProvider: "redsys"` and sends the customer to `redirect.url` (ADR 0017).',
+  },
+);
+
 export const OnlinePayments = component(
   'OnlinePayments',
   z.object({
-    provider: PaymentProvider.meta({ description: 'Who the customer apps pay with now. Default `stripe`.' }),
-    available: z
-      .array(PaymentProvider)
-      .meta({ description: 'The providers set up in this environment. A manager can choose among them.' }),
+    provider: PaymentProvider.meta({
+      description:
+        'Who the customer apps pay with now: the manager’s choice; without one, `redsys` where it’s set up, else ' +
+        '`stripe` (ADR 0017).',
+    }),
+    available: z.array(PaymentProvider).meta({
+      description:
+        'The providers set up and working in this environment, Redsys first. A manager can choose among them.',
+    }),
   }),
-  { description: 'Who takes payments on customers’ phones at this event (ADR 0015).' },
+  { description: 'Who takes payments on customers’ phones at this event (ADR 0015, 0017).' },
 );
 
 const publicEventShape = {
@@ -160,13 +177,19 @@ const publicEventShape = {
   notices: EventNotices,
   stripe: StripePublic.exactOptional().meta({
     description:
-      'Present while Stripe is set up. Pay with Stripe.js when `paycomet` is absent, and as the fallback when the API ' +
-      'answers `paymentProviderChanged`. With neither, offer only paying at handover.',
+      'Present while Stripe is set up. Pay with Stripe.js when `paycomet` and `redsys` are absent, and as the fallback ' +
+      'when the API answers `paymentProviderChanged`. With none, offer only paying at handover.',
   }),
   paycomet: PaycometPublic.exactOptional().meta({
     description:
       'Present while this event’s customers pay on PAYCOMET’s page. It comes and goes when a manager switches ' +
       'provider (`event.updated`): read it at each «Pagar ara».',
+  }),
+  redsys: RedsysPublic.exactOptional().meta({
+    description:
+      'Present while this event’s customers pay on Redsys’s page: place the order with `paymentProvider: "redsys"`. ' +
+      'It comes and goes when a manager switches provider (`event.updated`), and is never there with `paycomet`: ' +
+      'read it at each «Pagar ara».',
   }),
   webPush: z
     .object({
@@ -310,7 +333,7 @@ export const EventPatch = component(
     onlinePaymentProvider: PaymentProvider.exactOptional().meta({
       description:
         'Who customers pay with on their phone from now on: the next «Pagar ara» uses it, with no reload. One not set ' +
-        'up in this environment gets `featureDisabled`. Tap to Pay stays on Stripe.',
+        'up in this environment gets `featureDisabled` (`feature` names it). Tap to Pay stays on Stripe.',
     }),
   }),
   { strategy: 'input', description: 'Send only the fields that change; `null` clears an optional one.' },

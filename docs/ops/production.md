@@ -14,7 +14,7 @@ No secret, account id, NIF or person's name is written here.
 
 - **The tag ends in `-dirty`:** both run commit `981adcd` exactly, deployed with `--allow-dirty` because the tree also held other agents' uncommitted files that don't ship (a test, docs). The first deploy, at `e639098` plus then-uncommitted `apps/api` work, was replaced by it.
 - **D1** `comandes-production`: migrations 0001 to 0004 applied. **R2** `comandes-production-files`: the illustrations go in when the data is loaded (below).
-- **Vars:** `TAP_TO_PAY_PLATFORMS` is `android`: Tap to Pay on Android phones; iPhones wait for Apple's entitlement. `PAYCOMET_LIVEMODE` is `true` from the deploy that brings PAYCOMET (ADR 0015).
+- **Vars:** `TAP_TO_PAY_PLATFORMS` is `android`: Tap to Pay on Android phones; iPhones wait for Apple's entitlement. `PAYCOMET_LIVEMODE` is `true` from the deploy that brings PAYCOMET (ADR 0015), and `REDSYS_LIVEMODE` `true` (with `REDSYS_SIGNATURE_VERSION` `HMAC_SHA512_V2`) from the deploy that brings Redsys (ADR 0017).
 - **Smoke test, 30 Nov:** `/v1/health` answers `{"status":"ok"}`; `/v1/openapi.json`, `/v1/docs`, the customer app and `/v1/auth/config` (the Access issuer and client id) answer 200; `/v1/events` without a session answers 401. The member web build loads its sign-in screen, with the CSP for production's API, HSTS and `X-Frame-Options: DENY`.
 
 ## What's set
@@ -34,6 +34,7 @@ No secret, account id, NIF or person's name is written here.
 | `EXPO_ACCESS_TOKEN` | `disabled`, and unused since Expo Push went on 5 Dec: to delete (secrets.md › Gone since 5 Dec) |
 | `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT` | set 5 Dec (`scripts/worker-secrets-phones.sh`): push straight to Apple and Google (mobile.md › Push) |
 | `PAYCOMET_API_TOKEN`, `PAYCOMET_TERMINAL`, `PAYCOMET_ACCOUNT_CODE`, `PAYCOMET_PASSWORD` | not set (5 Dec): PAYCOMET is off, and customers pay with Stripe. They come with Sabadell's production terminal |
+| `REDSYS_MERCHANT_CODE`, `REDSYS_TERMINAL`, `REDSYS_SECRET_KEY` | not set (9 Dec): Redsys is off, and events pay with Stripe. They come with Sabadell's live Redsys terminal; the third makes Redsys every event's default (secrets.md › Redsys) |
 | `SEED_TOKEN` | **not set, ever.** Production can't be seeded |
 
 **`comandes-access-sync`:** `ZERO_TRUST_LIST_ID` and `ZERO_TRUST_ACCOUNT_ID` are set. `ZERO_TRUST_API_TOKEN` isn't, so every call is a logged no-op: inviting an external member doesn't add them to Access's list yet.
@@ -111,5 +112,6 @@ node apps/api/scripts/quina-venue.ts --event quina-2026
 7. **Members:** invite them, and make each event's managers. The director is done: on 30 Nov she was written into D1 as a member (`barrakudes`, **not** an admin) and as a manager of both events, with audit entries by `system`, because no admin session was at hand. Her first Google sign-in finds that record. One leftover: each event's room still holds the `managerIds` it was configured with, so «Persones» lists no manager until the next `event.configure`; the first event edit (the venue address, the start times) brings it in line. Her PIN she sets herself, in her profile (the photo at the top right).
 8. **The phones' update server and push:** done 5 Dec (`comandes-updates`, its `PUBLISH_TOKEN`, `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT`). Left: the GitHub environments (`! scripts/github-secrets.sh`, secrets.md › The phones' release secrets). Expo Push is gone (mobile.md › Done on 5 Dec).
 9. **PAYCOMET** (from 5 Dec, ADR 0015): Sabadell's production terminal, then its notification URL `https://comandes.barrakudesbegur.org/v1/paycomet/notifications` and the other panel settings (infra.md › PAYCOMET), the four secrets (secrets.md › PAYCOMET), and a live 1 € payment and refund with each provider by 20 Dec (rehearsal.md).
+10. **Redsys** (from 9 Dec, ADR 0017): Sabadell's live «TPV Virtual Redsys», its admin-module settings and the velocity checks lifted (infra.md › Redsys), then its three secrets (secrets.md › Redsys), following docs/plan-redsys.md › Go-live checklist › D.
 
 Each `secret put` and each deploy is a new version: none of it while an event is open (deploy.md › The guard).

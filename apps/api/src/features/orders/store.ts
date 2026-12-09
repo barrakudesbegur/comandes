@@ -104,6 +104,11 @@ export const PaymentDoc = z.object({
   polls: z.int().min(0).exactOptional(),
   /** Chargebacks PAYCOMET notified (TransactionType 106): recorded for managers; no money moved here. */
   chargebacks: z.array(z.object({ amountCents: z.int().min(0), at: z.string() })).exactOptional(),
+  // Redsys (ADR 0017): `redirectUrl`, `expiresAt`, `authCode`, `returnHash`, `returned` and `polls` as above ------
+  /** Redsys's order number for this try (`Ds_Merchant_Order`, in `redsys_refs`). */
+  redsysOrder: z.string().exactOptional(),
+  /** How it was paid on Redsys's page (`Ds_ProcessedPayMethod`: 68 Bizum, 71 Google Pay, 72 Apple Pay…). */
+  payMethod: z.string().max(10).exactOptional(),
 });
 export type PaymentDoc = z.output<typeof PaymentDoc>;
 
@@ -120,6 +125,13 @@ export const RefundDoc = RefundSchema.extend({
    * `/info` before any other try, since PAYCOMET has no idempotency key.
    */
   paycometTried: z.boolean().exactOptional(),
+  /** A Redsys refund its notification (`Ds_TransactionType` 3) has already been matched to. */
+  redsysNotified: z.boolean().exactOptional(),
+  /**
+   * A Redsys refund the outbox has asked Redsys for at least once, written before the call: from then on it asks the
+   * query service before any other try, since Redsys has no idempotency key and refunds a repeat again.
+   */
+  redsysTried: z.boolean().exactOptional(),
 });
 export type RefundDoc = z.output<typeof RefundDoc>;
 
@@ -330,6 +342,7 @@ export function paymentView(payment: PaymentDoc): PaymentView {
         ...opt('provider', payment.provider),
         ...opt('stripePaymentIntentId', payment.stripePaymentIntentId),
         ...opt('paycometOrder', payment.paycometOrder),
+        ...opt('redsysOrder', payment.redsysOrder),
       };
     case 'tapToPay':
       return {
@@ -364,6 +377,8 @@ export function refundView(refund: RefundDoc): RefundView {
     retryAt: _retryAt,
     paycometNotified: _paycometNotified,
     paycometTried: _paycometTried,
+    redsysNotified: _redsysNotified,
+    redsysTried: _redsysTried,
     ...view
   } = refund;
   return view;

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import RedirectPay from '../src/components/payment/RedirectPay.svelte';
 
-/** The «Pagar» button for PAYCOMET's page (ADR 0015): it places the order, then leaves in the same tab. */
+/** The «Pagar» button for the bank's page (ADR 0015, 0017): it places the order, then leaves in the same tab. */
 
 // Reduced motion, before Svelte reads it: transitions take no time, so none is cut short by `cleanup()`.
 vi.hoisted(() => {
@@ -29,7 +29,7 @@ describe('RedirectPay', () => {
         }),
     );
     const busy: boolean[] = [];
-    render(RedirectPay, { amountCents: 1250, start, onbusy: (value: boolean) => busy.push(value) });
+    render(RedirectPay, { bank: 'paycomet', amountCents: 1250, start, onbusy: (value: boolean) => busy.push(value) });
 
     const button = screen.getByRole('button', { name: /Pagar 12,50/u });
     expect(button.getAttribute('aria-describedby')).toBeTruthy();
@@ -55,6 +55,7 @@ describe('RedirectPay', () => {
     const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
     const busy: boolean[] = [];
     render(RedirectPay, {
+      bank: 'paycomet',
       amountCents: 900,
       label: 'Tornar-ho a provar',
       start: () => Promise.resolve(undefined),
@@ -68,10 +69,15 @@ describe('RedirectPay', () => {
     expect(screen.getByRole('button', { name: /Tornar-ho a provar/u }).getAttribute('aria-disabled')).toBe('false');
   });
 
+  it('names what Redsys’s page takes: card and Bizum, on the bank’s page', () => {
+    render(RedirectPay, { bank: 'redsys', amountCents: 900, start: () => Promise.resolve(undefined) });
+    expect(screen.getByText('Targeta o Bizum, a la pàgina segura del Banc Sabadell.')).toBeTruthy();
+  });
+
   it('says why it can’t pay yet instead of starting', async () => {
     const start = vi.fn(() => Promise.resolve('https://x.test'));
     const onblocked = vi.fn();
-    render(RedirectPay, { amountCents: 900, disabled: true, start, onblocked });
+    render(RedirectPay, { bank: 'paycomet', amountCents: 900, disabled: true, start, onblocked });
     await fireEvent.click(screen.getByRole('button', { name: /Pagar 9,00/u }));
     expect(onblocked).toHaveBeenCalledOnce();
     expect(start).not.toHaveBeenCalled();

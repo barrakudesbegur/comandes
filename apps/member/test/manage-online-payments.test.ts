@@ -28,22 +28,34 @@ function refusal<C extends ProblemCode>(code: C, data: ProblemData<C>): ApiError
 }
 
 describe('«Pagaments en línia»: what it shows', () => {
-  it('lists the bank first, and every provider the domain has', () => {
-    expect(PROVIDER_ORDER).toStrictEqual(['paycomet', 'stripe']);
+  it('lists Redsys first (the default), then Paycomet and Stripe, and every provider the domain has', () => {
+    expect(PROVIDER_ORDER).toStrictEqual(['redsys', 'paycomet', 'stripe']);
     expect([...PROVIDER_ORDER].sort()).toStrictEqual([...PAYMENT_PROVIDERS].sort());
   });
 
-  it('offers the choice when both are set up, with the event’s one picked', () => {
+  it('offers the choice when two are set up, with the event’s one picked and one not set up shown as such', () => {
     expect(onlinePaymentsView(both('paycomet'))).toStrictEqual({
       kind: 'choice',
       options: [
+        { provider: 'redsys', selected: false, available: false },
         { provider: 'paycomet', selected: true, available: true },
         { provider: 'stripe', selected: false, available: true },
       ],
     });
     expect(onlinePaymentsView(both('stripe'))).toMatchObject({
       kind: 'choice',
-      options: [{ selected: false }, { selected: true }],
+      options: [{ selected: false }, { selected: false }, { selected: true }],
+    });
+  });
+
+  it('offers all three, Redsys first and picked, on an event on the default (ADR 0017)', () => {
+    expect(onlinePaymentsView({ provider: 'redsys', available: ['redsys', 'stripe', 'paycomet'] })).toStrictEqual({
+      kind: 'choice',
+      options: [
+        { provider: 'redsys', selected: true, available: true },
+        { provider: 'paycomet', selected: false, available: true },
+        { provider: 'stripe', selected: false, available: true },
+      ],
     });
   });
 
@@ -66,6 +78,7 @@ describe('«Pagaments en línia»: what it shows', () => {
     expect(onlinePaymentsView({ provider: 'stripe', available: ['paycomet'] })).toStrictEqual({
       kind: 'choice',
       options: [
+        { provider: 'redsys', selected: false, available: false },
         { provider: 'paycomet', selected: false, available: true },
         { provider: 'stripe', selected: true, available: false },
       ],
@@ -86,7 +99,8 @@ describe('who customers pay with now', () => {
   });
 
   it('is the hub’s line under «Pagaments en línia»', () => {
-    expect(hubHint(both('paycomet'))).toBe('Banc Sabadell');
+    expect(hubHint(both('paycomet'))).toBe('Paycomet');
+    expect(hubHint({ provider: 'redsys', available: ['redsys', 'stripe'] })).toBe('Redsys');
     expect(hubHint(both('stripe'))).toBe('Stripe');
     expect(hubHint({ provider: 'paycomet', available: ['stripe'] })).toBe('Stripe');
     expect(hubHint({ provider: 'stripe', available: [] })).toBe('Sense configurar');
@@ -109,23 +123,27 @@ describe('switching', () => {
   });
 
   it('asks, says what it does, and says it’s done, in Catalan with the right contractions', () => {
-    expect(m.online.switchAsk('paycomet')).toBe('Passar al Banc Sabadell?');
+    expect(m.online.switchAsk('redsys')).toBe('Passar a Redsys?');
+    expect(m.online.switchAsk('paycomet')).toBe('Passar a Paycomet?');
     expect(m.online.switchAsk('stripe')).toBe('Passar a Stripe?');
-    expect(m.online.switchDetail('paycomet')).toBe(
-      'El proper «Pagar ara» ja anirà pel Banc Sabadell. Tap to Pay no canvia.',
-    );
+    expect(m.online.switchDetail('redsys')).toBe('El proper «Pagar ara» ja anirà per Redsys. Tap to Pay no canvia.');
     expect(m.online.switchDetail('stripe')).toBe('El proper «Pagar ara» ja anirà per Stripe. Tap to Pay no canvia.');
-    expect(m.online.switched('paycomet')).toBe('Ara es paga amb el Banc Sabadell');
+    expect(m.online.switched('paycomet')).toBe('Ara es paga amb Paycomet');
+    expect(m.online.detail.redsys).toBe('Banc Sabadell · targeta i Bizum');
     expect(m.online.switched('stripe')).toBe('Ara es paga amb Stripe');
     expect(m.online.scope).toBe('Només els pagaments dels clients al seu mòbil. Tap to Pay segueix amb Stripe.');
   });
 
   it('names the provider when the API says it isn’t set up, and leaves the rest to the usual words', () => {
     const disabled = refusal('featureDisabled', { feature: 'paycomet' });
-    expect(switchErrorMessage(disabled, 'paycomet')).toBe('El Banc Sabadell no està configurat.');
+    expect(switchErrorMessage(disabled, 'paycomet')).toBe('Paycomet no està configurat.');
+    expect(switchErrorMessage(refusal('featureDisabled', { feature: 'redsys' }), 'redsys')).toBe(
+      'Redsys no està configurat.',
+    );
     expect(switchErrorMessage(disabled, 'stripe')).toBe('Stripe no està configurat.');
     const approval = refusal('approvalRequired', { action: 'event.editSettings' });
     expect(switchErrorMessage(approval, 'stripe')).toBeUndefined();
-    expect(errorMessage(disabled)).toBe('El Banc Sabadell no està configurat.');
+    expect(errorMessage(disabled)).toBe('Paycomet no està configurat.');
+    expect(errorMessage(refusal('featureDisabled', { feature: 'redsys' }))).toBe('Redsys no està configurat.');
   });
 });

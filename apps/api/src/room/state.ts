@@ -35,8 +35,8 @@ import { docColumn, type RoomSql } from './sql.ts';
 /**
  * The event's registry document, as the Worker keeps it in step from D1 (everything but what the room owns). A room
  * configured before `tableLinkTemplate` existed has none until the Worker syncs it again: views fill in the default.
- * `onlinePaymentProvider` is the manager's choice (absent: Stripe); views add what this environment has set up
- * (`Event.onlinePayments`, `PublicEvent.paycomet`).
+ * `onlinePaymentProvider` is the manager's choice (absent: the default, Redsys where it's set up, else Stripe: ADR
+ * 0017); views add what this environment has set up (`Event.onlinePayments`, `PublicEvent.paycomet`, `.redsys`).
  */
 export const EventDoc = Event.omit({
   status: true,

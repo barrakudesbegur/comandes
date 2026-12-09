@@ -19,12 +19,15 @@ function plural(n: number, one: string, many: string): string {
 /** A provider's name, and the forms Catalan contracts it into («al Banc Sabadell», «pel Banc Sabadell»). */
 type ProviderWords = Readonly<Record<PaymentProvider, string>>;
 
-/** «Banc Sabadell» is the bank the association already uses; PAYCOMET is its online terminal (ADR 0015). */
-const providerName: ProviderWords = { paycomet: 'Banc Sabadell', stripe: 'Stripe' };
-const providerThe: ProviderWords = { paycomet: 'El Banc Sabadell', stripe: 'Stripe' };
-const providerTo: ProviderWords = { paycomet: 'al Banc Sabadell', stripe: 'a Stripe' };
-const providerVia: ProviderWords = { paycomet: 'pel Banc Sabadell', stripe: 'per Stripe' };
-const providerWith: ProviderWords = { paycomet: 'amb el Banc Sabadell', stripe: 'amb Stripe' };
+/**
+ * Redsys and Paycomet are both Banc Sabadell's (ADR 0015, 0017), so each goes by its own name, the one on its panel;
+ * the line under each says it's the bank's.
+ */
+const providerName: ProviderWords = { redsys: 'Redsys', paycomet: 'Paycomet', stripe: 'Stripe' };
+const providerThe: ProviderWords = { redsys: 'Redsys', paycomet: 'Paycomet', stripe: 'Stripe' };
+const providerTo: ProviderWords = { redsys: 'a Redsys', paycomet: 'a Paycomet', stripe: 'a Stripe' };
+const providerVia: ProviderWords = { redsys: 'per Redsys', paycomet: 'per Paycomet', stripe: 'per Stripe' };
+const providerWith: ProviderWords = { redsys: 'amb Redsys', paycomet: 'amb Paycomet', stripe: 'amb Stripe' };
 
 export const m = {
   plural,
@@ -106,13 +109,14 @@ export const m = {
     admin: 'Administració',
   },
 
-  /** «Eines de responsable» › «Pagaments en línia» (ADR 0015): who customers pay with on their own phone. */
+  /** «Eines de responsable» › «Pagaments en línia» (ADR 0015, 0017): who customers pay with on their own phone. */
   online: {
     title: 'Pagaments en línia',
     name: providerName,
     /** Under each name: who it is and what customers can pay with there. */
     detail: {
-      paycomet: 'Paycomet · targeta, Apple Pay, Google Pay i Bizum',
+      redsys: 'Banc Sabadell · targeta i Bizum',
+      paycomet: 'Banc Sabadell · targeta, Apple Pay, Google Pay i Bizum',
       stripe: 'Targeta, Apple Pay i Google Pay',
     } satisfies ProviderWords,
     /** The hub's line under «Pagaments en línia» when none is set up. */

@@ -138,6 +138,10 @@ _Avoid_: Counter sale, immediate
 Money received for an order by one method, at any moment from placing to handover: on the customer's own phone, by Tap to Pay, on an external card terminal, or in cash. An order can have several payments, and whether it's paid follows from them.
 _Avoid_: Tender, charge, transaction
 
+**Online provider**:
+Who takes the payments customers make on their own phone at an event: Stripe in the app's own page, or a bank's page (Redsys, the default, or PAYCOMET). One per event, switched by a manager.
+_Avoid_: Gateway, PSP, payment processor
+
 **Give-away**:
 A product handed over for free, with who it went to: a collaborator, a member (their own drink), a customer (a compensation for a mistake or a wait), or another reason with a note. It's not a payment, so cash and card totals stay right.
 _Avoid_: Comp, free payment, invitation
@@ -252,6 +256,7 @@ The terms above are English, for code and docs. The apps speak Catalan, and each
 | Delivery | A taula / Per portar (member) · "Portar-m'ho" (customer) | |
 | On the spot | Ara (the chip) · "Venda al moment" (the order) | |
 | Payment | pagament; members "cobren", customers "paguen" | |
+| Online provider | «Pagaments en línia» (the setting); members read «Redsys», «Paycomet», «Stripe»; customers read «la pàgina segura del Banc Sabadell» | Never "passarel·la" on screen. |
 | Give-away | **invitació** / invitar («A qui?»: Col·laborador, Membre, Client, Altres; the earlier reason "Cortesia") | On the _Avoid_ list ("invitation"): needs the UI note. For people, "Convidar" and "Accés" would keep "invitació" to one meaning; today people invitations still say "Invitació". |
 | Custom amount | import lliure | |
 | Refund | retorn (the order: "Retornada") | Never "devolució". |

@@ -114,11 +114,12 @@ export const METHOD_LABELS: Readonly<Record<PaymentMethod, string>> = {
 export const PROVIDER_LABELS: Readonly<Record<PaymentProvider, string>> = {
   stripe: 'Stripe',
   paycomet: 'Paycomet',
+  redsys: 'Redsys',
 };
 
 /**
- * A method's label. Phone payments say their provider once PAYCOMET took some (`split`): «Mòbil del client · Stripe»,
- * «Mòbil del client · Paycomet». While only Stripe did, plain «Mòbil del client», as before.
+ * A method's label. Phone payments say their provider once a bank's page took some (`split`): «Mòbil del client ·
+ * Stripe», «Mòbil del client · Redsys». While only Stripe did, plain «Mòbil del client», as before.
  */
 export function methodLabel(method: PaymentMethod, provider: PaymentProvider | undefined, split: boolean): string {
   if (method !== 'customerPhone' || !split) return METHOD_LABELS[method];
@@ -240,7 +241,7 @@ export function reportCsv(rows: Pick<ReportRows, 'lines'>): string {
   const ordered = [...rows.lines].sort((a, b) =>
     a.placedAt === b.placedAt ? a.lineId.localeCompare(b.lineId) : a.placedAt.localeCompare(b.placedAt),
   );
-  const split = rows.lines.some((line) => line.phoneProviders?.includes('paycomet') === true);
+  const split = rows.lines.some((line) => line.phoneProviders?.some((provider) => provider !== 'stripe') === true);
   for (const line of ordered) {
     const fields: CsvValue[] = [
       line.orderId,

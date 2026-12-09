@@ -30,7 +30,7 @@ import { component } from '../registry.ts';
 
 export const PaymentMethod = component('PaymentMethod', z.enum(PAYMENT_METHODS), {
   description:
-    '`customerPhone`: the customer pays on their own phone (Stripe.js, or PAYCOMET’s page). `tapToPay`: on a ' +
+    '`customerPhone`: the customer pays on their own phone (Stripe.js, or a bank’s page). `tapToPay`: on a ' +
     'member’s phone. `externalTerminal`: a card terminal comandes doesn’t control, recorded by hand. `cash`.',
 });
 
@@ -38,7 +38,9 @@ export const PaymentProvider = component('PaymentProvider', z.enum(PAYMENT_PROVI
   description:
     'Who takes a payment on the customer’s phone. `stripe`: Stripe.js in the app’s own page (`OnlinePayment`). ' +
     '`paycomet`: PAYCOMET (Banco Sabadell’s TPV Virtual), on its own page (`PaymentRedirect`), with card, Apple Pay, ' +
-    'Google Pay and Bizum.',
+    'Google Pay and Bizum. `redsys`: Redsys (Banco Sabadell’s TPV Virtual Redsys), on its own page, reached through ' +
+    '`PaymentRedirect.url`, with card and Bizum, and Apple Pay and Google Pay where the bank switches them on. The ' +
+    'default where it’s set up (ADR 0017).',
 });
 
 export const PaymentStatus = component('PaymentStatus', z.enum(PAYMENT_STATUSES));
@@ -76,6 +78,9 @@ export const Payment = component(
         .string()
         .exactOptional()
         .meta({ description: 'PAYCOMET’s reference for it (`order`), to find it in PAYCOMET’s panel.' }),
+      redsysOrder: z.string().max(12).exactOptional().meta({
+        description: 'Redsys’s order number for it (`Ds_Merchant_Order`), to find it in Redsys’s admin module.',
+      }),
     }),
     z.object({
       ...paymentBase,
@@ -110,8 +115,9 @@ export const Refund = component(
     method: PaymentMethod,
     route: z.enum(REFUND_ROUTES).meta({
       description:
-        '`stripe`: refunded through Stripe. `paycomet`: refunded through PAYCOMET. `cashBox`: cash out of `cashBoxId`. ' +
-        '`externalTerminal`: refunded by hand on the terminal, and recorded here.',
+        '`stripe`: refunded through Stripe. `paycomet`: refunded through PAYCOMET. `redsys`: refunded through ' +
+        'Redsys. `cashBox`: cash out of `cashBoxId`. `externalTerminal`: refunded by hand on the terminal, and ' +
+        'recorded here.',
     }),
     amountCents: PositiveCents,
     status: RefundStatus,
@@ -172,7 +178,7 @@ export const ReturnUrl = z
   .max(2000)
   .meta({
     description:
-      'Where PAYCOMET’s page sends the customer back, in your own app: on one of your API client’s ' +
+      'Where the bank’s page (PAYCOMET or Redsys) sends the customer back, in your own app: on one of your API client’s ' +
       '`allowedOrigins`, or it’s refused with `validation`. comandes adds `payment=ok` or `payment=ko` and ' +
       '`orderId` to its query. Left out, the customer lands on the order in comandes’ customer app, so a client ' +
       'with its own app always sends it.',
@@ -182,12 +188,13 @@ export const ReturnUrl = z
 export const PaymentRedirect = component(
   'PaymentRedirect',
   z.object({
-    provider: PaymentProvider.meta({ description: 'Always `paycomet` for now.' }),
+    provider: PaymentProvider.meta({ description: '`paycomet` or `redsys`.' }),
     paymentId: PaymentId,
     url: z.url({ protocol: /^https$/u }).meta({
       description:
-        'PAYCOMET’s payment page. Send the customer there in the same tab (`location.assign`), not in a frame: ' +
-        'Apple Pay and Google Pay show only there.',
+        'The bank’s payment page: PAYCOMET’s, or for Redsys comandes’ own page, which posts the signed form to ' +
+        'Redsys’s page at once (Redsys’s page opens only from a form). Send the customer there in the same tab ' +
+        '(`location.assign`), not in a frame: Apple Pay and Google Pay show only there.',
     }),
     amountCents: PositiveCents,
     currency: Currency,
@@ -197,8 +204,9 @@ export const PaymentRedirect = component(
   }),
   {
     description: [
-      'A payment on PAYCOMET’s page, for what the order still owes. Send the customer to `url`. They pay there by ' +
-        'card, Apple Pay, Google Pay or Bizum, and come back to `returnUrl` with `payment=ok` or `payment=ko`.',
+      'A payment on the bank’s page (PAYCOMET or Redsys), for what the order still owes. Send the customer to ' +
+        '`url`. They pay there by card, Bizum, Apple Pay or Google Pay, and come back to `returnUrl` with ' +
+        '`payment=ok` or `payment=ko`.',
       '',
       '`payment=ok` only says they finished on the page: the order is paid when its payment succeeds ' +
         '(`order.payment_updated` on the customer’s stream, `paymentState` `paid`). Show «Confirmant el pagament…» ' +

@@ -25,7 +25,7 @@ import { lineTitle, refundRoutes, withMoney, type OrderLine, type Refund, type R
  * «Retornar» (domain.md › Refund; SharedDevice › (b) «Retornar 2,50 € · Cervesa · comanda 21»): a manager gives back
  * some lines, or an amount, of any order that took money, in any state: handed over, cancelled, a sale on the spot.
  * The money goes back by the methods it was paid with, newest payment first (the domain's `planRefund`, so the app
- * shows exactly what the API will do): cash out of this device's box, card through its provider (Stripe or PAYCOMET),
+ * shows exactly what the API will do): cash out of this device's box, card through its provider (Stripe or a bank),
  * the datàfon by hand.
  *
  * The API refunds whole lines (`kind: 'lines'`: they stop counting) or an amount (`kind: 'amount'`). Picking some of a
@@ -177,6 +177,7 @@ export function refundDoneAtOnce(route: RefundRoute): boolean {
       return true;
     case 'stripe':
     case 'paycomet':
+    case 'redsys':
       return false;
   }
 }

@@ -9,6 +9,7 @@ import {
   type EventLogEntryType,
   type DeliveryDestination,
   type Handover,
+  isPageProvider,
   type LineInput,
   type NewOrderLine,
   ONLINE_MINIMUM_CENTS,
@@ -39,13 +40,14 @@ import type { RoomCaller } from '../../room/types.ts';
 import { paymentsGateway } from '../payments/gateway.ts';
 import {
   attemptDescription,
+  attemptExpiry,
   attemptPayment,
   orderPageUrl,
-  type PaycometAttempt,
+  type PageAttempt,
   redirectView,
-  requirePaycomet,
-  startAttempt,
-} from '../payments/paycomet.ts';
+} from '../payments/page.ts';
+import { requirePaycomet, startAttempt } from '../payments/paycomet.ts';
+import { requireRedsys, startRedsysAttempt } from '../payments/redsys.ts';
 import { takeStockItems } from '../stock/items.ts';
 import { readVenue } from '../venue/venue.ts';
 import { applyCommand, nextOrderNumber, toDoc } from './apply.ts';
@@ -69,9 +71,11 @@ import { opt } from './util.ts';
  *   rest is prepared and handed over later (ADR 0010);
  * - `payNow`: a PaymentIntent for the total, created in `prepare` (Stripe is the network), the order awaiting payment
  *   with no number until Stripe's webhook says it succeeded (`payments.stripeIntentUpdated`). With
- *   `paymentProvider: 'paycomet'` (ADR 0015), PAYCOMET's page for the total instead (`redirect`), paid when PAYCOMET's
- *   notification says so (`payments.paycometUpdated`); if the event's provider isn't PAYCOMET, or PAYCOMET can't make
- *   the page, nothing is created and `paymentProviderChanged` sends the app to Stripe.
+ *   `paymentProvider: 'paycomet'` or `'redsys'` (ADR 0015, 0017), that bank's page for the total instead (`redirect`),
+ *   paid when the bank's notification says so (`payments.paycometUpdated`, `payments.redsysUpdated`); if the event's
+ *   provider isn't that bank, or its page can't be made, nothing is created and `paymentProviderChanged` sends the app
+ *   to Stripe. A request that names no provider pays with Stripe, whatever the event's provider (ADR 0015): API
+ *   clients stay on Stripe until they ask for a bank's page.
  *
  * Rows written: the order, the log row, the Idempotency-Key, plus one per limited entry and one per stock item whose
  * stock moved, and one for a new customer.
@@ -90,8 +94,8 @@ interface Prepared {
     readonly clientSecret: string;
     readonly amountCents: Cents;
   };
-  /** With `paymentProvider: 'paycomet'`: the attempt on PAYCOMET's page. */
-  readonly redirect?: PaycometAttempt;
+  /** With `paymentProvider` `paycomet` or `redsys`: the try on that bank's page. */
+  readonly redirect?: PageAttempt;
 }
 
 function channelOf(caller: RoomCaller): OrderChannel {
@@ -306,14 +310,23 @@ export const create = defineCommand({
     }
     const { priced } = plan(ctx.room, input, channel, existingCustomer(ctx.room, ctx.caller));
     if (priced.totalCents === 0) return { orderId, ...opt('customer', customer) };
-    if (input.paymentProvider === 'paycomet') {
-      const redirect = await startAttempt(ctx, requirePaycomet(ctx), {
+    if (isPageProvider(input.paymentProvider)) {
+      const attempt = {
         orderId,
         paymentId: newId('payment'),
         amountCents: priced.totalCents,
         returnUrl: input.returnUrl ?? orderPageUrl(ctx.config.publicOrigin, ctx.room.event.slug, orderId),
         description: attemptDescription(ctx.room, undefined),
-      });
+      };
+      let redirect: PageAttempt;
+      if (input.paymentProvider === 'paycomet') {
+        redirect = await startAttempt(ctx, requirePaycomet(ctx), attempt);
+      } else {
+        const gateway = await requireRedsys(ctx);
+        // The order isn't made yet: it'll expire 15 minutes from now, as the try does.
+        const expiresAt = attemptExpiry({ status: 'awaitingPayment' }, Date.parse(ctx.now));
+        redirect = await startRedsysAttempt(ctx, gateway, { ...attempt, expiresAt });
+      }
       return { orderId, ...opt('customer', customer), redirect };
     }
     const gateway = paymentsGateway(ctx.env, ctx.config);
@@ -423,7 +436,7 @@ export const create = defineCommand({
         const settled = applyCommand(ctx, doc, { kind: 'settlePayment' });
         doc = settled.doc;
         types = [...types, ...settled.types];
-      } else if (input.paymentProvider === 'paycomet') {
+      } else if (isPageProvider(input.paymentProvider)) {
         const attempt = prepared.redirect;
         if (attempt?.amountCents !== priced.totalCents) {
           throw new ApiProblem('priceChanged', {

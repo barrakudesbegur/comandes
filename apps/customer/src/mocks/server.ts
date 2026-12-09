@@ -52,7 +52,7 @@ import type {
   PublicStreamEvent,
   Tables,
 } from '../lib/api/index.ts';
-import { MOCK_PAYCOMET_ORIGIN } from '../lib/paycomet.ts';
+import { MOCK_PAYCOMET_ORIGIN } from '../lib/bank-page.ts';
 import { EVENT_ID, EVENT_SLUG, icon, mockEvent, mockId, mockMenu, mockStockItems, mockTables } from './data.ts';
 
 /**
@@ -64,8 +64,10 @@ import { EVENT_ID, EVENT_SLUG, icon, mockEvent, mockId, mockMenu, mockStockItems
  * stock items (Nestea, Red Bull) with `priceOrder`'s `stockItemOf`, cancelling gives back what they took, and every
  * entry whose «Esgotat» or «Queden N» changes goes out on the public stream.
  *
- * PAYCOMET (ADR 0015) is off until `?mock=paycomet` or `__mock.setPaycomet(true)`. Then «Pagar ara» gets a redirect to
- * a pretend PAYCOMET page that the app serves in this mode (`MockPaycometPage.svelte`), whose «Pagar» and «Fallar»
+ * PAYCOMET (ADR 0015) is off until `?mock=paycomet` or `__mock.setPaycomet(true)`, and Redsys (ADR 0017) until
+ * `?mock=redsys` or `__mock.setRedsys(true)` (Redsys wins while both are on, as the API never shows both). Then «Pagar
+ * ara» gets a redirect to a pretend bank page that the app serves in this mode (`MockPaycometPage.svelte`), whose
+ * «Pagar» and «Fallar»
  * come back as the API's return route does, with `?payment=ok|ko&orderId=…`. «Pagar»'s notification lands a moment
  * after the return (with `?mock=manual`, only on `__mock.paycometNotify()`), so «Confirmant el pagament…» shows.
  */
@@ -100,9 +102,16 @@ interface Customer {
   readonly token: CustomerToken;
 }
 
-/** A try on the pretend PAYCOMET page: `ref` is PAYCOMET's `order` (`[A-Za-z0-9]`, 20 at most). */
+type Bank = 'paycomet' | 'redsys';
+
+/**
+ * A try on the pretend bank page: `ref` is the bank's number for it (PAYCOMET's `order`, 20 at most; Redsys's order
+ * number, 12).
+ */
 export interface PaycometAttempt {
   readonly ref: string;
+  /** Whose page: absent in a tab saved before Redsys, meaning PAYCOMET. */
+  readonly provider?: Bank;
   readonly paymentId: PaymentId;
   readonly orderId: OrderId;
   /** A pay QR's: it comes back to the pay page. */
@@ -136,15 +145,18 @@ interface State {
   idempotency: Record<string, OrderCreated>;
   /** The event's customers pay on PAYCOMET's page (`PublicEvent.paycomet`). */
   paycomet: boolean;
+  /** The event's customers pay on Redsys's page (`PublicEvent.redsys`), the default where it's set up. */
+  redsys: boolean;
   /** PAYCOMET can't start payments: asking for it gets `paymentProviderChanged` with `unavailable`. */
   paycometDown: boolean;
   attempts: PaycometAttempt[];
 }
 
-/** The mock event, with `paycomet` while it's on. */
-function withPaycomet(event: PublicEvent, on: boolean): PublicEvent {
-  const { paycomet: _was, ...rest } = event;
-  return on ? { ...rest, paycomet: { livemode: false } } : rest;
+/** The mock event, with `redsys` or `paycomet` while it's on (never both, as the API). */
+function withBank(event: PublicEvent, paycomet: boolean, redsys: boolean): PublicEvent {
+  const { paycomet: _was, redsys: _wasRedsys, ...rest } = event;
+  if (redsys) return { ...rest, redsys: { livemode: false } };
+  return paycomet ? { ...rest, paycomet: { livemode: false } } : rest;
 }
 
 /** `?mock=manual,paycomet`: the mock's switches for this tab. */
@@ -166,6 +178,7 @@ function freshState(): State {
     payLinks: [],
     idempotency: {},
     paycomet: false,
+    redsys: false,
     paycometDown: false,
     attempts: [],
   };
@@ -196,10 +209,12 @@ const SavedState = z.object({
   payLinks: z.array(z.object({ token: z.string(), orderId: z.string() })),
   idempotency: z.record(z.string(), OrderCreatedSchema),
   paycomet: z.boolean(),
+  redsys: z.boolean().default(false),
   paycometDown: z.boolean(),
   attempts: z.array(
     z.object({
       ref: z.string().regex(/^[A-Za-z0-9]{1,20}$/u),
+      provider: z.enum(['paycomet', 'redsys']).exactOptional(),
       paymentId: PaymentIdSchema,
       orderId: OrderIdSchema,
       payToken: z.string().exactOptional(),
@@ -224,7 +239,7 @@ function load(): State {
     ...freshState(),
     ...saved.data,
     menu: mockMenu(),
-    event: withPaycomet(mockEvent(), saved.data.paycomet),
+    event: withBank(mockEvent(), saved.data.paycomet, saved.data.redsys),
   };
 }
 
@@ -240,6 +255,7 @@ export class MockServer {
   constructor() {
     if (this.manual) sessionStorage.setItem('comandes-mock-manual', '1');
     if (flags.has('paycomet') && !this.state.paycomet) this.setPaycomet(true);
+    if (flags.has('redsys') && !this.state.redsys) this.setRedsys(true);
     this.#restoreMenuStock();
     // «Pagar» on the pretend page came just before this page load: its notification lands now, in a moment.
     if (!this.manual) {
@@ -509,9 +525,10 @@ export class MockServer {
     const { event } = this.state;
     if (event.status !== 'open') return { code: 'eventNotOpen', eventStatus: event.status };
     if (event.customerOrdering.paused) return { code: 'orderingPaused' };
-    // PAYCOMET asked for, but off or down: refused before anything is created, as the API does.
-    const paycomet = body.paymentChoice === 'payNow' && body.paymentProvider === 'paycomet';
-    const refused = paycomet ? this.#paycometRefusal() : undefined;
+    // A bank's page asked for, but not the event's or down: refused before anything is created, as the API does.
+    const asked = body.paymentChoice === 'payNow' ? body.paymentProvider : undefined;
+    const bank = asked === 'paycomet' || asked === 'redsys' ? asked : undefined;
+    const refused = bank === undefined ? undefined : this.#bankRefusal(bank);
     if (refused !== undefined) return refused;
 
     const entryOf = (id: MenuEntryId) => this.state.menu.entries.find((entry) => entry.id === id);
@@ -586,7 +603,7 @@ export class MockServer {
     const total = priced.value.totalCents;
     const createdAt = now();
     const paymentId = ids('payment');
-    const ref = paycomet ? paycometRef() : undefined;
+    const ref = bank === undefined ? undefined : bankRef(bank);
     const order: Order = {
       id: orderId,
       eventId: EVENT_ID,
@@ -625,7 +642,7 @@ export class MockServer {
               amountCents: total,
               status: 'pending',
               createdAt,
-              ...(ref === undefined ? {} : { provider: 'paycomet' as const, paycometOrder: ref }),
+              ...(ref === undefined || bank === undefined ? {} : bankFields(bank, ref)),
             },
           ]
         : [],
@@ -646,8 +663,9 @@ export class MockServer {
     if (!payNow && handover.kind === 'pickup' && order.number !== undefined) this.#emitBoard('preparing', order.number);
 
     let paying: Pick<OrderCreated, 'payment' | 'redirect'> = {};
-    if (ref !== undefined) paying = { redirect: this.#attempt({ ref, paymentId, orderId, amountCents: total }) };
-    else if (payNow) {
+    if (ref !== undefined && bank !== undefined) {
+      paying = { redirect: this.#attempt({ ref, provider: bank, paymentId, orderId, amountCents: total }) };
+    } else if (payNow) {
       paying = {
         payment: { paymentId, clientSecret: `pi_mock_${orderId}_secret_mock`, amountCents: total, currency: 'eur' },
       };
@@ -804,19 +822,37 @@ export class MockServer {
    */
   setPaycomet(on: boolean, options: { readonly silent?: boolean } = {}): void {
     this.state.paycomet = on;
-    this.state.event = withPaycomet(this.state.event, on);
+    this.state.event = withBank(this.state.event, on, this.state.redsys);
     this.#save();
     if (options.silent !== true) this.#emitEventUpdated();
   }
 
-  /** PAYCOMET can't start payments (`__mock.setPaycometDown(true)`): asking for it gets `unavailable`. */
+  /** The same for Redsys (`__mock.setRedsys(true)`), the API's default where it's set up (ADR 0017). */
+  setRedsys(on: boolean, options: { readonly silent?: boolean } = {}): void {
+    this.state.redsys = on;
+    this.state.event = withBank(this.state.event, this.state.paycomet, on);
+    this.#save();
+    if (options.silent !== true) this.#emitEventUpdated();
+  }
+
+  /** The event's bank now: Redsys while it's on, else PAYCOMET while it's on. */
+  #bank(): Bank | undefined {
+    if (this.state.redsys) return 'redsys';
+    return this.state.paycomet ? 'paycomet' : undefined;
+  }
+
+  /** The bank can't start payments (`__mock.setPaycometDown(true)`): asking for it gets `unavailable`. */
   setPaycometDown(down: boolean): void {
     this.state.paycometDown = down;
     this.#save();
   }
 
-  #paycometRefusal(): Problem | undefined {
-    if (!this.state.paycomet) return { code: 'paymentProviderChanged', provider: 'stripe', reason: 'switched' };
+  /** Why a request for a bank's page must pay with Stripe: not the event's bank (`switched`), or it's down. */
+  #bankRefusal(asked?: Bank): Problem | undefined {
+    const bank = this.#bank();
+    if (bank === undefined || (asked !== undefined && asked !== bank)) {
+      return { code: 'paymentProviderChanged', provider: 'stripe', reason: 'switched' };
+    }
     if (this.state.paycometDown) return { code: 'paymentProviderChanged', provider: 'stripe', reason: 'unavailable' };
     return undefined;
   }
@@ -826,7 +862,7 @@ export class MockServer {
     this.state.attempts.push(attempt);
     this.#save();
     return {
-      provider: 'paycomet',
+      provider: attempt.provider ?? 'paycomet',
       paymentId: attempt.paymentId,
       url: `${MOCK_PAYCOMET_ORIGIN}/pagar/${attempt.ref}`,
       amountCents: cents(attempt.amountCents),
@@ -837,7 +873,7 @@ export class MockServer {
 
   /** `POST …/orders/{orderId}/payment-redirect`: another try for the customer's order. */
   paymentRedirect(orderId: string, customerId: string): PaymentRedirect | Problem {
-    const refused = this.#paycometRefusal();
+    const refused = this.#bankRefusal();
     if (refused !== undefined) return refused;
     const order = this.order(orderId);
     if (order?.customerId !== customerId) return { code: 'notFound' };
@@ -846,7 +882,7 @@ export class MockServer {
 
   /** `POST …/pay/{payToken}/payment-redirect`: a pay QR on the pretend page. */
   payLinkRedirect(token: string): PaymentRedirect | Problem {
-    const refused = this.#paycometRefusal();
+    const refused = this.#bankRefusal();
     if (refused !== undefined) return refused;
     const link = this.state.payLinks.find((candidate) => candidate.token === token);
     const order = link === undefined ? undefined : this.order(link.orderId);
@@ -864,7 +900,8 @@ export class MockServer {
       if (attempt.orderId === order.id && attempt.outcome === undefined) attempt.outcome = 'superseded';
     }
     const paymentId = ids('payment');
-    const ref = paycometRef();
+    const bank = this.#bank() ?? 'paycomet';
+    const ref = bankRef(bank);
     const amount = order.money.balanceCents;
     this.#update(
       order,
@@ -878,8 +915,7 @@ export class MockServer {
             id: paymentId,
             orderId: order.id,
             method: 'customerPhone',
-            provider: 'paycomet',
-            paycometOrder: ref,
+            ...bankFields(bank, ref),
             amountCents: amount,
             status: 'pending',
             createdAt: now(),
@@ -890,6 +926,7 @@ export class MockServer {
     );
     return this.#attempt({
       ref,
+      provider: bank,
       paymentId,
       orderId: order.id,
       amountCents: amount,
@@ -1249,9 +1286,21 @@ export class MockServer {
   }
 }
 
-/** PAYCOMET's `order` for a try: letters and digits, 20 at most. */
-function paycometRef(): string {
+/** A bank's number for a try: PAYCOMET's `order` (letters and digits, 20 at most), or Redsys's order number (12). */
+function bankRef(bank: Bank): string {
+  if (bank === 'redsys') {
+    const digits = Array.from(random(4), (byte) => String(byte % 10)).join('');
+    return `${digits}${Array.from(random(8), (byte) => (byte % 36).toString(36).toUpperCase()).join('')}`;
+  }
   return `MK${Array.from(random(12), (byte) => (byte % 36).toString(36)).join('')}`;
+}
+
+/** A try's payment fields for its bank. */
+function bankFields(
+  bank: Bank,
+  ref: string,
+): { provider: 'paycomet'; paycometOrder: string } | { provider: 'redsys'; redsysOrder: string } {
+  return bank === 'redsys' ? { provider: 'redsys', redsysOrder: ref } : { provider: 'paycomet', paycometOrder: ref };
 }
 
 /** The order's station tickets, as the API shows them: worked out from its lines. */

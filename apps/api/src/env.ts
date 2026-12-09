@@ -72,6 +72,15 @@ const EnvSchema = z.object({
   PAYCOMET_PASSWORD: optionalSecret,
   // A plain var (wrangler.jsonc), per environment: whether the terminal moves real money.
   PAYCOMET_LIVEMODE: z.enum(['true', 'false']).default('false'),
+  // Redsys (Banco Sabadell's TPV Virtual Redsys, ADR 0017): all three secrets, or it's off. The merchant code and
+  // terminal are secrets too: this repo is public, and they identify the account.
+  REDSYS_MERCHANT_CODE: optionalSecret,
+  REDSYS_TERMINAL: optionalSecret,
+  REDSYS_SECRET_KEY: optionalSecret,
+  // Plain vars (wrangler.jsonc), per environment: Redsys's live hosts or its test ones (sis-t), and the signature
+  // version of the form and REST calls (its query service only takes HMAC_SHA256_V1).
+  REDSYS_LIVEMODE: z.enum(['true', 'false']).default('false'),
+  REDSYS_SIGNATURE_VERSION: z.enum(['HMAC_SHA512_V2', 'HMAC_SHA256_V1']).default('HMAC_SHA512_V2'),
   VAPID_PUBLIC_KEY: optionalSecret,
   VAPID_PRIVATE_KEY: optionalSecret,
   VAPID_SUBJECT: optionalSecret,
@@ -131,6 +140,42 @@ export interface PaycometConfig {
   readonly fake: boolean;
 }
 
+/** Redsys's hosts: live, or its test environment (sis-t, on port 25443). */
+export interface RedsysHosts {
+  /** The page's form (`realizarPago`), which the customer's browser posts to. */
+  readonly form: string;
+  /** REST operations (refunds): `trataPeticionREST`. */
+  readonly rest: string;
+  /** The query service (Consulta SOAP). */
+  readonly soap: string;
+}
+
+export type RedsysSignatureVersion = 'HMAC_SHA512_V2' | 'HMAC_SHA256_V1';
+
+/**
+ * Redsys, for customers who pay on its page (ADR 0017). Absent: `PublicEvent.redsys` never shows, events without a
+ * choice pay with Stripe, and a request for Redsys gets `paymentProviderChanged` (Stripe takes it) or
+ * `featureDisabled`.
+ */
+export interface RedsysConfig {
+  /** The merchant's code (FUC), 9 digits. */
+  readonly merchantCode: string;
+  /** The terminal, as given (`1` or `001`). */
+  readonly terminal: string;
+  /** The terminal's signing key: 32 Base64 characters, 24 bytes. */
+  readonly secretKey: string;
+  /** False on a test terminal: sis-t's hosts, no real money moves. */
+  readonly livemode: boolean;
+  /** How the form and REST calls are signed. */
+  readonly signatureVersion: RedsysSignatureVersion;
+  readonly hosts: RedsysHosts;
+  /**
+   * Local only (`REDSYS_SECRET_KEY=fake`): a pretend Redsys whose page is `/v1/redsys/fake/realizarPago`, signing with
+   * Redsys's public test key. Never on staging or production.
+   */
+  readonly fake: boolean;
+}
+
 export interface WebPushConfig {
   readonly publicKey: string;
   readonly privateKey: string;
@@ -184,6 +229,8 @@ export interface Config {
   readonly stripe?: StripeConfig;
   /** PAYCOMET, for paying on its page (ADR 0015). */
   readonly paycomet?: PaycometConfig;
+  /** Redsys, for paying on its page, the default where it's set up (ADR 0017). */
+  readonly redsys?: RedsysConfig;
   readonly webPush?: WebPushConfig;
   readonly google?: {
     readonly serviceAccountKey: string;
@@ -303,6 +350,90 @@ function paycometConfig(value: z.output<typeof EnvSchema>): PaycometConfig | und
   };
 }
 
+/** The value that turns on the local Redsys fake (`RedsysConfig.fake`). */
+export const REDSYS_FAKE_KEY = 'fake';
+
+/**
+ * Redsys's public test terminal's key (pagosonline.redsys.es › Tarjetas y entornos de prueba): the local fake signs
+ * with it. Public, published by Redsys, and never anything the bank gives the association.
+ */
+export const REDSYS_PUBLIC_TEST_KEY = 'sq7HjrUOBfKmC576ILgskD5srU870gJ7';
+
+export const REDSYS_LIVE_HOSTS: RedsysHosts = {
+  form: 'https://sis.redsys.es/sis/realizarPago',
+  rest: 'https://sis.redsys.es/sis/rest/trataPeticionREST',
+  soap: 'https://sis.redsys.es/apl02/services/SerClsWSConsulta',
+};
+
+export const REDSYS_TEST_HOSTS: RedsysHosts = {
+  form: 'https://sis-t.redsys.es:25443/sis/realizarPago',
+  rest: 'https://sis-t.redsys.es:25443/sis/rest/trataPeticionREST',
+  soap: 'https://sis-t.redsys.es:25443/apl02/services/SerClsWSConsulta',
+};
+
+/** A Redsys key: 32 Base64 characters that decode to the 24 bytes 3DES needs. */
+function isRedsysKey(value: string): boolean {
+  if (!/^[A-Za-z0-9+/]{32}$/u.test(value)) return false;
+  try {
+    return atob(value).length === 24;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Redsys, when its three secrets are set. Some but not all, a merchant code that isn't 9 digits, a terminal that isn't
+ * 1–3 digits, a key that isn't one, or the local fake's key anywhere but a local Worker on localhost switch it off with
+ * an error in the log (customer apps then pay with Stripe). Never logs a value.
+ */
+function redsysConfig(value: z.output<typeof EnvSchema>): RedsysConfig | undefined {
+  const parts = {
+    REDSYS_MERCHANT_CODE: value.REDSYS_MERCHANT_CODE,
+    REDSYS_TERMINAL: value.REDSYS_TERMINAL,
+    REDSYS_SECRET_KEY: value.REDSYS_SECRET_KEY,
+  };
+  const missing = Object.entries(parts)
+    .filter(([, part]) => part === undefined)
+    .map(([name]) => name);
+  const { REDSYS_MERCHANT_CODE: code, REDSYS_TERMINAL: terminal, REDSYS_SECRET_KEY: key } = parts;
+  if (code === undefined || terminal === undefined || key === undefined) {
+    if (missing.length < Object.keys(parts).length) {
+      console.error(`Redsys is off: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing.`);
+    }
+    return undefined;
+  }
+  const merchantCode = code.trim();
+  const terminalNumber = terminal.trim();
+  if (!/^\d{9}$/u.test(merchantCode)) {
+    console.error('REDSYS_MERCHANT_CODE is not a merchant code (9 digits): Redsys is off.');
+    return undefined;
+  }
+  if (!/^\d{1,3}$/u.test(terminalNumber)) {
+    console.error('REDSYS_TERMINAL is not a terminal number (1 to 3 digits): Redsys is off.');
+    return undefined;
+  }
+  const fake = key === REDSYS_FAKE_KEY;
+  if (fake && !(value.ENVIRONMENT === 'local' && isLocalhostOrigin(value.PUBLIC_ORIGIN))) {
+    console.error('REDSYS_SECRET_KEY=fake works only on a local Worker on localhost: Redsys is off.');
+    return undefined;
+  }
+  const secretKey = fake ? REDSYS_PUBLIC_TEST_KEY : key.trim();
+  if (!isRedsysKey(secretKey)) {
+    console.error('REDSYS_SECRET_KEY is not a Redsys key (32 Base64 characters): Redsys is off.');
+    return undefined;
+  }
+  const livemode = !fake && value.REDSYS_LIVEMODE === 'true';
+  return {
+    merchantCode,
+    terminal: terminalNumber,
+    secretKey,
+    livemode,
+    signatureVersion: value.REDSYS_SIGNATURE_VERSION,
+    hosts: livemode ? REDSYS_LIVE_HOSTS : REDSYS_TEST_HOSTS,
+    fake,
+  };
+}
+
 /** An Apple team or key id: ten capitals and digits. */
 const APPLE_ID = /^[A-Z0-9]{10}$/u;
 const PKCS8_PEM = /-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----/u;
@@ -380,6 +511,7 @@ export function config(env: Env): Config {
   const value = parsed.data;
   const stripe = stripeConfig(value);
   const paycomet = paycometConfig(value);
+  const redsys = redsysConfig(value);
   const result: Config = {
     environment: value.ENVIRONMENT,
     publicOrigin: value.PUBLIC_ORIGIN,
@@ -395,6 +527,7 @@ export function config(env: Env): Config {
       : {}),
     ...(stripe === undefined ? {} : { stripe }),
     ...(paycomet === undefined ? {} : { paycomet }),
+    ...(redsys === undefined ? {} : { redsys }),
     ...(value.VAPID_PUBLIC_KEY !== undefined &&
     value.VAPID_PRIVATE_KEY !== undefined &&
     value.VAPID_SUBJECT !== undefined

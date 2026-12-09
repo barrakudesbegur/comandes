@@ -217,6 +217,42 @@ Sources: [iPhone](https://docs.stripe.com/terminal/payments/setup-reader/tap-to-
 - **On for Android in the Workers (30 Nov):** `TAP_TO_PAY_PLATFORMS` is `android` in `wrangler.jsonc` for staging and production (local dev has `android,ios`). iPhones get `notApproved` until Apple's entitlement and the organization account. The live-mode test of issue #1124 runs on a Play-installed build.
 - **The user's own Android phone is rooted, so it can't be the test phone.** The SDK refuses rooted devices and unlocked bootloaders; that's Stripe's payment-security rule, not a setting. The early live-mode test needs an unrooted phone with the Play-installed build.
 
+### Redsys (Banco Sabadell's TPV Virtual Redsys): the default
+
+Customers' payments on Redsys's own page (ADR 0017, `docs/plan-redsys.md`, research in `docs/research/2026-12-07-redsys-sabadell.md`). It's the default: an event without a manager's choice pays on Redsys wherever its three secrets are set. Stripe and PAYCOMET stay set up beside it. The merchant code (FUC), the terminal and the key are secrets ([secrets.md](secrets.md) › Redsys), so none of Sabadell's is written here.
+
+| Terminal | Hosts (`REDSYS_LIVEMODE`) | Worker | State, 9 Dec |
+|---|---|---|---|
+| Redsys's public test terminal (999008881), then Sabadell's test one | sis-t (`false`) | `comandes-staging` | not set; the public one can go on once quina's copy is updated |
+| Sabadell's live terminal | sis (`true`) | `comandes` | waiting on Sabadell |
+
+**The hosts** (pagosonline.redsys.es; Sabadell's pages at https://www.bsdev.es/es/venta-a-distancia/pasarela-pagos/tpv-virtual-banco-redsys/introduccion):
+- The page: `https://sis-t.redsys.es:25443/sis/realizarPago` (test), `https://sis.redsys.es/sis/realizarPago` (live). A form POST only.
+- REST (refunds): `…/sis/rest/trataPeticionREST` on the same hosts.
+- The query service (Consulta SOAP): `…/apl02/services/SerClsWSConsulta`. Workers reach port 25443 (`allow_custom_ports`, on since our compatibility date).
+- Admin module: https://sis-t.redsys.es:25443/canales/bsabadell/ (test), https://canales.redsys.es/admincanales-web/index.jsp#/login (live).
+
+**The API's side**
+- `GET /v1/redsys/pay/{ref}`: comandes' page, the `PaymentRedirect.url`. It signs the try's form (`HMAC_SHA512_V2`) and posts it to Redsys at once, once. Opened again or after its expiry it sends the customer to the order instead (Redsys refuses an order number twice).
+- `POST /v1/redsys/notifications`: Redsys's notification (a form POST with `Ds_SignatureVersion`, `Ds_MerchantParameters`, `Ds_Signature`), verified with the key. Redsys publishes no IP list: the signature is the proof, so no firewall rule may block it. It answers 200 quickly.
+- `GET /v1/redsys/return/{ref}/ok|ko`: `UrlOK` and `UrlKO`, sent with every payment, so nothing is set per URL in the admin module. With the terminal's «Enviar parámetros en las URLs» on, the return carries the signed fields and pays the order at once.
+- The order number (`Ds_Merchant_Order`): 4 digits and 8 capitals or digits, new for every try; comandes shows it as `redsysOrder`, to find the payment in the admin module.
+- Pending tries are polled through the query service at about 30 s, 2, 5, 15 and 30 minutes; refunds go by REST, and the query is asked before any retry. A probe of the key runs at most every 10 minutes per isolate, before anything lists or accepts Redsys: a refused key hides it everywhere, and Stripe takes the payments.
+- comandes' page posts a try only while it's the order's current one: a page left open after a newer try sends the customer to the order.
+
+**The admin module, per terminal (the user, or Sabadell)**
+1. «Notificación online»: **HTTP**. «Sincronización»: **Asíncrona** (Redsys queues and resends).
+2. «Enviar parámetros en las URLs»: **Sí**. No receipt screen («No mostrar recibo»), so the customer comes straight back.
+3. Methods: Bizum, Apple Pay and Google Pay switched on by the bank. They show on Redsys's page with no work here.
+4. **Velocity checks lifted:** Sabadell's defaults block an IP or a card after 3 payments in 24 h, and foreign cards (research note › Limits). Ask the bank; check live with five payments from one Wi-Fi and one card.
+5. Refunds by REST and the query service allowed for the merchant.
+6. The page's look: optional, three levels (colours, a 30 kB logo, our CSS), validated by the bank.
+
+Local development:
+1. **The fake:** in `apps/api/.dev.vars`, `REDSYS_MERCHANT_CODE=999008881`, `REDSYS_TERMINAL=1`, `REDSYS_SECRET_KEY=fake`, and `PUBLIC_ORIGIN=https://localhost:8787`; then `npx wrangler dev --local-protocol https --cwd apps/api`. «Pagar ara» opens comandes' page, which posts to `/v1/redsys/fake/realizarPago`: «Pagar amb targeta», «Pagar amb Bizum», «Fallar», «Cancel·lar». Each sends a properly signed notification through the real handler and comes back like Redsys. Only on a local Worker on localhost.
+2. **Redsys's real test page:** the same, with `REDSYS_SECRET_KEY=sq7HjrUOBfKmC576ILgskD5srU870gJ7` (Redsys's public test key). Its notifications can't reach localhost; the return's signed fields and the polling pay the order.
+3. Checked against sis-t on 9 Dec from a laptop (`docs/plan-redsys.md` › Built): the signed form opens Redsys's page with no SIS error, in both signature versions; the probe gets `XML0024`; a refund of an order that doesn't exist gets `SIS0054`, and one with a wrong key `SIS0042`.
+
 ### PAYCOMET (Banco Sabadell's TPV Virtual)
 
 Customers' payments on PAYCOMET's own page, while an event's online provider is PAYCOMET (ADR 0015, `docs/plan-paycomet.md`). Stripe stays set up beside it. The terminal numbers, the customer code, the password and the API key are all secrets ([secrets.md](secrets.md) › PAYCOMET), so none is written here.
@@ -229,7 +265,7 @@ Customers' payments on PAYCOMET's own page, while an event's online provider is 
 Local development has no terminal, so the API has a fake PAYCOMET page instead:
 1. In `apps/api/.dev.vars`, set `PAYCOMET_API_TOKEN=fake`, any terminal number (digits), any account code and password, and `PUBLIC_ORIGIN=https://localhost:8787`. `PaymentRedirect.url` must be https, so the fake refuses to start on http.
 2. Build the customer app (`npm run build -w @comandes/customer`), then run `npx wrangler dev --local-protocol https --cwd apps/api`. Accept the self-signed certificate once.
-3. Switch the event to «Banc Sabadell» in the member app. «Pagar ara» then opens `https://localhost:8787/v1/paycomet/fake/{ref}`, which shows the amount, «Pagar» and «Fallar». Each button sends a properly signed notification through the real handler, then goes to the return route.
+3. Switch the event to «Paycomet» in the member app. «Pagar ara» then opens `https://localhost:8787/v1/paycomet/fake/{ref}`, which shows the amount, «Pagar» and «Fallar». Each button sends a properly signed notification through the real handler, then goes to the return route.
 
 The fake works only with `ENVIRONMENT=local` on a localhost origin. On staging or production the API switches PAYCOMET off and logs an error, and the fake's routes answer 404.
 

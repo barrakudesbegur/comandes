@@ -1,6 +1,6 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 7 Dec, late evening) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 9 Dec) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
 ## Live
 
@@ -37,7 +37,12 @@ Four findings from the user's test, relayed by quina (`quina-musical-76`). coman
 
 ## In progress: Redsys as the default online provider (from 7 Dec)
 
-Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Redsys as a third online provider and the default, with PAYCOMET and Stripe kept. An agent is researching and planning (`docs/research/2026-12-07-redsys-sabadell.md`, `docs/plan-redsys.md`, ADR 0017), then builds it against Redsys's public test terminal. The user has no Redsys credentials yet: the plan ends with what to ask Sabadell for and the go-live steps. Before the API deploy, quina gets the contract shape (new provider values widen response enums).
+Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Redsys as a third online provider and the default, with PAYCOMET and Stripe kept (ADR 0017). Research: `docs/research/2026-12-07-redsys-sabadell.md` (Sabadell sells a «TPV Virtual Redsys» besides its PAYCOMET gateway; fees; **the questions to read out to the bank**). Plan: `docs/plan-redsys.md`, approved 9 Dec.
+- **Built 9 Dec** (R0–R4, uncommitted at hand-off; the lead reviews and commits): contract (additive; quina checked its copy reads it), domain, API (comandes' page that posts the signed form, the notification, the return, polling through Consulta SOAP, REST refunds, the key's probe, the local fake, migration 0012), customer app (the bank's page for both banks), member app («Pagaments en línia» lists Redsys first), docs. `npm run check` green.
+- **Checked against Redsys's real test environment (sis-t) from the laptop, 9 Dec:** the signed form opens Redsys's page with no SIS error (V2 and V1); the probe gets `XML0024`; a refund of an order that doesn't exist gets `SIS0054`; a wrong key `SIS0042`.
+- **Nothing changes anywhere until Redsys's secrets are set.** Then every event without a provider of its own pays on Redsys (requests that name no provider, quina's player today, still pay with Stripe). The order of things is docs/plan-redsys.md › Go-live checklist: deploy (staging, production), the member app update, then staging on Redsys's public test terminal, then Sabadell's.
+- **Waiting on the user:** Sabadell's «TPV Virtual Redsys» (test and live), its settings, and above all **the velocity checks lifted** (3 payments per IP or card in 24 h by default).
+- **Risk the research found:** Stripe's terms prohibit games of chance and lotteries, and the Quina's cards are sold through Stripe today. For the association to check.
 
 ## Done: hotfixes reach every phone (5 Dec)
 

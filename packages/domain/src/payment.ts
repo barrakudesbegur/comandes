@@ -1,11 +1,13 @@
-import type {
-  PaymentMethod,
-  PaymentProvider,
-  PaymentState,
-  PaymentStatus,
-  RefundReason,
-  RefundRoute,
-  RefundStatus,
+import {
+  PAGE_PROVIDERS,
+  type PageProvider,
+  type PaymentMethod,
+  type PaymentProvider,
+  type PaymentState,
+  type PaymentStatus,
+  type RefundReason,
+  type RefundRoute,
+  type RefundStatus,
 } from './enums.ts';
 import type { LineId, PaymentId, RefundId } from './ids.ts';
 import { type Cents, cents, maxCents, minCents, sumCents, ZERO_CENTS } from './money.ts';
@@ -23,10 +25,27 @@ import { type VatBreakdownRow, vatBreakdown } from './vat.ts';
 export const STRIPE_MINIMUM_CENTS = cents(50);
 
 /**
- * The least a customer pays on their own phone, with either provider (ADR 0015): Stripe's minimum, which PAYCOMET's
- * page also takes. Below it, offer paying at handover.
+ * The least a customer pays on their own phone, with any provider (ADR 0015, 0017): Stripe's minimum, which PAYCOMET's
+ * and Redsys's pages also take. Below it, offer paying at handover.
  */
 export const ONLINE_MINIMUM_CENTS = STRIPE_MINIMUM_CENTS;
+
+/** Whether a provider takes the payment on its own page, through `PaymentRedirect` (PAYCOMET, Redsys). */
+export function isPageProvider(provider: PaymentProvider | undefined): provider is PageProvider {
+  return PAGE_PROVIDERS.some((candidate) => candidate === provider);
+}
+
+/**
+ * An event's online provider (ADR 0017): the manager's choice, which stays; without one, Redsys where it's set up
+ * (and working), and Stripe otherwise, as before Redsys. `available` is what this environment has set up.
+ */
+export function onlineProviderFor(
+  chosen: PaymentProvider | undefined,
+  available: readonly PaymentProvider[],
+): PaymentProvider {
+  if (chosen !== undefined) return chosen;
+  return available.includes('redsys') ? 'redsys' : 'stripe';
+}
 
 /** The fields of a payment the money rules read. */
 export interface PaymentRecord {

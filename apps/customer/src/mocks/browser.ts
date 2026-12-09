@@ -9,7 +9,8 @@ const PAYCOMET_PAGE = /^\/__mock\/paycomet\/pagar\/([A-Za-z0-9]{1,20})$/u;
 
 /**
  * Starts the mock API in the page (`vite --mode mock`). `window.__mock` drives it from the console and e2e tests.
- * On `/__mock/paycomet/pagar/{ref}` it shows the pretend PAYCOMET page instead of the app, and returns `true`.
+ * On `/__mock/paycomet/pagar/{ref}` it shows the pretend bank page (PAYCOMET's or Redsys's) instead of the app, and
+ * returns `true`.
  */
 export async function startMock(target: HTMLElement): Promise<boolean> {
   const server = new MockServer();
@@ -43,7 +44,11 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
       setPaycomet: (on: boolean, silent?: boolean) => {
         server.setPaycomet(on, { silent: silent === true });
       },
-      /** PAYCOMET can't start payments: «Pagar» gets `paymentProviderChanged` (`unavailable`). */
+      /** A manager switches online payments to Redsys or back (ADR 0017); `silent` sends no `event.updated`. */
+      setRedsys: (on: boolean, silent?: boolean) => {
+        server.setRedsys(on, { silent: silent === true });
+      },
+      /** The bank can't start payments: «Pagar» gets `paymentProviderChanged` (`unavailable`). */
       setPaycometDown: (down: boolean) => {
         server.setPaycometDown(down);
       },

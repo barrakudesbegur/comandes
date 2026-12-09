@@ -22,7 +22,7 @@ comandes takes and tracks orders and payments at Barrakudes' events. This spec i
 - **Not in v1:**
   - invoices (ADR 0008);
   - the warehouse;
-  - Bizum in person, tips, combos (Bizum on the phone comes with PAYCOMET's page);
+  - Bizum in person, tips, combos (Bizum on the phone comes with the bank's page, Redsys's or PAYCOMET's);
   - moving cash between boxes;
   - recording card numbers (that stays in quina's console);
   - a local server for outages (ADR 0007).
@@ -46,6 +46,7 @@ flowchart LR
   end
   QC[quina cloud]
   ST[Stripe]
+  RS[Redsys<br/>Banco Sabadell]
   PC[PAYCOMET<br/>Banco Sabadell]
   AC[Cloudflare Access<br/>Google · email code]
   GS[Google Sheets]
@@ -71,6 +72,10 @@ flowchart LR
   QP -- its page --> PC
   W -- REST --> PC
   PC -- notifications --> W
+  CA -- its page, through ours --> RS
+  QP -- its page, through ours --> RS
+  W -- REST · SOAP --> RS
+  RS -- notifications --> W
   MA -- login --> AC
   W -- ID token check --> AC
   DO -- sheet refresh --> GS
@@ -118,7 +123,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
   - Hono for routing glue, CORS and the raw Stripe webhook route;
   - `jose` for JWTs;
   - stripe-node with the fetch client;
-  - fetch to PAYCOMET's REST API, with Zod on every response;
+  - fetch to PAYCOMET's REST API, and to Redsys's REST API and query service, with Zod on every response;
   - a WebCrypto Web Push library, such as `@pushforge/builder`;
   - tests with vitest and `@cloudflare/vitest-pool-workers`.
 - **`apps/member`:**
@@ -132,7 +137,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
   - the web build through react-native-web.
 - **`apps/customer`:**
   - Svelte 5 with Vite, the same stack as the quina player app, so it's small on a crowded 5G network and doubles as the reference client;
-  - Stripe.js with the Express Checkout Element and the Payment Element, or a redirect to PAYCOMET's page (ADR 0015);
+  - Stripe.js with the Express Checkout Element and the Payment Element, or a redirect to the bank's page, Redsys's or PAYCOMET's (ADR 0015, 0017);
   - a service worker for Web Push;
   - the ready board as a route.
 
@@ -144,12 +149,20 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
   - connection tokens;
   - `card_present` PaymentIntents confirmed on the device;
   - Tap to Pay on Android and on iPhone, each switched on per platform when allowed.
-- **Online:** PaymentIntents with automatic payment methods (cards, Apple Pay, Google Pay). Used while the event's online provider is Stripe, by API clients that don't ask for PAYCOMET, and as the fallback when PAYCOMET can't start a payment.
+- **Online:** PaymentIntents with automatic payment methods (cards, Apple Pay, Google Pay). Used while the event's online provider is Stripe, by API clients that don't ask for a bank's page, and as the fallback when the bank's page can't start a payment.
 - **Payment-method domains:** `quina.barrakudesbegur.org` is registered, and Stripe shows Apple Pay and Google Pay active on it (30 Nov 2026). `comandes.barrakudesbegur.org` was registered by the user on 30 Nov 2026. Apple Pay on it verifies once the deployed customer app serves Apple's domain-association file.
 - **Webhooks:** payment intents, refunds, and payments from Stripe's own Terminal app, matched by note.
 - **The stopgap if iPhone Tap to Pay isn't approved in time:** members use Stripe's Terminal app with the **Terminal Operator** role, which can take payments only, with no refunds and no Dashboard.
 
-**PAYCOMET** (Banco Sabadell's TPV Virtual, ADR 0015)
+**Redsys** (Banco Sabadell's TPV Virtual Redsys, ADR 0017): the default
+- **Online only, and the default.** An event without a manager's choice pays on Redsys wherever Redsys is set up (its three secrets), and with Stripe otherwise. «Pagar ara» places the order and sends the customer to comandes' own page `/v1/redsys/pay/{ref}`, which posts the signed form to Redsys's page at once (Redsys opens only from a form POST). There they pay by card or Bizum, and by Apple Pay and Google Pay once the bank switches them on, and come back to their order.
+- **Signatures:** `HMAC_SHA512_V2` (WebCrypto) for the form and REST refunds; `HMAC_SHA256_V1` (3DES from workerd's `node:crypto`) for the query service, its only version.
+- **Notifications:** a signed form POST to `/v1/redsys/notifications`. It's the source of truth; the return's signed fields are an early copy; tries whose notification doesn't come are polled through the query service (Consulta SOAP).
+- **Refunds:** REST (`trataPeticionREST`, type 3). No idempotency key, so a refund is recorded as being tried and the query is asked before any retry.
+- **A key that doesn't work** (the probe, at most every 10 minutes) makes Redsys unavailable: Stripe takes the payments.
+- **Terminals:** Redsys's public test terminal or Sabadell's test one on staging, Sabadell's live one on production. Secrets and settings: `docs/ops/` (secrets.md, infra.md). Plan: `docs/plan-redsys.md`.
+
+**PAYCOMET** (Banco Sabadell's TPV Virtual, ADR 0015): a manager's choice
 - **Online only.** While an event's online provider is PAYCOMET, «Pagar ara» places the order and sends the customer to PAYCOMET's own page, where they pay by card, Apple Pay, Google Pay or Bizum, and back to their order.
 - **The provider is per event.** A manager switches it in the member app («Pagaments en línia»), and the next «Pagar ara» uses it, with no deploy. Stripe stays set up, for the switch and the fallback.
 - **REST:** a form per payment (`/v1/form`), its state (`/info`) and refunds, with an API key.
@@ -203,6 +216,11 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 - **Android Tap to Pay in Spain is a Stripe public preview.** Do a live-mode payment from a Play-installed build early, because of issue #1124.
 - **Some volunteers' phones won't qualify.** They need Android 13+, a recent security patch, Google services, and Developer options off. Those members use cash, the pay QR or the Sabadell terminals.
 - **Apple Pay inside in-app browsers** (Google Lens, Instagram) may not appear. The card form on the same page covers it.
+
+**Redsys** (docs/plan-redsys.md)
+- **Sabadell is the critical path:** the test and live terminals, Bizum, Apple Pay and Google Pay switched on, refunds by REST and the query service allowed. If they're late, the Quina runs on Stripe and nothing else changes.
+- **Sabadell's default «velocity checks»** block an IP or a card after 3 payments in 24 hours: most customers share the venue's Wi-Fi, so they must be lifted, in writing, and tested live.
+- **quina** reads the new values leniently (its copy was checked on 9 Dec): `Payment.provider` and `redsysOrder` are dropped, `Refund.route` is an open enum.
 
 **PAYCOMET** (docs/plan-paycomet.md)
 - **Sabadell is the critical path:** the sandbox and production terminals, the API key, Apple Pay, Google Pay and Bizum switched on. If they're late, the Quina runs on Stripe and nothing else changes.

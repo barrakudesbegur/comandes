@@ -89,8 +89,9 @@ const eventId = event.id;
 - While `customerOrdering.paused` is true, new orders get `orderingPaused`: show `customerOrdering.message` if there is one.
 - Show `seller` and `notices.noWithdrawal` before paying, `notices.ageRestriction` on entries with alcohol, and `notices.notAnInvoice` on the confirmation. Consumer law asks for them.
 - For the full texts behind a link («Qui ven», «Privadesa»), `GET /events/{eventId}/legal` gives them as blocks to render in your app: `heading`, `paragraph` (runs of `spans`, each maybe `strong` or a link `href`; a `note` one says the seller isn't filled in yet), `list` and `facts` (the seller's name, NIF, address and contact). Join a block's spans as they come: the spacing is in them.
-- **Paying on the phone** (ADR 0015): with `paycomet` (`{ "livemode": false }` on staging), «Pagar ara» goes to PAYCOMET's page (step 7b). With only `stripe`, load Stripe.js with `stripe.publishableKey` (step 7a). With neither, card payments are off: offer only paying at handover. A test environment hands out a test key and a sandbox terminal, so you need no separate configuration.
-- `paycomet` comes and goes when a manager switches the event's provider, with no deploy. The public stream's `event.updated` is your cue to read the event again ([streams.md](streams.md)); for the moment in between, step 7b handles `paymentProviderChanged`.
+- **Paying on the phone** (ADR 0015, 0017): with `redsys` or `paycomet` (`{ "livemode": false }` on staging), «Pagar ara» goes to that bank's page (step 7b). With only `stripe`, load Stripe.js with `stripe.publishableKey` (step 7a). With none, card payments are off: offer only paying at handover. A test environment hands out a test key and test terminals, so you need no separate configuration.
+- `redsys` and `paycomet` come and go when a manager switches the event's provider, with no deploy; never both at once. Without a choice, an event is on Redsys wherever Redsys is set up. The public stream's `event.updated` is your cue to read the event again ([streams.md](streams.md)); for the moment in between, step 7b handles `paymentProviderChanged`.
+- An order placed without `paymentProvider` pays with Stripe, whatever the event's provider: an app that hasn't moved to the bank's page yet keeps working.
 
 ## 2. Read the menu
 
@@ -517,27 +518,28 @@ const { clientSecret } = await client.payments.createOnline({ params: { eventId,
 
 In test mode, pay with Stripe's test card `4242 4242 4242 4242`, any future date and any CVC.
 
-## 7b. Pay on PAYCOMET's page
+## 7b. Pay on the bank's page
 
-While the event has `paycomet` (step 1), «Pagar ara» sends the customer to PAYCOMET's own page (Banco Sabadell's TPV Virtual), where they pay by card, Apple Pay, Google Pay or Bizum, and brings them back to your app. Nothing of PAYCOMET's runs in your page: no script, no frame.
+While the event has `redsys` or `paycomet` (step 1), «Pagar ara» sends the customer to that bank's own page (Banco Sabadell's TPV Virtual: Redsys, the default, or PAYCOMET), where they pay, and brings them back to your app. On Redsys's page: card and Bizum, plus Apple Pay and Google Pay once the bank switches them on. On PAYCOMET's: card, Apple Pay, Google Pay or Bizum. Nothing of the bank's runs in your page: no script, no frame. Both banks work the same way for you; the differences are noted below.
 
-**Place the order** as in step 6, with two more fields in the body of step 5: `paymentProvider`, and `returnUrl`, the page in your app the customer comes back to.
+**Place the order** as in step 6, with two more fields in the body of step 5: `paymentProvider` (`"redsys"` or `"paycomet"`, as the event says), and `returnUrl`, the page in your app the customer comes back to.
 
 ```json
 {
   "paymentChoice": "payNow",
-  "paymentProvider": "paycomet",
+  "paymentProvider": "redsys",
   "returnUrl": "https://quina.barrakudesbegur.org/comanda"
 }
 ```
 
 - **`returnUrl`** must be on one of your API client's allowed origins, the ones your web app already runs on, or the order is refused with `validation`. `http` or `https`, up to 2000 characters. Left out, the customer comes back to comandes' own customer app instead, so always send it.
-- The answer has **`redirect`** instead of `payment`. The order is `awaitingPayment` and holds its stock, as with Stripe, and its payment in `order.payments` says `"provider": "paycomet"`, with PAYCOMET's reference in `paycometOrder`.
+- The answer has **`redirect`** instead of `payment`. The order is `awaitingPayment` and holds its stock, as with Stripe, and its payment in `order.payments` says `"provider": "redsys"` (or `"paycomet"`), with the bank's reference in `redsysOrder` (or `paycometOrder`).
+- For Redsys, `redirect.url` is comandes' own page (`…/v1/redsys/pay/…`), which posts the signed form to Redsys's page at once: Redsys's page opens only from a form POST. To you it's just a URL.
 
 ```json
 {
   "redirect": {
-    "provider": "paycomet",
+    "provider": "redsys",
     "paymentId": "pay_01mawhdag10c00000000000001",
     "url": "https://…",
     "amountCents": 1000,
@@ -553,7 +555,7 @@ While the event has `paycomet` (step 1), «Pagar ara» sends the customer to PAY
 const returnUrl = `${location.origin}/comanda`;
 try {
   const created = await client.orders.create(
-    { params: { eventId }, body: { ...cart, paymentProvider: 'paycomet', returnUrl } },
+    { params: { eventId }, body: { ...cart, paymentProvider: event.redsys !== undefined ? 'redsys' : 'paycomet', returnUrl } },
     { idempotencyKey },
   );
   if (created.customer !== undefined) localStorage.setItem(TOKEN_KEY, created.customer.token);
@@ -561,7 +563,7 @@ try {
 } catch (error) {
   if (isComandesError(error, 'paymentProviderChanged')) {
     // Nothing was created. Pay this order with Stripe, now (step 7a).
-    if (error.problem.reason === 'switched') void readEventAgain(); // `paycomet` is gone
+    if (error.problem.reason === 'switched') void readEventAgain(); // the bank's block is gone
     payWithStripe();
   } else showRefusal(error); // step 11
 }
@@ -569,11 +571,11 @@ try {
 
 **Back in your app,** the customer lands on `returnUrl` with `payment` and `orderId` added to its query: `https://quina.barrakudesbegur.org/comanda?payment=ok&orderId=ord_01mawhdag10400000000000001`.
 
-- **`payment=ok`** only says they finished on PAYCOMET's page. The order is paid when its stream says so (`order.placed`, `paymentState` `paid`), usually within seconds: PAYCOMET's notification is what counts. Until then show «Confirmant el pagament…». After a minute or so, say it hasn't arrived yet («Encara no ens ha arribat. Si t'han cobrat, no tornis a pagar: arribarà en uns minuts.»): comandes keeps asking PAYCOMET by itself.
-- **`payment=ko`:** they cancelled, or the payment was refused. The order is still `awaitingPayment`, holding its stock, until it expires 15 minutes after it was placed. Offer another try.
+- **`payment=ok`** only says they finished on the bank's page. The order is paid when its stream says so (`order.placed`, `paymentState` `paid`), usually within seconds: the bank's notification is what counts. Until then show «Confirmant el pagament…». After a minute or so, say it hasn't arrived yet («Encara no ens ha arribat. Si t'han cobrat, no tornis a pagar: arribarà en uns minuts.»): comandes keeps asking the bank by itself.
+- **`payment=ko`:** they cancelled, the payment was refused, or (Redsys) they pressed Back on the bank's page. The order is still `awaitingPayment`, holding its stock, until it expires 15 minutes after it was placed. Offer another try.
 - Take `payment` and `orderId` off the address once you've read them (`history.replaceState`), so a reload doesn't show the result again.
 
-**Another try** (after `payment=ko`, or to pay now an order placed to pay at handover): `POST /events/{eventId}/orders/{orderId}/payment-redirect`, with a new `Idempotency-Key` and your `returnUrl`. It answers a new `PaymentRedirect`. The try before is superseded: if it's paid anyway, that money goes back by itself (`overpaid`). Ask for a new one too once `expiresAt` has passed.
+**Another try** (after `payment=ko`, or to pay now an order placed to pay at handover): `POST /events/{eventId}/orders/{orderId}/payment-redirect`, with a new `Idempotency-Key` and your `returnUrl`. It answers a new `PaymentRedirect`. The try before is superseded: if it's paid anyway, that money goes back by itself (`overpaid`). Ask for a new one too once `expiresAt` has passed. On Redsys every call makes a new try (Redsys refuses an order number twice), so call it when the customer taps, not ahead.
 
 ```sh
 curl -X POST "$API/events/$EVENT_ID/orders/$ORDER_ID/payment-redirect" \
@@ -589,14 +591,14 @@ const redirect = await client.payments.createRedirect({ params: { eventId, order
 location.assign(redirect.url);
 ```
 
-**Falling back to Stripe.** `paymentProviderChanged` (409) answers a request for PAYCOMET that must pay with Stripe instead, `{ "provider": "stripe", "reason": "switched" }`. Nothing was created, neither the order nor a payment.
+**Falling back to Stripe.** `paymentProviderChanged` (409) answers a request for a bank's page that must pay with Stripe instead, `{ "provider": "stripe", "reason": "switched" }`. Nothing was created, neither the order nor a payment.
 
-- `reason: "switched"`: a manager moved the event to Stripe. Read the event again: `paycomet` is gone.
-- `reason: "unavailable"`: PAYCOMET can't start payments right now. Pay this one with Stripe, and try PAYCOMET again next time.
+- `reason: "switched"`: a manager moved the event to another provider. Read the event again.
+- `reason: "unavailable"`: the bank can't start payments right now. Pay this one with Stripe, and try the bank again next time.
 - From placing the order: place it again for Stripe (step 7a). The refusal didn't use up your `Idempotency-Key`. From `…/payment-redirect`: pay the order you have with `…/online-payment` and Stripe.js.
-- It's a 409, not a 503, so the client doesn't retry it: act on it at once. Keep Stripe's flow in your app for this, even when every event you know is on PAYCOMET.
+- It's a 409, not a 503, so the client doesn't retry it: act on it at once. Keep Stripe's flow in your app for this, even when every event you know is on a bank's page.
 
-On staging, PAYCOMET's sandbox takes its own test cards: https://docs.paycomet.com/en/recursos/testcards.
+On staging, each bank's test terminal takes its own test cards. Redsys: `4548810000000003`, 12/49, CVC 123, and Bizum `700000000` (https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/tarjetas-y-entornos-de-prueba/). PAYCOMET: https://docs.paycomet.com/en/recursos/testcards.
 
 ## 8. Follow the order live
 

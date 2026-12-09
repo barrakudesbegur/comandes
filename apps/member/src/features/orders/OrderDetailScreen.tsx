@@ -31,7 +31,7 @@ import {
   linesToBring,
   lineProgress,
   partlyHandedOver,
-  paycometReference,
+  bankReference,
   shownProvider,
   wasPickup,
   type OrderLine,
@@ -552,7 +552,7 @@ function Payments({ order }: { readonly order: Order }): ReactNode {
     ...payments.map((payment) => {
       const who = roster.name(takenByOf(payment));
       const provider = shownProvider(payment, order, eventProviders);
-      const reference = paycometReference(payment);
+      const reference = bankReference(payment);
       return {
         key: payment.id,
         kind: payment.status === 'pending' ? s.detail.pendingKind : s.detail.paidKind,
@@ -564,8 +564,8 @@ function Payments({ order }: { readonly order: Order }): ReactNode {
           clockTime(payment.succeededAt ?? payment.createdAt),
           ...(who === undefined ? [] : [who]),
         ].join(' · '),
-        // PAYCOMET's reference, small, to look the payment up in its panel (the runbook relies on it).
-        reference: reference === undefined ? undefined : s.detail.paycometRef(reference),
+        // The bank's reference, small, to look the payment up in its panel (the runbook relies on it).
+        reference: reference === undefined ? undefined : s.detail.bankRef(reference),
       };
     }),
     ...order.refunds

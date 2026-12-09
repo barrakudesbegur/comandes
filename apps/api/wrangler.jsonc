@@ -37,6 +37,11 @@
     // Whether the PAYCOMET terminal moves real money (PublicEvent.paycomet.livemode). Its four secrets are in
     // .dev.vars; locally PAYCOMET_API_TOKEN=fake gives a pretend PAYCOMET page (src/integrations/paycomet/fake.ts).
     "PAYCOMET_LIVEMODE": "false",
+    // Redsys's test hosts (sis-t) or its live ones, and how the form and REST calls are signed (ADR 0017). Its three
+    // secrets are in .dev.vars; locally REDSYS_SECRET_KEY=fake gives a pretend Redsys page
+    // (src/integrations/redsys/fake.ts).
+    "REDSYS_LIVEMODE": "false",
+    "REDSYS_SIGNATURE_VERSION": "HMAC_SHA512_V2",
     // Member push goes straight to APNs and FCM (ADR 0016). Local workerd has no HTTP/2, so it can't reach APNs
     // (src/integrations/push/apns.ts). The Apple team and the APNs key's id aren't secret (docs/ops/mobile.md); the
     // key itself is the APNS_PRIVATE_KEY secret, and FCM's is FCM_SERVICE_ACCOUNT.
@@ -57,6 +62,9 @@
       "PAYCOMET_TERMINAL",
       "PAYCOMET_ACCOUNT_CODE",
       "PAYCOMET_PASSWORD",
+      "REDSYS_MERCHANT_CODE",
+      "REDSYS_TERMINAL",
+      "REDSYS_SECRET_KEY",
       "VAPID_PUBLIC_KEY",
       "VAPID_PRIVATE_KEY",
       "VAPID_SUBJECT",
@@ -128,6 +136,10 @@
         "TAP_TO_PAY_PLATFORMS": "android,ios",
         // PAYCOMET's sandbox terminal (docs/ops/secrets.md): no real money.
         "PAYCOMET_LIVEMODE": "false",
+        // Redsys's test hosts (sis-t): Redsys's public test terminal or Sabadell's test one (docs/ops/secrets.md).
+        // HMAC_SHA256_V1 if Sabadell's terminal refuses V2 (SIS0429, SIS0444).
+        "REDSYS_LIVEMODE": "false",
+        "REDSYS_SIGNATURE_VERSION": "HMAC_SHA512_V2",
         // Member push, straight to APNs and FCM (ADR 0016), with the APNS_PRIVATE_KEY and FCM_SERVICE_ACCOUNT secrets.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",
@@ -169,6 +181,9 @@
         "TAP_TO_PAY_PLATFORMS": "android,ios",
         // PAYCOMET's production terminal (docs/ops/secrets.md): real money.
         "PAYCOMET_LIVEMODE": "true",
+        // Redsys's live hosts: Sabadell's live terminal, real money (ADR 0017).
+        "REDSYS_LIVEMODE": "true",
+        "REDSYS_SIGNATURE_VERSION": "HMAC_SHA512_V2",
         // As in staging.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",

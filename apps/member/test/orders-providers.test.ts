@@ -4,7 +4,7 @@ import { cents, createIdFactory, REFUND_ROUTES } from '@comandes/domain';
 
 import type { Order } from '../src/api/types.ts';
 import { at, LAIA, makeOrder, orders, type PaymentSpec } from '../src/features/orders/dev/fixtures.ts';
-import { paycometReference, phoneProvider, refundRoutes, shownProvider } from '../src/features/orders/model.ts';
+import { bankReference, phoneProvider, refundRoutes, shownProvider } from '../src/features/orders/model.ts';
 import { optimisticRefund, refundDoneAtOnce, refundRoutesFor } from '../src/features/orders/refund.ts';
 import { s } from '../src/features/orders/strings.ts';
 
@@ -72,22 +72,30 @@ describe('who took a payment on the customer’s phone', () => {
     for (const payment of atTheBar.payments) expect(shownProvider(payment, atTheBar, both)).toBeUndefined();
   });
 
-  it('gives PAYCOMET’s reference, to find the payment in its panel', () => {
+  it('gives the bank’s reference, to find the payment in its panel: PAYCOMET’s, or Redsys’s order number', () => {
     const payment = only(onPaycomet.payments);
-    expect(paycometReference(payment)).toBe('cmd91a1');
-    expect(s.detail.paycometRef('cmd91a1')).toBe('Ref. cmd91a1');
-    expect(paycometReference(only(onStripe.payments))).toBeUndefined();
+    expect(bankReference(payment)).toBe('cmd91a1');
+    expect(s.detail.bankRef('cmd91a1')).toBe('Ref. cmd91a1');
+    expect(bankReference(only(onStripe.payments))).toBeUndefined();
+    const onRedsys = paid([{ method: 'customerPhone', amount: 600, minutes: 5, provider: 'redsys' }]);
+    expect(bankReference(only(onRedsys.payments))).toMatch(/^\d{4}FIXTURE0$/u);
+    expect(shownProvider(only(onRedsys.payments), onRedsys, ['stripe'])).toBe('redsys');
   });
 
   it('reads «Paycomet» or «Stripe» next to «Al mòbil del client»', () => {
     expect(s.methods('Tap to Pay').customerPhone).toBe('Al mòbil del client');
-    expect(s.providers).toStrictEqual({ stripe: 'Stripe', paycomet: 'Paycomet' });
+    expect(s.providers).toStrictEqual({ stripe: 'Stripe', paycomet: 'Paycomet', redsys: 'Redsys' });
   });
 
-  it('shows on the fake event’s orders, which pay on PAYCOMET with Stripe set up too', () => {
-    const fixture = orders().find((order) => order.number === 26);
-    if (fixture === undefined) throw new Error('No order 26');
-    expect(shownProvider(only(fixture.payments), fixture, both)).toBe('paycomet');
+  it('shows on the fake event’s orders, which pay on Redsys or PAYCOMET with Stripe set up too', () => {
+    const named = orders().flatMap((order) =>
+      order.payments.flatMap((payment) => {
+        const provider = shownProvider(payment, order, both);
+        return provider === undefined ? [] : [provider];
+      }),
+    );
+    expect(named).toContain('paycomet');
+    expect(named).toContain('redsys');
   });
 });
 

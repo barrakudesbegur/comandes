@@ -50,6 +50,24 @@ PAYCOMET_TERMINAL=disabled
 PAYCOMET_ACCOUNT_CODE=disabled
 PAYCOMET_PASSWORD=disabled
 
+# Redsys (Banco Sabadell's TPV Virtual Redsys, ADR 0017): the merchant code (FUC), the terminal and the signing key.
+# All three, or Redsys is off. While they're set, events without a provider of their own pay on Redsys's page (the
+# default); requests that name no provider still pay with Stripe. Locally, REDSYS_SECRET_KEY=fake gives a pretend Redsys
+# page with «Pagar amb targeta», «Pagar amb Bizum», «Fallar» and «Cancel·lar» (it signs with Redsys's public test key);
+# like PAYCOMET's fake, it needs PUBLIC_ORIGIN=https://localhost:8787 and `npx wrangler dev --local-protocol https`. It
+# never works on staging or production.
+REDSYS_MERCHANT_CODE=disabled
+REDSYS_TERMINAL=disabled
+REDSYS_SECRET_KEY=disabled
+# For the fake, or Redsys's real test page (sis-t, REDSYS_LIVEMODE stays false), set Redsys's public test terminal,
+# published by Redsys at pagosonline.redsys.es › Tarjetas y entornos de prueba (test cards there too), and the key:
+# `fake` for the fake, or the public test key for the real test page. Its notifications can't reach localhost; the
+# return's signed fields and the query service pay the order instead.
+# REDSYS_MERCHANT_CODE=999008881
+# REDSYS_TERMINAL=1
+# REDSYS_SECRET_KEY=fake
+# REDSYS_SECRET_KEY=sq7HjrUOBfKmC576ILgskD5srU870gJ7
+
 # The app stores' reviewer sign-in (ADR 0009): the review account's password, at least 24 characters. Off when
 # missing or `disabled`. Live: only while Apple or Google is reviewing (docs/ops/secrets.md › REVIEW_SIGN_IN_PASSWORD).
 REVIEW_SIGN_IN_PASSWORD=disabled

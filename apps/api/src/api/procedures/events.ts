@@ -30,7 +30,12 @@ import {
 } from '../../db/members.ts';
 import { getOrganization } from '../../db/organization.ts';
 import { all, bool, nullableText } from '../../db/sql.ts';
-import { paycometAvailable, stripeOnlineAvailable } from '../../features/payments/gateway.ts';
+import {
+  paycometAvailable,
+  redsysAvailable,
+  stripeOnlineAvailable,
+  warmRedsys,
+} from '../../features/payments/gateway.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { accessList } from '../../integrations/access-sync.ts';
 import { moveLocation } from '../../integrations/stripe/terminal.ts';
@@ -150,6 +155,8 @@ export const list = os.events.list.handler(async ({ context: ctx, input }) => {
       ? 0
       : Math.max(0, visible.findIndex((event) => event.id === input.query.cursor) + 1);
   const pageEvents = visible.slice(start, start + input.query.limit);
+  // Each event lists Redsys only while it takes our key (ADR 0017).
+  await warmRedsys(ctx.env, ctx.config);
   const items = await Promise.all(
     pageEvents.map(async (event) =>
       eventFromRecord(event, await managerIds(ctx.env.DB, event.id), organization, ctx.config),
@@ -225,6 +232,10 @@ export const update = os.events.update.handler(async ({ context: ctx, input }) =
     const provider = body.onlinePaymentProvider;
     if (provider === 'paycomet' && !paycometAvailable(ctx.config)) {
       throw new ApiProblem('featureDisabled', { feature: 'paycomet' });
+    }
+    if (provider === 'redsys') await warmRedsys(ctx.env, ctx.config);
+    if (provider === 'redsys' && !redsysAvailable(ctx.config)) {
+      throw new ApiProblem('featureDisabled', { feature: 'redsys' });
     }
     if (provider === 'stripe' && !stripeOnlineAvailable(ctx.config)) {
       throw new ApiProblem('featureDisabled', { feature: 'stripe' });

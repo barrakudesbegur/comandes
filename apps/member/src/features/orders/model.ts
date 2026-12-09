@@ -438,10 +438,16 @@ export interface RefundRouteTotal {
  * The order the ways back are listed in: the cash first (the member hands it over now), then the cards, then the
  * datàfon. A record, so a route added to the domain fails the typecheck here instead of being dropped.
  */
-const ROUTE_RANK: Readonly<Record<RefundRoute, number>> = { cashBox: 0, stripe: 1, paycomet: 2, externalTerminal: 3 };
+const ROUTE_RANK: Readonly<Record<RefundRoute, number>> = {
+  cashBox: 0,
+  stripe: 1,
+  paycomet: 2,
+  redsys: 3,
+  externalTerminal: 4,
+};
 const ROUTE_ORDER: readonly RefundRoute[] = [...REFUND_ROUTES].sort((a, b) => ROUTE_RANK[a] - ROUTE_RANK[b]);
 
-/** Refund allocations added up by how the money goes back (a cash box, Stripe, PAYCOMET, the external terminal). */
+/** Refund allocations added up by how the money goes back (a cash box, Stripe, a bank, the external terminal). */
 export function refundRoutes(
   allocations: readonly Pick<RefundAllocation, 'route' | 'amountCents'>[],
 ): RefundRouteTotal[] {
@@ -467,14 +473,19 @@ export function phoneProvider(payment: Payment): PaymentProvider | undefined {
   return payment.method === 'customerPhone' ? (payment.provider ?? 'stripe') : undefined;
 }
 
-/** PAYCOMET's reference for a payment it took (`order` in its panel), to look it up there. */
-export function paycometReference(payment: Payment): string | undefined {
-  return payment.method === 'customerPhone' && payment.provider === 'paycomet' ? payment.paycometOrder : undefined;
+/**
+ * A bank's reference for a payment it took, to look it up in its panel: PAYCOMET's `order`, or Redsys's order number
+ * (ADR 0017).
+ */
+export function bankReference(payment: Payment): string | undefined {
+  if (payment.method !== 'customerPhone') return undefined;
+  if (payment.provider === 'paycomet') return payment.paycometOrder;
+  return payment.provider === 'redsys' ? payment.redsysOrder : undefined;
 }
 
 /**
- * The provider to name next to a payment on the customer's phone («Al mòbil del client 8,00 € · Paycomet»), or
- * undefined to name none. PAYCOMET is always named. Stripe only while another provider is around, set up for the
+ * The provider to name next to a payment on the customer's phone («Al mòbil del client 8,00 € · Redsys»), or
+ * undefined to name none. A bank is always named. Stripe only while another provider is around, set up for the
  * event (`eventProviders`, from `Event.onlinePayments.available`) or on this order, so an event on Stripe alone reads
  * as it always has.
  */

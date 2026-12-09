@@ -14,7 +14,7 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 - **In Claude Code's `!` mode, wrangler can't ask for the value.** Copy the value to the clipboard, then run the `pbpaste |` command shown, which also clears the clipboard. In a normal terminal you can drop `pbpaste |` and paste at wrangler's prompt instead.
 - **Each `secret put` deploys a new version of the Worker**, with the same effect on the `EventRoom` as a deploy (deploy.md › The guard). Never change a secret while an event is open. The update Workers are the exception: they have no `EventRoom`.
 - Check what's set: `npx wrangler secret list --env production --cwd apps/api` (names only).
-- Locally, the same names go in the gitignored `apps/api/.dev.vars`, with test-mode values. `PAYCOMET_API_TOKEN=fake` on a dev Worker on localhost uses the API's local fake PAYCOMET page instead of a terminal.
+- Locally, the same names go in the gitignored `apps/api/.dev.vars`, with test-mode values. `PAYCOMET_API_TOKEN=fake` on a dev Worker on localhost uses the API's local fake PAYCOMET page instead of a terminal, and `REDSYS_SECRET_KEY=fake` the local fake Redsys page.
 
 ## Summary
 
@@ -42,12 +42,17 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 | `PAYCOMET_TERMINAL` | the terminal's number: sandbox on staging, production on production | **user** | not set |
 | `PAYCOMET_ACCOUNT_CODE` | the PAYCOMET account's customer code, part of every notification's hash | **user** | not set |
 | `PAYCOMET_PASSWORD` | the terminal's password, which checks the notifications (`md5(password)` in the hash) | **user** | not set |
+| `REDSYS_MERCHANT_CODE` | Redsys's merchant code (FUC, 9 digits) (ADR 0017) | **user** (Sabadell's email; on staging, Redsys's public test terminal) | not set |
+| `REDSYS_TERMINAL` | the Redsys terminal's number (usually `1`) | **user** | not set |
+| `REDSYS_SECRET_KEY` | the terminal's signing key (32 Base64 characters): signs the form, checks the notifications, refunds, queries | **user** (Redsys's admin module › «Ver clave de firma», or Sabadell) | not set |
 
 The main Worker doesn't read any `ZERO_TRUST_*`: those belong to `comandes-access-sync`.
 
 `STRIPE_PAYMENT_METHOD_CONFIGURATION` is a Worker secret (not sensitive, but kept out of the public repo): production's still has to be created ([below](#stripe_payment_method_configuration-a-var-not-a-secret)).
 
 `PAYCOMET_LIVEMODE` is a var in `apps/api/wrangler.jsonc`, not a secret: `false` on staging (the sandbox terminal), `true` on production. Clients get it as `paycomet.livemode`.
+
+`REDSYS_LIVEMODE` (`false` on staging: Redsys's test hosts, sis-t; `true` on production) and `REDSYS_SIGNATURE_VERSION` (`HMAC_SHA512_V2`, or `HMAC_SHA256_V1` if a terminal refuses V2) are vars in `apps/api/wrangler.jsonc` too. Clients get the first as `redsys.livemode`.
 
 `APNS_TEAM_ID` (`QWUV9H4A3G`) and `APNS_KEY_ID` (`VDYG8U4D2F`) are vars in `apps/api/wrangler.jsonc` too: Apple's ids aren't secret.
 
@@ -311,6 +316,33 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
 - **Copy the value last,** as with Stripe's key: `pbpaste` sends whatever the clipboard holds.
 - **Check:** `npx wrangler secret list --env staging --cwd apps/api` lists the four names. Then, in the member app, a manager's «Pagaments en línia» offers «Banc Sabadell» (PAYCOMET). If it doesn't, one of the four is missing or malformed: Workers Logs says which, never the value.
 - **Turn it off** without touching the others: `! printf disabled | npx wrangler secret put PAYCOMET_API_TOKEN --env <env> --cwd apps/api`. An event still on PAYCOMET then pays with Stripe. On the night, switch the event to Stripe in the app instead (runbook.md › Pagaments en línia): no new version, and the payments in flight are still recorded.
+
+### Redsys: `REDSYS_MERCHANT_CODE`, `REDSYS_TERMINAL`, `REDSYS_SECRET_KEY`
+- **What:** Redsys (Banco Sabadell's «TPV Virtual Redsys») takes customers' payments on its own page (ADR 0017, [infra.md](infra.md) › Redsys). The API needs **all three**. While any is missing, `disabled` or malformed, Redsys is off: managers can't choose it, and events pay with Stripe.
+- **Setting the third one turns Redsys on, and makes it the default:** every event in that environment without a provider of its own pays on Redsys's page at once, «Quina Musical» included on production. So set them only when docs/plan-redsys.md › Go-live checklist says so: quina's copy of the contract updated, the member app updated, and on production the bank's settings confirmed. Requests that name no provider (quina's player today) keep paying with Stripe.
+- **One terminal per environment, and the right key for it.** Redsys's test hosts (sis-t, `REDSYS_LIVEMODE` `false`) take only a test key; the live hosts (production) only the live one. The API checks the key now and then (a query for an order that can't exist): a key Redsys refuses switches Redsys off in the log («Redsys refuses our key…»), and Stripe takes the payments.
+- **The merchant code and terminal are secrets too.** They identify the association's terminal, and the repo is public.
+- **Staging, before Sabadell's terminal:** Redsys's public test terminal, published by Redsys (pagosonline.redsys.es › Tarjetas y entornos de prueba). Nothing of the association's. The user runs:
+  ```sh
+  ! printf 999008881 | npx wrangler secret put REDSYS_MERCHANT_CODE --env staging --cwd apps/api
+  ! printf 1 | npx wrangler secret put REDSYS_TERMINAL --env staging --cwd apps/api
+  ! printf sq7HjrUOBfKmC576ILgskD5srU870gJ7 | npx wrangler secret put REDSYS_SECRET_KEY --env staging --cwd apps/api
+  ```
+- **Sabadell's terminals:** for each line, copy the command, then copy the value, then run it. Each is a new version: never while an event is open.
+  ```sh
+  ! pbpaste | tr -d '\n' | npx wrangler secret put REDSYS_MERCHANT_CODE --env staging --cwd apps/api && pbcopy < /dev/null
+  ! pbpaste | tr -d '\n' | npx wrangler secret put REDSYS_TERMINAL --env staging --cwd apps/api && pbcopy < /dev/null
+  ! pbpaste | tr -d '\n' | npx wrangler secret put REDSYS_SECRET_KEY --env staging --cwd apps/api && pbcopy < /dev/null
+  ```
+  Production, with the live terminal's values, once its admin-module settings are done (infra.md › Redsys):
+  ```sh
+  ! pbpaste | tr -d '\n' | npx wrangler secret put REDSYS_MERCHANT_CODE --env production --cwd apps/api && pbcopy < /dev/null
+  ! pbpaste | tr -d '\n' | npx wrangler secret put REDSYS_TERMINAL --env production --cwd apps/api && pbcopy < /dev/null
+  ! pbpaste | tr -d '\n' | npx wrangler secret put REDSYS_SECRET_KEY --env production --cwd apps/api && pbcopy < /dev/null
+  ```
+- **Check:** `npx wrangler secret list --env staging --cwd apps/api` lists the three names; the public event (`GET /v1/events/by-slug/{slug}`) shows `redsys: { livemode }`, and a manager's «Pagaments en línia» lists «Redsys» first. If not, one is missing or malformed, or the key was refused: Workers Logs says which, never the value.
+- **Turn it off** without touching the others: `! printf disabled | npx wrangler secret put REDSYS_SECRET_KEY --env <env> --cwd apps/api`. Events then pay with Stripe. On the night, switch the event in the app instead (runbook.md › Pagaments en línia): no new version, and the payments in flight are still recorded.
+- **Rotating the key:** Redsys's admin module shows it («Ver clave de firma»); if the bank issues a new one, set `REDSYS_SECRET_KEY` right after it changes. Tries started with the old key still verify only with the old one.
 
 ## The update Workers
 

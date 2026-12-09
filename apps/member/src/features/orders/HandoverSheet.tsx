@@ -78,6 +78,7 @@ function refundCopy(route: RefundRouteTotal, ownBox: boolean): { title: string; 
       };
     case 'stripe':
     case 'paycomet':
+    case 'redsys':
       return { title: s.handover.refundCard(route.amountCents), detail: s.handover.refundCardDetail, glyph: 'undo' };
     case 'externalTerminal':
       return {

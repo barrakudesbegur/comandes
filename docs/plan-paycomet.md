@@ -1,5 +1,7 @@
 # Paycomet for online payments, with Stripe kept: the plan
 
+> **Update, 7 Dec 2026:** Sabadell can also set up a TPV Virtual on Redsys, and the user made Redsys the default online provider. PAYCOMET and Stripe stay as choices, and everything below still holds. See `docs/plan-redsys.md` and ADR 0017.
+
 Approved by the user on 5 Dec 2026. The research behind it is in `docs/research/2026-12-04-stripe-vs-sumup-fees.md`. One session owns it end to end (the lead of this feature), with agents for the parallel parts. Nothing here changes in person: Tap to Pay, the Stripe Terminal app, cash and Datàfon stay as they are.
 
 ## What we're building

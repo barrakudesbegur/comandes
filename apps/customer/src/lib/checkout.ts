@@ -4,7 +4,7 @@ import { ApiProblem, type Order } from './api/index.ts';
 import { readJson, writeJson } from './storage.ts';
 
 /**
- * The cart's order while it's paid on PAYCOMET's page (ADR 0015). The customer leaves the app to pay, so the order
+ * The cart's order while it's paid on the bank's page (ADR 0015, 0017). The customer leaves the app to pay, so the order
  * and the key that placed it are kept on the phone: coming back to the cart (Back, or a reload) asks for another try
  * on the same order instead of placing a second one, and the cart is emptied once the order is paid, wherever that
  * shows (decided 5 Dec 2026: the cart is kept until the order is paid, as with Stripe).
@@ -78,7 +78,7 @@ export async function checkoutOrder<O>(
   }
 }
 
-/** What the cart's «Pagar» with PAYCOMET does, given the order it placed before as it is now. */
+/** What the cart's «Pagar» on the bank's page does, given the order it placed before as it is now. */
 export type CheckoutStep<O> =
   /** The same cart, and its order still waits for its payment: another try on it. */
   | { readonly kind: 'retry'; readonly order: O }

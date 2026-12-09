@@ -133,8 +133,8 @@ export function buildSheetTabs(input: SheetInput): readonly SheetTab[] {
     ]),
   };
 
-  // Phone payments by provider once PAYCOMET took some (ADR 0015).
-  const splitPhones = report.byMethod.some((row) => row.provider === 'paycomet');
+  // Phone payments by provider once a bank's page (PAYCOMET, Redsys) took some (ADR 0015, 0017).
+  const splitPhones = report.byMethod.some((row) => row.provider !== undefined && row.provider !== 'stripe');
   const byMethod: SheetTab = {
     title: SHEET_TABS.byMethod,
     header: ['Mètode', 'Cobraments', 'Cobrat (€)', 'Retornat (€)', 'Net (€)'],
@@ -221,13 +221,16 @@ export function buildSheetTabs(input: SheetInput): readonly SheetTab[] {
     ]),
   };
 
-  const splitRefunds = splitPhones || (input.rows?.refunds ?? []).some((refund) => refund.route === 'paycomet');
+  const bankRoute = (route: string): 'paycomet' | 'redsys' | undefined =>
+    route === 'paycomet' || route === 'redsys' ? route : undefined;
+  const splitRefunds =
+    splitPhones || (input.rows?.refunds ?? []).some((refund) => bankRoute(refund.route) !== undefined);
   const refunds: SheetTab = {
     title: SHEET_TABS.refunds,
     header: ['Comanda', 'Mètode', 'Import (€)', 'Estat', 'Motiu', 'Nota', 'Membre', 'Aprovat per', 'Hora'],
     rows: (input.rows?.refunds ?? []).map((refund) => [
       orderLabel(refund.orderNumber, refund.orderId),
-      methodLabel(refund.method, refund.route === 'paycomet' ? 'paycomet' : 'stripe', splitRefunds),
+      methodLabel(refund.method, bankRoute(refund.route) ?? 'stripe', splitRefunds),
       euros(refund.amountCents),
       STATUS_LABELS[refund.status],
       REFUND_REASON_LABELS[refund.reason],

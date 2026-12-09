@@ -136,9 +136,9 @@ function methodKey(method: PaymentMethod, provider: PaymentProvider | undefined)
   return method === 'customerPhone' ? `customerPhone:${provider ?? 'stripe'}` : method;
 }
 
-/** A refund's provider: the route it went back by, for a phone payment (Stripe or PAYCOMET). */
+/** A refund's provider: the route it went back by, for a phone payment (Stripe, PAYCOMET or Redsys). */
 function refundProvider(route: OrderDoc['refunds'][number]['route']): PaymentProvider | undefined {
-  return route === 'stripe' || route === 'paycomet' ? route : undefined;
+  return route === 'stripe' || route === 'paycomet' || route === 'redsys' ? route : undefined;
 }
 
 interface MoneyTally {

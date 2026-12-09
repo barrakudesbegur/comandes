@@ -12,23 +12,24 @@
   import Sticker from '../components/Sticker.svelte';
   import Success from '../components/Success.svelte';
   import { api, newIdempotencyKey, type Order, type PayLink, streamCustomerOrders } from '../lib/api/index.ts';
+  import {
+    CONFIRM_TIMEOUT_MS,
+    LATE_DETAIL,
+    isBankProvider,
+    onlineProvider,
+    bankReference,
+    paymentReturn,
+    providerFallback,
+    type ReturnRecord,
+    returnState,
+    withoutReturn,
+  } from '../lib/bank-page.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
   import { eur } from '../lib/format.ts';
   import { PLACEHOLDER_ILLUSTRATION } from '../lib/illustration.ts';
   import { pickExtras } from '../lib/orders.ts';
-  import {
-    CONFIRM_TIMEOUT_MS,
-    LATE_DETAIL,
-    onlineProvider,
-    paycometReference,
-    paymentReturn,
-    providerFallback,
-    type ReturnRecord,
-    returnState,
-    withoutReturn,
-  } from '../lib/paycomet.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
   import { announce, toast } from '../lib/toasts.svelte.ts';
@@ -36,7 +37,7 @@
 
   /**
    * The pay page, from a member's pay QR: what the order still owes, and the same way to pay as the checkout: the
-   * bank's page while the event has `paycomet` (ADR 0015), else Stripe's Apple Pay, Google Pay and card form. The pay
+   * bank's page while the event has `redsys` or `paycomet` (ADR 0015, 0017), else Stripe's Apple Pay, Google Pay and card form. The pay
    * token in the link is the only credential, and pays only that balance.
    */
   interface Props {
@@ -59,7 +60,7 @@
   const provider = $derived(onlineProvider(event, fellBack));
 
   /**
-   * Back from PAYCOMET's page: `?payment=ok|ko&orderId=…`. It's taken off the URL at once, so a reload doesn't
+   * Back from the bank's page: `?payment=ok|ko&orderId=…`. It's taken off the URL at once, so a reload doesn't
    * repeat it (a reload shows the balance as it is, and the button to pay it).
    */
   function takeReturn(): ReturnRecord | undefined {
@@ -73,8 +74,8 @@
   let streamed: Order | undefined = $state();
   let now = $state(Date.now());
   const back = $derived(returnState(record, streamed, now));
-  /** PAYCOMET's reference for the try, shown small while it's late: a manager finds the payment by it. */
-  const reference = $derived(streamed === undefined ? undefined : paycometReference(streamed));
+  /** The bank's reference for the try, shown small while it's late: a manager finds the payment by it. */
+  const reference = $derived(streamed === undefined ? undefined : bankReference(streamed));
   const watching = $derived(record !== undefined);
 
   async function load(eventId: string): Promise<void> {
@@ -255,12 +256,13 @@
       </section>
     {:else if !paid && link.balanceCents > 0 && provider === undefined}
       <p class="card note">Ara no es pot pagar amb el mòbil. Paga a qui t'atén, en efectiu o amb targeta.</p>
-    {:else if !paid && link.balanceCents > 0 && provider === 'paycomet'}
+    {:else if !paid && link.balanceCents > 0 && isBankProvider(provider)}
       {#if back === 'failed'}
         <p class="card note failed" in:fade={{ duration: reduced ? 0 : 180 }}>No s'ha pogut pagar.</p>
       {/if}
       <SaleTerms {event} totalCents={link.balanceCents} {vatCents} />
       <RedirectPay
+        bank={provider}
         amountCents={link.balanceCents}
         label={back === 'failed' ? 'Tornar-ho a provar' : undefined}
         start={startRedirect}

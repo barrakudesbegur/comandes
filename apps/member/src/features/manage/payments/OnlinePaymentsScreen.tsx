@@ -20,9 +20,9 @@ import { m } from '../strings.ts';
 import { canSwitchTo, onlinePaymentsView, type OnlinePayments, type ProviderOption } from './model.ts';
 
 /**
- * «Eines de responsable» › «Pagaments en línia» (ADR 0015): who the event's customers pay with on their own phone, «Banc Sabadell»
- * (PAYCOMET) or Stripe. A manager picks; it asks first (and, on a shared device, for a manager's PIN), then switches at
- * once, and the next «Pagar ara» uses it. Managers only, as the API's PATCH requires.
+ * «Eines de responsable» › «Pagaments en línia» (ADR 0015, 0017): who the event's customers pay with on their own
+ * phone: Redsys (the default), Paycomet or Stripe. A manager picks; it asks first (and, on a shared device, for a
+ * manager's PIN), then switches at once, and the next «Pagar ara» uses it. Managers only, as the API's PATCH requires.
  */
 export function OnlinePaymentsScreen(): ReactNode {
   const eventId = useEventId();

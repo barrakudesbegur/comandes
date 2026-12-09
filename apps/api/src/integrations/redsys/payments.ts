@@ -1,0 +1,257 @@
+import { z } from 'zod';
+
+import type { Cents } from '@comandes/domain';
+
+import type { Config, RedsysConfig } from '../../env.ts';
+import { monitor, REDSYS_CODES, RedsysApiError, type RedsysOperation, restCall } from './client.ts';
+import { fakeRedsysPayments } from './fake.ts';
+import { EURO, type FormInput, type RedsysForm, signedForm } from './form.ts';
+
+export type { FormInput, RedsysForm } from './form.ts';
+
+/**
+ * The Redsys calls the payments make (ADR 0017):
+ * - the signed form for one try (no network: the customer's browser posts it, from comandes' page);
+ * - a try's state, from the query service (`Monitor`): the return, the alarm's polling, the outbox before a retry;
+ * - refunds, over REST (type 3, the original order number);
+ * - a probe that the key, merchant code and terminal work.
+ * Redsys has no idempotency key and refuses an order number twice, so every try gets a new number, and nothing that
+ * may already have happened is done again without asking the query first.
+ */
+
+export interface RedsysStatus {
+  /** `succeeded`: authorised. `failed`: refused. `pending`: unfinished, or never posted. */
+  readonly state: 'succeeded' | 'failed' | 'pending';
+  readonly amountCents?: Cents;
+  readonly authCode?: string;
+  readonly failureReason?: string;
+  /** The amounts of the refunds of it that went through. */
+  readonly refundedCents: readonly Cents[];
+}
+
+export interface RefundInput {
+  /** The original payment's order number. */
+  readonly order: string;
+  readonly amountCents: Cents;
+}
+
+/** Whether the key, merchant code and terminal work: `unknown` when Redsys couldn't say. */
+export type RedsysProbe = 'ok' | 'rejected' | 'unknown';
+
+export interface RedsysPayments {
+  /**
+   * comandes' page for a try (`/v1/redsys/pay/{ref}`), which posts its form to Redsys. https only, as
+   * `PaymentRedirect.url` is: it throws on an http origin, so the try falls back to Stripe.
+   */
+  pageUrl: (ref: string) => string;
+  form: (input: FormInput) => Promise<RedsysForm>;
+  /** The try's state. An order Redsys never saw (the page was never posted) is `pending`. */
+  status: (order: string, options?: { readonly timeoutMs?: number }) => Promise<RedsysStatus>;
+  /** A full or partial refund. It went through when this returns; a `RedsysApiError` says why not. */
+  refund: (input: RefundInput) => Promise<void>;
+  probe: () => Promise<RedsysProbe>;
+}
+
+/** The Redsys calls for this config, the local fake's when it's on, or `undefined` while Redsys is off. */
+export function redsysPayments(config: Config): RedsysPayments | undefined {
+  const redsys = config.redsys;
+  if (redsys === undefined) return undefined;
+  return redsys.fake ? fakeRedsysPayments(redsys, config.publicOrigin) : redsysWith(redsys, config.publicOrigin);
+}
+
+/** An order number that can't exist (its first four characters digits, as the query requires): the probe's. */
+export const PROBE_ORDER = '0000PROBE000';
+const PROBE_TIMEOUT_MS = 3_000;
+
+/** A `Ds_Response` as a number (`0000`, `0`, `900`, `0900`…), or `undefined`. */
+export function responseCode(response: string | undefined): number | undefined {
+  return response !== undefined && /^\d{1,4}$/u.test(response.trim()) ? Number(response.trim()) : undefined;
+}
+
+/** A payment authorised: `Ds_Response` 0000 to 0099 (parameters page). */
+export function authorised(response: string | undefined): boolean {
+  const code = responseCode(response);
+  return code !== undefined && code <= 99;
+}
+
+const PAYMENT = '0';
+const REFUND = '3';
+
+/** A refund's signed answer (`trataPeticionREST`, type 3): `Ds_Response` 0900 when it went through. */
+const RefundAnswer = z.object({
+  ds_response: z
+    .string()
+    .trim()
+    .regex(/^\d{1,4}$/u),
+  ds_order: z.string().max(12).optional(),
+  ds_amount: z
+    .string()
+    .regex(/^\d{1,12}$/u)
+    .optional(),
+});
+
+/** What the query says about a try. An authorisation anywhere among its operations wins. */
+export function statusOf(operations: readonly RedsysOperation[]): RedsysStatus {
+  const refundedCents = operations
+    .filter((op) => op.transactionType === REFUND && op.state === 'F' && responseCode(op.response) === 900)
+    .flatMap((op) => (op.amountCents === undefined ? [] : [op.amountCents]));
+  const payments = operations.filter((op) => op.transactionType === PAYMENT);
+  const paid = payments.find((op) => op.state === 'F' && authorised(op.response));
+  if (paid !== undefined) {
+    return {
+      state: 'succeeded',
+      ...(paid.amountCents === undefined ? {} : { amountCents: paid.amountCents }),
+      ...(paid.authCode === undefined || paid.authCode.trim() === '' ? {} : { authCode: paid.authCode.trim() }),
+      refundedCents,
+    };
+  }
+  const refused = payments.find((op) => op.state === 'F' && op.response !== undefined);
+  if (refused?.response !== undefined) {
+    return { state: 'failed', failureReason: `Redsys: ${refused.response}`, refundedCents };
+  }
+  return { state: 'pending', refundedCents };
+}
+
+/** A final state, as the room command's `outcome`. */
+export interface StatusOutcome {
+  readonly response: 'OK' | 'KO';
+  readonly amountCents?: Cents;
+  readonly currency?: string;
+  readonly authCode?: string;
+  readonly failureReason?: string;
+}
+
+/** A final state from the query as an outcome, or `undefined` while it's unfinished (or says no amount). */
+export function outcomeOf(status: RedsysStatus): StatusOutcome | undefined {
+  switch (status.state) {
+    case 'succeeded':
+      return status.amountCents === undefined
+        ? undefined
+        : {
+            response: 'OK',
+            amountCents: status.amountCents,
+            currency: 'EUR',
+            ...(status.authCode === undefined ? {} : { authCode: status.authCode }),
+          };
+    case 'failed':
+      return { response: 'KO', ...(status.failureReason === undefined ? {} : { failureReason: status.failureReason }) };
+    case 'pending':
+      return undefined;
+  }
+}
+
+/** The probe's reading of the query's answer for an order that can't exist. */
+export async function probeWith(ask: () => Promise<readonly RedsysOperation[]>): Promise<RedsysProbe> {
+  try {
+    await ask();
+    return 'ok';
+  } catch (error) {
+    if (error instanceof RedsysApiError && error.code !== undefined) {
+      return REDSYS_CODES.rejected.some((code) => code === error.code) ? 'rejected' : 'unknown';
+    }
+    return 'unknown';
+  }
+}
+
+/** comandes' page for a try, on an https origin. */
+export function redsysPageUrl(publicOrigin: string, ref: string): string {
+  if (!publicOrigin.startsWith('https://')) {
+    throw new Error(`Redsys needs comandes on https (its page and return), not ${publicOrigin}`);
+  }
+  return `${publicOrigin}/v1/redsys/pay/${ref}`;
+}
+
+export function redsysWith(redsys: RedsysConfig, publicOrigin: string): RedsysPayments {
+  return {
+    pageUrl: (ref) => redsysPageUrl(publicOrigin, ref),
+    form: (input) => signedForm(redsys, redsys.hosts.form, input),
+
+    async status(order, options = {}) {
+      return statusOf(await monitor(redsys, order, options));
+    },
+
+    async refund(input) {
+      checkAmount(input.amountCents);
+      const answer = await restCall(redsys, {
+        DS_MERCHANT_ORDER: input.order,
+        DS_MERCHANT_MERCHANTCODE: redsys.merchantCode,
+        DS_MERCHANT_TERMINAL: redsys.terminal,
+        DS_MERCHANT_TRANSACTIONTYPE: REFUND,
+        DS_MERCHANT_CURRENCY: EURO,
+        DS_MERCHANT_AMOUNT: String(input.amountCents),
+      });
+      const parsed = RefundAnswer.safeParse(answer);
+      if (!parsed.success) {
+        // Signed, so Redsys's, but not what a refund's answer is: it may well have done it.
+        throw new RedsysApiError(200, undefined, 'A refund answer of an unexpected shape', true);
+      }
+      const response = parsed.data.ds_response;
+      if (responseCode(response) !== 900) {
+        throw new RedsysApiError(200, response.padStart(4, '0'), 'the refund wasn’t authorised', false);
+      }
+    },
+
+    probe: () => probeWith(() => monitor(redsys, PROBE_ORDER, { timeoutMs: PROBE_TIMEOUT_MS })),
+  };
+}
+
+function checkAmount(amountCents: number): void {
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
+    throw new RangeError(`A Redsys amount must be a positive whole number of cents, got ${String(amountCents)}`);
+  }
+}
+
+// Whether the key works ------------------------------------------------------------------------------------------
+
+/** How long a probe's answer is trusted. */
+export const PROBE_TTL_MS = 10 * 60 * 1000;
+
+/** Per terminal and key, in this isolate's memory: a changed key is probed afresh. */
+const health = new Map<string, { readonly probe: RedsysProbe; readonly at: number }>();
+/** A probe on its way, so concurrent requests share it. */
+const inflight = new Map<string, Promise<RedsysProbe>>();
+
+function healthKey(redsys: RedsysConfig): string {
+  return `${redsys.merchantCode}:${redsys.terminal}:${String(redsys.livemode)}:${redsys.secretKey}`;
+}
+
+/** The last probe's answer while it's fresh, or `undefined`. */
+export function cachedProbe(redsys: RedsysConfig, nowMs: number): RedsysProbe | undefined {
+  const known = health.get(healthKey(redsys));
+  return known !== undefined && nowMs - known.at < PROBE_TTL_MS ? known.probe : undefined;
+}
+
+/**
+ * Whether Redsys takes our key, asked at most every 10 minutes per isolate (ADR 0017): starting a payment calls
+ * nothing at Redsys, so a wrong key (or a test key on production) would only show on Redsys's own page, after the
+ * customer left. `rejected` makes Redsys unavailable here, so Stripe takes the payments.
+ */
+export async function checkRedsys(redsys: RedsysConfig, payments: RedsysPayments, nowMs: number): Promise<RedsysProbe> {
+  const cached = cachedProbe(redsys, nowMs);
+  if (cached !== undefined) return cached;
+  const key = healthKey(redsys);
+  const running = inflight.get(key);
+  if (running !== undefined) return running;
+  const asking = payments
+    .probe()
+    .then((probe) => {
+      health.set(key, { probe, at: nowMs });
+      if (probe === 'rejected') {
+        console.error(
+          'Redsys refuses our key, merchant code or terminal: Redsys is unavailable, and Stripe takes payments.',
+        );
+      }
+      return probe;
+    })
+    .finally(() => {
+      inflight.delete(key);
+    });
+  inflight.set(key, asking);
+  return asking;
+}
+
+/** Forgets every probe's answer (tests). */
+export function forgetRedsysProbes(): void {
+  health.clear();
+  inflight.clear();
+}

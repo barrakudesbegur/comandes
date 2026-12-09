@@ -35,6 +35,13 @@ export default defineProject(async () => {
             PAYCOMET_ACCOUNT_CODE: 'test-account-code',
             PAYCOMET_PASSWORD: 'test-paycomet-password',
             PAYCOMET_LIVEMODE: 'false',
+            // Redsys's public test terminal (pagosonline.redsys.es › Tarjetas y entornos de prueba): Redsys is set up, so
+            // events without a provider of their own default to it (ADR 0017), and the signature code runs on Redsys's
+            // own key. test/setup.ts replaces its calls with a quiet fake (test/redsys-fixtures.ts).
+            REDSYS_MERCHANT_CODE: '999008881',
+            REDSYS_TERMINAL: '1',
+            REDSYS_SECRET_KEY: 'sq7HjrUOBfKmC576ILgskD5srU870gJ7',
+            REDSYS_LIVEMODE: 'false',
             VAPID_PUBLIC_KEY: 'disabled',
             VAPID_PRIVATE_KEY: 'disabled',
             VAPID_SUBJECT: 'disabled',

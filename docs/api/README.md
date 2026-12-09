@@ -2,7 +2,7 @@
 
 Comandes takes orders and payments at Barrakudes' events. Its API is REST with JSON under `/v1`, described by OpenAPI 3.1. Any app can use it to let customers order and pay from their phones: the quina player app is the first. These pages are for people building such an app.
 
-- [quickstart.md](quickstart.md): a customer orders, pays (with Stripe, or on PAYCOMET's page) and follows the order, step by step.
+- [quickstart.md](quickstart.md): a customer orders, pays (with Stripe, or on the bank's page: Redsys's or PAYCOMET's) and follows the order, step by step.
 - [streams.md](streams.md): live updates over SSE, and the member WebSocket.
 - [webhooks.md](webhooks.md): signed webhooks for your server.
 - **The reference:** `/v1/docs` on any server, built from `/v1/openapi.json`. The same file is in this repo at [`packages/contract/openapi.json`](../../packages/contract/openapi.json), and [`openapi-3.2.json`](../../packages/contract/openapi-3.2.json) adds the SSE event schemas.
@@ -13,11 +13,11 @@ Words follow [GLOSSARY.md](../../GLOSSARY.md): an **event** is one night (the Qu
 
 ## Servers
 
-| | Base URL | Stripe | PAYCOMET |
-|---|---|---|---|
-| Production | `https://comandes.barrakudesbegur.org/v1` | live | the production terminal |
-| Staging | `https://comandes-staging.barrakudesbegur.org/v1` | test mode | the sandbox terminal (`paycomet.livemode: false`) |
-| Local | `http://localhost:8787/v1` (`npm run dev -w @comandes/api`) | test mode, or off | the API's local fake PAYCOMET page, or off |
+| | Base URL | Stripe | Redsys | PAYCOMET |
+|---|---|---|---|---|
+| Production | `https://comandes.barrakudesbegur.org/v1` | live | the live terminal, once Sabadell's is set up | the production terminal |
+| Staging | `https://comandes-staging.barrakudesbegur.org/v1` | test mode | a test terminal on sis-t (`redsys.livemode: false`) | the sandbox terminal (`paycomet.livemode: false`) |
+| Local | `http://localhost:8787/v1` (`npm run dev -w @comandes/api`) | test mode, or off | the local fake page, Redsys's public test page, or off | the API's local fake PAYCOMET page, or off |
 
 `GET /v1/health` answers `{ "status": "ok", "version": "…" }`.
 
@@ -26,7 +26,7 @@ Words follow [GLOSSARY.md](../../GLOSSARY.md): an **event** is one night (the Qu
 An admin creates an **API client** for your app in the member app's admin section («Clients de l'API»). It has:
 
 - a **publishable key** (`cpk_…`), not secret, which your app sends on every request;
-- the **allowed origins** your web app runs on (CORS, and the publishable key works only from them). A `returnUrl` from PAYCOMET's page must be on one of them too;
+- the **allowed origins** your web app runs on (CORS, and the publishable key works only from them). A `returnUrl` from the bank's page must be on one of them too;
 - for a server, a **secret key** (`csk_…`), shown once, and **scopes** that say what it may do;
 - a **proof key** (`cpr_…`), shown once, with which your server checks which customer a phone is;
 - optionally, **webhook endpoints**, each with a signing secret (`whsec_…`), shown once.
@@ -189,7 +189,7 @@ Errors are `application/problem+json` (RFC 9457). Switch on `code`: several code
 | `amountTooLow` | 422 | Under the minimum for paying on the phone (€0.50): offer paying at handover. | `minimumCents` |
 | `invalidTransition` | 409 | The order can't do that now (cancel once ready, say). | `orderStatus`, `command`, `orderId?`, `lineId?` |
 | `cancelNeedsBar` | 409 | Part was paid at the bar: the customer asks there. | `orderId?` |
-| `paymentProviderChanged` | 409 | You asked for PAYCOMET, but this one pays with `provider` (Stripe): a manager switched the event (`switched`: read it again), or PAYCOMET can't start payments now (`unavailable`). Nothing was created. Pay with Stripe at once. | `provider`, `reason` |
+| `paymentProviderChanged` | 409 | You asked for a bank's page (PAYCOMET or Redsys), but this one pays with `provider` (Stripe): a manager switched the event (`switched`: read it again), or the bank can't start payments now (`unavailable`). Nothing was created. Pay with Stripe at once. | `provider`, `reason` |
 | `paymentProviderUnavailable` | 503 | No payment provider can take it now. Retry later. | `retryAfterSeconds?` |
 | `featureDisabled` | 503 | That feature is off (`onlinePayments`, `webPush`…). Don't retry. | `feature` |
 | `internal` | 500 | Our fault. Retry, then report the `requestId`. | |
@@ -198,20 +198,21 @@ Member operations add `approvalRequired`, `pinIncorrect`, `pinLocked`, `pinNotSe
 
 ## Paying on the customer's phone
 
-Each event has an **online provider**, chosen by its managers and switched at any moment (ADR 0015). `GET /events/{eventId}` says which to use:
+Each event has an **online provider**, chosen by its managers and switched at any moment; without a choice it's Redsys where Redsys is set up (ADR 0015, 0017). `GET /events/{eventId}` says which to use:
 
 | The event has | Pay with | How |
 |---|---|---|
-| `paycomet` | PAYCOMET's page (card, Apple Pay, Google Pay, Bizum) | Place the order with `paymentProvider: "paycomet"` and a `returnUrl`, send the customer to `redirect.url`, and read `payment=ok\|ko` when they come back ([quickstart.md](quickstart.md#7b-pay-on-paycomets-page)) |
+| `redsys` | Redsys's page (card, Bizum; Apple Pay and Google Pay once the bank switches them on) | Place the order with `paymentProvider: "redsys"` and a `returnUrl`, send the customer to `redirect.url`, and read `payment=ok\|ko` when they come back ([quickstart.md](quickstart.md#7b-pay-on-the-banks-page)) |
+| `paycomet` | PAYCOMET's page (card, Apple Pay, Google Pay, Bizum) | The same, with `paymentProvider: "paycomet"` |
 | only `stripe` | Stripe.js in your page | `payment.clientSecret` ([quickstart.md](quickstart.md#7a-pay-with-stripe)) |
 | neither | nothing on the phone | Offer only paying at handover |
 
-- **The routes:** `POST /events/{eventId}/orders` (`paymentProvider`, `returnUrl`; the answer has `payment` for Stripe or `redirect` for PAYCOMET), `POST /events/{eventId}/orders/{orderId}/online-payment` (Stripe, an order you already have) and `POST /events/{eventId}/orders/{orderId}/payment-redirect` (PAYCOMET, another try).
-- **Stripe keeps working** whatever the event's provider: an app that never asks for PAYCOMET is unaffected. Keep Stripe's flow even if you move to PAYCOMET: it's the fallback.
+- **The routes:** `POST /events/{eventId}/orders` (`paymentProvider`, `returnUrl`; the answer has `payment` for Stripe or `redirect` for a bank), `POST /events/{eventId}/orders/{orderId}/online-payment` (Stripe, an order you already have) and `POST /events/{eventId}/orders/{orderId}/payment-redirect` (a bank, another try; on Redsys each call makes a new try).
+- **Stripe keeps working** whatever the event's provider: an order placed without `paymentProvider` pays with Stripe, so an app that never asks for a bank is unaffected. Keep Stripe's flow even if you move to a bank: it's the fallback.
 - **The fallback:** `paymentProviderChanged` (409) means pay that one with Stripe, now. Nothing was created.
-- **A payment's provider** is on the order: `payments[].provider` (absent means `stripe`), and `paycometOrder`, PAYCOMET's reference. A refund's `route` can be `paycomet`.
+- **A payment's provider** is on the order: `payments[].provider` (absent means `stripe`), and the bank's reference, `paycometOrder` or `redsysOrder`. A refund's `route` can be `paycomet` or `redsys`. Read these enums leniently: comandes may add values.
 - **Webhooks don't change:** `order.placed` and `order.payment_updated` come the same way whichever provider took the money.
-- `POST /v1/paycomet/notifications` and `GET /v1/paycomet/return/{ref}` are PAYCOMET's, not yours: they aren't in the reference.
+- `POST /v1/paycomet/notifications`, `GET /v1/paycomet/return/{ref}` and Redsys's `/v1/redsys/…` routes are the banks', not yours: they aren't in the reference.
 
 ## Pagination
 

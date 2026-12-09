@@ -1,0 +1,91 @@
+import type { Cents } from '@comandes/domain';
+
+import type { RedsysConfig } from '../../env.ts';
+import { encodeParameters, sign } from './signature.ts';
+
+/**
+ * The signed form of one Redsys try (ADR 0017): what comandes' page posts to Redsys's `realizarPago` (or the local
+ * fake's). No network: the customer's browser sends it. Fields from Redsys's parameters page
+ * (pagosonline.redsys.es › Parámetros de entrada y salida).
+ */
+
+export interface FormInput {
+  /** The try's order number (`Ds_Merchant_Order`). */
+  readonly order: string;
+  readonly amountCents: Cents;
+  /** What Redsys's page shows: the event and the order. */
+  readonly description: string;
+  /** Echoed back in the notification: the payment's id. */
+  readonly merchantData: string;
+  readonly urlOk: string;
+  readonly urlKo: string;
+  /** Where the notification goes. */
+  readonly merchantUrl: string;
+}
+
+export interface RedsysForm {
+  /** Where the form posts: Redsys's `realizarPago`, or the local fake's page. */
+  readonly action: string;
+  readonly fields: {
+    readonly Ds_SignatureVersion: string;
+    readonly Ds_MerchantParameters: string;
+    readonly Ds_Signature: string;
+  };
+}
+
+/** Redsys's language codes: 3 is Catalan (Redsys's 2016 migration guide, p.41). */
+export const CATALAN = '3';
+/** Euros, ISO 4217's number. */
+export const EURO = '978';
+const MAX_DESCRIPTION = 125;
+/**
+ * What Redsys's page shows: plain ASCII letters, digits and a few signs, at most 125 (Redsys advises against accents,
+ * `ñ` and `ç`). The `·` between the event and the order becomes `-`.
+ */
+export function plainDescription(text: string): string {
+  const plain = text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replaceAll('·', '-')
+    .replace(/[^A-Za-z0-9 .,:;()/-]/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .slice(0, MAX_DESCRIPTION)
+    .trim();
+  return plain === '' ? 'Barrakudes' : plain;
+}
+
+/** The signed form for one try. Its JSON's keys and values are strings, as Redsys's examples send them. */
+export async function signedForm(redsys: RedsysConfig, action: string, input: FormInput): Promise<RedsysForm> {
+  checkAmount(input.amountCents);
+  const version = redsys.signatureVersion;
+  const parameters = {
+    DS_MERCHANT_AMOUNT: String(input.amountCents),
+    DS_MERCHANT_ORDER: input.order,
+    DS_MERCHANT_MERCHANTCODE: redsys.merchantCode,
+    DS_MERCHANT_CURRENCY: EURO,
+    DS_MERCHANT_TRANSACTIONTYPE: '0',
+    DS_MERCHANT_TERMINAL: redsys.terminal,
+    DS_MERCHANT_MERCHANTURL: input.merchantUrl,
+    DS_MERCHANT_URLOK: input.urlOk,
+    DS_MERCHANT_URLKO: input.urlKo,
+    DS_MERCHANT_CONSUMERLANGUAGE: CATALAN,
+    DS_MERCHANT_PRODUCTDESCRIPTION: plainDescription(input.description),
+    DS_MERCHANT_MERCHANTDATA: input.merchantData,
+  };
+  const merchantParameters = encodeParameters(version, parameters);
+  return {
+    action,
+    fields: {
+      Ds_SignatureVersion: version,
+      Ds_MerchantParameters: merchantParameters,
+      Ds_Signature: await sign(version, redsys.secretKey, input.order, merchantParameters),
+    },
+  };
+}
+
+function checkAmount(amountCents: number): void {
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
+    throw new RangeError(`A Redsys amount must be a positive whole number of cents, got ${String(amountCents)}`);
+  }
+}
