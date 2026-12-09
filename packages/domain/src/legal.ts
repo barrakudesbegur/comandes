@@ -128,7 +128,7 @@ export function saleTerms({ eventName, seller, notices }: SaleTermsInput): Legal
     paragraph(span(notices.ageRestriction)),
     heading('Sense enviaments'),
     paragraph(
-      span("No enviem res a domicili: la comanda la recculls a la barra o te la portem a la taula, a l'esdeveniment."),
+      span("No enviem res a domicili: la comanda la reculls a la barra o te la portem a la taula, a l'esdeveniment."),
     ),
     heading('Pagar'),
     paragraph(

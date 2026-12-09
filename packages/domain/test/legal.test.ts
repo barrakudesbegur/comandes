@@ -126,7 +126,7 @@ describe('saleTerms', () => {
     expect(headings).toStrictEqual(['La venda', 'Sense enviaments', 'Pagar', 'Cancel·lacions i devolucions']);
     const text = textOf(document);
     expect(text).toContain('No enviem res a domicili');
-    expect(text).toContain('la recculls a la barra o te la portem a la taula');
+    expect(text).toContain('la reculls a la barra o te la portem a la taula');
     expect(text).toContain('Si cancel·les una comanda pagada abans que estigui llesta, et tornem els diners.');
     expect(text).toContain("t'ho canviem o et tornem els diners");
   });

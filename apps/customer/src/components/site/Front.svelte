@@ -116,7 +116,7 @@
     <OrganizationFacts organization={seller.value} />
   {/if}
   <p>Venem begudes, menjar i altres productes per gaudir-ne allà mateix, a l'esdeveniment. Els preus inclouen l'IVA.</p>
-  <p>No enviem res a domicili: la comanda la recculls a la barra o te la portem a la taula.</p>
+  <p>No enviem res a domicili: la comanda la reculls a la barra o te la portem a la taula.</p>
   <a class="terms" href={paths.site('condicions')}>
     Condicions de venda i devolucions
     <Icon name="forward" size={18} />
