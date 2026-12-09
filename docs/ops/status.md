@@ -42,13 +42,29 @@ Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Red
 - **Checked against Redsys's real test environment (sis-t) from the laptop, 9 Dec:** the signed form opens Redsys's page with no SIS error (V2 and V1); the probe gets `XML0024`; a refund of an order that doesn't exist gets `SIS0054`; a wrong key `SIS0042`.
 - **Released 9 Dec, off (no Redsys secrets anywhere):** staging API 1fbad4af and member web faff3918; production API 71d618ae and member web 129fc550; migration 0012 applied on both; `update:production` iOS 4b67aff9 and Android faee650e; prova via `member-prova` (CI green). Checked: the public events show `stripe` and no `redsys`. quina synced to af467bc, its contract test passes; no quina deploy needed. Tell quina before staging gets the test secrets.
 - **Nothing changes anywhere until Redsys's secrets are set.** Then every event without a provider of its own pays on Redsys (requests that name no provider, quina's player today, still pay with Stripe). The order of things is docs/plan-redsys.md › Go-live checklist: deploy (staging, production), the member app update, then staging on Redsys's public test terminal, then Sabadell's.
-- **Waiting on the user:** Sabadell's «TPV Virtual Redsys» (test and live), its settings, and above all **the velocity checks lifted** (3 payments per IP or card in 24 h by default).
-- **Sabadell's Redsys terminal requested (9 Dec):** the bank's request is open (number and merchant code with the user, not in this public repo). Sabadell's assistant asked to confirm the site as www.barrakudesbegur.org; the user said no and gave https://comandes.barrakudesbegur.org, where every Redsys payment is posted from, so they'll call back. PAYCOMET's support (which also handles Sabadell's Redsys terminals) answered the email:
-  - credentials and Canales access come once the terminal is registered; then the settings are ours to set in Canales, and REST refunds, the SOAP query and `HMAC_SHA512_V2` are asked for by email to serviciotpv@paycomet.com;
-  - **no Apple Pay or Google Pay with Sabadell, on Redsys either**: card and Bizum only, so `REDSYS_WALLETS` stays off;
-  - Bizum needs a Bizum contract signed at the branch (not signed yet);
-  - the velocity checks are changed at the branch once the terminal is active, and an IP can be whitelisted: ask for the venue Wi-Fi's public IP;
-  - fees, the MCC and the merchant name come from the branch (Enric, Pol), not from support.
+- **Where Sabadell's Redsys terminal stands (9 Dec, evening).** Next agent: start here.
+  - **Who's who** (names stay out of this public repo): the association's branch manager, and Sabadell's TPV director for Catalonia. Both speak Catalan; emails meant for other Sabadell teams go in Spanish, because they forward them. Support for Sabadell's Redsys and PAYCOMET terminals is PAYCOMET's provider (serviciotpv@paycomet.com, 902 365 650 option 2, and the «Sabadell TPV» WhatsApp assistant). Questions about the request itself: tpvvirtual@bancsabadell.com.
+  - **Done:** the user asked the branch for a «TPV Virtual Redsys» (7 Dec). The request is open; its number and the merchant code are with the user. On 9 Dec the user sent the bank the configuration email (the short Spanish one on the user's page), and support answered it. On WhatsApp the user confirmed the product (a web terminal, EUR) and gave https://comandes.barrakudesbegur.org as the website instead of the www.barrakudesbegur.org proposed. That was right: every Redsys payment is posted from there, and the contract allows payments only from the registered site. The bank will call back about it.
+  - **Next at the bank: the website review.** Once the request's details are checked, Sabadell reviews the website. **Only then do the credentials (FUC, terminal, Canales login) arrive, by email and SMS.** The site must:
+    1. be reachable;
+    2. sell products or services that comply with the rules;
+    3. show the tax details: CIF/NIF, address and **phone**;
+    4. show a **returns and shipping policy**;
+    5. allow a test purchase (Sabadell's developer pages);
+    6. show the merchant's address and country during payment (Sabadell's developer pages).
+
+    On 9 Dec the root showed none of the products, no phone (the organization has none set), and no link to the returns policy. An agent is reworking the root page to pass (from 9 Dec, `docs/ops/sabadell-web-review.md`). The returns text goes inside the `sale` legal document, because quina's player shows only `sale` and `privacy`. **The user must choose a public phone number** (the association has none; a member's mobile will do) and enter it in the member app's organization settings.
+  - **After the review:**
+    - the credentials arrive;
+    - the user logs in to Canales and sets notification HTTP, synchronisation asynchronous, «Enviar parámetros en las URLs» Sí, and no receipt screen (Claude can do it in Chrome once the user has logged in);
+    - REST refunds, the SOAP query and `HMAC_SHA512_V2` are asked for by email to serviciotpv@paycomet.com;
+    - the staging secrets, then the sis-t checklist (`docs/plan-redsys.md` › Go-live). Going live («pase a producción») is asked of serviciotpv@paycomet.com once the test registration's issues are fixed.
+  - **Through the branch, still to do:**
+    - sign the Bizum contract (not signed yet; it needs no phone number of the association's: the phone on Bizum's screen is the customer's);
+    - get the exact figures of the already reduced fees;
+    - the MCC and the merchant name customers see;
+    - once the terminal is active, lift the velocity checks (3 payments per IP or card in 24 h, €1,500, foreign cards blocked), and whitelist the venue Wi-Fi's public IP.
+  - **Settled by support:** no Apple Pay or Google Pay with Sabadell, on Redsys or PAYCOMET (PAYCOMET: not before Q1 2027). Card and Bizum only, so `REDSYS_WALLETS` stays off.
 - **Both gateways in parallel (the user, 9 Dec):** Redsys directly with Sabadell (best fees, the default) and PAYCOMET as the alternative. PAYCOMET's partners team answered on 9 Dec: no Apple Pay or Google Pay on Sabadell's PAYCOMET terminals before Q1 2027; they asked about the project before a sandbox. The emails to both are on the user's page. PAYCOMET's lines now say card and Bizum only (6ebb810): staging API c0514591 and member web e8d7bdf1; production API d55acbb9 and member web cf569144; `update:production` iOS 877a3082 and Android 9f49ee89.
 - **Settled:** the research flagged that Stripe's terms prohibit games of chance and lotteries, while the Quina's cards are sold through Stripe. The user says Stripe is okay with it (9 Dec).
 
