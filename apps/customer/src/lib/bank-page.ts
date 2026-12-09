@@ -37,7 +37,9 @@ export function onlineProvider(
 
 /** What the bank's page takes, under its button and in the cart («Pagar ara»). */
 export const BANK_METHODS: Readonly<Record<BankProvider, string>> = {
-  paycomet: 'Targeta, Apple Pay, Google Pay o Bizum',
+  // Apple Pay and Google Pay aren't on Sabadell's PAYCOMET terminals yet: expected in the first quarter of 2027
+  // (PAYCOMET, 9 Dec 2026).
+  paycomet: 'Targeta o Bizum',
   // Card and Bizum on Sabadell's Redsys terminal; Apple Pay and Google Pay once the bank switches them on and they
   // show on the live page (docs/plan-redsys.md › Go-live › D): then «Targeta, Apple Pay, Google Pay o Bizum».
   redsys: 'Targeta o Bizum',

@@ -116,7 +116,8 @@ export const m = {
     /** Under each name: who it is and what customers can pay with there. */
     detail: {
       redsys: 'Banc Sabadell · targeta i Bizum',
-      paycomet: 'Banc Sabadell · targeta, Apple Pay, Google Pay i Bizum',
+      // No Apple Pay or Google Pay on Sabadell's PAYCOMET terminals before 2027 (PAYCOMET, 9 Dec 2026).
+      paycomet: 'Banc Sabadell · targeta i Bizum',
       stripe: 'Targeta, Apple Pay i Google Pay',
     } satisfies ProviderWords,
     /** The hub's line under «Pagaments en línia» when none is set up. */

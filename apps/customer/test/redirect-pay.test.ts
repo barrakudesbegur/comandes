@@ -16,7 +16,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const METHODS = 'Targeta, Apple Pay, Google Pay o Bizum, a la pàgina segura del Banc Sabadell.';
+const METHODS = 'Targeta o Bizum, a la pàgina segura del Banc Sabadell.';
 
 describe('RedirectPay', () => {
   it('says the amount and where it leads, and goes to the bank’s page in the same tab', async () => {
