@@ -24,11 +24,16 @@ Before it sends the Redsys terminal's login details, Banco Sabadell reviews the 
 
 1. **The phone.** The member app, signed in as an admin: on the event picker, «Administració» (or, inside an event, the profile behind your photo › «Administració») › «Organització» › «Telèfon (opcional)» › «Desar» › «Sí, desar». On a laptop: https://equip-comandes.barrakudesbegur.org/admin/organization.
 2. **The country.** On the same screen, end «Adreça» with «, Espanya». Today it has the street and postal code but no country.
-3. **Deploy** the API and the customer app, staging first, then production. quina gets the shape first: `GET /v1/events/upcoming` is new, and the texts of «Qui ven» and the privacy policy changed (not their shape).
-4. **If the bank wants to test-buy before the Quina opens,** give it staging's address above. Don't open the real Quina early, and don't unpause the demo.
-5. **Before deploying, check no event has a reserved slug** (a site page's name, `v1` or `assets`: the API now refuses them). It should print no rows, on `--env staging` and on `--env production`:
+3. **If the bank wants to test-buy before the Quina opens,** give it staging's address above. Don't open the real Quina early, and don't unpause the demo.
 
-   ```sh
-   npx wrangler d1 execute DB --remote --env production --json --cwd apps/api \
-     --command "SELECT id, slug, status FROM events WHERE slug IN ('condicions', 'privadesa', 'avis-legal', 'galetes', 'v1', 'assets')"
-   ```
+## Done
+
+- **Deployed 9 Dec** (ac417c6, 7c2b3d5): staging API 248635d5, production API 18aed1a3. quina had the shape first; nothing in its subset changed.
+- **No event has a reserved slug**, checked on staging and production before the deploy (0 rows). To check again:
+
+  ```sh
+  npx wrangler d1 execute DB --remote --env production --json --cwd apps/api \
+    --command "SELECT id, slug, status FROM events WHERE slug IN ('condicions', 'privadesa', 'avis-legal', 'galetes', 'v1', 'assets')"
+  ```
+- **Seen on production:** `/` lists «Quina Musical» («Aviat», Sunday 27 Dec, 20:00), «Qui ven» with the name, NIF, address and email, the no-shipping line and «Condicions de venda i devolucions»; `/condicions` shows the sale and returns terms.
+- **A browser that has visited an event** opens that event at `/` on a new visit, as before. A reviewer's fresh browser sees the front page.

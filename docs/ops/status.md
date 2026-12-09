@@ -53,7 +53,7 @@ Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Red
     5. allow a test purchase (Sabadell's developer pages);
     6. show the merchant's address and country during payment (Sabadell's developer pages).
 
-    On 9 Dec the root showed none of the products, no phone (the organization has none set), and no link to the returns policy. An agent is reworking the root page to pass (from 9 Dec, `docs/ops/sabadell-web-review.md`). The returns text goes inside the `sale` legal document, because quina's player shows only `sale` and `privacy`. **The user must choose a public phone number** (the association has none; a member's mobile will do) and enter it in the member app's organization settings.
+    On 9 Dec the root showed none of the products, no phone (the organization has none set), and no link to the returns policy. The root page was reworked to pass and deployed on 9 Dec (ac417c6, 7c2b3d5; production API 18aed1a3): the checklist is `docs/ops/sabadell-web-review.md`. The returns text goes inside the `sale` legal document, because quina's player shows only `sale` and `privacy`. **Left for the user:** choose a public phone number (the association has none; a member's mobile will do) and enter it in the member app (Administració › Organització › Telèfon), and end the address with «, Espanya» on the same screen.
   - **After the review:**
     - the credentials arrive;
     - the user logs in to Canales and sets notification HTTP, synchronisation asynchronous, «Enviar parámetros en las URLs» Sí, and no receipt screen (Claude can do it in Chrome once the user has logged in);
