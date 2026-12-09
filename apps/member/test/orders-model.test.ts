@@ -267,8 +267,8 @@ describe('line names (ADR 0011)', () => {
 
 describe('how a payment method is named', () => {
   it('names Tap to Pay as the platform does, never shortened on iPhone', () => {
-    expect(s.methods('Tap to Pay a l’iPhone').tapToPay).toBe('Tap to Pay a l’iPhone');
-    expect(s.paidWith('Tap to Pay a l’iPhone').tapToPay).toBe('amb Tap to Pay a l’iPhone');
+    expect(s.methods('Tap to Pay en iPhone').tapToPay).toBe('Tap to Pay en iPhone');
+    expect(s.paidWith('Tap to Pay en iPhone').tapToPay).toBe('amb Tap to Pay en iPhone');
     expect(s.methods('Tap to Pay').tapToPay).toBe('Tap to Pay');
     expect(s.paidWith('Tap to Pay').cash).toBe('en efectiu');
   });

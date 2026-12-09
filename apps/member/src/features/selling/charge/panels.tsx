@@ -69,7 +69,7 @@ const METHOD_GLYPH: Readonly<Record<ChargeMethod, GlyphName>> = {
 };
 
 const METHOD_LABEL: Readonly<Record<ChargeMethod, string>> = {
-  // Apple's label on iPhone, «Tap to Pay a l’iPhone» (HIG › Tap to Pay on iPhone; review guide 5.4).
+  // Apple's label on iPhone, «Tap to Pay en iPhone» (HIG › Tap to Pay on iPhone; review guide 5.4).
   tapToPay: TAP_TO_PAY_NAME,
   stripeApp: s.charge.stripeApp,
   cash: s.charge.cash,
@@ -253,7 +253,7 @@ function TapNotice({
 
 /**
  * Apple's review guide, 5.7: Tap to Pay pressed while it still connects, or while Apple configures the phone, shows an
- * "initializing" screen that says it will be ready soon: Apple's symbol, «Tap to Pay a l’iPhone s'està preparant»,
+ * "initializing" screen that says it will be ready soon: Apple's symbol, «Tap to Pay en iPhone s'està preparant»,
  * and the configuration's progress when the SDK reports it (3.9.1). Apple's screen then opens by itself; the sheet's
  * back chip returns to the methods, dropping the attempt.
  */

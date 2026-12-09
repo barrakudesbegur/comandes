@@ -24,9 +24,10 @@ import { withAppleTapToPayAssets } from './plugins/with-apple-tap-to-pay-assets.
  *   the GitHub environment (docs/ops/mobile.md). Without it, Android builds get no push.
  * - `TAP_TO_PAY_IOS=1`, `TAP_TO_PAY_ANDROID=1` (or `TAP_TO_PAY=1` for both): Tap to Pay in that platform's build. iOS
  *   adds the proximity-reader entitlement and the NFC text; Android the NFC permission; either adds Stripe Terminal's
- *   config plugin. Off by default: the personal Apple account can't sign the entitlement (docs/ops/mobile.md), so
- *   iPhone builds keep it off until the organization account has Apple's approval. At runtime the app also asks the
- *   API whether Tap to Pay is enabled for this platform and version (W6).
+ *   config plugin. Off by default. Apple granted `org.barrakudesbegur.comandes.personal` the publishing entitlement
+ *   on 9 Dec 2026, so `production-personal` has it on; its App Store profile must carry the entitlement, which
+ *   scripts/member/build.ts checks (docs/ops/mobile.md › 5d). At runtime the app also asks the API whether Tap to Pay
+ *   is enabled for this platform and version (W6).
  *
  * Updates (expo-updates, ADR 0016) come from our own servers, one per environment (apps/updates): prova builds from
  * `comandes-updates-staging`, production builds from `comandes-updates`. The URL tells them apart, so there's no

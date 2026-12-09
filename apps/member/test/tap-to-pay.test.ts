@@ -13,6 +13,7 @@ import {
   type MethodContext,
 } from '../src/features/selling/charge/charge-machine.ts';
 import { buildFakeOrder } from '../src/features/selling/fake/fake-orders.ts';
+import { s as selling } from '../src/features/selling/strings.ts';
 import {
   progressPercent,
   stripeAppFallback,
@@ -50,10 +51,16 @@ import { asksForPushAtSignIn } from '../src/platform/push-ask.ts';
 /** Apple's "Tap to Pay on iPhone App Requirements and Review" guide (v1.8): docs/ops/tap-to-pay-iphone-review.md. */
 
 describe('what it is called and where it is offered', () => {
-  it('uses Apple’s long Catalan name on iPhone, never shortened, and «Tap to Pay» on Android', () => {
-    expect(tapToPayName('ios')).toBe('Tap to Pay a l’iPhone');
+  it('uses Apple’s long name for Spain on iPhone (Case-ID 23842431), never shortened, and «Tap to Pay» on Android', () => {
+    expect(tapToPayName('ios')).toBe('Tap to Pay en iPhone');
     expect(tapToPayName('android')).toBe('Tap to Pay');
     expect(TAP_TO_PAY_IPHONE).not.toBe(TAP_TO_PAY_SHORT);
+  });
+
+  it('names the button as it reads in the iPhone how-to, and keeps Apple’s toolkit copy as Apple wrote it', () => {
+    expect(selling.tapSettings.stepsIphone[0]).toContain(`«${TAP_TO_PAY_IPHONE}»`);
+    expect(selling.intro.headline).toBe('Tap to Pay a l’iPhone');
+    expect(selling.intro.noticeTitle).toBe('Accepta pagaments en persona amb Tap to Pay a l’iPhone.');
   });
 
   it('offers Tap to Pay on iPhone only from the iPhone XS on (1.1)', () => {
@@ -81,7 +88,7 @@ describe('what an error means', () => {
   it('asks to update iOS when it is too old (1.4), from the iOS error number or Apple’s error name', () => {
     expect(describeTapError('UNSUPPORTED_OPERATION', { nativeCode: '2910', iosVersion: '17.5' })).toMatchObject({
       kind: 'update',
-      message: "Actualitza l'iOS per cobrar amb Tap to Pay a l’iPhone.",
+      message: "Actualitza l'iOS per cobrar amb Tap to Pay en iPhone.",
     });
     expect(
       describeTapError('UNEXPECTED_SDK_ERROR', {
@@ -102,7 +109,7 @@ describe('what an error means', () => {
         readerErrorName: 'PaymentCardReaderError.osVersionNotSupported',
         iosVersion: '18.6.2',
       }),
-    ).toMatchObject({ kind: 'update', message: "Actualitza l'iOS per cobrar amb Tap to Pay a l’iPhone." });
+    ).toMatchObject({ kind: 'update', message: "Actualitza l'iOS per cobrar amb Tap to Pay en iPhone." });
   });
 
   it('tells Apple’s terms from a reader that failed to prepare, though the SDK gives both one code', () => {
@@ -150,7 +157,7 @@ describe('the checkout button (5.1–5.3)', () => {
     });
     expect(tapAvailability({ kind: 'needsTerms', canAccept: false, info: terms }, name)).toStrictEqual({
       kind: 'blocked',
-      hint: 'Demana a un administrador que activi Tap to Pay a l’iPhone.',
+      hint: 'Demana a un administrador que activi Tap to Pay en iPhone.',
     });
   });
 

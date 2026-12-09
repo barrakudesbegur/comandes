@@ -198,7 +198,7 @@ Nothing here goes into git. Values are never printed, by the scripts or here.
 |---|---|---|---|
 | App Store Connect API key, Team key `3JV8WF5B4S` (Admin) | `~/.appstoreconnect/private_keys/AuthKey_3JV8WF5B4S.p8`; the issuer id in `.secrets/asc-issuer-id` | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` | Apple won't download it again: make a new key (step 4) |
 | iOS distribution certificate, serial `7FBB50C97F1A0B7AEB203E7EB098363E`, until 30 Nov 2027 | `.secrets/ios/dist-cert-7FBB50C97F1A0B7AEB203E7EB098363E.p12`, and its password in the `.json` beside it | `IOS_DIST_P12_BASE64`, `IOS_DIST_P12_PASSWORD` | the password manager |
-| App Store profiles | `.secrets/ios/profiles/<bundle id>.app_store.mobileprovision`, for `….preview` and `….personal` | `IOS_PROFILE_BASE64`, each environment its app's | make it again at Apple, with the same certificate |
+| App Store profiles | `.secrets/ios/profiles/<bundle id>.app_store.mobileprovision`, for `….preview` and `….personal` (with Tap to Pay on iPhone's entitlement since 10 Dec, 5d) | `IOS_PROFILE_BASE64`, each environment its app's | make it again at Apple, with the same certificate |
 | Android upload keystores | `.secrets/android/<package>.jks`, with the passwords and alias in the `.json` beside it, for `….preview` and `org.barrakudesbegur.comandes` | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | the password manager. A reset at Google takes about 48 h |
 | Play service account | `.secrets/play-service-account.json` | `PLAY_SERVICE_ACCOUNT` | a new key (step 7) |
 | Firebase's config | `.secrets/google-services.json` | `GOOGLE_SERVICES_JSON_BASE64` | download it again (step 8) |
@@ -291,7 +291,21 @@ Members install the production app from **one TestFlight public link**, shared i
 
 TestFlight's public link works (5b), so the ad hoc build from Expo retires. The organizer installs «Comandes Barrakudes» from the link, over the ad hoc app: it's the same bundle id. The ad hoc app gets no updates since 5 Dec. What's left of it goes too ([Done on 5 Dec › Left](#done-on-5-dec-no-expo-service-left)).
 
-### 5d. Tap to Pay on iPhone: the entitlement (requested 1 Dec, personal team)
+### 5d. Tap to Pay on iPhone: the entitlement (granted for publishing on 9 Dec, personal team)
+
+**Where it stands (10 Dec):** Apple granted the publishing entitlement on 9 Dec (Case-ID 23842431), for TestFlight and the App Store, with one condition met in the app: the checkout button reads «Tap to Pay en iPhone» (tap-to-pay-iphone-review.md › Granted). `production-personal` builds now carry it (`TAP_TO_PAY_IOS=1` in its variant file), signed with a new App Store profile that has the entitlement:
+
+| What | Id |
+|---|---|
+| App ID `org.barrakudesbegur.comandes.personal`, capability «Tap to Pay on iPhone» (the API calls it `PR06102F2`) | `2QVY6PF2M5` |
+| App Store profile «comandes personal App Store Tap to Pay 2026-12-10», distribution certificate `N3HK6CQPB4` (serial `7FBB50C9…`), until 30 Nov 2027 | `B748Y6RG5C`, at `.secrets/ios/profiles/org.barrakudesbegur.comandes.personal.app_store.mobileprovision` |
+| The 2 Dec profile, made before the grant, without the entitlement (still active at Apple, unused) | `V43CPJ46A6`, kept in `.secrets/ios/profiles/superseded/` |
+
+- **Builds:** on the Mac only, with `node scripts/member/build.ts --variant production-personal --platform ios --upload`: Apple's Hero tile is gitignored, so CI can't make one, and the script refuses to upload without it. It also refuses a profile without the entitlement and checks the signed IPA carries it.
+- **GitHub's copy of the profile** (`IOS_PROFILE_BASE64` in `member-release`) is still the 2 Dec one until the user reruns `! scripts/github-secrets.sh`. It matters only if CI ever builds production iPhones again.
+- **Prova** (`….preview`) has no Tap to Pay: its App ID isn't ticked. If it's ever needed, tick «Tap to Pay on iPhone» on that App ID (developer.apple.com › Identifiers), make its App Store profile the same way (`POST /v1/profiles`, `IOS_APP_STORE`, the same certificate), add `TAP_TO_PAY_IOS=1` to `preview.env`, and build on the Mac.
+
+The history:
 
 Two separate approvals, and Comandes needs both:
 - **The merchant's:** Apple's Tap to Pay terms, once per Stripe account. **Accepted 1 Dec** by the user in Apple Business with the association's own Apple Account (from a Stripe onboarding link, runbook.md › Stripe Terminal app on iPhones). It already lets Stripe's Terminal app charge for the association, and it stays when the app moves to the organization account.
@@ -309,8 +323,8 @@ What follows:
    - The review materials go to Apple's uploader for **Continental Europe** (its link is in Apple's email and in the general uploader page; kept out of git): email, Team ID, first country, the three videos (New User, Existing User, Checkout) and the filled checklist (`.numbers`). Then **reopen the case** by email to ttpoientitlements@apple.com, with the Case-ID, asking for the publishing entitlement.
    - The checkout video is filmed with a second phone (Tap to Pay screens can't be screen-recorded) and must show a PIN entry, which Spain requires: in live mode, a real card above the contactless limit (refunded after), or Stripe's physical test cards in test mode (amounts ending in .03).
    - The Marketing Toolkit (Apple's in-app banner and push copy, which the app must use instead of its own artwork) is behind a form linked from Apple's email (Apple asks not to share it publicly). **Requested 1 Dec** for Team ID `QWUV9H4A3G`, regions «Spain» and «Spain Catalan», agreeing to Apple's marketing guidelines. Apple's toolkit link arrived the same day (kept out of git). What the app uses from it: the Catalan «Hero» in-app tile (`In_App_Tiles` › `…_Hero.zip`, its two JPGs) as the announcement, in the gitignored `apps/member/assets/apple-tap-to-pay/` (`hero-9x16.jpg`, `hero-1x1.jpg`), and Apple's Catalan copy («Tap to Pay a l’iPhone», the push «Proposta de valor»). On a new Mac, copy the two JPGs there again before an iPhone build, or the announcement falls back to text. GitHub Actions never has them, so an iPhone Tap to Pay build is made on the Mac.
-2. **Reply to that email asking for distribution** (TestFlight and App Store). Apple reviews the app: expect videos of the new-user, existing-user and checkout flows and their checklist (Stripe's Tap to Pay guide has the requirements). The «How to Tap» screen is already in the app (plan.md › W6).
-3. **Then:** add the capability to both App IDs (developer.apple.com › Identifiers), make new App Store profiles, set `TAP_TO_PAY_IOS=1` in `apps/member/variants/production-personal.env` (and `preview.env`), and make new iPhone builds: the fingerprint changes. The API's `TAP_TO_PAY_PLATFORMS` already has `ios`.
+2. **Done 2 Dec, granted 9 Dec: reply to that email asking for distribution** (TestFlight and App Store). Apple reviews the app: expect videos of the new-user, existing-user and checkout flows and their checklist (Stripe's Tap to Pay guide has the requirements). The «How to Tap» screen is already in the app (plan.md › W6).
+3. **Done 10 Dec for `….personal`** (above): the new App Store profile, `TAP_TO_PAY_IOS=1` in `production-personal.env`, and a new iPhone build, since the fingerprint changes. The API's `TAP_TO_PAY_PLATFORMS` already has `ios`. `….preview` is left as it is.
 - If Apple asks for the request to come from the merchant's own developer account, it waits for the organization account, and Stripe's Terminal app stays the way to charge on iPhones.
 
 ### 6. Google Play (done 30 Nov, except the last steps)

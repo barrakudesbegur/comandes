@@ -8,6 +8,9 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from '
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { z } from 'zod';
+
+import { TAP_TO_PAY_ENTITLEMENT } from './checks.ts';
 import { APPLE_TEAM_ID, MEMBER_DIR, ReleaseError, type Env } from './config.ts';
 import { requireFromMember } from './expo.ts';
 import { attempt, capture, log, redactEverywhere, run, runStreaming } from './proc.ts';
@@ -19,6 +22,18 @@ import type { IosSigning, Scratch } from './secrets.ts';
 export function plistValue(path: string, keyPath: string): string | undefined {
   const result = attempt('plutil', ['-extract', keyPath, 'raw', '-o', '-', path], { quiet: true });
   return result.status === 0 ? result.stdout.trim() : undefined;
+}
+
+const PlistDictionary = z.record(z.string(), z.unknown());
+
+/**
+ * A plist dictionary as JSON: the root, or the one at `keyPath`. For keys with dots in them (entitlements), which
+ * `plutil -extract` would read as a path. Empty when it isn't there.
+ */
+export function plistDictionary(path: string, keyPath?: string): Readonly<Record<string, unknown>> {
+  const args = keyPath === undefined ? ['-convert', 'json'] : ['-extract', keyPath, 'json'];
+  const result = attempt('plutil', [...args, '-o', '-', path], { quiet: true });
+  return result.status === 0 ? PlistDictionary.parse(JSON.parse(result.stdout)) : {};
 }
 
 function escapeXml(value: string): string {
@@ -68,6 +83,8 @@ export interface Profile {
   readonly apsEnvironment: string | undefined;
   readonly expires: Date;
   readonly hasDevices: boolean;
+  /** It carries Tap to Pay on iPhone's entitlement: made after Apple granted it for distribution. */
+  readonly tapToPay: boolean;
 }
 
 export function readProfile(path: string, scratch: Scratch): Profile {
@@ -86,11 +103,15 @@ export function readProfile(path: string, scratch: Scratch): Profile {
     expires: new Date(required('ExpirationDate')),
     hasDevices:
       plistValue(plist, 'ProvisionedDevices.0') !== undefined || plistValue(plist, 'ProvisionsAllDevices') === 'true',
+    tapToPay: plistDictionary(plist, 'Entitlements')[TAP_TO_PAY_ENTITLEMENT] === true,
   };
 }
 
-/** A profile fit for an App Store build of this app: our team, this bundle id, push, not expired, no devices. */
-export function checkProfile(profile: Profile, bundleId: string, now: Date): void {
+/**
+ * A profile fit for an App Store build of this app: our team, this bundle id, push, not expired, no devices, and
+ * Tap to Pay on iPhone's entitlement when the build asks for it.
+ */
+export function checkProfile(profile: Profile, bundleId: string, now: Date, tapToPay: boolean): void {
   const problems: string[] = [];
   if (profile.teamId !== APPLE_TEAM_ID) problems.push(`team ${profile.teamId}, not ${APPLE_TEAM_ID}`);
   if (profile.applicationIdentifier !== `${APPLE_TEAM_ID}.${bundleId}`) {
@@ -101,6 +122,11 @@ export function checkProfile(profile: Profile, bundleId: string, now: Date): voi
   }
   if (profile.expires <= now) problems.push(`it expired on ${profile.expires.toISOString()}`);
   if (profile.hasDevices) problems.push("it lists devices (ad hoc), it isn't an App Store profile");
+  if (tapToPay && !profile.tapToPay) {
+    problems.push(
+      `it lacks ${TAP_TO_PAY_ENTITLEMENT}, which this build asks for: make a new App Store profile (docs/ops/mobile.md › Credentials)`,
+    );
+  }
   if (problems.length > 0) {
     throw new ReleaseError(`The provisioning profile «${profile.name}» won't do: ${problems.join('; ')}.`);
   }
@@ -389,6 +415,7 @@ export interface IpaContents {
   readonly codeSigningKeyId: string | undefined;
   readonly apsEnvironment: string | undefined;
   readonly getTaskAllow: string | undefined;
+  readonly tapToPayEntitlement: boolean;
 }
 
 function findFile(dir: string, name: string, prefer: string): string {
@@ -427,5 +454,6 @@ export function inspectIpa(ipa: string, scratch: Scratch): IpaContents {
     codeSigningKeyId: existsSync(expoPlist) ? plistValue(expoPlist, 'EXUpdatesCodeSigningMetadata.keyid') : undefined,
     apsEnvironment: plistValue(entitlements, 'aps-environment'),
     getTaskAllow: plistValue(entitlements, 'get-task-allow'),
+    tapToPayEntitlement: plistDictionary(entitlements)[TAP_TO_PAY_ENTITLEMENT] === true,
   };
 }

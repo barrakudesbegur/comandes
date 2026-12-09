@@ -448,7 +448,7 @@ function TestPushButton({ disabled }: { readonly disabled: boolean }): ReactNode
 
 /**
  * Tap to Pay's settings (selling, W6): Apple wants it enabled outside the checkout and its education reachable from
- * the app's settings (review guide 3.6, 4.3). On iPhone it's called «Tap to Pay a l’iPhone».
+ * the app's settings (review guide 3.6, 4.3). On iPhone it's called «Tap to Pay en iPhone».
  */
 function TapToPayRow(): ReactNode {
   const eventId = useEventId();

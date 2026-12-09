@@ -65,6 +65,17 @@ describe('binaryProblems', () => {
     expect(binaryProblems(good, { ...IOS, fingerprint })).toStrictEqual([]);
   });
 
+  it('wants Tap to Pay on iPhone’s entitlement exactly when the variant switches it on', () => {
+    const tapToPay = { ...IOS, fingerprint, iphoneTapToPay: true };
+    expect(binaryProblems({ ...good, tapToPayEntitlement: true }, tapToPay)).toStrictEqual([]);
+    expect(binaryProblems({ ...good, tapToPayEntitlement: false }, tapToPay)).toStrictEqual([
+      'its signature lacks com.apple.developer.proximity-reader.payment.acceptance',
+    ]);
+    expect(binaryProblems({ ...good, tapToPayEntitlement: true }, { ...IOS, fingerprint })).toStrictEqual([
+      "its signature carries com.apple.developer.proximity-reader.payment.acceptance, which the variant doesn't switch on",
+    ]);
+  });
+
   it('catches a runtime other than the fingerprint, development push or signing', () => {
     expect(
       binaryProblems(
@@ -106,11 +117,25 @@ describe('iOS', () => {
     apsEnvironment: 'production',
     expires: new Date('2027-11-30T00:00:00Z'),
     hasDevices: false,
+    tapToPay: false,
   };
 
   it('accepts the App Store profile for the app', () => {
     expect(() => {
-      checkProfile(profile, IOS.appId, new Date('2026-12-05T00:00:00Z'));
+      checkProfile(profile, IOS.appId, new Date('2026-12-05T00:00:00Z'), false);
+    }).not.toThrow();
+  });
+
+  it('wants Tap to Pay on iPhone’s entitlement in the profile when the build asks for it', () => {
+    const now = new Date('2026-12-10T00:00:00Z');
+    expect(() => {
+      checkProfile(profile, IOS.appId, now, true);
+    }).toThrow(/lacks com\.apple\.developer\.proximity-reader\.payment\.acceptance.*new App Store profile/u);
+    expect(() => {
+      checkProfile({ ...profile, tapToPay: true }, IOS.appId, now, true);
+    }).not.toThrow();
+    expect(() => {
+      checkProfile({ ...profile, tapToPay: true }, IOS.appId, now, false);
     }).not.toThrow();
   });
 
@@ -120,6 +145,7 @@ describe('iOS', () => {
         { ...profile, hasDevices: true, expires: new Date('2026-01-01T00:00:00Z') },
         'org.barrakudesbegur.comandes.preview',
         new Date('2026-12-05T00:00:00Z'),
+        false,
       );
     }).toThrow(/not QWUV9H4A3G.org.barrakudesbegur.comandes.preview; it expired.*; it lists devices/u);
   });

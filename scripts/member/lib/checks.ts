@@ -11,12 +11,20 @@ import { CHANNEL_SETTINGS, manifestUrl, type Channel, type Platform } from './co
 import type { PublicConfig } from './expo.ts';
 import { sha256Base64Url } from './manifest.ts';
 
+/**
+ * Tap to Pay on iPhone's entitlement. Apple grants it per team and bundle id (docs/ops/mobile.md › 5d); a build with
+ * `TAP_TO_PAY_IOS` asks for it, and the App Store profile must carry it or the archive won't sign.
+ */
+export const TAP_TO_PAY_ENTITLEMENT = 'com.apple.developer.proximity-reader.payment.acceptance';
+
 export interface BuildExpectation {
   readonly channel: Channel;
   readonly platform: Platform;
   readonly buildNumber: number;
   /** The bundle id (iOS) or package (Android). */
   readonly appId: string;
+  /** iOS only: the build asks for Tap to Pay on iPhone's entitlement (the variant's `TAP_TO_PAY_IOS`). */
+  readonly iphoneTapToPay?: boolean;
 }
 
 /** The evaluated app config: our build number, our update server, our certificate. */
@@ -63,6 +71,8 @@ export interface BinaryFacts {
   /** iOS only. */
   readonly apsEnvironment?: string | undefined;
   readonly getTaskAllow?: string | undefined;
+  /** iOS only: the signature carries Tap to Pay on iPhone's entitlement. */
+  readonly tapToPayEntitlement?: boolean;
 }
 
 export function binaryProblems(
@@ -82,6 +92,11 @@ export function binaryProblems(
       problems.push(`aps-environment is ${facts.apsEnvironment ?? 'missing'}, not production`);
     }
     if (facts.getTaskAllow === 'true') problems.push('get-task-allow is on (a development signature)');
+    const wanted = expected.iphoneTapToPay === true;
+    if (wanted && facts.tapToPayEntitlement !== true) problems.push(`its signature lacks ${TAP_TO_PAY_ENTITLEMENT}`);
+    if (!wanted && facts.tapToPayEntitlement === true) {
+      problems.push(`its signature carries ${TAP_TO_PAY_ENTITLEMENT}, which the variant doesn't switch on`);
+    }
   }
   const url = manifestUrl(expected.channel);
   if (facts.updatesUrl !== url) problems.push(`its update URL is ${facts.updatesUrl ?? 'missing'}, not ${url}`);

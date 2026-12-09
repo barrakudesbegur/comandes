@@ -13,6 +13,8 @@ import {
 
 import { onlyRemaining, remaining } from '@/strings';
 
+import { TAP_TO_PAY_IPHONE } from './tap-to-pay/naming.ts';
+
 function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
@@ -489,10 +491,11 @@ export const s = {
     /**
      * iPhone before iOS 18, where Apple's own screens can't show: Apple's approved copy from the Marketing Toolkit
      * («Com funciona (tot tipus de pagaments)», «Introducció del PIN», «Accessibilitat durant la introducció del
-     * PIN»), with our app's name and next step filled in.
+     * PIN»), with our app's name and next step filled in. The next step names the button as it reads
+     * («Tap to Pay en iPhone», naming.ts); Apple's own sentences keep the toolkit's «Tap to Pay a l’iPhone».
      */
     stepsIphone: [
-      'Obre l’app Comandes a l’iPhone i, en cobrar, tria «Tap to Pay a l’iPhone».',
+      `Obre l’app Comandes a l’iPhone i, en cobrar, tria «${TAP_TO_PAY_IPHONE}».`,
       'Apropa l’iPhone al client.',
       'El client col·loca el seu dispositiu o targeta en posició horitzontal a la part de dalt de l’iPhone, sobre el símbol de pagament contactless, durant uns segons.',
       'Quan apareix la marca de verificació, s’ha acabat de llegir la targeta i la transacció s’està processant.',

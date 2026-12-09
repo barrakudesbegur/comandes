@@ -177,7 +177,7 @@ export const s = {
   },
 
   /**
-   * `tapName` is what the platform calls Tap to Pay (selling's TAP_TO_PAY_NAME): «Tap to Pay a l’iPhone» on iPhone,
+   * `tapName` is what the platform calls Tap to Pay (selling's TAP_TO_PAY_NAME): «Tap to Pay en iPhone» on iPhone,
    * never shortened there (Apple's review guide, Marketing › editorial rules), «Tap to Pay» on Android.
    */
   methods: (tapName: string): Record<PaymentMethod, string> => ({
@@ -187,7 +187,7 @@ export const s = {
     cash: 'Efectiu',
   }),
 
-  /** «Pagada amb Tap to Pay a l’iPhone». `tapName` as for `methods`. */
+  /** «Pagada amb Tap to Pay en iPhone». `tapName` as for `methods`. */
   paidWith: (tapName: string): Record<PaymentMethod, string> => ({
     customerPhone: 'amb el mòbil del client',
     tapToPay: `amb ${tapName}`,

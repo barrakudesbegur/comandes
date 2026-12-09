@@ -61,7 +61,7 @@ function lineText(line: OrderLine): string {
   return lineTitle(line);
 }
 
-/** «Pagada amb Tap to Pay a l’iPhone · 7,50 €», from the latest payment. */
+/** «Pagada amb Tap to Pay en iPhone · 7,50 €», from the latest payment. */
 function paidInfo(order: Order): string {
   const latest = order.payments.filter((payment) => payment.status === 'succeeded').at(-1);
   if (order.money.balanceCents > 0 || latest === undefined) return s.handover.chargeOnHandover;

@@ -132,7 +132,7 @@ Members install «Comandes Barrakudes» on iPhones from TestFlight's public link
 
 ## Stripe Terminal app on iPhones
 
-Comandes can't take Tap to Pay on iPhones until Apple grants the entitlement (mobile.md, the organization account). Until then, iPhone members charge cards with **Stripe's own Terminal app**, and Comandes links each payment to its order by itself.
+Apple granted Comandes Tap to Pay on iPhone for publishing on 9 Dec (mobile.md › 5d): an iPhone on a TestFlight build with it charges in Comandes, with «Tap to Pay en iPhone». Stripe's own Terminal app is the fallback: for an iPhone still on an older build, or one Comandes can't take Tap to Pay on, and Comandes links each payment to its order by itself.
 
 **Before (Tech or an admin, by 20 Dec)**
 - **Production has the Stripe live keys and the live webhook** (secrets.md). Without them the payments land in Stripe, but Comandes never hears of them and the orders stay unpaid.

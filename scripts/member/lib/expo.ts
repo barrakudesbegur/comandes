@@ -80,7 +80,13 @@ export function runtimeVersion(platform: Platform, env: Env): string {
 const PublicConfig = z.looseObject({
   name: z.string(),
   version: z.string(),
-  ios: z.looseObject({ bundleIdentifier: z.string().optional(), buildNumber: z.string().optional() }).optional(),
+  ios: z
+    .looseObject({
+      bundleIdentifier: z.string().optional(),
+      buildNumber: z.string().optional(),
+      entitlements: z.record(z.string(), z.unknown()).optional(),
+    })
+    .optional(),
   android: z.looseObject({ package: z.string().optional(), versionCode: z.number().optional() }).optional(),
   updates: z
     .looseObject({

@@ -1,6 +1,6 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 9 Dec) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 10 Dec) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
 ## Live
 
@@ -18,6 +18,15 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
+
+## Apple granted Tap to Pay on iPhone for publishing (9 Dec, built 10 Dec)
+
+Apple's email of 9 Dec (Case-ID 23842431; a copy and its screenshot in the gitignored `temp/apple/`) grants the publishing entitlement: TestFlight and App Store builds of `org.barrakudesbegur.comandes.personal` may carry Tap to Pay on iPhone. Decisions: plan.md › Decisions log, 10 Dec. Ops: mobile.md › 5d, tap-to-pay-iphone-review.md › Granted, app-review.md › Tap to Pay in the review notes.
+- **Apple's condition, done:** the checkout button reads **«Tap to Pay en iPhone»** (Spain's name), not «Tap to Pay a l’iPhone». The app's own wording follows; Apple's toolkit copy stays as written.
+- **Signing, done:** a new App Store profile with the entitlement (`B748Y6RG5C`), made through the API; the old one is in `.secrets/ios/profiles/superseded/`. `build.ts` now refuses a Tap to Pay build whose profile or IPA lacks the entitlement, or (on upload) lacks Apple's Hero tile.
+- **Switched on:** `TAP_TO_PAY_IOS=1` in `production-personal.env`. The iPhone runtime becomes `eaa1fcc8…`, so production iPhones need the new TestFlight build before updates reach them.
+- **App Store Connect, done:** the Beta App Review notes say how Tap to Pay is used and how to review it (Apple asks for it on the first submission with the entitlement).
+- **The build:** `node scripts/member/build.ts --variant production-personal --platform ios --upload`, on the Mac (10 Dec). Its result follows below once it's done.
 
 ## Done: the user's 7 Dec findings (night of 7 Dec)
 

@@ -1,4 +1,4 @@
-import { iosOlderThan, TAP_TO_PAY_IOS_FOR_SURE } from './naming.ts';
+import { iosOlderThan, TAP_TO_PAY_IOS_FOR_SURE, TAP_TO_PAY_IPHONE } from './naming.ts';
 
 /**
  * What a Stripe Terminal error means for the member, in a few Catalan words (docs/ops/infra.md › Tap to Pay
@@ -55,7 +55,7 @@ const info = (
   fallback,
 });
 
-const UPDATE_IOS = info('update', "Actualitza l'iOS per cobrar amb Tap to Pay a l’iPhone.");
+const UPDATE_IOS = info('update', `Actualitza l'iOS per cobrar amb ${TAP_TO_PAY_IPHONE}.`);
 const PHONE_CANT = info('unsupported', 'Aquest mòbil no pot cobrar targetes.');
 const TERMS = info('terms', "Un administrador ha d'acceptar les condicions d'Apple.");
 const TERMS_ICLOUD = info('terms', "Entra a iCloud amb l'Apple ID de l'entitat per acceptar les condicions.");

@@ -56,7 +56,7 @@ function statusLine(status: TapStatus): { readonly label: string; readonly tone:
  * profile links here.
  *
  * On iPhone, whoever skipped the setup (✕ on the announcement) can open it here while iOS still has a permission to
- * ask, «Configurar Tap to Pay a l’iPhone»: the pre-alerts come here rather than at a payment (Apple's guide: asked "well
+ * ask, «Configurar Tap to Pay en iPhone»: the pre-alerts come here rather than at a payment (Apple's guide: asked "well
  * in advance of the checkout flow").
  */
 export function TapToPaySettingsScreen(): ReactNode {

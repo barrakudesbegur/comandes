@@ -2,12 +2,15 @@
  * What Tap to Pay is called, and which phones may offer it. Pure, so it's unit tested (test/tap-to-pay.test.ts);
  * tap-name.ts picks the name for this platform.
  *
- * On iPhone it's Apple's feature, with Apple's Catalan strings: «Tap to Pay a l’iPhone», or «Tap to Pay» only where
- * space is short. Apple's HIG (Tap to Pay on iPhone › Checking out) gives a button the long form unless space is
- * constrained, and the marketing rules never shorten it in communications, so the app uses the long form everywhere
- * on iPhone. Android keeps «Tap to Pay».
+ * On iPhone it's Apple's feature, under the name Apple gives it in Spain: «Tap to Pay en iPhone». Apple's entitlement
+ * team asked for exactly that on the checkout button, «per regional requirements», when it granted publishing
+ * (Case-ID 23842431, 9 Dec 2026), in place of the toolkit's Catalan «Tap to Pay a l’iPhone»; every place the app
+ * names the feature uses it, so the member reads one name. Apple's own toolkit copy (the Hero tile, the push, the
+ * how-to sentences) stays as Apple wrote it (strings.ts › intro, stepsIphone). Apple's HIG (Tap to Pay on iPhone ›
+ * Checking out) gives a button the long form unless space is constrained, and the marketing rules never shorten it,
+ * so the app uses the long form everywhere on iPhone. Android keeps «Tap to Pay».
  */
-export const TAP_TO_PAY_IPHONE = 'Tap to Pay a l’iPhone';
+export const TAP_TO_PAY_IPHONE = 'Tap to Pay en iPhone';
 export const TAP_TO_PAY_SHORT = 'Tap to Pay';
 
 export function tapToPayName(os: string): string {

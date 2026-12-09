@@ -30,6 +30,7 @@ import { parseArgs } from 'node:util';
 
 import { z } from 'zod';
 
+import { HERO_ASSETS } from '../../apps/member/src/features/selling/tap-to-pay/hero.ts';
 import { AssetHash, type EmbeddedRecord, Platform, RuntimeVersion, UpdateId } from '../../apps/updates/src/records.ts';
 import {
   aabSignerSha256,
@@ -40,7 +41,14 @@ import {
   updatesMetaData,
 } from './lib/android.ts';
 import { AscClient, distribute, uploadIpa, waitForProcessing } from './lib/asc.ts';
-import { binaryProblems, configProblems, readEmbedded, type BinaryFacts, type BuildExpectation } from './lib/checks.ts';
+import {
+  binaryProblems,
+  configProblems,
+  readEmbedded,
+  TAP_TO_PAY_ENTITLEMENT,
+  type BinaryFacts,
+  type BuildExpectation,
+} from './lib/checks.ts';
 import {
   buildNumberAt,
   channelOf,
@@ -183,6 +191,29 @@ async function afterStore(build: BuildJson, token: string, outDir: string): Prom
 
 // iOS ---------------------------------------------------------------------------------------------------------------
 
+const HERO_DIR = join(MEMBER_DIR, 'assets', 'apple-tap-to-pay');
+
+/** The files of Apple's Hero tile (hero.ts) that `dir` lacks. */
+function missingHeroFiles(dir: string): string[] {
+  return Object.values(HERO_ASSETS)
+    .map(({ file }) => file)
+    .filter((file) => !existsSync(join(dir, file)));
+}
+
+/**
+ * Apple's Hero tile (the Tap to Pay on iPhone Marketing Toolkit, in Catalan) is gitignored, so it's only on the Mac it
+ * was copied to (docs/ops/mobile.md › 5d), never in CI. Without it, plugins/with-apple-tap-to-pay-assets.ts copies
+ * nothing and the announcement falls back to text, which isn't what Apple reviewed: an upload refuses that, a local
+ * build only warns.
+ */
+function appleTapToPayImages(upload: boolean): void {
+  const missing = missingHeroFiles(HERO_DIR);
+  if (missing.length === 0) return;
+  const message = `Apple's Hero tile isn't in ${HERO_DIR} (${missing.join(', ')}): iPhone Tap to Pay builds are made on the Mac that has it (docs/ops/mobile.md › 5d).`;
+  if (upload) throw new ReleaseError(message);
+  warn(`${message}\n(Not uploading, so this only warns.)`);
+}
+
 async function buildIos(
   options: Options,
   app: IosApp,
@@ -199,7 +230,7 @@ async function buildIos(
 }> {
   const signing = iosSigning(scratch, app.bundleId);
   const profile = readProfile(signing.profilePath, scratch);
-  checkProfile(profile, app.bundleId, new Date());
+  checkProfile(profile, app.bundleId, new Date(), expectation.iphoneTapToPay === true);
 
   step('Signing identity');
   const keychain = new TempKeychain(scratch, randomBytes(24).toString('hex'));
@@ -245,8 +276,18 @@ async function buildIos(
     codeSigningKeyId: contents.codeSigningKeyId,
     apsEnvironment: contents.apsEnvironment,
     getTaskAllow: contents.getTaskAllow,
+    tapToPayEntitlement: contents.tapToPayEntitlement,
   };
   report(facts, { ...expectation, fingerprint: hash }, options.upload);
+  if (expectation.iphoneTapToPay === true) {
+    const missing = missingHeroFiles(contents.app);
+    if (missing.length === 0) log("  Tap to Pay on iPhone: entitled, with Apple's Hero tile.");
+    else {
+      const message = `The IPA lacks Apple's Hero tile (${missing.join(', ')}).`;
+      if (options.upload) throw new ReleaseError(message);
+      warn(message);
+    }
+  }
   return { binary: ipa, mapping: undefined, manifest: contents.manifest, bundle: contents.bundle };
 }
 
@@ -415,10 +456,18 @@ async function build(options: Options): Promise<void> {
   try {
     const credentials = uploadCredentials(options, channel, scratch);
     const env = variantEnv(variant, { BUILD_NUMBER: String(buildNumber) });
-    const expectation: BuildExpectation = { channel, platform, buildNumber, appId };
+    const config = appConfig(env, 'full').config;
+    const expectation: BuildExpectation = {
+      channel,
+      platform,
+      buildNumber,
+      appId,
+      ...(platform === 'ios' ? { iphoneTapToPay: config.ios?.entitlements?.[TAP_TO_PAY_ENTITLEMENT] === true } : {}),
+    };
 
     step('Config');
-    const problems = configProblems(appConfig(env, 'full').config, expectation);
+    if (expectation.iphoneTapToPay === true) appleTapToPayImages(options.upload);
+    const problems = configProblems(config, expectation);
     if (problems.length > 0) {
       const message = `app.config.ts doesn't give what this build needs:\n- ${problems.join('\n- ')}`;
       if (options.upload) throw new ReleaseError(message);
