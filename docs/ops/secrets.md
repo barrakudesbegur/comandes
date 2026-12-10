@@ -42,9 +42,9 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 | `PAYCOMET_TERMINAL` | the terminal's number: sandbox on staging, production on production | **user** | not set |
 | `PAYCOMET_ACCOUNT_CODE` | the PAYCOMET account's customer code, part of every notification's hash | **user** | not set |
 | `PAYCOMET_PASSWORD` | the terminal's password, which checks the notifications (`md5(password)` in the hash) | **user** | not set |
-| `REDSYS_MERCHANT_CODE` | Redsys's merchant code (FUC, 9 digits) (ADR 0017) | **user** (Sabadell's email; on staging, Redsys's public test terminal) | not set |
-| `REDSYS_TERMINAL` | the Redsys terminal's number (usually `1`) | **user** | not set |
-| `REDSYS_SECRET_KEY` | the terminal's signing key (32 Base64 characters): signs the form, checks the notifications, refunds, queries | **user** (Redsys's admin module › «Ver clave de firma», or Sabadell) | not set |
+| `REDSYS_MERCHANT_CODE` | Redsys's merchant code (FUC, 9 digits) (ADR 0017) | **user** (Sabadell's email; on staging, Redsys's public test terminal) | staging: Redsys's public test terminal (10 Dec); production: not set |
+| `REDSYS_TERMINAL` | the Redsys terminal's number (usually `1`) | **user** | staging: Redsys's public test terminal (10 Dec); production: not set |
+| `REDSYS_SECRET_KEY` | the terminal's signing key (32 Base64 characters): signs the form, checks the notifications, refunds, queries | **user** (Redsys's admin module › «Ver clave de firma», or Sabadell) | staging: Redsys's public test terminal (10 Dec); production: not set |
 
 The main Worker doesn't read any `ZERO_TRUST_*`: those belong to `comandes-access-sync`.
 

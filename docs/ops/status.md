@@ -78,7 +78,8 @@ Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Red
     - get the exact figures of the already reduced fees;
     - the MCC and the merchant name customers see;
     - once the terminal is active, lift the velocity checks (3 payments per IP or card in 24 h, €1,500, foreign cards blocked), and whitelist the venue Wi-Fi's public IP.
-  - **Settled by support:** no Apple Pay or Google Pay with Sabadell, on Redsys or PAYCOMET (PAYCOMET: not before Q1 2027). Card and Bizum only, so `REDSYS_WALLETS` stays off.
+  - **Staging runs on Redsys's public test terminal** since 10 Dec (the user asked; quina told first): staging's events without a stored provider show `redsys: { livemode: false }` next to `stripe`; quina's player still pays with Stripe. A test payment on staging is the user's to try, with Redsys's test card. Production has no Redsys secrets.
+- **Settled by support:** no Apple Pay or Google Pay with Sabadell, on Redsys or PAYCOMET (PAYCOMET: not before Q1 2027). Card and Bizum only, so `REDSYS_WALLETS` stays off.
 - **Both gateways in parallel (the user, 9 Dec):** Redsys directly with Sabadell (best fees, the default) and PAYCOMET as the alternative. PAYCOMET's partners team answered on 9 Dec: no Apple Pay or Google Pay on Sabadell's PAYCOMET terminals before Q1 2027; they asked about the project before a sandbox. The emails to both are on the user's page. PAYCOMET's lines now say card and Bizum only (6ebb810): staging API c0514591 and member web e8d7bdf1; production API d55acbb9 and member web cf569144; `update:production` iOS 877a3082 and Android 9f49ee89.
 - **Settled:** the research flagged that Stripe's terms prohibit games of chance and lotteries, while the Quina's cards are sold through Stripe. The user says Stripe is okay with it (9 Dec).
 
