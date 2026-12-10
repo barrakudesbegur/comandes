@@ -25,6 +25,8 @@ export interface BuildExpectation {
   readonly appId: string;
   /** iOS only: the build asks for Tap to Pay on iPhone's entitlement (the variant's `TAP_TO_PAY_IOS`). */
   readonly iphoneTapToPay?: boolean;
+  /** Android only: the build offers Tap to Pay (the variant's `TAP_TO_PAY_ANDROID`). */
+  readonly androidTapToPay?: boolean;
 }
 
 /** The evaluated app config: our build number, our update server, our certificate. */
@@ -73,6 +75,9 @@ export interface BinaryFacts {
   readonly getTaskAllow?: string | undefined;
   /** iOS only: the signature carries Tap to Pay on iPhone's entitlement. */
   readonly tapToPayEntitlement?: boolean;
+  /** Android only: the embedded config offers Tap to Pay, and Stripe's Tap to Pay layout survived R8. */
+  readonly tapToPayInConfig?: boolean;
+  readonly contactlessLayout?: boolean;
 }
 
 export function binaryProblems(
@@ -96,6 +101,16 @@ export function binaryProblems(
     if (wanted && facts.tapToPayEntitlement !== true) problems.push(`its signature lacks ${TAP_TO_PAY_ENTITLEMENT}`);
     if (!wanted && facts.tapToPayEntitlement === true) {
       problems.push(`its signature carries ${TAP_TO_PAY_ENTITLEMENT}, which the variant doesn't switch on`);
+    }
+  } else {
+    const wanted = expected.androidTapToPay === true;
+    if (wanted !== (facts.tapToPayInConfig === true)) {
+      problems.push(
+        `its config has Tap to Pay ${wanted ? 'off' : 'on'}, but the variant has it ${wanted ? 'on' : 'off'}`,
+      );
+    }
+    if (wanted && facts.contactlessLayout !== true) {
+      problems.push("it lacks Stripe's Tap to Pay layout (res/layout/activity_contactless_payment.xml): R8 dropped it");
     }
   }
   const url = manifestUrl(expected.channel);

@@ -336,8 +336,11 @@ function buildAndroid(
     buildNumber: String(ids.versionCode),
     fingerprint: contents.fingerprint,
     ...updatesMetaData(),
+    tapToPayInConfig: contents.tapToPay,
+    contactlessLayout: contents.contactlessLayout,
   };
   report(facts, { ...expectation, fingerprint: hash }, options.upload);
+  if (expectation.androidTapToPay === true) log("  Tap to Pay: on, with Stripe's Tap to Pay layout.");
   return { binary, mapping, manifest: contents.manifest, bundle: contents.bundle };
 }
 
@@ -462,7 +465,9 @@ async function build(options: Options): Promise<void> {
       platform,
       buildNumber,
       appId,
-      ...(platform === 'ios' ? { iphoneTapToPay: config.ios?.entitlements?.[TAP_TO_PAY_ENTITLEMENT] === true } : {}),
+      ...(platform === 'ios'
+        ? { iphoneTapToPay: config.ios?.entitlements?.[TAP_TO_PAY_ENTITLEMENT] === true }
+        : { androidTapToPay: config.extra?.tapToPay?.android === true }),
     };
 
     step('Config');

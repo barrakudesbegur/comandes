@@ -88,6 +88,7 @@ const PublicConfig = z.looseObject({
     })
     .optional(),
   android: z.looseObject({ package: z.string().optional(), versionCode: z.number().optional() }).optional(),
+  extra: z.looseObject({ tapToPay: z.looseObject({ ios: z.boolean(), android: z.boolean() }).optional() }).optional(),
   updates: z
     .looseObject({
       url: z.string().optional(),

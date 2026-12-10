@@ -89,6 +89,25 @@ describe('binaryProblems', () => {
     ]);
   });
 
+  it('wants Android’s Tap to Pay in the config, with Stripe’s layout, exactly when the variant switches it on', () => {
+    const android = {
+      appId: ANDROID.appId,
+      buildNumber: '486000',
+      fingerprint,
+      updatesUrl: 'https://comandes-updates-staging.barrakudesbegur.org/manifest',
+      codeSigningKeyId: 'preview-2026',
+    };
+    const on = { ...ANDROID, fingerprint, androidTapToPay: true };
+    expect(binaryProblems({ ...android, tapToPayInConfig: true, contactlessLayout: true }, on)).toStrictEqual([]);
+    expect(binaryProblems({ ...android, tapToPayInConfig: false, contactlessLayout: false }, on)).toStrictEqual([
+      'its config has Tap to Pay off, but the variant has it on',
+      "it lacks Stripe's Tap to Pay layout (res/layout/activity_contactless_payment.xml): R8 dropped it",
+    ]);
+    expect(
+      binaryProblems({ ...android, tapToPayInConfig: true, contactlessLayout: true }, { ...ANDROID, fingerprint }),
+    ).toStrictEqual(['its config has Tap to Pay on, but the variant has it off']);
+  });
+
   it('checks Android’s update URL and key id too, not push entitlements', () => {
     expect(
       binaryProblems(

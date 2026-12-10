@@ -38,7 +38,7 @@ Each variant is a file in `apps/member/variants/`, with the switches `app.config
 - **Android** has no account problem, so production uses the real package from the start, through Play. Stripe's issue #1124 makes a Play-installed build the one to test Tap to Pay with.
 - **The URL scheme** is `comandes` for every variant, because `comandes://auth` is the redirect registered in Access. On Android, with two variants installed, sign-in may ask which app should open the link.
 - **Icons and splash** come from `design/app-icon/` (README there). The iOS icon is an Icon Composer file per variant: Xcode makes the iOS 26 Liquid Glass icon and the iOS 18 light, dark and tinted ones from it.
-- **Tap to Pay switches** (W6): `TAP_TO_PAY_IOS=1`, `TAP_TO_PAY_ANDROID=1`, or `TAP_TO_PAY=1` for both. They go in the variant file, never in a shell.
+- **Tap to Pay switches** (W6): `TAP_TO_PAY_IOS=1`, `TAP_TO_PAY_ANDROID=1`, or `TAP_TO_PAY=1` for both. They go in the variant file, never in a shell. On since 10 Dec: `production-personal` (iPhone, 5d) and `production` (Android). Prova has neither. `build.ts` checks each binary against its variant: the iPhone's entitlement and Apple's Hero tile, Android's `extra.tapToPay` and Stripe's Tap to Pay layout, which R8 9.4 would drop.
 - **Development builds** (`APP_VARIANT=development`: «Comandes dev», green, `org.barrakudesbegur.comandes.dev`) load JavaScript from Metro and take no updates. Make one on the Mac with `APP_VARIANT=development npx expo run:ios --device` (or `run:android`) in `apps/member`, then `npm run dev -w @comandes/member`.
 
 ## Updates

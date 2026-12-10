@@ -175,9 +175,27 @@ export interface AabContents {
   readonly fingerprint: string;
   readonly manifest: string;
   readonly bundle: string;
+  /** The embedded app config's `extra.tapToPay.android`: the app offers Tap to Pay (TapToPayProvider). */
+  readonly tapToPay: boolean;
+  /** Stripe's Tap to Pay screen is in the bundle (`res/layout/activity_contactless_payment.xml`). */
+  readonly contactlessLayout: boolean;
 }
 
-/** Unpacks the AAB's assets: the embedded runtime (`fingerprint`), update (`app.manifest`) and bundle. */
+/**
+ * Stripe's Tap to Pay activity inflates this layout from code R8 can't see. Stripe's keep rule holds it up to AGP 9.3;
+ * R8 9.4 drops it (stripe/stripe-terminal-android#760, app.config.ts › expo-build-properties).
+ */
+export const CONTACTLESS_LAYOUT = 'base/res/layout/activity_contactless_payment.xml';
+
+const EmbeddedTapToPay = z
+  .object({ extra: z.object({ tapToPay: z.object({ android: z.boolean() }) }) })
+  .transform((config) => config.extra.tapToPay.android)
+  .catch(false);
+
+/**
+ * Unpacks the AAB's assets: the embedded runtime (`fingerprint`), update (`app.manifest`), bundle and app config;
+ * and lists its entries for Stripe's Tap to Pay layout.
+ */
 export function inspectAab(aab: string, scratch: Scratch): AabContents {
   const dir = scratch.path('aab');
   run('unzip', ['-q', '-o', aab, 'base/assets/*', '-d', dir], { quiet: true });
@@ -187,9 +205,12 @@ export function inspectAab(aab: string, scratch: Scratch): AabContents {
     if (!existsSync(file)) throw new ReleaseError(`The AAB has no base/assets/${name}.`);
     return file;
   };
+  const entries = capture('unzip', ['-Z1', aab], { quiet: true }).split('\n');
   return {
     fingerprint: readFileSync(path('fingerprint'), 'utf8').trim(),
     manifest: path('app.manifest'),
     bundle: path('index.android.bundle'),
+    tapToPay: EmbeddedTapToPay.parse(JSON.parse(readFileSync(path('app.config'), 'utf8'))),
+    contactlessLayout: entries.includes(CONTACTLESS_LAYOUT),
   };
 }
