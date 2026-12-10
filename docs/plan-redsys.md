@@ -555,7 +555,7 @@ PAYCOMET keeps its command (`payments.paycometUpdated`), its alarm task, its sto
   - `deploy.md`: Redsys's settings come before its secrets;
   - `production.md`: the vars and secrets table;
   - `runbook.md`: switching between Redsys, Paycomet and Stripe on the night; checking Redsys's admin module; the velocity checks;
-  - `rehearsal.md`: the switch drill on Redsys, and five payments from one Wi-Fi and one card;
+  - `rehearsal.md`: the switch drill on Redsys, and five payments from one phone on mobile data with one card;
   - `status.md`: the handover.
 - **Already done in phase 1:**
   - `docs/plan-paycomet.md` has a note at the top pointing here;
@@ -616,7 +616,7 @@ The lead (this session) does R0 first, because everything depends on the contrac
 | Mon 14 Dec | API freeze: everything above is in |
 | When Sabadell sends its test terminal | Staging on it; the sis-t checklist again, with the bank's settings |
 | Thu 17 Dec | quina's e2e on staging pays through Redsys, with the switch to Stripe and back |
-| Sun 20 Dec | Production's live terminal: a live 1 € payment and refund by card and by Bizum; five payments from one Wi-Fi and one card pass |
+| Sun 20 Dec | Production's live terminal: a live 1 € payment and refund by card and by Bizum; five payments from one phone on mobile data with one card pass |
 | Tue 22 Dec | Rehearsal on Redsys, with the switch drill to Stripe and back |
 | Sun 27 Dec | The Quina on the provider the rehearsal proved. If Sabadell is late, it runs on Stripe and nothing else changes |
 
@@ -688,7 +688,7 @@ Then:
    - Redsys's admin module shows all four;
    - Workers Logs shows each notification answered 200.
 5. **The velocity check:**
-   - five payments of 0,50 € from the same Wi-Fi with the same card pass;
+   - five payments of 0,50 € from one phone on mobile data with the same card pass;
    - refund them.
 6. **Apple Pay and Google Pay:**
    - if they show on the live page (an iPhone in Safari, an Android phone in Chrome), set `REDSYS_WALLETS` in the customer app and release it;

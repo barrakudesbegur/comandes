@@ -37,7 +37,7 @@ Each scenario says who does what, and what should happen.
 1. C1 scans table 3's QR (Comandes' own link `comandes.barrakudesbegur.org/<slug>/t/<tableId>`), orders the €0.50 drink, "Recollir a la barra", «Pagar ara», and pays with Apple Pay on the bank's page.
 2. C2 does the same with Google Pay, then once with a card (autofilled), then once with Bizum if a member's phone has it.
 3. C2 orders once more, and on the bank's page goes back without paying. Then «Tornar-ho a provar», and pays.
-4. On Redsys: C1 pays five €0.50 orders in a row, on the venue's Wi-Fi, with the same card (Sabadell's default «velocity checks» would block the fourth: they must have been lifted).
+4. On Redsys: C1 pays five €0.50 orders in a row, on mobile data (the venue has no Wi-Fi), with the same card (Sabadell's default «velocity checks» would block the fourth: they must have been lifted).
 - Expect: each comes back to its order with «Confirmant el pagament…», then its number; each order rings on the bar view; the bank's panel shows each payment, with the time and amount of its order. Step 3 comes back with «No s'ha pogut pagar», and the second try pays the same order. Step 4: all five pay.
 - Stripe's own flow (buttons and card form in the page) is tried in 10, after the switch.
 
@@ -229,7 +229,7 @@ Straight to Apple and Google (mobile.md › Push).
 | # | Scenario | Pass? | Notes |
 |---|---|---|---|
 | Before | Live 1 € test with each provider | | |
-| 1.1 | Pay now on the bank's page: Apple Pay, Google Pay, card, Bizum, another try; five from one Wi-Fi and card | | |
+| 1.1 | Pay now on the bank's page: Apple Pay, Google Pay, card, Bizum, another try; five from one phone on mobile data and one card | | |
 | 1.2 | Tap to Pay: Android, iPhone, PIN | | |
 | 1.3 | Stripe's Terminal app, note matching | | |
 | 1.4 | Datàfon | | |

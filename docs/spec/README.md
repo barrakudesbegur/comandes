@@ -219,13 +219,13 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 
 **Redsys** (docs/plan-redsys.md)
 - **Sabadell is the critical path:** the test and live terminals, Bizum, Apple Pay and Google Pay switched on, refunds by REST and the query service allowed. If they're late, the Quina runs on Stripe and nothing else changes.
-- **Sabadell's default «velocity checks»** block an IP or a card after 3 payments in 24 hours: most customers share the venue's Wi-Fi, so they must be lifted, in writing, and tested live.
+- **Sabadell's default «velocity checks»** block an IP or a card after 3 payments in 24 hours: customers pay on mobile data (the venue has no Wi-Fi) behind carriers' shared IPs, so they must be lifted, in writing, and tested live.
 - **quina** reads the new values leniently (its copy was checked on 9 Dec): `Payment.provider` and `redsysOrder` are dropped, `Refund.route` is an open enum.
 
 **PAYCOMET** (docs/plan-paycomet.md)
 - **Sabadell is the critical path:** the sandbox and production terminals, the API key, Apple Pay, Google Pay and Bizum switched on. If they're late, the Quina runs on Stripe and nothing else changes.
 - **Apple Pay on PAYCOMET's page** is «only for private companies»: an association should qualify, but Sabadell confirms it.
-- **Per-IP fraud filters:** many customers share the venue's Wi-Fi or a carrier's IPs, so PAYCOMET's filters are relaxed for our terminals.
+- **Per-IP fraud filters:** customers pay on mobile data behind carriers' shared IPs (the venue has no Wi-Fi), so PAYCOMET's filters are relaxed for our terminals.
 - **Leaving our page:** the customer comes back through the API's return route. A lost notification is caught by polling, and the order page says «Confirmant el pagament…» until the payment is recorded.
 
 **Cloudflare**

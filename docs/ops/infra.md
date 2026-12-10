@@ -244,7 +244,7 @@ Customers' payments on Redsys's own page (ADR 0017, `docs/plan-redsys.md`, resea
 1. «Notificación online»: **HTTP**. «Sincronización»: **Asíncrona** (Redsys queues and resends).
 2. «Enviar parámetros en las URLs»: **Sí**. No receipt screen («No mostrar recibo»), so the customer comes straight back.
 3. Methods: Bizum, Apple Pay and Google Pay switched on by the bank. They show on Redsys's page with no work here.
-4. **Velocity checks lifted:** Sabadell's defaults block an IP or a card after 3 payments in 24 h, and foreign cards (research note › Limits). Ask the bank; check live with five payments from one Wi-Fi and one card.
+4. **Velocity checks lifted:** Sabadell's defaults block an IP or a card after 3 payments in 24 h, and foreign cards (research note › Limits). Ask the bank; check live with five payments from one phone on mobile data with one card.
 5. Refunds by REST and the query service allowed for the merchant.
 6. The page's look: optional, three levels (colours, a 30 kB logo, our CSS), validated by the bank.
 
@@ -282,7 +282,7 @@ The fake works only with `ENVIRONMENT=local` on a localhost origin. On staging o
 1. **Notification URL:** Terminales › the terminal › Notificaciones: the terminal's URL above, notified by URL (an HTTP POST).
 2. **The payment form's look:** Terminales › Formulario de pago: the CSS the lead provides, so the page looks like ours in light and dark. Not written yet.
 3. **Methods:** Apple Pay, Google Pay and Bizum switched on (Sabadell does it on request). Apple Pay is «only for private companies»: Sabadell confirms an association qualifies.
-4. **Fraud filters:** the per-IP limits relaxed. The API sends each customer's IP (`originalIp`), and at the venue many customers share the Wi-Fi's or a carrier's IPs.
+4. **Fraud filters:** the per-IP limits relaxed. The API sends each customer's IP (`originalIp`), and at the venue customers pay on mobile data (it has no Wi-Fi), where many share a carrier's IPs.
 5. **The API key:** for that terminal only, with Authorization, Refund and Query (secrets.md › PAYCOMET).
 
 What's still to try on the sandbox (the return in an installed web app, the notification's details, how long a form lives, the minimum amount, refunds by API): `docs/plan-paycomet.md` › To check in the sandbox.

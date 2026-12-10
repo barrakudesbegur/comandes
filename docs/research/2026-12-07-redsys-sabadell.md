@@ -259,7 +259,7 @@ The tool may need the bank to switch it on. Two looks can be active, chosen per 
   - **€1,500 per IP or per card** in 24 h.
   - Cards from outside Spain are blocked when their country differs from the payment's.
   - Changes go through the account manager.
-  - At the Quina most phones share the venue's Wi-Fi or a carrier's IPs, and a customer pays several rounds with one card. **These must be lifted before the event.**
+  - At the Quina phones pay on mobile data (the venue has no Wi-Fi), behind carriers' shared IPs, and a customer pays several rounds with one card. **These must be lifted before the event.**
 - **Sabadell's website requirements.** The bank reviews the site before sending the configuration data (https://www.bsdev.es/es/venta-a-distancia/pasarela-pagos/tpv-virtual-banco-redsys/que-necesito/requisitos):
   - a test purchase possible;
   - a legal notice with the association's name, NIF and address;
@@ -306,7 +306,7 @@ From PAYCOMET's support (Necomplus), which answers for Sabadell's Redsys termina
 - **Bizum** needs a Bizum contract signed at the branch; then support switches it on.
 - **Credentials:** the FUC, the terminal and Canales access come once the terminal is registered. The SHA-256 key is read in Canales › Comercio › «Ver clave de firma» (shown for 10 seconds).
 - **Settings:** notification, synchronisation and the URL parameters are set by us in Canales. REST refunds, the SOAP query and `HMAC_SHA512_V2` are asked for by email to serviciotpv@paycomet.com once the terminal exists.
-- **Velocity checks:** changed through the branch once the terminal is active. An IP can also be whitelisted, which suits the venue's Wi-Fi.
+- **Velocity checks:** changed through the branch once the terminal is active. An IP can also be whitelisted, but the venue has no Wi-Fi (the user, 10 Dec): customers pay on mobile data behind carriers' shared IPs, so the per-IP limit has to go entirely.
 - **Fees, MCC, merchant name:** from the branch, not from support.
 
 ## What to ask Sabadell, and what to switch on
