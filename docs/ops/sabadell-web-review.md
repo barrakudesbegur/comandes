@@ -35,5 +35,5 @@ Before it sends the Redsys terminal's login details, Banco Sabadell reviews the 
   ```
 - **Seen on production:** `/` lists «Quina Musical» («Aviat», Sunday 27 Dec, 20:00), «Qui ven» with the name, NIF, address and email, the no-shipping line and «Condicions de venda i devolucions»; `/condicions` shows the sale and returns terms.
 - **The phone and the country, set by the user (seen 10 Dec):** production's `GET /v1/organization` has the phone, and the address ends with «, Espanya», so the seller line shows both wherever it appears.
-- **The bank's check started (10 Dec):** PAYCOMET's support, which registers the terminal, asked to confirm the URL (the request still named www.barrakudesbegur.org) and any access details. The answer: https://comandes.barrakudesbegur.org, public with no login, and the staging test purchase above.
+- **The bank's check started (10 Dec):** PAYCOMET's support, which registers the terminal, asked to confirm the URL (the request still named www.barrakudesbegur.org) and any access details. The user answered the same day: https://comandes.barrakudesbegur.org, public with no login, the staging test purchase above, and links to comandes' and quina's source code.
 - **A browser that has visited an event** opens that event at `/` on a new visit, as before. A reviewer's fresh browser sees the front page.
