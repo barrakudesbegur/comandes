@@ -302,7 +302,7 @@ TestFlight's public link works (5b), so the ad hoc build from Expo retires. The 
 | The 2 Dec profile, made before the grant, without the entitlement (still active at Apple, unused) | `V43CPJ46A6`, kept in `.secrets/ios/profiles/superseded/` |
 
 - **Builds:** on the Mac only, with `node scripts/member/build.ts --variant production-personal --platform ios --upload`: Apple's Hero tile is gitignored, so CI can't make one, and the script refuses to upload without it. It also refuses a profile without the entitlement and checks the signed IPA carries it.
-- **GitHub's copy of the profile** (`IOS_PROFILE_BASE64` in `member-release`) is still the 2 Dec one until the user reruns `! scripts/github-secrets.sh`. It matters only if CI ever builds production iPhones again.
+- **GitHub's copy of the profile** (`IOS_PROFILE_BASE64` in `member-release`) is the new one: the user reran `scripts/github-secrets.sh` on 10 Dec.
 - **Prova** (`….preview`) has no Tap to Pay: its App ID isn't ticked. If it's ever needed, tick «Tap to Pay on iPhone» on that App ID (developer.apple.com › Identifiers), make its App Store profile the same way (`POST /v1/profiles`, `IOS_APP_STORE`, the same certificate), add `TAP_TO_PAY_IOS=1` to `preview.env`, and build on the Mac.
 
 The history:
