@@ -17,14 +17,12 @@ Before it sends the Redsys terminal's login details, Banco Sabadell reviews the 
 ## Test purchase
 
 - **Production.** `/` lists the next real event: today the Quina, as a draft («Aviat»), whose menu and prices can be browsed. Orders open when a manager opens the event, and from then on a purchase is real. Nothing is listed after an event closes.
-- **Without real money: staging,** https://comandes-staging.barrakudesbegur.org. It's the same app, with Stripe in test mode. Once it's deployed, its `/` lists the open «Assaig»: «Menú» › add something › «La cistella» › «Pagar», with Stripe's test card `4242 4242 4242 4242` (any future date, any CVC). Once staging has Redsys's test secrets (`docs/plan-redsys.md` › Go-live checklist), the same path ends on Redsys's test page, with Redsys's test cards.
+- **Without real money: staging,** https://comandes-staging.barrakudesbegur.org/assaig. It's the same app, and since 10 Dec it pays on Redsys's public test terminal (`redsys: { livemode: false }`; Stripe in test mode is the fallback). «Menú» › add something › «La cistella» › «Pagar» opens Redsys's test page: card `4548 8100 0000 0003`, CVV `123`, expiry `12/49`. Its seller details are staging's placeholders, not the association's.
 - **Not the demo event «Demostració».** On production it pays with Stripe in live mode, and once Redsys's secrets are set it would pay on Redsys live by default (ADR 0017): a "test" there charges a real card for an order nobody serves. It's also the app stores' review event (ADR 0009). `/` never lists it. Leave its customer ordering paused.
 
 ## Left for the user
 
-1. **The phone.** The member app, signed in as an admin: on the event picker, «Administració» (or, inside an event, the profile behind your photo › «Administració») › «Organització» › «Telèfon (opcional)» › «Desar» › «Sí, desar». On a laptop: https://equip-comandes.barrakudesbegur.org/admin/organization.
-2. **The country.** On the same screen, end «Adreça» with «, Espanya». Today it has the street and postal code but no country.
-3. **If the bank wants to test-buy before the Quina opens,** give it staging's address above. Don't open the real Quina early, and don't unpause the demo.
+- **If the bank wants to test-buy before the Quina opens,** give it staging's address above. Don't open the real Quina early, and don't unpause the demo.
 
 ## Done
 
@@ -36,4 +34,6 @@ Before it sends the Redsys terminal's login details, Banco Sabadell reviews the 
     --command "SELECT id, slug, status FROM events WHERE slug IN ('condicions', 'privadesa', 'avis-legal', 'galetes', 'v1', 'assets')"
   ```
 - **Seen on production:** `/` lists «Quina Musical» («Aviat», Sunday 27 Dec, 20:00), «Qui ven» with the name, NIF, address and email, the no-shipping line and «Condicions de venda i devolucions»; `/condicions` shows the sale and returns terms.
+- **The phone and the country, set by the user (seen 10 Dec):** production's `GET /v1/organization` has the phone, and the address ends with «, Espanya», so the seller line shows both wherever it appears.
+- **The bank's check started (10 Dec):** PAYCOMET's support, which registers the terminal, asked to confirm the URL (the request still named www.barrakudesbegur.org) and any access details. The answer: https://comandes.barrakudesbegur.org, public with no login, and the staging test purchase above.
 - **A browser that has visited an event** opens that event at `/` on a new visit, as before. A reviewer's fresh browser sees the front page.
