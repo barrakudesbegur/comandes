@@ -667,6 +667,8 @@ Sabadell sent it on 11 Dec: the live terminal's merchant code, terminal `1`, and
 
 3. **The sis-t checklist again.** If the page answers `SIS0429` or `SIS0444` for the signature [params], set the var `REDSYS_SIGNATURE_VERSION` to `HMAC_SHA256_V1` for staging, and deploy.
 
+   **sis-t has been down since 11 Dec** (Redsys, through support): every card gets 9754 / SIS0754. Items 1 and the refusal in 4 were seen that day; 5, 6 and 10 need no paid order. `node ~/.config/comandes/tools/sis-t-check.mjs` says when it's back. If it's still down when the live credentials arrive, the paid items move to D.4 (plan.md › Decisions log, 11 Dec, `redsys`).
+
 ### D. Production
 
 Only after all of these:
