@@ -659,7 +659,7 @@ Sabadell sent it on 11 Dec: the live terminal's merchant code, terminal `1`, and
    - no receipt screen.
 
    If a setting can't be changed there, the bank does it.
-2. **The user replaces the merchant code on staging.** The terminal and the key are already B's values:
+2. **The user replaces the merchant code on staging** (done 11 Dec). The terminal and the key are already B's values:
 
    ```sh
    ! tr -d '\n' < .secrets/redsys-merchant-code-production | npx wrangler secret put REDSYS_MERCHANT_CODE --env staging --cwd apps/api
