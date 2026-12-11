@@ -652,7 +652,7 @@ Then run the sis-t checklist below.
 
 Sabadell sent it on 11 Dec: the live terminal's merchant code, terminal `1`, and Redsys's published test key (the one in B). It takes `HMAC_SHA512_V2`, and Redsys's page offers card and Bizum (checked from the laptop, with staging's URLs).
 
-1. **Admin module** (https://sis-t.redsys.es:25443/admincanales-web/index.jsp#/login, from Sabadell's email; the user is the merchant code, the password is in `.secrets/redsys-canales-test-password`), in the terminal's settings [admin manual p.7–8]:
+1. **Admin module** (https://sis-t.redsys.es:25443/admincanales-web/index.jsp#/login, from Sabadell's email; the user is the merchant code; the password is the user's, changed at the first login; the session is per browser tab), in the terminal's settings [admin manual p.7–8]:
    - «Notificación online»: HTTP;
    - «Sincronización»: Asíncrona;
    - «Enviar parámetros en las URLs»: Sí;
