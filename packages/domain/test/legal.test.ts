@@ -8,6 +8,7 @@ import {
   legalDocuments,
   type LegalSeller,
   type LegalSpan,
+  PAYMENT_CONNECTION_NOTICE,
   privacyPolicy,
   saleTerms,
   SELLER_MISSING,
@@ -131,6 +132,14 @@ describe('saleTerms', () => {
     expect(text).toContain("t'ho canviem o et tornem els diners");
   });
 
+  it('says what shipping and returns cost, and where returns happen (Sabadell, 11 Dec 2026)', () => {
+    for (const document of [saleTerms(input), saleTerms({ seller, notices: DEFAULT_EVENT_NOTICES })]) {
+      const text = textOf(document);
+      expect(text).toContain("no hi ha despeses d'enviament ni de duanes");
+      expect(text).toContain("No et costa res ni has d'enviar res: es resol allà mateix, a l'esdeveniment, a Espanya.");
+    }
+  });
+
   it('is the site-wide «Condicions de venda» without an event, for every event', () => {
     const document = saleTerms({ seller, notices: DEFAULT_EVENT_NOTICES });
     expect(document.id).toBe('sale');
@@ -201,6 +210,13 @@ describe('privacyPolicy', () => {
     expect(text).toContain("el fa Stripe o, segons l'esdeveniment, el Banc Sabadell (amb Redsys o PAYCOMET)");
     expect(text).toContain('Banc Sabadell, quan pagues a la seva pàgina segura');
     expect(text).toContain('Fora del Banc Sabadell, aquests proveïdors');
+  });
+
+  it('says that the connection goes to the card issuer to validate the payment (EMVCo, PSD2)', () => {
+    for (const document of [privacyPolicy(seller), privacyPolicy(undefined)]) {
+      expect(textOf(document)).toContain(PAYMENT_CONNECTION_NOTICE);
+    }
+    expect(PAYMENT_CONNECTION_NOTICE).toContain('banc emissor de la targeta');
   });
 
   it("links the association's own privacy policy only when it has one", () => {

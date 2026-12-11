@@ -54,7 +54,7 @@ describe('/privadesa', () => {
     const aepd = screen.getByRole('link', { name: 'Agència Espanyola de Protecció de Dades' });
     expect(aepd.parentElement?.textContent).toMatch(/pots reclamar a l'Agència Espanyola de Protecció de Dades\.$/u);
     expect(aepd.getAttribute('rel')).toBe('external noopener');
-    expect(screen.getByText(/^Actualitzada el 9 de desembre del 2026\.$/u)).toBeTruthy();
+    expect(screen.getByText(/^Actualitzada el 11 de desembre del 2026\.$/u)).toBeTruthy();
   });
 
   it("says so when the association isn't filled in yet, and still shows the policy", async () => {
@@ -126,6 +126,9 @@ describe('/avis-legal and /galetes', () => {
     expect(phone.parentElement?.textContent).toBe(`${ORGANIZATION.email}\u00A0· +34 600 000 000`);
     expect(screen.getByRole('link', { name: 'política de privadesa' }).getAttribute('href')).toBe('/privadesa');
     expect(screen.getByRole('link', { name: 'condicions de venda' }).getAttribute('href')).toBe('/condicions');
+    // The card schemes' and PSD2's notice, which Banco Sabadell asks of the legal notice.
+    expect(screen.getByRole('heading', { level: 2, name: 'Pagaments' })).toBeTruthy();
+    expect(screen.getByText(/comuniquem al banc emissor de la targeta/u)).toBeTruthy();
   });
 
   it('lists only the strictly necessary cookies', () => {

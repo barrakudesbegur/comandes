@@ -78,10 +78,18 @@ export interface SaleTermsInput {
 /** Shown where the seller's details go while an admin hasn't filled them in. */
 export const SELLER_MISSING = "Les dades de l'associació encara no hi són. Torna-hi aviat.";
 
+/**
+ * What the card schemes and PSD2 require a merchant's legal notice to say (Banco Sabadell's terminal email, 11 Dec
+ * 2026): during an online payment, data about the customer's connection goes to the card's issuing bank, which uses it
+ * to validate the payment (3-D Secure). In the privacy policy, which every app that sells shows, and in `/avis-legal`.
+ */
+export const PAYMENT_CONNECTION_NOTICE =
+  "Per complir la normativa d'EMVCo, Mastercard i Visa i la Directiva europea PSD2, quan pagues en línia comuniquem al banc emissor de la targeta informació sobre la connexió que fas servir, perquè validi el pagament.";
+
 /** When each text last changed. */
 export const LEGAL_UPDATED_ON: Readonly<Record<LegalDocumentId, string>> = {
-  sale: '2026-12-09',
-  privacy: '2026-12-09',
+  sale: '2026-12-11',
+  privacy: '2026-12-11',
 };
 
 const span = (text: string): LegalSpan => ({ text });
@@ -128,7 +136,9 @@ export function saleTerms({ eventName, seller, notices }: SaleTermsInput): Legal
     paragraph(span(notices.ageRestriction)),
     heading('Sense enviaments'),
     paragraph(
-      span("No enviem res a domicili: la comanda la reculls a la barra o te la portem a la taula, a l'esdeveniment."),
+      span(
+        "No enviem res a domicili: la comanda la reculls a la barra o te la portem a la taula, a l'esdeveniment. Per això no hi ha despeses d'enviament ni de duanes.",
+      ),
     ),
     heading('Pagar'),
     paragraph(
@@ -148,7 +158,9 @@ export function saleTerms({ eventName, seller, notices }: SaleTermsInput): Legal
       ],
     ),
     paragraph(
-      span('En tots dos casos, et tornem els diners pel mateix mitjà amb què has pagat. Per a qualsevol altra cosa, '),
+      span(
+        "En tots dos casos, et tornem els diners pel mateix mitjà amb què has pagat. No et costa res ni has d'enviar res: es resol allà mateix, a l'esdeveniment, a Espanya. Per a qualsevol altra cosa, ",
+      ),
       ...(seller === undefined
         ? [span("escriu a l'adreça de contacte de l'associació.")]
         : [span('escriu a '), link(seller.email, `mailto:${seller.email}`), span('.')]),
@@ -194,6 +206,7 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
       ],
       [strong('Els avisos'), span(", si els actives: l'adreça d'avisos del navegador.")],
     ),
+    paragraph(span(PAYMENT_CONNECTION_NOTICE)),
 
     heading('Si ets membre'),
     list(

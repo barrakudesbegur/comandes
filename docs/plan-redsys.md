@@ -650,19 +650,19 @@ Then run the sis-t checklist below.
 
 ### C. Sabadell's test terminal
 
-1. **Admin module** (https://sis-t.redsys.es:25443/canales/bsabadell/ [sabadell-admin]), in the terminal's settings [admin manual p.7–8]:
+Sabadell sent it on 11 Dec: the live terminal's merchant code, terminal `1`, and Redsys's published test key (the one in B). It takes `HMAC_SHA512_V2`, and Redsys's page offers card and Bizum (checked from the laptop, with staging's URLs).
+
+1. **Admin module** (https://sis-t.redsys.es:25443/admincanales-web/index.jsp#/login, from Sabadell's email; the user is the merchant code, the password is in `.secrets/redsys-canales-test-password`), in the terminal's settings [admin manual p.7–8]:
    - «Notificación online»: HTTP;
    - «Sincronización»: Asíncrona;
    - «Enviar parámetros en las URLs»: Sí;
    - no receipt screen.
 
    If a setting can't be changed there, the bank does it.
-2. **The user replaces the three staging secrets** with Sabadell's test values, copying each value last:
+2. **The user replaces the merchant code on staging.** The terminal and the key are already B's values:
 
    ```sh
-   ! pbpaste | tr -d '\n' | npx wrangler secret put REDSYS_MERCHANT_CODE --env staging --cwd apps/api && pbcopy < /dev/null
-   ! pbpaste | tr -d '\n' | npx wrangler secret put REDSYS_TERMINAL --env staging --cwd apps/api && pbcopy < /dev/null
-   ! pbpaste | tr -d '\n' | npx wrangler secret put REDSYS_SECRET_KEY --env staging --cwd apps/api && pbcopy < /dev/null
+   ! tr -d '\n' < .secrets/redsys-merchant-code-production | npx wrangler secret put REDSYS_MERCHANT_CODE --env staging --cwd apps/api
    ```
 
 3. **The sis-t checklist again.** If the page answers `SIS0429` or `SIS0444` for the signature [params], set the var `REDSYS_SIGNATURE_VERSION` to `HMAC_SHA256_V1` for staging, and deploy.

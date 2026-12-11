@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
+  import { PAYMENT_CONNECTION_NOTICE } from '@comandes/domain';
+
   import type { Organization } from '../../lib/api/index.ts';
   import { paths } from '../../lib/routes.ts';
   import OrganizationFacts from './OrganizationFacts.svelte';
@@ -37,6 +39,9 @@
     Les <a href={paths.site('condicions')}>condicions de venda</a> diuen qui ven, que els preus inclouen l'IVA, que no fem
     enviaments i com es cancel·la i es retorna. Cada esdeveniment les mostra a «Qui ven» i abans de pagar.
   </p>
+
+  <h2 class="h">Pagaments</h2>
+  <p>{PAYMENT_CONNECTION_NOTICE}</p>
 
   <h2 class="h">Les teves dades</h2>
   <p>
