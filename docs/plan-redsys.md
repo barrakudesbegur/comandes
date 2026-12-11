@@ -653,12 +653,12 @@ Then run the sis-t checklist below.
 Sabadell sent it on 11 Dec: the live terminal's merchant code, terminal `1`, and Redsys's published test key (the one in B). It takes `HMAC_SHA512_V2`, and Redsys's page offers card and Bizum (checked from the laptop, with staging's URLs).
 
 1. **Admin module** (https://sis-t.redsys.es:25443/admincanales-web/index.jsp#/login, from Sabadell's email; the user is the merchant code; the password is the user's, changed at the first login; the session is per browser tab), in the terminal's settings [admin manual p.7–8]:
-   - «Notificación online»: HTTP;
-   - «Sincronización»: Asíncrona;
-   - «Enviar parámetros en las URLs»: Sí;
-   - no receipt screen.
+   - «Notificación online»: «HTTP (si falla, envía Email al comercio)»;
+   - «Sincronización»: «Asíncrona»;
+   - «Enviar parámetros en las URLs»: «SI, sin mostrar recibo Redsys» (the parameters, and no receipt screen, in one option);
+   - «URL de notificación», «URL OK» and «URL KO» stay empty: every request sends its own.
 
-   If a setting can't be changed there, the bank does it.
+   **Done 11 Dec** (Configuración de comercio › Buscar › the terminal's eye icon › the pencil under «Datos de configuración» › «Guardar cambios»; read back after a reload). It came with «HTTP y Email Comercio» (an email per payment), «Asíncrona» and «NO». Its hidden settings include «Verificar la Url del comercio con el Cliente»: NO, so the terminal doesn't check which site the form comes from. If a setting can't be changed there, the bank does it.
 2. **The user replaces the merchant code on staging** (done 11 Dec). The terminal and the key are already B's values:
 
    ```sh
