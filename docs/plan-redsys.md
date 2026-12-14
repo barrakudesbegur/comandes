@@ -633,7 +633,7 @@ The lead (this session) does R0 first, because everything depends on the contrac
    npx wrangler d1 execute DB --remote --env staging --cwd apps/api --command "SELECT slug, json_extract(settings, '$.onlinePaymentProvider') AS provider FROM events WHERE json_extract(settings, '$.onlinePaymentProvider') IS NOT NULL"
    npx wrangler d1 execute DB --remote --env production --cwd apps/api --command "SELECT slug, json_extract(settings, '$.onlinePaymentProvider') AS provider FROM events WHERE json_extract(settings, '$.onlinePaymentProvider') IS NOT NULL"
    ```
-5. **Cloudflare lets the banks' notifications through** (found 14 Dec). Redsys posts with `User-Agent: Java/1.x`, which the zone's Browser Integrity Check refuses (`403`, error 1010) before the Worker runs. In the dashboard, barrakudesbegur.org › Security › Security rules › Create rule › Custom rule:
+5. **Cloudflare lets the banks' notifications through** (found 14 Dec; **done 14 Dec**, the rule «Bank payment notifications (Redsys, PAYCOMET)»). Redsys posts with `User-Agent: Java/1.x`, which the zone's Browser Integrity Check refuses (`403`, error 1010) before the Worker runs. In the dashboard, barrakudesbegur.org › Security › Security rules › Create rule › Custom rule:
    - expression: `(http.request.method eq "POST" and http.request.uri.path in {"/v1/redsys/notifications" "/v1/paycomet/notifications"})`;
    - action **Skip**: Browser Integrity Check, Security Level, User Agent Blocking; placed first.
 
@@ -674,7 +674,7 @@ Sabadell sent it on 11 Dec: the live terminal's merchant code, terminal `1`, and
 
    **sis-t has been down since 11 Dec** (Redsys, through support): every card gets 9754 / SIS0754. Items 1 and the refusal in 4 were seen that day; 5, 6 and 10 need no paid order. `node ~/.config/comandes/tools/sis-t-check.mjs` says when it's back. If it's still down when the live credentials arrive, the paid items run on staging against the live terminal (plan.md › Decisions log, 14 Dec, `redsys`, which refines 11 Dec's D.4).
 
-   **14 Dec:** cards still get SIS0754, every test card, challenge cards included. Items 5 and 6 passed (status.md, 14 Dec). Bizum's test page answers again, so a Bizum payment (item 7) may go through without 3DS, and with it items 8, 9 and 12.
+   **14 Dec:** cards still get SIS0754, every test card, challenge cards included. Passed: 5, 6, 7's success (Bizum `700000000`) and 12 (notifications reach staging, once Cloudflare's rule was in: A.5). Next: 8 (refunds of the Bizum payment, from the member app), 7's failure, 9. Cards (2, 3, 4) wait for sis-t or the live terminal.
 
 ### D. Production
 
