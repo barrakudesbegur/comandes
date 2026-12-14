@@ -49,6 +49,13 @@ Four findings from the user's test, relayed by quina (`quina-musical-76`). coman
   - «De camí» on the bar's shelf for a delivery nobody carries: «Qui se l'emporta?» picks the runner (their table first), and the take is sent in the runner's name with a 5 s «Desfer». On someone's own device it reads «M'ho emporto».
   - No API change. Released: member web staging be4a26b9 and production 9b7c44de; prova via `member-prova` (CI green); `update:production` iOS b75376b0 and Android 1ba14302. The rehearsal script has the steps (§ 6, steps 8 and 9).
 
+## Done: «Cercar», tables on the map, «Ordena i agrupa» (14 Dec, 4b7720c)
+
+The user asked to find any order (order 2 wasn't on the bar view). Built by an agent after two review rounds (docs/plan-order-finder.md); approved by the user. Members find an order by number, table, customer, member, amount, time or payment reference, on the phone's «Comandes» and the bar tablet's «Cercar» (a number pad); «Ordena i agrupa» sorts and groups, and «Per taula» shows the Quina's real map (moved to `packages/domain/src/quina-venue.ts`) with one state per table, a tap opening the table's orders and history. One focus ring on text fields. No API change.
+- **Merged from a clean copy** (a git worktree in the scratchpad with APFS-cloned `node_modules`): the Bizum agent's uncommitted work shared three files, so only the finder's lines went in. `npm run check` there: green, 2051 tests. 8d8abc0 regenerates `worker-configuration.d.ts`, which ac73756 had left stale.
+- **Released 14 Dec:** staging API 84cf6cf5 and member web 3e76b9a3; production API 1c16eef9 and member web 9eac105c; `update:production` iOS 9cee85dc and Android a734313a (guard: no event open). Redsys stayed live on production through the deploy.
+- **Seen on staging:** a member-web tab open across the deploy showed a blank page (an old entry asking for a chunk the new build doesn't have) until a hard reload, the known reason production deploys refuse while an event is open.
+
 ## Built and live, switched off: Redsys as the default online provider (from 7 Dec)
 
 Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Redsys as a third online provider and the default, with PAYCOMET and Stripe kept (ADR 0017). Research: `docs/research/2026-12-07-redsys-sabadell.md` (Sabadell sells a «TPV Virtual Redsys» besides its PAYCOMET gateway; fees; **the questions to read out to the bank**). Plan: `docs/plan-redsys.md`, approved 9 Dec.
