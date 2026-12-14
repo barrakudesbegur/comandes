@@ -95,6 +95,17 @@ Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Red
         - **the live terminal has two keys, SHA-512 and SHA-256, plus an «API KEY» for Redsys's own libraries.** The code takes one 32-character key for both signatures; the SHA-512 one isn't that shape («REDSYS_SECRET_KEY is not a Redsys key», Redsys off, Stripe paying). So staging runs on the SHA-256 key with `REDSYS_SIGNATURE_VERSION` `HMAC_SHA256_V1`, set in the Cloudflare dashboard with `REDSYS_LIVEMODE` `true` (no code deploy; `wrangler.jsonc` still says `false` and `HMAC_SHA512_V2`, so the next staging deploy puts them back). Follow-up: a second secret for the SHA-512 key, for the form and REST, once support confirms V2 is on;
         - checked: staging's «Assaig» shows `redsys: { livemode: true }` (the live query took the key), and «Pagar» opens `sis.redsys.es` with no SIS error, card only (Bizum isn't on the live terminal yet).
         - **Next:** the user pays an «Aigua» by card on staging's «Assaig» (real money), Claude checks the notification and the order, then the refunds. **Until staging is put back (C.4.6), staging's «Assaig» takes real money.**
+        - **The SHA-512 key is on staging** (`REDSYS_SECRET_KEY_SHA512`), unused until the Bizum agent's dual-key code ships.
+        - **Production, the same day:** the dashboard var `REDSYS_SIGNATURE_VERSION` is `HMAC_SHA256_V1` (and `wrangler.jsonc`, so a deploy keeps it); `REDSYS_LIVEMODE` was already `true`. The user sets the four secrets (the keys from the live admin module, which needs the Spanish VPN):
+
+          ```sh
+          ! tr -d '\n' < /Users/blue/Projects/barrakudes/comandes/.secrets/redsys-merchant-code-production | npx wrangler secret put REDSYS_MERCHANT_CODE --env production --cwd /Users/blue/Projects/barrakudes/comandes/apps/api
+          ! printf 1 | npx wrangler secret put REDSYS_TERMINAL --env production --cwd /Users/blue/Projects/barrakudes/comandes/apps/api
+          ! pbpaste | tr -d '[:space:]' | npx wrangler secret put REDSYS_SECRET_KEY --env production --cwd /Users/blue/Projects/barrakudes/comandes/apps/api && pbcopy < /dev/null
+          ! pbpaste | tr -d '[:space:]' | npx wrangler secret put REDSYS_SECRET_KEY_SHA512 --env production --cwd /Users/blue/Projects/barrakudes/comandes/apps/api && pbcopy < /dev/null
+          ```
+
+          The third uses the SHA-256 key, the fourth the SHA-512 one. Then «Quina Musical» shows `redsys: { livemode: true }`. Before the event: the branch lifts the velocity checks (3 payments per card or IP a day, foreign cards blocked), or customers get refused after their third payment.
   - **The website review (9–11 Dec).** On 10 Dec PAYCOMET's support asked to confirm the URL where the terminal is integrated (the request still names www.barrakudesbegur.org) and any access details. The user replied the same day: https://comandes.barrakudesbegur.org, public with no login, quina's payments start there too, and a test purchase on staging's «Assaig» with Redsys's test card (sabadell-web-review.md), plus links to comandes' and quina's source code. On 11 Dec support said it had checked the site, and sent the test terminal with the one issue above. The site must:
     1. be reachable;
     2. sell products or services that comply with the rules;

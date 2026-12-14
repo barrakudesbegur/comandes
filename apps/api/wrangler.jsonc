@@ -181,9 +181,10 @@
         "TAP_TO_PAY_PLATFORMS": "android,ios",
         // PAYCOMET's production terminal (docs/ops/secrets.md): real money.
         "PAYCOMET_LIVEMODE": "true",
-        // Redsys's live hosts: Sabadell's live terminal, real money (ADR 0017).
+        // Redsys's live hosts: Sabadell's live terminal, real money (ADR 0017). HMAC_SHA256_V1 until REDSYS_SECRET_KEY_SHA512
+        // ships: the live terminal has two keys, and REDSYS_SECRET_KEY holds the SHA-256 one (docs/plan.md, 14 Dec).
         "REDSYS_LIVEMODE": "true",
-        "REDSYS_SIGNATURE_VERSION": "HMAC_SHA512_V2",
+        "REDSYS_SIGNATURE_VERSION": "HMAC_SHA256_V1",
         // As in staging.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",
