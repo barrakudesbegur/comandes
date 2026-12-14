@@ -1,4 +1,5 @@
-import { labelKey, type LandmarkId, type TableId, type VenueMapContent } from '@comandes/domain';
+import type { LandmarkId, TableId } from './ids.ts';
+import { labelKey, type VenueMapContent } from './venue.ts';
 
 /**
  * The Quina Musical's venue, as the user described it on 1 Dec 2026: the stage area along the top, split into the
@@ -7,8 +8,9 @@ import { labelKey, type LandmarkId, type TableId, type VenueMapContent } from '@
  * rotation 0), so the map has 25 tables, labelled like a matrix: columns A to E from the left, rows 1 to 5 from the
  * top (row 1 nearest the stage). Sized so every table stays 44 px or more on a 360 px phone without scrolling sideways.
  *
- * `scripts/quina-venue.ts` saves it to an event through the API; `quinaVenueMap` builds it over the map the event
- * already has, so a rerun keeps every id.
+ * `apps/api/scripts/quina-venue.ts` saves it to an event through the API; `quinaVenueMap` builds it over the map the
+ * event already has, so a rerun keeps every id. Here in the domain (it was the API's seed) so the member app's dev
+ * fake serves this very map, not a copy that could drift.
  */
 
 export const QUINA_VENUE = {

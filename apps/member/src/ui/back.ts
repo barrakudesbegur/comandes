@@ -106,6 +106,7 @@ const SCREEN_NAMES: Readonly<Record<string, string>> = {
   '/[eventId]/metrics': t.titles.metrics,
   '/[eventId]/manage': t.titles.manage,
   '/[eventId]/bar': t.titles.bar,
+  '/[eventId]/cercar': t.titles.find,
   '/admin': t.titles.admin,
   '/events': t.events.title,
 };

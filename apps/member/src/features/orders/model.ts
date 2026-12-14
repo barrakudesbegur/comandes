@@ -272,9 +272,10 @@ export function groupByDestination<T>(items: readonly T[], orderOf: (item: T) =>
 
 // Comandes: the list --------------------------------------------------------------------------------------------------
 
-export type OrderFilter = 'all' | 'mine' | 'unpaid' | 'byTable' | 'closed';
+/** Which orders show. How they're arranged (by table, by status…) is «Ordena i agrupa» (arrange.ts), apart. */
+export type OrderFilter = 'all' | 'mine' | 'unpaid' | 'closed';
 
-export const ORDER_FILTERS: readonly OrderFilter[] = ['all', 'mine', 'unpaid', 'byTable', 'closed'];
+export const ORDER_FILTERS: readonly OrderFilter[] = ['all', 'mine', 'unpaid', 'closed'];
 
 /** Done with: handed over, cancelled or expired. «Tancades» lists them, so a manager can still refund one. */
 export function isClosed(order: Pick<Order, 'status'>): boolean {
@@ -312,7 +313,6 @@ export function listedOrders(open: readonly Order[], owing: readonly Order[]): O
 export function filterOrders(orders: readonly Order[], filter: OrderFilter, memberId: MemberId | undefined): Order[] {
   switch (filter) {
     case 'all':
-    case 'byTable':
       return [...orders];
     case 'mine':
       return orders.filter((order) => isMine(order, memberId));

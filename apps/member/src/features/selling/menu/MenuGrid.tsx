@@ -9,7 +9,7 @@ import type { EventId, MenuEntry, MenuEntryId } from '@comandes/domain';
 import { fade, springs } from '@/motion';
 import { PHONE_CONTENT_MAX_WIDTH } from '@/platform/layout';
 import { t } from '@/strings';
-import { Button, Chip, EmptyState, IconButton, SearchField, Skeleton, SkeletonCard } from '@/ui';
+import { Button, Chip, EmptyState, IconButton, SearchCloseButton, SearchField, Skeleton, SkeletonCard } from '@/ui';
 
 import { sellingMenuQuery } from '../data/queries.ts';
 import { s } from '../strings.ts';
@@ -159,8 +159,7 @@ export function MenuGrid({
       }}
     >
       <SearchField value={query} onChangeText={setQuery} placeholder={s.menu.search} autoFocus style={{ flex: 1 }} />
-      <IconButton
-        glyph="close"
+      <SearchCloseButton
         accessibilityLabel={s.menu.closeSearch}
         onPress={() => {
           setSearching(false);

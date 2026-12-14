@@ -64,6 +64,10 @@ export const storageKeys = {
   tapToPayIntro: 'tapToPay.intro',
   /** Tap to Pay on iPhone's one-time launch notification (3.3, 6.3) was scheduled on this device. */
   tapToPayNotice: 'tapToPay.notice',
+  /** «Vistes fa poc» in «Cercar»: the orders last opened on this device at an event (features/orders/recent.ts). */
+  ordersRecent: (eventId: string) => `orders.recent.${eventId}`,
+  /** «Ordena i agrupa» on this device, for Comandes and «Cercar» (features/orders/arrange-store.ts). */
+  ordersArrange: 'orders.arrange',
   /** Nova's menu layout on this device: `cards` or `drawings` (features/selling/menu/menu-layout.ts). */
   menuLayout: 'menu.layout',
   /** When the app last reloaded for an update (ms): never two within a minute (platform/update-rules.ts). */

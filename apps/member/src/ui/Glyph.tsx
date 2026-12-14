@@ -41,6 +41,10 @@ const glyphs = {
   plusBold: { strokeWidth: 3, shapes: [path('M12 5.5v13M5.5 12h13')] },
   minus: { strokeWidth: 2.8, shapes: [path('M5 12h14')] },
   close: { strokeWidth: 2.6, shapes: [path('M6 6l12 12M18 6L6 18')] },
+  /** A search box's «Esborrar el text»: a ✕ in a ring, so it doesn't read as closing anything. */
+  clear: { strokeWidth: 2.2, shapes: [circle(12, 12, 9), path('M9 9l6 6M15 9l-6 6')] },
+  /** «Ordena i agrupa»: arrows up and down. */
+  sort: { strokeWidth: 2.4, shapes: [path('M8 19V5M4.5 8.5 8 5l3.5 3.5'), path('M16 5v14M12.5 15.5 16 19l3.5-3.5')] },
   back: { strokeWidth: 2.6, shapes: [path('M15 5.5L8.5 12l6.5 6.5')] },
   chevronRight: { strokeWidth: 2.6, shapes: [path('M9 6l6 6-6 6')] },
   chevronDown: { strokeWidth: 2.6, shapes: [path('M6 9l6 6 6-6')] },

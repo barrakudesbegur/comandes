@@ -24,6 +24,7 @@ import {
   isWeakPin,
   newToken,
   planRefund,
+  quinaVenueMap,
   refundAmountForLines,
   withStockAvailability,
   type Cents,
@@ -33,9 +34,10 @@ import {
   type MemberId,
   type ProblemCode,
   type RefundReason,
+  type TableId,
 } from '@comandes/domain';
 
-import { apiBase, type Menu, type Order, type StockItem } from '@/api';
+import { apiBase, type Menu, type Order, type StockItem, type Tables } from '@/api';
 
 import {
   changeRule,
@@ -52,6 +54,7 @@ import {
   withMoney,
   type ManagedChange,
 } from '../model.ts';
+import type { Assignments, VenueMap } from '../queries.ts';
 import { refundableCents } from '../refund.ts';
 import {
   activity,
@@ -66,13 +69,15 @@ import {
   LIVE_CUSTOMERS,
   makeOrder,
   me,
+  ONA,
+  PAU,
   menu,
   orders as fixtureOrders,
   roster,
   setFixtureClock,
   stockItems as fixtureStockItems,
-  tables,
-  venueMap,
+  table,
+  CACTUS,
 } from './fixtures.ts';
 
 /**
@@ -102,9 +107,143 @@ interface State {
 
 let state: State | undefined;
 
+// The venue: the Quina's own map ------------------------------------------------------------------------------------
+
+/**
+ * The venue the fake serves is the Quina's own map (packages/domain › quina-venue.ts), the one production has, never a
+ * copy: 25 tables A1–E5 in five long tables, and «Premis», «Escenari» and «Barra». Its tables take the fixtures' ids,
+ * column by column (A1 is `tb001`, A2 `tb002`… E5 `tb025`), so the fixtures' orders land on them: a table past 25 goes
+ * to the one 20 before it, and «🌵» to E1, by the stage. Each order's table label is the map's, so «taula C2» finds
+ * them and a table's sheet reads as at the Quina.
+ */
+function venueMap(): VenueMap {
+  let tablesMade = 0;
+  let landmarksMade = 0;
+  const { map } = quinaVenueMap(undefined, {
+    table: () => table((tablesMade += 1)),
+    landmark: () => fixtureId('landmark', (landmarksMade += 1)),
+  });
+  return { ...map, tables: [...map.tables], landmarks: [...map.landmarks], areas: [...map.areas], version: 3 };
+}
+
+function tables(): Tables {
+  const map = venueMap();
+  return {
+    tables: map.tables.map(({ id, label }) => ({ id, label })),
+    areas: [],
+    version: map.version,
+    map: {
+      width: map.width,
+      height: map.height,
+      tables: map.tables.map(({ id, shape, x, y, width, height, rotation }) => ({
+        id,
+        shape,
+        x,
+        y,
+        width,
+        height,
+        rotation,
+      })),
+      landmarks: map.landmarks,
+      areas: [],
+    },
+  };
+}
+
+/** The Quina table a fixture's table becomes. */
+function quinaTable(tableId: TableId): TableId {
+  if (tableId === CACTUS) return table(21);
+  const n = Number(tableId.slice(2));
+  return Number.isInteger(n) && n > 25 ? table(n - 20) : tableId;
+}
+
+/** An order with its table (or the one its pickup's customer said) on the Quina map, by the map's label. */
+function atQuina(order: Order): Order {
+  const labels = new Map(venueMap().tables.map((candidate) => [candidate.id, candidate.label]));
+  const moved = (destination: DeliveryDestination): DeliveryDestination => {
+    if (destination.kind !== 'table') return destination;
+    const tableId = quinaTable(destination.tableId);
+    return { kind: 'table', tableId, tableLabel: labels.get(tableId) ?? destination.tableLabel };
+  };
+  const { handover } = order;
+  if (handover.kind === 'delivery') {
+    return { ...order, handover: { ...handover, destination: moved(handover.destination) } };
+  }
+  if (handover.kind === 'pickup' && handover.destination !== undefined) {
+    return { ...order, handover: { ...handover, destination: moved(handover.destination) } };
+  }
+  return order;
+}
+
+/** The fixtures' assigned tables, on the Quina map. */
+function quinaAssignments(): Assignments {
+  return {
+    assignments: assignments().assignments.map((assignment) => ({
+      ...assignment,
+      tableIds: [...new Set(assignment.tableIds.map(quinaTable))],
+    })),
+  };
+}
+
+/**
+ * Earlier in the night: closed orders that are no longer on the bar view, for «Cercar» to find
+ * (docs/plan-order-finder.md). The 2, collected at the bar 40 minutes ago, is the one the user couldn't find.
+ */
+function earlierOrders(): Order[] {
+  const collected = makeOrder({
+    n: 40,
+    number: 2,
+    status: 'handedOver',
+    // A pickup whose customer said they'd be at table 12: it's in table 12's history too.
+    where: { pickup: { table: table(12), label: '12' } },
+    by: PAU,
+    minutes: -48,
+    customerName: 'Marta',
+    lines: [{ entry: 'Cervesa', qty: 2 }, { entry: 'Aigua' }],
+    payments: [{ method: 'cash', amount: 650, minutes: -48, by: PAU }],
+  });
+  const handedOver = { memberId: ONA, at: at(-40) };
+  const rejected = makeOrder({
+    n: 41,
+    number: 5,
+    status: 'placed',
+    where: { table: table(3), label: '3' },
+    minutes: -30,
+    customerName: 'Pere',
+    lines: [{ entry: 'Combinat', options: ['Gin', 'Tònica'] }],
+  });
+  return [
+    {
+      ...collected,
+      lines: collected.lines.map((line) => ({ ...line, handedOver })),
+      history: (collected.history ?? []).map((entry) =>
+        entry.type === 'order.handed_over' ? { ...entry, at: handedOver.at, memberId: ONA } : entry,
+      ),
+      handedOverAt: handedOver.at,
+      closedAt: handedOver.at,
+      updatedAt: handedOver.at,
+    },
+    withMoney({
+      ...rejected,
+      status: 'cancelled',
+      tickets: [],
+      cancellation: { kind: 'rejected', by: 'member', memberId: LAIA, reason: "S'ha acabat la tònica" },
+      history: [
+        ...(rejected.history ?? []),
+        { seq: rejected.seq + 1, type: 'order.cancelled', at: at(-27), memberId: LAIA },
+      ],
+      closedAt: at(-27),
+      updatedAt: at(-27),
+      seq: rejected.seq + 1,
+    }),
+  ];
+}
+
 function fresh(): State {
   setFixtureClock(Date.now() - 12 * 60_000);
-  const orders = new Map<string, Order>(fixtureOrders().map((order) => [order.id, order]));
+  const orders = new Map<string, Order>(
+    [...fixtureOrders(), ...earlierOrders()].map((order) => [order.id, atQuina(order)]),
+  );
   return { orders, stockItems: fixtureStockItems(), seq: 2000, cashIn: 650, cashOut: 0, arrivals: 0 };
 }
 
@@ -318,7 +457,7 @@ function playTheBar(): void {
     const spec = LIVE_CUSTOMERS[data.arrivals];
     data.arrivals += 1;
     if (spec !== undefined) {
-      const order = makeOrder({ ...spec, minutes: 12 + data.arrivals });
+      const order = atQuina(makeOrder({ ...spec, minutes: 12 + data.arrivals }));
       save({ ...order, placedAt: now(), createdAt: now() }, 'order.placed');
       return;
     }
@@ -564,11 +703,13 @@ function listOrders(url: URL): Response {
   const statuses = values('status');
   const paymentStates = values('paymentState');
   const mine = url.searchParams.get('mine') === 'true';
+  const updatedSince = url.searchParams.get('updatedSince');
   const items = [...db().orders.values()].filter(
     (order) =>
       (statuses.length === 0 || statuses.includes(order.status)) &&
       (paymentStates.length === 0 || paymentStates.includes(order.paymentState)) &&
-      (!mine || isMine(order, LAIA)),
+      (!mine || isMine(order, LAIA)) &&
+      (updatedSince === null || order.updatedAt > updatedSince),
   );
   return json({ items });
 }
@@ -660,12 +801,21 @@ async function route(request: Request): Promise<Response> {
       case '/venue-map':
         return json(venueMap(), 200, { etag: `"${String(venueMap().version)}"` });
       case '/assignments':
-        return json(assignments());
+        return json(quinaAssignments());
       case '/roster':
         return json({ members: roster });
       case '/stations':
         return json({
-          items: [{ id: BAR, name: 'Barra', sortOrder: 1, cashBoxId: fixtureId('cashBox', 2), createdAt: at(-600) }],
+          items: [
+            {
+              id: BAR,
+              name: 'Barra',
+              sortOrder: 1,
+              prepares: true,
+              cashBoxId: fixtureId('cashBox', 2),
+              createdAt: at(-600),
+            },
+          ],
         });
       case '/cash-boxes':
         return json({ items: cashBoxes(data.cashIn, data.cashOut) });

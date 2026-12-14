@@ -26,6 +26,8 @@ export const tb = {
     saleAria: 'Venda al taulell',
     paid: 'Cobrades',
     paidAria: 'Comandes cobrades, per retornar-ne diners',
+    find: 'Cercar',
+    findAria: 'Cercar una comanda: on és i què li passa',
     stock: 'Estoc',
     stockAria: 'Estoc: quantes en queden de cada cosa',
     menu: 'Menú',

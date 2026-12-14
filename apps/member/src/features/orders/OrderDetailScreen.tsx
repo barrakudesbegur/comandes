@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -19,8 +19,10 @@ import { Button, Card, OrderStatusPill, PaymentPill, Pill, Screen, SkeletonCard,
 import type { Acted } from './acting.ts';
 import { useBring } from './bring.tsx';
 import { EditSheet, type EditKind } from './EditSheet.tsx';
+import { nowSentence, orderNow } from './find.ts';
+import { useNowNames } from './FoundRow.tsx';
 import { HandoverSheet } from './HandoverSheet.tsx';
-import { useOrder, useRoster, useViewer } from './hooks.ts';
+import { useNow, useOrder, useRoster, useViewer } from './hooks.ts';
 import {
   alcoholLines,
   canBring,
@@ -28,6 +30,7 @@ import {
   clockTime,
   destinationOf,
   linesLeft,
+  minutesSince,
   linesToBring,
   lineProgress,
   partlyHandedOver,
@@ -38,6 +41,7 @@ import {
 } from './model.ts';
 import { handOver, markTicketReady, undoTicketReady } from './mutations.ts';
 import { lineTag, LineRow, OrderNumber, WhereLabel, type LineRowProps } from './parts.tsx';
+import { rememberOrder } from './recent.ts';
 import { canRefund } from './refund.ts';
 import { RefundSheet } from './RefundSheet.tsx';
 import { RejectSheet } from './RejectSheet.tsx';
@@ -53,6 +57,10 @@ import { s } from './strings.ts';
  *
  * On a shared device with nobody picked, it reads as it is; each action first asks «Qui ets?» and then goes on
  * (bar/ActingMember.tsx › withActor).
+ *
+ * Under its badges, one sentence says where it is now («Llesta a Barra, per recollir · fa 3 min», find.ts), and the
+ * history says how long after placing each step came («+6 min»): what a member needs to answer «on és la meva
+ * comanda?» (docs/plan-order-finder.md). Opening it puts it first in «Vistes fa poc» on this device.
  */
 type SheetKind = 'handover' | 'charge' | 'refund' | 'reject' | EditKind;
 
@@ -62,6 +70,9 @@ export function OrderDetailScreen({ orderId }: { readonly orderId: OrderId }): R
   const { order, loading } = useOrder(orderId);
   const unreadable = useUnreadableOrders(eventId).find((candidate) => candidate.id === orderId);
   const title = s.orderTitle(order?.number ?? unreadable?.number);
+  useEffect(() => {
+    rememberOrder(eventId, orderId);
+  }, [eventId, orderId]);
 
   return (
     <Screen
@@ -107,6 +118,10 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
   const placedAt = clockTime(order.placedAt ?? order.createdAt);
   const placedBy = order.placedBy === undefined ? undefined : roster.name(order.placedBy.memberId);
   const takenBy = order.taken === undefined ? undefined : (roster.name(order.taken.memberId) ?? '…');
+  const names = useNowNames(eventId);
+  const nowMs = useNow();
+  const state = orderNow(order);
+  const now = nowSentence(state, nowMs, names);
   const close = (): void => {
     setSheet(undefined);
   };
@@ -168,6 +183,12 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
             />
           </View>
           <WhereLabel order={order} size={18} />
+          {/* It fades in anew when the order moves on (ready, on its way…), not as the minutes tick. */}
+          <Animated.View key={state.kind} entering={fade.entering}>
+            <Text variant="bodyStrong" size={16}>
+              {now}
+            </Text>
+          </Animated.View>
           {wasPickup(order) ? (
             <View style={{ flexDirection: 'row' }}>
               <Pill label={s.bring.wasPickup} tone="pickup" />
@@ -623,6 +644,8 @@ function History({ order }: { readonly order: Order }): ReactNode {
   const roster = useRoster();
   const entries = order.history ?? [];
   if (entries.length === 0) return null;
+  // How long after placing each step came: «+6 min».
+  const placedAt = order.placedAt ?? entries[0]?.at;
   return (
     <View style={{ gap: 8 }}>
       <Text variant="h" accessibilityRole="header" style={{ paddingHorizontal: 4 }}>
@@ -674,9 +697,16 @@ function History({ order }: { readonly order: Order }): ReactNode {
                   {label}
                   {who === undefined ? null : <Text tone="secondary">{` · ${who}`}</Text>}
                 </Text>
-                <Text variant="label" size={14}>
-                  {clockTime(entry.at)}
-                </Text>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text variant="label" size={14}>
+                    {clockTime(entry.at)}
+                  </Text>
+                  {placedAt === undefined || entry.at <= placedAt ? null : (
+                    <Text variant="caption" tone="secondary">
+                      {s.detail.after(minutesSince(placedAt, Date.parse(entry.at)))}
+                    </Text>
+                  )}
+                </View>
               </View>
             </View>
           );

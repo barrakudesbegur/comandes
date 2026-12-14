@@ -51,7 +51,15 @@ export const keys = {
     owing: (eventId: EventId) => ['event', eventId, 'orders', 'owing'] as const,
     /** The managers' placed and ready orders (closing, attaching card payments): refetched as orders change. */
     forManagers: (eventId: EventId) => ['event', eventId, 'orders', 'w9-open'] as const,
-    /** A list the server filters (closed orders, history): not live, refetched on focus. */
+    /**
+     * A list the server filters. With no filters, every order of the event («Tancades», «Cobrades», «Cercar»): kept
+     * live by the socket, and caught up by what changed since `listSync` (every-order.ts).
+     */
     list: (eventId: EventId, filters: OrderListFilters) => ['event', eventId, 'orders', 'list', filters] as const,
+    /**
+     * How far the every-order list's fetches got (every-order.ts › ListSync). Under the list's own key, so a mutation's
+     * snapshot of the list (`takeSnapshot` matches by prefix) holds it too, and a rollback puts both back together.
+     */
+    listSync: (eventId: EventId) => ['event', eventId, 'orders', 'list', {}, 'sync'] as const,
   },
 } as const;

@@ -3,6 +3,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { OPEN_ORDER_STATUSES, type EventId, type OrderId } from '@comandes/domain';
 
 import { api, toApiError } from './client.ts';
+import { fetchEveryOrder } from './every-order.ts';
 import { keys, type OrderListFilters } from './keys.ts';
 import type { AuthConfig, Event, Me, Menu, Order, Tables } from './types.ts';
 
@@ -97,21 +98,40 @@ export const orderQuery = (eventId: EventId, orderId: OrderId) =>
     queryFn: () => call(() => api.orders.get({ params: { eventId, orderId } })),
   });
 
-/** Orders the server filters, such as «Meves». Not live: refetched when the screen comes back into focus. */
+/**
+ * Orders the server filters, such as «Meves». Not live: refetched when the screen comes back into focus. With no
+ * filters it's every order of the event, which the socket keeps live and each refetch only catches up on
+ * (every-order.ts).
+ */
 export const orderListQuery = (eventId: EventId, filters: OrderListFilters) =>
   queryOptions<Order[]>({
     queryKey: keys.orders.list(eventId, filters),
-    queryFn: () =>
-      call(() =>
-        allPages((cursor) =>
-          api.orders.list({
-            params: { eventId },
-            query: {
-              limit: 200,
-              ...(filters.mine === undefined ? {} : { mine: filters.mine }),
-              ...(cursor === undefined ? {} : { cursor }),
-            },
-          }),
-        ),
-      ),
+    queryFn: ({ client, signal }) => {
+      const { mine } = filters;
+      return call(() =>
+        mine === undefined
+          ? fetchEveryOrder(
+              client,
+              eventId,
+              (updatedSince) =>
+                allPages((cursor) =>
+                  api.orders.list({
+                    params: { eventId },
+                    query: {
+                      limit: 200,
+                      ...(updatedSince === undefined ? {} : { updatedSince }),
+                      ...(cursor === undefined ? {} : { cursor }),
+                    },
+                  }),
+                ),
+              signal,
+            )
+          : allPages((cursor) =>
+              api.orders.list({
+                params: { eventId },
+                query: { limit: 200, mine, ...(cursor === undefined ? {} : { cursor }) },
+              }),
+            ),
+      );
+    },
   });

@@ -13,6 +13,8 @@ import {
   type RefundRoute,
 } from '@comandes/domain';
 
+import type { GroupKey, PaymentGroup, SortKey, StatusStage } from './arrange.ts';
+import type { FindScope, PersonRole } from './find.ts';
 import type { Destination, OrderFilter } from './model.ts';
 
 function plural(n: number, one: string, many: string): string {
@@ -26,6 +28,14 @@ export function joinCa(items: readonly string[]): string {
 }
 
 const eur = (amount: Cents): string => formatEur(amount);
+
+/** «ara mateix», «fa 6 min», «fa 1 h 5 min». */
+function ago(minutes: number): string {
+  if (minutes < 1) return 'ara mateix';
+  if (minutes < 60) return `fa ${String(minutes)} min`;
+  const rest = minutes % 60;
+  return `fa ${String(Math.floor(minutes / 60))} h${rest === 0 ? '' : ` ${String(rest)} min`}`;
+}
 
 function capitalized(text: string): string {
   return text.charAt(0).toLocaleUpperCase('ca') + text.slice(1);
@@ -105,7 +115,6 @@ export const s = {
       all: 'Totes',
       mine: 'Meves',
       unpaid: 'Sense pagar',
-      byTable: 'Per taula',
       closed: 'Tancades',
     } satisfies Record<OrderFilter, string>,
   },
@@ -169,11 +178,167 @@ export const s = {
     refundKind: 'Retornat',
     notFound: 'No trobem aquesta comanda.',
     approvedBy: (name: string) => `aprovat per ${name}`,
+    /** In the history, how long after placing a step came. */
+    after: (minutes: number) => (minutes < 1 ? 'al moment' : `+${String(minutes)} min`),
     /**
      * Under a payment on a bank's page: its reference (PAYCOMET's, or Redsys's order number), to find it in the bank's
      * panel (docs/ops/runbook.md).
      */
     bankRef: (reference: string) => `Ref. ${reference}`,
+  },
+
+  /**
+   * «Cercar» (docs/plan-order-finder.md): any order of the event, by what the customer or a colleague says, and what's
+   * going on with it now.
+   */
+  find: {
+    title: 'Cercar comandes',
+    /** The bar's header button, and the magnifier on Comandes. */
+    open: 'Cercar',
+    openAria: 'Cercar una comanda',
+    close: 'Tancar la cerca',
+    field: 'Número, taula, nom o hora',
+    fieldAria: 'Cercar una comanda: número, taula, nom, hora, import o referència',
+    pad: 'Números',
+    scopes: {
+      label: 'Quines',
+      names: {
+        all: 'Totes',
+        live: 'En curs',
+        unpaid: 'Sense pagar',
+        handedOver: 'Lliurades',
+        cancelled: 'Cancel·lades',
+      } satisfies Record<FindScope, string>,
+    },
+    recent: 'Vistes fa poc',
+    recentClear: 'Esborrar',
+    recentClearAria: 'Esborrar les comandes vistes fa poc',
+    latest: 'Les últimes',
+    count: (n: number) => (n === 1 ? '1 comanda' : `${String(n)} comandes`),
+    /** The first answer once the results settle, for screen readers. */
+    countAria: (n: number) =>
+      n === 0 ? 'Cap comanda' : n === 1 ? '1 comanda trobada' : `${String(n)} comandes trobades`,
+    none: (query: string) => `Cap comanda amb «${query.trim()}»`,
+    noneHere: 'Cap comanda aquí.',
+    hint: "Prova el número, la taula, un nom, l'hora (21:15), l'import (7,50) o la referència del pagament.",
+    moreInAll: (n: number) => `${String(n)} més a Totes`,
+    more: "Veure'n més",
+    loadingAll: 'Carregant les tancades…',
+    offline: 'Sense connexió: cerco entre les que té aquest aparell.',
+    failedAll: "No s'han pogut carregar les tancades. Cerco entre les que té aquest aparell.",
+    ago,
+    /** Where it is now, in one sentence (find.ts › OrderNow). */
+    now: {
+      preparing: (stations: string, since: string) => `Es prepara a ${stations} · ${since}`,
+      preparingAnywhere: (since: string) => `Es prepara · ${since}`,
+      partReady: 'una part llesta',
+      partHandedOver: 'una part lliurada',
+      readyPickup: (stations: string, since: string) => `Llesta a ${stations}, per recollir · ${since}`,
+      readyDelivery: (stations: string, since: string) => `Llesta a ${stations}, per portar · ${since}`,
+      readyHere: (stations: string, since: string) => `Llesta a ${stations} · ${since}`,
+      ready: (since: string) => `Llesta · ${since}`,
+      /** Its pill already says «De camí · Pau»: this says since when. */
+      taken: (name: string, since: string) => `La porta ${name} · ${since}`,
+      handedOver: (time: string | undefined, name: string | undefined) =>
+        ['Lliurada', ...(time === undefined ? [] : [`a les ${time}`])].join(' ') +
+        (name === undefined ? '' : ` · ${name}`),
+      cancelled: (rejected: boolean, time: string | undefined, reason: string | undefined) =>
+        [rejected ? 'Rebutjada' : 'Cancel·lada', ...(time === undefined ? [] : [`a les ${time}`])].join(' ') +
+        (reason === undefined ? '' : `: ${reason}`),
+      expired: 'Caducada: no es va pagar a temps',
+    },
+    /** Beside a result, why it's there when the row doesn't show it. */
+    why: {
+      placed: (name: string) => `Feta per ${name}`,
+      charged: (name: string) => `Cobrada per ${name}`,
+      carried: (name: string) => `Portada per ${name}`,
+      handedOver: (name: string) => `Lliurada per ${name}`,
+      refunded: (name: string) => `Retorn de ${name}`,
+      gaveAway: (name: string) => `Invitació de ${name}`,
+      givenTo: (name: string) => `Invitació per a ${name}`,
+      cancelled: (name: string) => `Cancel·lada per ${name}`,
+    } satisfies Record<PersonRole, (name: string) => string>,
+    reference: (reference: string) => `Ref. ${reference}`,
+    placedAt: (time: string) => `Feta a les ${time}`,
+    handedOverAt: (time: string) => `Lliurada a les ${time}`,
+    /** A result for screen readers: «Comanda 23. Llesta a Barra, per recollir, fa 3 min. Taula 12. 2 Estrelles.» */
+    rowAria: (title: string, now: string, where: string, lines: string) =>
+      [title, now.replaceAll(' · ', ', '), where, lines].filter((part) => part !== '').join('. '),
+  },
+
+  /** «Ordena i agrupa» (arrange.ts): one control before the filters, its choice kept on this device. */
+  arrange: {
+    button: 'Ordena i agrupa',
+    /** The control when something other than the default is chosen: what it's doing, in short. */
+    active: (label: string) => `Ordena i agrupa: ${label}`,
+    sortTitle: 'Ordena',
+    groupTitle: 'Agrupa',
+    sorts: {
+      newest: 'Més noves',
+      oldest: 'Més antigues',
+      number: 'Número',
+      waiting: 'Espera més',
+      amount: 'Import',
+    } satisfies Record<SortKey, string>,
+    /** «Més noves» while something is typed: the best match comes first. */
+    newestHint: 'Amb una cerca, primer les que hi coincideixen més.',
+    groups: {
+      none: 'Sense grups',
+      table: 'Per taula',
+      status: 'Per estat',
+      station: 'Per estació',
+      member: 'Per membre',
+      payment: 'Per pagament',
+    } satisfies Record<GroupKey, string>,
+    tableHint: 'Per taula mostra el mapa: toca una taula per veure les seves comandes.',
+    reset: 'Per defecte',
+    status: {
+      preparing: 'Es preparen',
+      ready: 'Llestes',
+      taken: 'De camí',
+      handedOver: 'Lliurades',
+      cancelled: 'Cancel·lades',
+    } satisfies Record<StatusStage, string>,
+    payment: {
+      owing: 'Per cobrar',
+      paid: 'Pagades',
+      refunded: 'Amb retorn',
+      nothingDue: 'Res a cobrar',
+    } satisfies Record<PaymentGroup, string>,
+    noStation: 'Sense estació',
+    customers: 'Des del mòbil del client',
+    count: (n: number) => (n === 1 ? '1 comanda' : `${String(n)} comandes`),
+  },
+
+  /** «Taules»: the map with what's at each table, and a table's sheet (tables.ts). */
+  tables: {
+    map: 'Mapa de taules',
+    legend: 'Llegenda',
+    stage: {
+      idle: 'Sense comandes',
+      preparing: 'Es prepara',
+      ready: 'Llesta',
+      taken: 'De camí',
+      done: 'Servida',
+    },
+    owes: 'Per cobrar',
+    /** What screen readers hear for a table on the map. */
+    aria: (label: string, stage: string, owed: string | undefined) =>
+      [`Taula ${label}`, stage, ...(owed === undefined ? [] : [`falta cobrar ${owed}`])].join(', '),
+    title: (label: string) => `Taula ${label}`,
+    open: (label: string) => `Taula ${label}`,
+    openAria: (label: string) => `Obrir la taula ${label}: les seves comandes i el que s'hi ha servit`,
+    summary: (open: number, owed: string | undefined, last: string | undefined) =>
+      [
+        open === 0 ? 'Res en curs' : open === 1 ? '1 en curs' : `${String(open)} en curs`,
+        ...(owed === undefined ? [] : [`falta cobrar ${owed}`]),
+        ...(last === undefined ? [] : [`última a les ${last}`]),
+      ].join(' · '),
+    now: 'Ara',
+    earlier: 'Abans',
+    none: 'Cap comanda en aquesta taula encara.',
+    noneNow: 'Res en curs.',
+    noMap: "L'esdeveniment encara no té mapa: les taules surten a la llista.",
   },
 
   /**

@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import { VenueMap } from '@comandes/contract';
-import { newTableId, normalizeTableId, validateVenueMap, type VenueMapContent } from '@comandes/domain';
+import {
+  newTableId,
+  normalizeTableId,
+  quinaVenueMap,
+  validateVenueMap,
+  type VenueIds,
+  type VenueMapContent,
+} from '@comandes/domain';
 
 import { newId, randomBytes } from '../src/auth/crypto.ts';
-import { quinaVenueMap, type VenueIds } from '../src/seed/quina-venue.ts';
 import { person } from './event-fixtures.ts';
 import { call, createEvent, expectStatus, field } from './helpers.ts';
 

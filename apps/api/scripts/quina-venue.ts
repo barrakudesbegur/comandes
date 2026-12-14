@@ -1,4 +1,4 @@
-// Saves the Quina Musical's venue map (src/seed/quina-venue.ts) to one event, through the API: PUT
+// Saves the Quina Musical's venue map (packages/domain/src/quina-venue.ts) to one event, through the API: PUT
 // /v1/events/{id}/venue-map with If-Match, as the member who signs in (a manager of the event, or an admin). Run it
 // from the repo root (docs/ops/production.md › The venue map):
 //
@@ -20,9 +20,8 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 
 import { Event, VenueMap } from '@comandes/contract';
-import { createIdFactory, newTableId, type RandomBytes } from '@comandes/domain';
+import { createIdFactory, newTableId, quinaVenueMap, type RandomBytes } from '@comandes/domain';
 
-import { quinaVenueMap } from '../src/seed/quina-venue.ts';
 import { ApiError, signIn } from './member-session.ts';
 
 const PRODUCTION = 'https://comandes.barrakudesbegur.org';

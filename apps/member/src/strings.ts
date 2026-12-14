@@ -67,6 +67,8 @@ export const t = {
     loading: 'Carregant…',
     search: 'Cercar',
     clear: 'Esborrar',
+    /** A search box's ringed ✕: it empties the box and nothing else. */
+    clearText: 'Esborrar el text',
     yes: 'Sí',
     no: 'No',
     more: 'Més',
@@ -170,6 +172,8 @@ export const t = {
     manage: 'Eines de responsable',
     admin: 'Administració',
     metrics: 'Xifres',
+    /** «Cercar comandes» (orders/FindScreen.tsx), as a back button names it. */
+    find: 'Cercar',
   },
 
   /** The profile (screens.md › Profile): the avatar button in the main headers, and the screen it opens. */

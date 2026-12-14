@@ -38,6 +38,8 @@ export default function EventLayout(): ReactNode {
           <Stack.Screen name="metrics" />
           <Stack.Screen name="tap-to-pay" />
           <Stack.Screen name="bar/enrol" />
+          {/* «Cercar comandes» over the bar view, and an order's detail over either (plan-order-finder.md). */}
+          <Stack.Screen name="cercar" />
           {/* An order's detail over the bar view, so a tablet can charge, remove a line, reject or cancel (ADR 0010). */}
           <Stack.Screen name="order/[orderId]" />
         </Stack>

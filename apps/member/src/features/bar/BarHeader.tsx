@@ -13,7 +13,7 @@ import { tb } from './strings.ts';
 
 /**
  * The bar view's header (BarView › `.hdr`): the event, the station's name big, who is acting, the «Comandes de
- * clients» switch, the connection, «Estoc», «Cobrades» and «Venda».
+ * clients» switch, the connection, «Cercar», «Estoc», «Cobrades» and «Venda».
  */
 export interface BarHeaderProps {
   readonly eyebrow: string | undefined;
@@ -28,6 +28,8 @@ export interface BarHeaderProps {
   readonly ordering: { readonly paused: boolean; readonly onPress: () => void } | undefined;
   readonly connection: BarConnection;
   readonly onSale: (() => void) | undefined;
+  /** «Cercar»: any order of the event, and where it is now (docs/plan-order-finder.md). */
+  readonly onFind?: (() => void) | undefined;
   /** «Cobrades»: the orders and sales this station took money for, to refund one. */
   readonly onPaid?: (() => void) | undefined;
   /** «Estoc»: the shared counts (the Nestea cans), for a manager; a shared tablet asks for one first. */
@@ -50,6 +52,7 @@ export function BarHeader({
   ordering,
   connection,
   onSale,
+  onFind,
   onPaid,
   onStock,
   onMenu,
@@ -66,6 +69,7 @@ export function BarHeader({
         ordering={ordering}
         connection={connection}
         onSale={onSale}
+        onFind={onFind}
         onPaid={onPaid}
         onStock={onStock}
         onMenu={onMenu}
@@ -112,6 +116,15 @@ export function BarHeader({
           <OrderingSwitch paused={ordering.paused} onPress={ordering.onPress} compact={compact} />
         )}
         <ConnectionState state={connection} />
+        {onFind === undefined ? null : (
+          <Button
+            label={tb.header.find}
+            accessibilityLabel={tb.header.findAria}
+            variant="soft"
+            icon="search"
+            onPress={onFind}
+          />
+        )}
         {onStock === undefined ? null : (
           <Button
             label={tb.header.stock}
@@ -162,6 +175,7 @@ function NarrowHeader({
   ordering,
   connection,
   onSale,
+  onFind,
   onPaid,
   onStock,
   onMenu,
@@ -192,6 +206,9 @@ function NarrowHeader({
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         {ordering === undefined ? null : <OrderingSwitch paused={ordering.paused} onPress={ordering.onPress} compact />}
         <View style={{ flex: 1 }} />
+        {onFind === undefined ? null : (
+          <IconButton glyph="search" variant="soft" accessibilityLabel={tb.header.findAria} onPress={onFind} />
+        )}
         {onStock === undefined ? null : (
           <IconButton glyph="stock" variant="soft" accessibilityLabel={tb.header.stockAria} onPress={onStock} />
         )}

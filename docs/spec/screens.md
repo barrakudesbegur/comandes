@@ -101,11 +101,20 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - **Steps:** the methods come first. «Cobrar una part», Efectiu, Datàfon, QR per pagar, Invitació, «Cobrar amb l'app de Stripe» and Tap to Pay's «s'està preparant» or failure are each a step, with back to the methods. «Rebut» is a step over how the payment went, with back to it. No back while a read card is with the bank, nor on Apple's location pre-alert and How to Tap steps (one button, no way out).
 
 **Comandes (orders)**
-- Lists open orders, with filters: "Meves", "Per taula", "Sense pagar".
+- Lists open orders, with filters: «Totes», «Meves», «Sense pagar», «Tancades».
+- **«Ordena i agrupa»** (⇅, before the filters, kept on this device): sort by «Més noves», «Més antigues», «Número», «Espera més» or «Import»; group by table, status, station, member or payment. Grouped «Per taula», the venue map shows above the list, each table in its state (ready, preparing, on its way, served, none, and «€» while it owes), and a table (on the map or its group's header) opens its sheet: what's at it now and what it had earlier tonight.
+- **«Cercar»** (docs/plan-order-finder.md): a magnifier first in the filters, as in «Nova», turns them into a search box, «Número, taula, nom o hora» (with «Tancar» beside it), over every order of the event, open or closed:
+  - by number («23», «#23»), table («taula 12»), customer, place, a member who handled it, a line, an amount («7,50»), a time («21:15», «21h») or a payment's reference;
+  - each result says where it is now («Llesta a Barra, per recollir · fa 3 min») and, when the row doesn't show it, why it matched («Lliurada per Pau»);
+  - filters «Totes» (always where a search starts), «En curs», «Sense pagar», «Lliurades», «Cancel·lades», with «N més a Totes» when one hides matches;
+  - with nothing typed, «Vistes fa poc» (the last orders opened on this device) and «Les últimes»;
+  - «Ordena i agrupa» as in the list; a search that names a table («taula 12», «B3») offers its sheet;
+  - a result opens its detail; back returns to the search as it was.
 - An order's detail shows:
+  - under its badges, where it is now, in one sentence: «Es prepara a Barra · fa 6 min», «La porta Pau · fa 2 min» (its pill already says «De camí · Pau»), «Lliurada a les 21:14 · Laia»;
   - its lines, each with where it is: «En preparació», «Llest», «Lliurat 21:14»;
   - «Preparació»: each station's ticket, «En preparació», «1 de 2 llestes» or «Llesta», with «Llest» and «Desfer». These work on any device and follow live, the same as the bar view;
-  - its payments and history. A payment on the customer's phone names its provider: «Al mòbil del client · Redsys» (or «· Paycomet»), with the bank's reference under it;
+  - its payments and history (each step with how long after placing it came, «+6 min»). A payment on the customer's phone names its provider: «Al mòbil del client · Redsys» (or «· Paycomet»), with the bank's reference under it;
   - its paid or unpaid badge;
   - its handover: «A taula B3», or «Recollida · taula B3» for a pickup that says where the customer will be;
   - actions: "Lliurar" (the whole order, or the lines picked in the handover sheet), "Cobrar", "Treure línia", "Invitar línia", «Rebutjar» (with a reason the customer sees) and "Cancel·lar";
@@ -153,6 +162,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - The **acting member** chip («Ara: Pau», or «Ningú» with an empty face), on a shared device. One tap opens the name picker (below). It springs in whenever someone else takes the tablet.
 - The "Comandes de clients" switch. A manager on their own device just confirms; anyone else is asked for a manager's PIN.
 - The connection state.
+- «Cercar»: «Cercar comandes», pushed over the bar, the same finder as the phone's «Comandes» with a number pad beside it on a tablet (two taps for «la 23?»). Looking needs nobody picked; a result opens the order's detail, whose actions ask «Qui ets?» as ever. Back says «‹ Cercar», then «‹ Barra».
 - «Estoc» and «Menú» (prices and «Esgotat»), for a manager or on a shared device (behind a manager's PIN); «Cobrades»; «Venda».
 
 **Queue**

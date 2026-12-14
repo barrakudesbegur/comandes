@@ -70,7 +70,7 @@ export { SwitchRow, SwitchTrack, type SwitchRowProps } from './Switch.tsx';
 export { SuccessCheck } from './SuccessCheck.tsx';
 export { TAB_BAR_CLEARANCE, TAB_BAR_HEIGHT, TabBar, type TabItem } from './TabBar.tsx';
 export { Text, type TextTone } from './Text.tsx';
-export { SearchField, TextField } from './TextField.tsx';
+export { fieldRing, NO_BROWSER_RING, SearchCloseButton, SearchField, TextField } from './TextField.tsx';
 export { ToastHost, useToastOffset } from './Toast.tsx';
 export { setToastLift, toast, useToastOffsetValue, type ToastOptions } from './toast-store.ts';
 export { textStyle, variants as textVariants, type TextVariant } from './typography.ts';

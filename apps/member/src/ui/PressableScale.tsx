@@ -56,7 +56,8 @@ export function PressableScale({
       {...rest}
       disabled={isDisabled}
       {...stateProps(role, { ...accessibilityState, disabled: isDisabled })}
-      style={containerStyle}
+      // One ring: the browser's own (a blue box on the web) never shows; ours does, for keyboard users (below).
+      style={[containerStyle, { outlineStyle: 'solid', outlineWidth: 0 }]}
       onPressIn={(event: GestureResponderEvent) => {
         press.onPressIn();
         onPressIn?.(event);

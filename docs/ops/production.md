@@ -78,7 +78,7 @@ Then hand `.secrets/quina-production.json` to the quina session, as for staging.
 
 ## The venue map (the user)
 
-The Quina venue is data, not drawing: `apps/api/src/seed/quina-venue.ts` has the map the user described on 1 Dec, and `apps/api/scripts/quina-venue.ts` saves it to one event through the API (`PUT /v1/events/{id}/venue-map` with `If-Match`), signed in as a manager of the event or an admin.
+The Quina venue is data, not drawing: `packages/domain/src/quina-venue.ts` has the map the user described on 1 Dec (the member app's dev fake serves it too), and `apps/api/scripts/quina-venue.ts` saves it to one event through the API (`PUT /v1/events/{id}/venue-map` with `If-Match`), signed in as a manager of the event or an admin.
 
 - **The map:** 360 × 388 map units. Five long tables of five, each table a rectangle 56 × 52 (rotation 0), touching end to end: columns A to E from the left (centres x = 40, 110, 180, 250, 320), rows 1 to 5 from the top (y = 90, 142, 194, 246, 298), so A1 is the left table nearest the stage and E5 the right one nearest the bar. Three bands along the edges: «Premis» (icon `prizes`, centre 92, 28, 168 × 40) and «Escenari» (`stage`, 268, 28, 168 × 40) at the top, «Barra» (`bar`, 180, 360, 344 × 40) along the bottom. No areas. Every table stays 44 px or more on a 360 px phone.
 - **Ids:** each table gets a fresh 5-character id, kept forever. A rerun keeps the ids of the tables and landmarks it finds by label, so it's safe to run again: a map that's already this one isn't saved (the version stays).

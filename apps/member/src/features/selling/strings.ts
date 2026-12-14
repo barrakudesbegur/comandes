@@ -145,6 +145,8 @@ export const s = {
   table: {
     title: 'Triar taula',
     search: 'Cerca la taula',
+    /** Under a venue map too wide to fit without shrinking tables below a finger: it scrolls sideways. */
+    scrollHint: 'Llisca per veure tot el mapa ↔',
     otherPlace: 'Un altre lloc',
     placeTitle: 'On és?',
     placePlaceholder: "Al costat de l'escenari…",

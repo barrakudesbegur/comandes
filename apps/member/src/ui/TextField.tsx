@@ -1,14 +1,32 @@
 import { useEffect, useId, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { Platform, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 
+import type { Colors } from '@comandes/theme';
+
 import { announce } from '@/platform/announce';
 import { t } from '@/strings';
 import { fieldBorder, useTheme } from '@/theme';
 
+import { Button } from './Button.tsx';
 import { Glyph } from './Glyph.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Text } from './Text.tsx';
 import { textStyle } from './typography.ts';
+
+/**
+ * Fields draw their own focus: one indicator, on the field's edge, from the theme. The input inside never shows the
+ * browser's ring (a blue box inside the field, on the web): an `auto` outline ignores a zero width, so the style is set
+ * too. WCAG 2.4.7 and 2.4.13: at least 2 px around the whole field, in `focus`, which contrasts 3:1 with the page.
+ * Buttons (PressableScale) use it as well, under their own ring.
+ */
+export const NO_BROWSER_RING = { outlineStyle: 'solid', outlineWidth: 0 } as const;
+
+/** The field's border and a ring just outside it, in `focus` while focused (4 pt in all); nothing otherwise. */
+export function fieldRing(colors: Pick<Colors, 'focus'>, focused: boolean) {
+  return focused
+    ? ({ outlineColor: colors.focus, outlineWidth: 2, outlineStyle: 'solid', outlineOffset: 0 } as const)
+    : NO_BROWSER_RING;
+}
 
 export interface TextFieldProps extends Omit<TextInputProps, 'style' | 'placeholderTextColor'> {
   readonly label?: string;
@@ -73,7 +91,7 @@ export function TextField({ label, error, hint, style, onFocus, onBlur, ref, ...
             borderColor: error !== undefined ? colors.badText : focused ? colors.focus : fieldBorder(colors),
             backgroundColor: colors.surface,
             color: colors.text,
-            outlineWidth: 0,
+            ...fieldRing(colors, focused),
           },
         ]}
         {...input}
@@ -101,7 +119,7 @@ export interface SearchFieldProps extends Omit<TextInputProps, 'style' | 'value'
   readonly style?: StyleProp<ViewStyle>;
 }
 
-/** A search box with a magnifier and a clear button. */
+/** A search box with a magnifier and a clear button (a ringed ✕, «Esborrar el text»). */
 export function SearchField({ value, onChangeText, style, placeholder, ...input }: SearchFieldProps): ReactNode {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
@@ -119,11 +137,15 @@ export function SearchField({ value, onChangeText, style, placeholder, ...input 
           borderRadius: 18,
           borderColor: focused ? colors.focus : fieldBorder(colors),
           backgroundColor: colors.surface,
+          ...fieldRing(colors, focused),
         },
         style,
       ]}
     >
-      <Glyph name="search" color={colors.text3} size={20} />
+      {/* Never squeezed: a web input won't shrink below its own width unless told (`minWidth: 0`, below). */}
+      <View style={{ flexShrink: 0 }}>
+        <Glyph name="search" color={colors.text3} size={20} />
+      </View>
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -139,19 +161,42 @@ export function SearchField({ value, onChangeText, style, placeholder, ...input 
         onBlur={() => {
           setFocused(false);
         }}
-        style={[textStyle('body', 17), { flex: 1, minHeight: 44, color: colors.text, outlineWidth: 0 }]}
+        style={[textStyle('body', 17), { flex: 1, minWidth: 0, minHeight: 44, color: colors.text, ...NO_BROWSER_RING }]}
         {...input}
       />
       {value === '' ? null : (
+        // A ringed ✕, quieter than a screen's own ✕ or «Tancar» beside the box: this one only empties it.
         <IconButton
-          glyph="close"
+          glyph="clear"
           variant="ghost"
-          accessibilityLabel={t.common.clear}
+          accessibilityLabel={t.common.clearText}
           onPress={() => {
             onChangeText('');
           }}
         />
       )}
     </View>
+  );
+}
+
+/**
+ * Beside a search box that took over a toolbar (Nova's menu, Comandes): the way out, in words, «Tancar», so it never
+ * reads as the box's own ✕, which only empties it.
+ */
+export function SearchCloseButton({
+  onPress,
+  accessibilityLabel,
+}: {
+  readonly onPress: () => void;
+  readonly accessibilityLabel: string;
+}): ReactNode {
+  return (
+    <Button
+      label={t.common.close}
+      accessibilityLabel={accessibilityLabel}
+      variant="plain"
+      size="sm"
+      onPress={onPress}
+    />
   );
 }

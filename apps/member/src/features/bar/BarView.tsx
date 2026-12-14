@@ -693,6 +693,14 @@ export function BarView(): ReactNode {
                 }
               : undefined
           }
+          // Any order of the event, and where it is now: looking needs nobody picked (plan-order-finder.md).
+          onFind={
+            working && device.demo === undefined
+              ? () => {
+                  router.push({ pathname: '/[eventId]/cercar', params: { eventId } });
+                }
+              : undefined
+          }
           onPaid={
             working
               ? () => {
