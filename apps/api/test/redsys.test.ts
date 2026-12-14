@@ -117,10 +117,14 @@ describe('the config', () => {
     expect(live).toMatchObject({ secretKey: KEY, sha512Key: sha512 });
     expect(config({ ...env, ...ON }).redsys).toMatchObject({ sha512Key: KEY });
     expect(config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: 'disabled' }).redsys).toMatchObject({ sha512Key: KEY });
-    // 16 printable characters, no spaces. Anything else is off, and the value is never logged.
+    // 16 printable characters or more (V2 takes the first 16, as Redsys does), no spaces. Anything else is off, and the
+    // value is never logged. A test terminal's 32-character published key works in both secrets.
+    expect(config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: KEY }).redsys).toMatchObject({ sha512Key: KEY });
+    expect(config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: `${sha512}x` }).redsys).toMatchObject({
+      sha512Key: `${sha512}x`,
+    });
     expect(config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: 'short' }).redsys).toBeUndefined();
     expect(config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: 'with a space in!' }).redsys).toBeUndefined();
-    expect(config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: `${sha512}x` }).redsys).toBeUndefined();
     expect(JSON.stringify(error.mock.calls)).toContain('REDSYS_SECRET_KEY_SHA512 is not a Redsys key');
     expect(JSON.stringify(error.mock.calls)).not.toContain('short');
     if (live === undefined) throw new Error('Redsys is off');

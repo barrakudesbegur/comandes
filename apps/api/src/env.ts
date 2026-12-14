@@ -397,11 +397,12 @@ export const REDSYS_TEST_HOSTS: RedsysHosts = {
 };
 
 /**
- * A live terminal's SHA-512 key: 16 printable characters, no spaces (the live terminal's is exactly that). V2 uses a
- * 16-character key as it is, one byte a character (Redsys's «Firmar una operación»).
+ * A Redsys «SHA-512» key: printable, no spaces, 16 characters or more. V2 takes its first 16, as Redsys does with a
+ * longer key («Firmar una operación»), so a test terminal's 32-character published key also works here. A wrong key
+ * (the SHA-256 one in this slot, say) is the V2 probe's to catch: `SIS0042` switches Redsys off.
  */
 function isSha512Key(value: string): boolean {
-  return /^[!-~]{16}$/u.test(value);
+  return /^[!-~]{16,}$/u.test(value);
 }
 
 /** A Redsys key: 32 Base64 characters that decode to the 24 bytes 3DES needs. */
@@ -457,7 +458,7 @@ function redsysConfig(value: z.output<typeof EnvSchema>): RedsysConfig | undefin
   }
   const sha512 = fake ? undefined : value.REDSYS_SECRET_KEY_SHA512?.trim();
   if (sha512 !== undefined && !isSha512Key(sha512)) {
-    console.error('REDSYS_SECRET_KEY_SHA512 is not a Redsys key (16 characters, no spaces): Redsys is off.');
+    console.error('REDSYS_SECRET_KEY_SHA512 is not a Redsys key (16 characters or more, no spaces): Redsys is off.');
     return undefined;
   }
   const livemode = !fake && value.REDSYS_LIVEMODE === 'true';
