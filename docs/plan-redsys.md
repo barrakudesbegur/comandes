@@ -633,6 +633,11 @@ The lead (this session) does R0 first, because everything depends on the contrac
    npx wrangler d1 execute DB --remote --env staging --cwd apps/api --command "SELECT slug, json_extract(settings, '$.onlinePaymentProvider') AS provider FROM events WHERE json_extract(settings, '$.onlinePaymentProvider') IS NOT NULL"
    npx wrangler d1 execute DB --remote --env production --cwd apps/api --command "SELECT slug, json_extract(settings, '$.onlinePaymentProvider') AS provider FROM events WHERE json_extract(settings, '$.onlinePaymentProvider') IS NOT NULL"
    ```
+5. **Cloudflare lets the banks' notifications through** (found 14 Dec). Redsys posts with `User-Agent: Java/1.x`, which the zone's Browser Integrity Check refuses (`403`, error 1010) before the Worker runs. In the dashboard, barrakudesbegur.org › Security › Security rules › Create rule › Custom rule:
+   - expression: `(http.request.method eq "POST" and http.request.uri.path in {"/v1/redsys/notifications" "/v1/paycomet/notifications"})`;
+   - action **Skip**: Browser Integrity Check, Security Level, User Agent Blocking; placed first.
+
+   Check: `curl -s -o /dev/null -w '%{http_code}' -X POST https://comandes-staging.barrakudesbegur.org/v1/redsys/notifications -H 'user-agent: Java/1.8.0_401' --data x=1` gives `400`, not `403`. Both endpoints check the bank's signature, so skipping these checks on them lets nothing else in.
 
 ### B. Staging on Redsys's public test terminal (now, before Sabadell)
 
@@ -653,7 +658,7 @@ Then run the sis-t checklist below.
 Sabadell sent it on 11 Dec: the live terminal's merchant code, terminal `1`, and Redsys's published test key (the one in B). It takes `HMAC_SHA512_V2`, and Redsys's page offers card and Bizum (checked from the laptop, with staging's URLs).
 
 1. **Admin module** (https://sis-t.redsys.es:25443/admincanales-web/index.jsp#/login, from Sabadell's email; the user is the merchant code; the password is the user's, changed at the first login; the session is per browser tab), in the terminal's settings [admin manual p.7–8]:
-   - «Notificación online»: «HTTP (si falla, envía Email al comercio)»;
+   - «Notificación online»: «HTTP» (the user, 14 Dec: no emails; it was «HTTP (si falla, envía Email al comercio)» from 11 Dec);
    - «Sincronización»: «Asíncrona»;
    - «Enviar parámetros en las URLs»: «SI, sin mostrar recibo Redsys» (the parameters, and no receipt screen, in one option);
    - «URL de notificación», «URL OK» and «URL KO» stay empty: every request sends its own.
