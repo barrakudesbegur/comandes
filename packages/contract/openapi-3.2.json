@@ -23664,7 +23664,8 @@
             "clientKey": [],
             "customerToken": []
           }
-        ]
+        ],
+        "x-comandes-quina": true
       }
     },
     "/events/{eventId}/pay/{payToken}/bizum-request": {

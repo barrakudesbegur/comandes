@@ -386,6 +386,7 @@ export const requestBizumPayment = operation({
   description: `${BIZUM_REQUEST_DESCRIPTION} A member’s pay QR uses \`POST /events/{eventId}/pay/{payToken}/bizum-request\`.`,
   tag: 'Payments',
   auth: ['customer'],
+  quina: true,
   problems: [...bizumProblems],
 })
   .input(z.object({ params: orderParams, headers: z.object(idempotencyHeaders), body: BizumRequestInput }))

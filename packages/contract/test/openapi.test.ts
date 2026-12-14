@@ -143,6 +143,7 @@ describe('openapi.json', () => {
         'POST /events/{eventId}/orders/{orderId}/cancel',
         'POST /events/{eventId}/orders/{orderId}/online-payment',
         'POST /events/{eventId}/orders/{orderId}/payment-redirect',
+        'POST /events/{eventId}/orders/{orderId}/bizum-request',
         'GET /events/{eventId}/stream',
         'GET /events/{eventId}/customers/me/stream',
         'PATCH /events/{eventId}/menu/entries/{entryId}',
