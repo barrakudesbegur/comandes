@@ -674,7 +674,7 @@ Sabadell sent it on 11 Dec: the live terminal's merchant code, terminal `1`, and
 
    **sis-t has been down since 11 Dec** (Redsys, through support): every card gets 9754 / SIS0754. Items 1 and the refusal in 4 were seen that day; 5, 6 and 10 need no paid order. `node ~/.config/comandes/tools/sis-t-check.mjs` says when it's back. If it's still down when the live credentials arrive, the paid items run on staging against the live terminal (plan.md › Decisions log, 14 Dec, `redsys`, which refines 11 Dec's D.4).
 
-   **14 Dec:** cards still get SIS0754, every test card, challenge cards included. Passed: 5, 6, 7's success (Bizum `700000000`) and 12 (notifications reach staging, once Cloudflare's rule was in: A.5). Next: 8 (refunds of the Bizum payment, from the member app), 7's failure, 9. Cards (2, 3, 4) wait for sis-t or the live terminal.
+   **14 Dec:** cards still get SIS0754, every test card, challenge cards included. Passed: 5, 6, 7's success (Bizum `700000000`) and 12 (notifications reach staging, once Cloudflare's rule was in: A.5). Also 7's failure (`ko@ko.ko`: «Usuari no actiu per a compra Bizum», then back on `ko` to «No s'ha pogut pagar» and «Tornar-ho a provar»). Next: 8 (refunds of the Bizum payment, from the member app: Redsys's Bizum page says a Bizum payment can't be cancelled, only refunded, so a type 3 refund answering `0900` is what to see) and 9. Cards (2, 3, 4) wait for sis-t or the live terminal.
 
 ### D. Production
 
