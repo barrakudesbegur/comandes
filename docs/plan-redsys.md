@@ -667,7 +667,9 @@ Sabadell sent it on 11 Dec: the live terminal's merchant code, terminal `1`, and
 
 3. **The sis-t checklist again.** If the page answers `SIS0429` or `SIS0444` for the signature [params], set the var `REDSYS_SIGNATURE_VERSION` to `HMAC_SHA256_V1` for staging, and deploy.
 
-   **sis-t has been down since 11 Dec** (Redsys, through support): every card gets 9754 / SIS0754. Items 1 and the refusal in 4 were seen that day; 5, 6 and 10 need no paid order. `node ~/.config/comandes/tools/sis-t-check.mjs` says when it's back. If it's still down when the live credentials arrive, the paid items move to D.4 (plan.md › Decisions log, 11 Dec, `redsys`).
+   **sis-t has been down since 11 Dec** (Redsys, through support): every card gets 9754 / SIS0754. Items 1 and the refusal in 4 were seen that day; 5, 6 and 10 need no paid order. `node ~/.config/comandes/tools/sis-t-check.mjs` says when it's back. If it's still down when the live credentials arrive, the paid items run on staging against the live terminal (plan.md › Decisions log, 14 Dec, `redsys`, which refines 11 Dec's D.4).
+
+   **14 Dec:** cards still get SIS0754, every test card, challenge cards included. Items 5 and 6 passed (status.md, 14 Dec). Bizum's test page answers again, so a Bizum payment (item 7) may go through without 3DS, and with it items 8, 9 and 12.
 
 ### D. Production
 
