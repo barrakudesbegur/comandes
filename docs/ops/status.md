@@ -96,6 +96,13 @@ Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Red
         - checked: staging's «Assaig» shows `redsys: { livemode: true }` (the live query took the key), and «Pagar» opens `sis.redsys.es` with no SIS error, card only (Bizum isn't on the live terminal yet).
         - **Next:** the user pays an «Aigua» by card on staging's «Assaig» (real money), Claude checks the notification and the order, then the refunds. **Until staging is put back (C.4.6), staging's «Assaig» takes real money.**
         - **The SHA-512 key is on staging** (`REDSYS_SECRET_KEY_SHA512`), unused until the Bizum agent's dual-key code ships.
+        - **The live terminal passed end to end (14 Dec, 14:53–15:00), on staging's «Assaig»:** the user paid an «Aigua» (1,50 €) with their own card on the live page; order 4 turned «Pagada» («Al mòbil del client 1,50 € · Redsys», «Ref. 9593LYPTI26M»); Canales › «Notificaciones» lists the notification «HTTP · 0000 · Correcto · 200»; Claude refunded it from the member app, with the user's yes, in two parts (0,50 € at 14:59, 1,00 € at 15:00), and Canales lists both «Devolución · Autorizada». So the live terminal already takes REST refunds, partial ones included. Not yet tried live: Bizum (not on the live terminal yet), the velocity checks (still on).
+        - **Staging still runs on the live terminal** (real money) until the user puts the test keys back (the auto-mode classifier refused Claude overwriting staging's secrets) and the two dashboard vars go back (`REDSYS_LIVEMODE` `false`, `REDSYS_SIGNATURE_VERSION` `HMAC_SHA512_V2`):
+
+          ```sh
+          ! printf sq7HjrUOBfKmC576ILgskD5srU870gJ7 | npx wrangler secret put REDSYS_SECRET_KEY --env staging --cwd /Users/blue/Projects/barrakudes/comandes/apps/api
+          ! printf sq7HjrUOBfKmC576ILgskD5srU870gJ7 | npx wrangler secret put REDSYS_SECRET_KEY_SHA512 --env staging --cwd /Users/blue/Projects/barrakudes/comandes/apps/api
+          ```
         - **Production, the same day:** the dashboard var `REDSYS_SIGNATURE_VERSION` is `HMAC_SHA256_V1` (and `wrangler.jsonc`, so a deploy keeps it); `REDSYS_LIVEMODE` was already `true`. The user sets the four secrets (the keys from the live admin module, which needs the Spanish VPN):
 
           ```sh
