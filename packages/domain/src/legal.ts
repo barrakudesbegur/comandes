@@ -89,7 +89,7 @@ export const PAYMENT_CONNECTION_NOTICE =
 /** When each text last changed. */
 export const LEGAL_UPDATED_ON: Readonly<Record<LegalDocumentId, string>> = {
   sale: '2026-12-11',
-  privacy: '2026-12-11',
+  privacy: '2026-12-14',
 };
 
 const span = (text: string): LegalSpan => ({ text });
@@ -196,12 +196,18 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
       ],
       [
         strong('Un identificador anònim'),
-        span(', guardat al mòbil, perquè hi vegis les teves comandes. No et demanem compte, ni correu, ni telèfon.'),
+        span(', guardat al mòbil, perquè hi vegis les teves comandes. No et demanem compte ni correu.'),
       ],
       [
         strong('El pagament'),
         span(
           ": el fa Stripe o, segons l'esdeveniment, el Banc Sabadell (amb Redsys o PAYCOMET). No veiem ni guardem la targeta: només l'import, l'estat i la referència del pagament.",
+        ),
+      ],
+      [
+        strong('El mòbil de Bizum'),
+        span(
+          ", si pagues amb Bizum aquí: l'enviem al Banc Sabadell (Redsys) i a Bizum perquè el teu banc et demani el pagament a la seva app. Nosaltres no el guardem: només, xifrat, mentre es fa el pagament, i una empremta, 24 hores, per evitar abusos. El teu mòbil el recorda unes hores per a la propera comanda; «Oblida'l» l'esborra.",
         ),
       ],
       [strong('Els avisos'), span(", si els actives: l'adreça d'avisos del navegador.")],
@@ -270,8 +276,12 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
       [
         strong('Banc Sabadell'),
         span(
-          ', quan pagues a la seva pàgina segura (Redsys o PAYCOMET), que fa el pagament com a responsable independent.',
+          ', quan pagues a la seva pàgina segura (Redsys o PAYCOMET) o amb Bizum aquí, que fa el pagament com a responsable independent.',
         ),
+      ],
+      [
+        strong('Bizum i el teu banc'),
+        span(', quan pagues amb Bizum: reben el teu mòbil i fan el pagament, com a responsables independents.'),
       ],
       [strong('Cloudflare'), span(': hi corre Comandes, en guarda les dades i fa entrar els membres.')],
       [
@@ -299,6 +309,11 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
     heading('Quant de temps'),
     list(
       [span('Comandes i pagaments: el temps que demanen les lleis comptables i fiscals.')],
+      [
+        span(
+          'El mòbil de Bizum: xifrat, només mentre es fa el pagament; la seva empremta, 24 hores; al teu mòbil, unes hores.',
+        ),
+      ],
       [
         span(
           "L'adreça d'avisos del navegador: s'esborra quan es tanquen les teves comandes, o com a molt 24 hores després que tanqui l'esdeveniment.",

@@ -59,6 +59,35 @@ const createPayLinkRedirect = os.payments.createPayLinkRedirect.handler(async ({
   return value;
 });
 
+/** Bizum from the app's own page (docs/plan-bizum-rtp.md): a request to pay in the customer's bank app. */
+const requestBizum = os.payments.requestBizum.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const { returnUrl, phone } = input.body;
+  if (returnUrl !== undefined) checkReturnUrl(ctx, returnUrl);
+  const { value } = await runInRoom(ctx, eventId, 'payments.requestBizum', {
+    orderId,
+    phone,
+    ...opt('returnUrl', returnUrl),
+  });
+  return value;
+});
+
+/** The same for a pay QR: Redsys's page, if it comes to that, comes back to the pay page. */
+const requestPayLinkBizum = os.payments.requestPayLinkBizum.handler(async ({ context: ctx, input }) => {
+  const { eventId, payToken } = input.params;
+  const event = await getEvent(ctx.env.DB, eventId);
+  if (event === undefined) throw new ApiProblem('notFound');
+  const key = idempotencyKeyOf(ctx);
+  const { value } = await callRoom(
+    ctx.env,
+    eventId,
+    'payments.payLinkBizum',
+    { phone: input.body.phone, returnUrl: `${ctx.config.publicOrigin}/${event.slug}/pagar/${payToken}` },
+    { caller: await payCaller(ctx, payToken), requestId: ctx.requestId, ...opt('idempotencyKey', key) },
+  );
+  return value;
+});
+
 const getPayLink = os.payments.getPayLink.handler(async ({ context: ctx, input }) => {
   const { eventId, payToken } = input.params;
   return queryRoom(ctx.env, eventId, 'payments.getPayLink', {}, await payCaller(ctx, payToken));
@@ -151,6 +180,8 @@ export const PAYMENT_PROCEDURES = {
   getPayLink,
   createPayLinkPayment,
   createPayLinkRedirect,
+  requestBizum,
+  requestPayLinkBizum,
   create,
   cancel,
   refund,

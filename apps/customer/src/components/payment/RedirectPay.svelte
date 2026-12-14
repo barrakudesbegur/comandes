@@ -10,7 +10,8 @@
   import Icon from '../Icon.svelte';
 
   /**
-   * Paying on the bank's page (ADR 0015, 0017), where StripePay sits when the event has `redsys` or `paycomet`: one button, the ways to
+   * Paying on the bank's page (ADR 0015, 0017), where StripePay sits when the event has `redsys` or `paycomet` (under
+   * Bizum from our own page, as «Pagar amb targeta», when Redsys takes requests to pay): one button, the ways to
    * pay there under it, and a busy state while the order is placed and the bank's page loads. `start` does the API's
    * part and returns the page's URL; this goes there in the same tab, never a frame. Coming back with the browser's
    * Back (a page restored from its cache) wakes the button up again.
@@ -28,9 +29,23 @@
     onblocked?: () => void;
     /** While it's busy, until the bank's page replaces this one. */
     onbusy?: (busy: boolean) => void;
+    /** `secondary` when Bizum from our page comes first (docs/plan-bizum-rtp.md): the card, below it. */
+    variant?: 'primary' | 'secondary';
+    /** The line under the button, instead of what the bank's page takes. */
+    how?: string | undefined;
   }
 
-  const { bank, amountCents, label, disabled = false, start, onblocked, onbusy }: Props = $props();
+  const {
+    bank,
+    amountCents,
+    label,
+    disabled = false,
+    start,
+    onblocked,
+    onbusy,
+    variant = 'primary',
+    how,
+  }: Props = $props();
   const id = $props.id();
   const reduced = $derived(prefersReducedMotion.current);
   let busy = $state(false);
@@ -79,16 +94,18 @@
 <div class="redirect">
   <button
     type="button"
-    class="btn btn-primary pay"
+    class="btn pay"
+    class:btn-primary={variant === 'primary'}
+    class:secondary={variant === 'secondary'}
     aria-disabled={disabled || busy}
     aria-describedby="{id}-how"
     bind:this={button}
     onclick={() => void pay()}
   >
-    <Icon name="lock" size={20} stroke={2.4} />
+    <Icon name={variant === 'primary' ? 'lock' : 'card'} size={20} stroke={2.4} />
     {busy ? 'Obrint el banc…' : (label ?? `Pagar ${eur(amountCents)}`)}
   </button>
-  <p class="sub how" id="{id}-how">{BANK_METHODS[bank]}, a la pàgina segura del Banc Sabadell.</p>
+  <p class="sub how" id="{id}-how">{how ?? `${BANK_METHODS[bank]}, a la pàgina segura del Banc Sabadell.`}</p>
 </div>
 
 <!-- Said by the announcer: an overlay added with its text isn't read reliably. -->
@@ -112,6 +129,15 @@
   .pay {
     min-height: 60px;
     font-size: 1.125rem;
+  }
+
+  /* Second to Bizum: an outlined button, as tall, so it's as easy to hit. */
+  .secondary {
+    min-height: 56px;
+    border: 2px solid var(--primary);
+    box-shadow: none;
+    color: var(--primary);
+    font-size: 1.0625rem;
   }
 
   .how {

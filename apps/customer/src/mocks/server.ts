@@ -155,7 +155,7 @@ interface State {
 /** The mock event, with `redsys` or `paycomet` while it's on (never both, as the API). */
 function withBank(event: PublicEvent, paycomet: boolean, redsys: boolean): PublicEvent {
   const { paycomet: _was, redsys: _wasRedsys, ...rest } = event;
-  if (redsys) return { ...rest, redsys: { livemode: false } };
+  if (redsys) return { ...rest, redsys: { livemode: false, bizumRequest: false } };
   return paycomet ? { ...rest, paycomet: { livemode: false } } : rest;
 }
 

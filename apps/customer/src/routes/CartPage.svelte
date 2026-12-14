@@ -23,6 +23,7 @@
   import AgeMark from '../components/AgeMark.svelte';
   import Icon from '../components/Icon.svelte';
   import PausedBanner from '../components/PausedBanner.svelte';
+  import BizumPay from '../components/payment/BizumPay.svelte';
   import Payer from '../components/payment/Payer.svelte';
   import RedirectPay from '../components/payment/RedirectPay.svelte';
   import SaleTerms from '../components/SaleTerms.svelte';
@@ -37,6 +38,7 @@
     onlineProvider,
     providerFallback,
   } from '../lib/bank-page.ts';
+  import { type BizumNext, bizumHere, bizumNext, bizumRefusal, rememberPhone } from '../lib/bizum.ts';
   import { cart } from '../lib/cart.svelte.ts';
   import { cartLineName, orderLines, priceCart, repricedLines } from '../lib/cart.ts';
   import {
@@ -153,6 +155,9 @@
 
   /** Paying on the phone is off when the event has no provider (no Stripe key, no bank): only paying at handover. */
   const cardsOn = $derived(liveProvider !== undefined);
+  /** Bizum from our own page comes first while Redsys takes requests to pay (docs/plan-bizum-rtp.md). */
+  const bizumFirst = $derived(provider === 'redsys' && bizumHere(event, fellBack));
+  let cardButton: HTMLElement | undefined = $state();
   const payment = $derived.by((): 'payNow' | 'atHandover' | undefined => {
     if (choice === 'atHandover' && laterAllowed) return 'atHandover';
     if (cardsOn) return 'payNow';
@@ -355,6 +360,78 @@
     }
     if (step.kind === 'place' && step.cancel !== undefined) void customer.cancel(step.cancel).catch(() => undefined);
     return placeRedirect(input, signature, step.kind === 'place' ? step.key : newIdempotencyKey());
+  }
+
+  /**
+   * «Pagar amb Bizum» (docs/plan-bizum-rtp.md): places the order on Redsys as «Pagar» on the bank's page does (or takes
+   * the one this cart placed before, still waiting), then sends the request to pay to `phone`. Sent: the order's page
+   * waits for the approval. Otherwise BizumPay goes to Redsys's page, or says why here (no Bizum on that number); the
+   * order stays, so the card, or another number, pays the same one.
+   */
+  async function startBizum(phone: string, again = true): Promise<BizumNext | undefined> {
+    const current = session.event;
+    if (!canOrder || current === undefined || !bizumHere(current, fellBack) || provider !== 'redsys') return undefined;
+    remember();
+    const input: OrderCreateInput = { ...body('payNow'), paymentProvider: 'redsys' };
+    const signature = JSON.stringify(input);
+    let step: CheckoutStep<Order>;
+    try {
+      step = nextCheckoutStep(pending, signature, await previousOrder(), newIdempotencyKey);
+    } catch (error) {
+      placeFailed(error);
+      return undefined;
+    }
+    if (step.kind === 'paid') {
+      alreadyPaid(step.order.id);
+      return undefined;
+    }
+    let orderId: string;
+    if (step.kind === 'retry') {
+      orderId = step.order.id;
+    } else {
+      if (step.cancel !== undefined) void customer.cancel(step.cancel).catch(() => undefined);
+      keepRedirect({ signature, key: step.key });
+      try {
+        const created = await customer.place(input, step.key);
+        if (created === 'queued') return undefined;
+        keepRedirect({ signature, key: step.key, orderId: created.order.id });
+        orderId = created.order.id;
+      } catch (error) {
+        redirectFailed(error);
+        return undefined;
+      }
+    }
+    const token = customer.token;
+    if (token === undefined) return undefined;
+    let next: BizumNext;
+    try {
+      next = bizumNext(await api.bizumRequest(current.id, orderId, phone, newIdempotencyKey(), token));
+    } catch (error) {
+      const refusal = bizumRefusal(error);
+      if (refusal !== undefined) return refusal;
+      const after = step.kind === 'retry' ? afterRefusedRetry(error) : 'stop';
+      if (after === 'paid') alreadyPaid(orderId);
+      // Expired or cancelled just now: once more, on a new order.
+      else if (after === 'place' && again) {
+        keepRedirect(undefined);
+        return startBizum(phone, false);
+      } else redirectFailed(error);
+      return undefined;
+    }
+    // In the bank's app now: the order's page waits for the approval, and the cart empties once it's paid. The stream
+    // carries the order once it's paid, not the request itself: the page starts from the order as it is now.
+    if (next.kind === 'wait') {
+      // Kept before the order page reads it («Enviat al …»), as BizumPay keeps it once Bizum has it.
+      rememberPhone(phone);
+      await api
+        .getOrder(current.id, orderId, token)
+        .then((fresh) => {
+          customer.receive(fresh);
+        })
+        .catch(() => undefined);
+      router.navigate(paths.order(slug, orderId), { replace: true });
+    }
+    return next;
   }
 
   async function placeRedirect(input: OrderCreateInput, signature: string, key: string): Promise<string | undefined> {
@@ -672,9 +749,11 @@
           <span class="sub" class:bad={!cardsOn}>
             {!cardsOn
               ? 'Ara no es pot pagar amb el mòbil'
-              : isBankProvider(liveProvider)
-                ? BANK_METHODS[liveProvider]
-                : 'Apple Pay, Google Pay o targeta, aquí mateix'}
+              : liveProvider === 'redsys' && bizumHere(event, fellBack)
+                ? 'Bizum o targeta'
+                : isBankProvider(liveProvider)
+                  ? BANK_METHODS[liveProvider]
+                  : 'Apple Pay, Google Pay o targeta, aquí mateix'}
           </span>
         </span>
       </label>
@@ -743,7 +822,33 @@
       <SaleTerms {event} totalCents={priced.totalCents} {vatCents} />
     {/if}
 
-    {#if payment === 'payNow' && isBankProvider(provider)}
+    {#if payment === 'payNow' && bizumFirst}
+      <section class="card bizum-first" aria-label="Pagar ara" transition:slide={{ duration: reduced ? 0 : 220 }}>
+        <BizumPay
+          amountCents={priced.totalCents}
+          disabled={!canOrder}
+          start={(phone: string) => startBizum(phone)}
+          onblocked={blocked}
+          onbusy={setBusy}
+          oncard={() => {
+            cardButton?.querySelector('button')?.focus();
+          }}
+        />
+      </section>
+      <div class="card-way" bind:this={cardButton}>
+        <RedirectPay
+          bank="redsys"
+          variant="secondary"
+          label="Pagar amb targeta"
+          how="A la pàgina segura del Banc Sabadell."
+          amountCents={priced.totalCents}
+          disabled={!canOrder}
+          start={startRedirect}
+          onblocked={blocked}
+          onbusy={setBusy}
+        />
+      </div>
+    {:else if payment === 'payNow' && isBankProvider(provider)}
       <RedirectPay
         bank={provider}
         amountCents={priced.totalCents}
@@ -951,6 +1056,10 @@
   .order {
     min-height: 60px;
     font-size: 1.125rem;
+  }
+
+  .bizum-first {
+    padding: 16px;
   }
 
   .stripe {

@@ -65,6 +65,7 @@
       "REDSYS_MERCHANT_CODE",
       "REDSYS_TERMINAL",
       "REDSYS_SECRET_KEY",
+      "REDSYS_SECRET_KEY_SHA512",
       "VAPID_PUBLIC_KEY",
       "VAPID_PRIVATE_KEY",
       "VAPID_SUBJECT",
@@ -181,10 +182,15 @@
         "TAP_TO_PAY_PLATFORMS": "android,ios",
         // PAYCOMET's production terminal (docs/ops/secrets.md): real money.
         "PAYCOMET_LIVEMODE": "true",
-        // Redsys's live hosts: Sabadell's live terminal, real money (ADR 0017). HMAC_SHA256_V1 until REDSYS_SECRET_KEY_SHA512
-        // ships: the live terminal has two keys, and REDSYS_SECRET_KEY holds the SHA-256 one (docs/plan.md, 14 Dec).
+        // Redsys's live hosts: Sabadell's live terminal, real money (ADR 0017). HMAC_SHA512_V2 signs with
+        // REDSYS_SECRET_KEY_SHA512, the live terminal's own 16-character «SHA-512» key; REDSYS_SECRET_KEY holds the
+        // «SHA-256» one, for HMAC_SHA256_V1 and the query (docs/ops/secrets.md, docs/plan.md, 14 Dec). Set that secret
+        // before this deploys: without it the probe finds V2 refused and Stripe takes the payments.
         "REDSYS_LIVEMODE": "true",
-        "REDSYS_SIGNATURE_VERSION": "HMAC_SHA256_V1",
+        "REDSYS_SIGNATURE_VERSION": "HMAC_SHA512_V2",
+        // Bizum from comandes' own page (docs/plan-bizum-rtp.md) stays off until the bank switches Bizum on for the live
+        // terminal: until then a request would land on a card-only page. Then a live check, and `on` (plan.md, 14 Dec).
+        "REDSYS_BIZUM_REQUEST": "off",
         // As in staging.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",

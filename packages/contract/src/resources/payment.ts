@@ -81,6 +81,14 @@ export const Payment = component(
       redsysOrder: z.string().max(12).exactOptional().meta({
         description: 'Redsys’s order number for it (`Ds_Merchant_Order`), to find it in Redsys’s admin module.',
       }),
+      bizumRequest: z
+        .boolean()
+        .exactOptional()
+        .meta({
+          description:
+            '`true`: a Bizum request to pay, sent to the customer’s mobile (`POST …/bizum-request`). While it’s ' +
+            '`pending`, the customer approves it in their bank’s app; Bizum waits 4 minutes from `createdAt`.',
+        }),
     }),
     z.object({
       ...paymentBase,
@@ -211,6 +219,65 @@ export const PaymentRedirect = component(
       '`payment=ok` only says they finished on the page: the order is paid when its payment succeeds ' +
         '(`order.payment_updated` on the customer’s stream, `paymentState` `paid`). Show «Confirmant el pagament…» ' +
         'until then. With `payment=ko`, offer another try: `POST …/payment-redirect` again.',
+    ].join('\n'),
+  },
+);
+
+export const BizumPhone = z
+  .string()
+  .min(1)
+  .max(30)
+  .meta({
+    description:
+      'The customer’s mobile, as they typed it: a Spanish one with or without `+34` (spaces and dashes are fine), ' +
+      'or one from abroad with `+` and its country code. Bizum sends the request to the bank that number belongs to. ' +
+      'Not a mobile: `validation`.',
+    examples: ['600 00 00 01', '+34600000001'],
+  });
+
+export const BizumRequestInput = component(
+  'BizumRequestInput',
+  z.object({
+    phone: BizumPhone,
+    returnUrl: ReturnUrl.exactOptional().meta({
+      description: 'Where Redsys’s page sends the customer back, when the answer is `redirect` (as `ReturnUrl`).',
+    }),
+  }),
+  { strategy: 'input' },
+);
+
+export const BizumRequest = component(
+  'BizumRequest',
+  z.discriminatedUnion('outcome', [
+    z.object({
+      outcome: z.literal('sent'),
+      paymentId: PaymentId,
+      amountCents: PositiveCents,
+      currency: Currency,
+      expiresAt: Timestamp.meta({
+        description: 'When Bizum stops waiting for the customer’s approval (4 minutes).',
+      }),
+    }),
+    z.object({
+      outcome: z.literal('redirect'),
+      reason: z.enum(['noRequestToPay', 'backup', 'unavailable']).meta({
+        description:
+          '`noRequestToPay`: the customer’s bank has Bizum but takes no requests to pay; Redsys’s page opens on ' +
+          'Bizum with the number filled in. `backup`: Bizum asks the customer to confirm on its own page (a code by ' +
+          'SMS). `unavailable`: requests to pay can’t be sent now; Redsys’s page opens on Bizum.',
+      }),
+      redirect: PaymentRedirect,
+    }),
+    z.object({ outcome: z.literal('notBizum') }),
+  ]),
+  {
+    description: [
+      'What became of a Bizum request for what the order still owes.',
+      '',
+      '- `sent`: the request is in the customer’s bank app. Say «Accepta el pagament a l’app del teu banc», and wait ' +
+        'for the order’s stream: the payment succeeds (`paymentState` `paid`) or fails. Bizum waits 4 minutes.',
+      '- `redirect`: send the customer to `redirect.url`, as for any try on the bank’s page.',
+      '- `notBizum`: that number has no Bizum. Nothing was sent; offer another number, or the card.',
     ].join('\n'),
   },
 );

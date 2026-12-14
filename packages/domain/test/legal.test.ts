@@ -212,6 +212,14 @@ describe('privacyPolicy', () => {
     expect(text).toContain('Fora del Banc Sabadell, aquests proveïdors');
   });
 
+  it('says what happens to the mobile of a Bizum payment from our page, and how long it’s kept', () => {
+    const text = textOf(privacyPolicy(seller));
+    expect(text).toContain("El mòbil de Bizum, si pagues amb Bizum aquí: l'enviem al Banc Sabadell (Redsys) i a Bizum");
+    expect(text).toContain('una empremta, 24 hores, per evitar abusos');
+    expect(text).toContain('Bizum i el teu banc, quan pagues amb Bizum');
+    expect(text).not.toContain('ni telèfon');
+  });
+
   it('says that the connection goes to the card issuer to validate the payment (EMVCo, PSD2)', () => {
     for (const document of [privacyPolicy(seller), privacyPolicy(undefined)]) {
       expect(textOf(document)).toContain(PAYMENT_CONNECTION_NOTICE);

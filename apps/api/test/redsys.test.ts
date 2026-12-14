@@ -9,8 +9,18 @@ import { app } from '../src/app.ts';
 import { config, REDSYS_LIVE_HOSTS, REDSYS_TEST_HOSTS } from '../src/env.ts';
 import { monitorMessage, readMonitorAnswer, RedsysApiError, restCall } from '../src/integrations/redsys/client.ts';
 import { plainDescription, signedForm } from '../src/integrations/redsys/form.ts';
+import { verifiedResult } from '../src/integrations/redsys/notification.ts';
 import { payPageCsp, payPageHtml } from '../src/integrations/redsys/pay-page.ts';
-import { outcomeOf, probeWith, redsysPageUrl, redsysWith, statusOf } from '../src/integrations/redsys/payments.ts';
+import {
+  outcomeOf,
+  PROBE_V2_ORDER,
+  probeBoth,
+  probeV2With,
+  probeWith,
+  redsysPageUrl,
+  redsysWith,
+  statusOf,
+} from '../src/integrations/redsys/payments.ts';
 import { newRedsysOrder, newRedsysRef, REDSYS_ORDER_PATTERN, REF_PATTERN } from '../src/integrations/redsys/refs.ts';
 import {
   decodeParameters,
@@ -44,15 +54,23 @@ function bytesHex(bytes: Uint8Array): string {
 
 const ON = { REDSYS_MERCHANT_CODE: '999008881', REDSYS_TERMINAL: '1', REDSYS_SECRET_KEY: KEY } as const;
 
+/** What `fetch` was called with, as text. */
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
 describe('the config', () => {
   it('turns Redsys on with its three secrets, on the test hosts unless it’s live', () => {
     expect(config({ ...env, ...ON, REDSYS_LIVEMODE: 'false' }).redsys).toEqual({
       merchantCode: '999008881',
       terminal: '1',
       secretKey: KEY,
+      sha512Key: KEY,
       livemode: false,
       signatureVersion: 'HMAC_SHA512_V2',
       hosts: REDSYS_TEST_HOSTS,
+      bizumRequest: true,
       fake: false,
     });
     const live = config({ ...env, ...ON, REDSYS_TERMINAL: '001', REDSYS_LIVEMODE: 'true' }).redsys;
@@ -90,6 +108,58 @@ describe('the config', () => {
     expect(error).toHaveBeenCalledWith(
       'REDSYS_SECRET_KEY=fake works only on a local Worker on localhost: Redsys is off.',
     );
+  });
+
+  it('signs V2 with a live terminal’s own SHA-512 key, and V1 and the query with the 3DES one', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const sha512 = 'Zx9-LiveSha512K/';
+    const live = config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: sha512 }).redsys;
+    expect(live).toMatchObject({ secretKey: KEY, sha512Key: sha512 });
+    expect(config({ ...env, ...ON }).redsys).toMatchObject({ sha512Key: KEY });
+    expect(config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: 'disabled' }).redsys).toMatchObject({ sha512Key: KEY });
+    // 16 printable characters, no spaces. Anything else is off, and the value is never logged.
+    expect(config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: 'short' }).redsys).toBeUndefined();
+    expect(config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: 'with a space in!' }).redsys).toBeUndefined();
+    expect(config({ ...env, ...ON, REDSYS_SECRET_KEY_SHA512: `${sha512}x` }).redsys).toBeUndefined();
+    expect(JSON.stringify(error.mock.calls)).toContain('REDSYS_SECRET_KEY_SHA512 is not a Redsys key');
+    expect(JSON.stringify(error.mock.calls)).not.toContain('short');
+    if (live === undefined) throw new Error('Redsys is off');
+    const input = {
+      order: '0412ABCDEFGH',
+      amountCents: cents(1250),
+      description: 'Quina',
+      merchantData: 'pay_01test',
+      urlOk: 'https://comandes.example.org/ok',
+      urlKo: 'https://comandes.example.org/ko',
+      merchantUrl: 'https://comandes.example.org/n',
+    };
+    const v2 = await signedForm(live, live.hosts.form, input);
+    const { Ds_MerchantParameters: parameters, Ds_Signature: signature } = v2.fields;
+    expect(await verify('HMAC_SHA512_V2', sha512, '0412ABCDEFGH', parameters, signature)).toBe(true);
+    expect(await verify('HMAC_SHA512_V2', KEY, '0412ABCDEFGH', parameters, signature)).toBe(false);
+    // V2 takes a key's first 16 characters (Redsys's «Firmar una operación»): a test terminal's 32-character key
+    // signs as its first 16, and the live terminal's 16-character one as it is.
+    expect(await orderKeyV2(KEY, '0412ABCDEFGH')).toBe(await orderKeyV2(KEY.slice(0, 16), '0412ABCDEFGH'));
+    const v1 = await signedForm({ ...live, signatureVersion: 'HMAC_SHA256_V1' }, live.hosts.form, input);
+    expect(
+      await verify('HMAC_SHA256_V1', KEY, '0412ABCDEFGH', v1.fields.Ds_MerchantParameters, v1.fields.Ds_Signature),
+    ).toBe(true);
+    // A V2 notification signed with the SHA-512 key is Redsys's; one signed with the 3DES key isn't.
+    const notification = encodeParameters('HMAC_SHA512_V2', {
+      Ds_Order: '0412ABCDEFGH',
+      Ds_MerchantCode: '999008881',
+      Ds_Terminal: '1',
+      Ds_TransactionType: '0',
+      Ds_Response: '0000',
+      Ds_Amount: '1250',
+    });
+    const signedWith = async (key: string) => ({
+      Ds_SignatureVersion: 'HMAC_SHA512_V2',
+      Ds_MerchantParameters: notification,
+      Ds_Signature: await sign('HMAC_SHA512_V2', key, '0412ABCDEFGH', notification),
+    });
+    expect(await verifiedResult(live, await signedWith(sha512))).toMatchObject({ ds_order: '0412ABCDEFGH' });
+    expect(await verifiedResult(live, await signedWith(KEY))).toBeUndefined();
   });
 
   it('is on in the tests, with Redsys’s public test terminal', () => {
@@ -372,6 +442,104 @@ describe('Redsys’s answers', () => {
     );
     expect(await probeWith(() => Promise.reject(new RedsysApiError(200, 'XML0041', 'off', false)))).toBe('unknown');
     expect(await probeWith(() => Promise.reject(new RedsysApiError(0, undefined, 'timeout', true)))).toBe('unknown');
+  });
+
+  it('checks the SHA-512 key with a V2 refund that can’t refund anything: `SIS0042` is a refusal', async () => {
+    // Ours are digits and capitals (`newRedsysOrder`): the probe's has small letters, so it's never one of ours.
+    expect(/^\d{4}[0-9A-Z]{0,8}$/u.test(PROBE_V2_ORDER)).toBe(false);
+    expect(PROBE_V2_ORDER).toMatch(REDSYS_ORDER_PATTERN);
+    expect(await probeV2With(() => Promise.reject(new RedsysApiError(200, 'SIS0042', 'refused', false)))).toBe(
+      'rejected',
+    );
+    expect(await probeV2With(() => Promise.reject(new RedsysApiError(200, 'SIS0054', 'refused', false)))).toBe(
+      'unknown',
+    );
+    expect(await probeV2With(() => Promise.reject(new RedsysApiError(0, undefined, 'timeout', true)))).toBe('unknown');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const v2 = { signatureVersion: 'HMAC_SHA512_V2' } as const;
+    const v1 = { signatureVersion: 'HMAC_SHA256_V1' } as const;
+    const ok = () => Promise.resolve('ok' as const);
+    const rejected = () => Promise.resolve('rejected' as const);
+    const unknown = () => Promise.resolve('unknown' as const);
+    expect(await probeBoth(v2, ok, unknown)).toBe('ok');
+    expect(await probeBoth(v2, ok, rejected)).toBe('rejected');
+    expect(await probeBoth(v2, rejected, unknown)).toBe('rejected');
+    expect(await probeBoth(v1, ok, rejected)).toBe('ok');
+    expect(warn).toHaveBeenCalled();
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    fetchMock.mockImplementation((url) =>
+      Promise.resolve(
+        urlOf(url).includes('SerClsWSConsulta')
+          ? new Response(
+              '<soapenv:Envelope><soapenv:Body><consultaOperacionesReturn>&lt;Messages&gt;&lt;Version&gt;&lt;Message&gt;' +
+                '&lt;ErrorMsg&gt;&lt;Ds_ErrorCode&gt;XML0024&lt;/Ds_ErrorCode&gt;&lt;/ErrorMsg&gt;&lt;/Message&gt;' +
+                '&lt;/Version&gt;&lt;/Messages&gt;</consultaOperacionesReturn></soapenv:Body></soapenv:Envelope>',
+            )
+          : Response.json({ errorCode: 'SIS0054' }),
+      ),
+    );
+    expect(await redsysWith(REDSYS_TEST, 'https://comandes.example.org').probe()).toBe('ok');
+    const refundCall = fetchMock.mock.calls.find(([url]) => urlOf(url).endsWith('/sis/rest/trataPeticionREST'));
+    const body = z
+      .object({ Ds_SignatureVersion: z.string(), Ds_MerchantParameters: z.string() })
+      .parse(JSON.parse(typeof refundCall?.[1]?.body === 'string' ? refundCall[1].body : ''));
+    expect(body.Ds_SignatureVersion).toBe('HMAC_SHA512_V2');
+    expect(decodeParameters(body.Ds_MerchantParameters)).toMatchObject({
+      ds_merchant_order: PROBE_V2_ORDER,
+      ds_merchant_transactiontype: '3',
+      ds_merchant_amount: '1',
+    });
+  });
+
+  it('sends a Bizum request to pay over RTP’s REST endpoint, and reads its answer', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const answer = async (fields: Record<string, string>) => {
+      const parameters = encodeParameters('HMAC_SHA512_V2', { Ds_Order: '0412ABCDEFGH', ...fields });
+      return Response.json({
+        Ds_SignatureVersion: 'HMAC_SHA512_V2',
+        Ds_MerchantParameters: parameters,
+        Ds_Signature: await sign('HMAC_SHA512_V2', KEY, '0412ABCDEFGH', parameters),
+      });
+    };
+    const redsys = redsysWith(REDSYS_TEST, 'https://comandes.example.org');
+    const input = {
+      order: '0412ABCDEFGH',
+      amountCents: cents(150),
+      phone: '+34700000000',
+      merchantUrl: 'https://comandes.example.org/v1/redsys/notifications',
+      merchantData: 'pay_01test',
+      description: 'Quina Musical · comanda 7',
+    };
+    fetchMock.mockResolvedValueOnce(await answer({ Ds_Response: '9998', Ds_RtpResponse: 'BIZ00000' }));
+    expect(await redsys.bizumRequest(input)).toEqual({ kind: 'sent' });
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('https://sis-t.redsys.es:25443/sis/rest/RTP/trataPeticionREST');
+    const sent = z
+      .object({ Ds_MerchantParameters: z.string() })
+      .parse(JSON.parse(typeof init?.body === 'string' ? init.body : ''));
+    expect(decodeParameters(sent.Ds_MerchantParameters)).toEqual({
+      ds_merchant_order: '0412ABCDEFGH',
+      ds_merchant_merchantcode: '999008881',
+      ds_merchant_terminal: '1',
+      ds_merchant_currency: '978',
+      ds_merchant_amount: '150',
+      ds_merchant_transactiontype: '0',
+      ds_merchant_paymethods: 'z',
+      ds_merchant_merchanturl: 'https://comandes.example.org/v1/redsys/notifications',
+      ds_merchant_bizum_mobilenumber: '+34700000000',
+      ds_merchant_merchantdata: 'pay_01test',
+      ds_merchant_productdescription: 'Quina Musical - comanda 7',
+    });
+    fetchMock.mockResolvedValueOnce(
+      await answer({ Ds_Response: '9998', Ds_RtpResponse: 'BIZ00233', Ds_Bizum_IdOper: '2159276' }),
+    );
+    expect(await redsys.bizumRequest(input)).toEqual({ kind: 'backup', idOper: '2159276' });
+    fetchMock.mockResolvedValueOnce(Response.json({ errorCode: 'SIS0458' }));
+    expect(await redsys.bizumRequest(input)).toEqual({ kind: 'refused', code: 'SIS0458', terminal: true });
+    fetchMock.mockRejectedValueOnce(new Error('The operation was aborted due to timeout'));
+    await expect(redsys.bizumRequest(input)).rejects.toMatchObject({ unclear: true });
   });
 
   it('refunds over REST: `0900` is done, an `errorCode` is a refusal, and the answer’s signature is checked', async () => {

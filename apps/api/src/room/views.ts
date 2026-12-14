@@ -163,7 +163,10 @@ export function publicEventView(room: RoomState, config: Config): PublicEventVie
     return { ...rest, paycomet: { livemode: config.paycomet?.livemode ?? false } };
   }
   if (onlinePayments.provider === 'redsys' && redsysAvailable(config)) {
-    return { ...rest, redsys: { livemode: config.redsys?.livemode ?? false } };
+    return {
+      ...rest,
+      redsys: { livemode: config.redsys?.livemode ?? false, bizumRequest: config.redsys?.bizumRequest ?? false },
+    };
   }
   return rest;
 }

@@ -67,6 +67,15 @@ REDSYS_SECRET_KEY=disabled
 # REDSYS_TERMINAL=1
 # REDSYS_SECRET_KEY=fake
 # REDSYS_SECRET_KEY=sq7HjrUOBfKmC576ILgskD5srU870gJ7
+# A live terminal's separate «SHA-512» key, for HMAC_SHA512_V2 (Canales › «Ver clave de firma»). Test terminals have
+# one key for both: leave it disabled.
+REDSYS_SECRET_KEY_SHA512=disabled
+# Bizum from comandes' own page (docs/plan-bizum-rtp.md): a request to pay in the customer's bank app. On wherever
+# Redsys is; `off` leaves Bizum on Redsys's page only. The fake answers by the number's last digit: 1 rejected in the
+# app, 2 never answered (lapses after 4 minutes), 3 a bank without requests to pay (Redsys's page on Bizum), 4 Bizum's
+# own confirmation (Redsys's page), 9 no Bizum, anything else approved 5 seconds later. On sis-t the amount decides
+# (under 5 € approved, 5–10 € rejected, 10–15 € no requests to pay, 75–85 € Bizum's own confirmation, else no Bizum).
+# REDSYS_BIZUM_REQUEST=off
 
 # The app stores' reviewer sign-in (ADR 0009): the review account's password, at least 24 characters. Off when
 # missing or `disabled`. Live: only while Apple or Google is reviewing (docs/ops/secrets.md › REVIEW_SIGN_IN_PASSWORD).

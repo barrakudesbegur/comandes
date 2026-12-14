@@ -6,6 +6,8 @@ import { setRedsysGatewayForTests } from '../src/features/payments/gateway.ts';
 import { RedsysApiError } from '../src/integrations/redsys/client.ts';
 import { type FormInput, signedForm } from '../src/integrations/redsys/form.ts';
 import {
+  type BizumStart,
+  type BizumStartInput,
   forgetRedsysProbes,
   type RedsysPayments,
   type RedsysProbe,
@@ -27,9 +29,11 @@ export const REDSYS_TEST: RedsysConfig = {
   merchantCode: '999008881',
   terminal: '1',
   secretKey: 'sq7HjrUOBfKmC576ILgskD5srU870gJ7',
+  sha512Key: 'sq7HjrUOBfKmC576ILgskD5srU870gJ7',
   livemode: false,
   signatureVersion: 'HMAC_SHA512_V2',
   hosts: REDSYS_TEST_HOSTS,
+  bizumRequest: true,
   fake: false,
 };
 
@@ -52,6 +56,13 @@ export interface FakeRedsys extends RedsysPayments {
    * (`SIS0057`); `duplicate` (`SIS0295`, nothing happens); `down` (Redsys unreachable: nothing happens).
    */
   readonly refundOutcomes: ('ok' | 'unclear' | 'refused' | 'duplicate' | 'down')[];
+  /** The Bizum requests to pay it was asked to send. */
+  readonly bizumRequests: BizumStartInput[];
+  /**
+   * What the next Bizum requests answer, one each (default `sent`): a `BizumStart`, or `unclear` (a timeout: it may
+   * have gone out).
+   */
+  readonly bizumAnswers: (BizumStart | 'unclear')[];
 }
 
 export function fakeRedsys(): FakeRedsys {
@@ -64,7 +75,17 @@ export function fakeRedsys(): FakeRedsys {
     probeAnswer: 'ok',
     queryOff: false,
     refundOutcomes: [],
+    bizumRequests: [],
+    bizumAnswers: [],
     pageUrl: (ref) => `${PAGE_ORIGIN}/v1/redsys/pay/${ref}`,
+    bizumRequest(input) {
+      fake.bizumRequests.push(input);
+      const answer = fake.bizumAnswers.shift() ?? { kind: 'sent' };
+      if (answer === 'unclear') {
+        return Promise.reject(new RedsysApiError(0, undefined, 'The operation was aborted due to timeout', true));
+      }
+      return Promise.resolve(answer);
+    },
     form(input) {
       fake.forms.push(input);
       return signedForm(REDSYS_TEST, REDSYS_TEST.hosts.form, input);

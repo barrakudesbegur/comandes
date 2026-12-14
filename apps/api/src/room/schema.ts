@@ -66,6 +66,11 @@ export const MIGRATIONS: readonly (readonly string[])[] = [
     // one row written when prepared, and once more when attached, cancelled or expired.
     `CREATE TABLE IF NOT EXISTS card_intents (id TEXT PRIMARY KEY, doc TEXT NOT NULL) WITHOUT ROWID`,
   ],
+  [
+    // Bizum requests sent from comandes' own page (docs/plan-bizum-rtp.md), for their limits: one row per request, with
+    // a keyed hash of the number, never the number, swept 24 hours after (`at`, ms).
+    `CREATE TABLE IF NOT EXISTS bizum_requests (id TEXT PRIMARY KEY, at INTEGER NOT NULL, doc TEXT NOT NULL) WITHOUT ROWID`,
+  ],
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

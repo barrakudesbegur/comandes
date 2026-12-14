@@ -1,4 +1,5 @@
 import {
+  BizumRequest,
   CustomerStreamEvent,
   Menu,
   OnlinePayment,
@@ -80,6 +81,25 @@ export const api = {
       method: 'POST',
       idempotencyKey,
       token,
+    }),
+
+  /**
+   * Bizum from our own page (docs/plan-bizum-rtp.md): a request to pay in the customer's bank app, for what the order
+   * owes. No `returnUrl`: Redsys's page, if it comes to that, comes back to the order page. A new key per request.
+   */
+  bizumRequest: (eventId: string, orderId: string, phone: string, idempotencyKey: string, token: string) =>
+    request(BizumRequest, `/events/${enc(eventId)}/orders/${enc(orderId)}/bizum-request`, {
+      method: 'POST',
+      body: { phone },
+      idempotencyKey,
+      token,
+    }),
+  /** The same for a pay QR: Redsys's page comes back to the pay page. */
+  payLinkBizum: (eventId: string, payToken: string, phone: string, idempotencyKey: string) =>
+    request(BizumRequest, `/events/${enc(eventId)}/pay/${enc(payToken)}/bizum-request`, {
+      method: 'POST',
+      body: { phone },
+      idempotencyKey,
     }),
 
   payLink: (eventId: string, payToken: string) => request(PayLink, `/events/${enc(eventId)}/pay/${enc(payToken)}`),

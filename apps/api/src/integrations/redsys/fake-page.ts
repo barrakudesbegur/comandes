@@ -6,7 +6,7 @@ import { config, type RedsysConfig } from '../../env.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { recordFakeRedsysOutcome } from './fake.ts';
 import { handleRedsysNotification, SignedFields, verifiedResult } from './notification.ts';
-import { decodeParameters, encodeParameters, isReadableVersion, sign, verify } from './signature.ts';
+import { decodeParameters, encodeParameters, isReadableVersion, keyFor, sign, verify } from './signature.ts';
 
 /**
  * The local Redsys fake's page (./fake.ts): comandes' page posts its signed form to `POST /v1/redsys/fake/realizarPago`,
@@ -34,6 +34,9 @@ const AskedForm = z.object({
   ds_merchant_urlok: z.url(),
   ds_merchant_urlko: z.url(),
   ds_merchant_merchantdata: z.string().max(1024).optional(),
+  ds_merchant_paymethods: z.string().max(10).optional(),
+  ds_merchant_bizum_mobilenumber: z.string().max(20).optional(),
+  ds_merchant_bizum_idoper: z.string().max(64).optional(),
 });
 
 function fakeRedsys(env: Env): RedsysConfig {
@@ -60,7 +63,7 @@ async function signedRequest(redsys: RedsysConfig, fields: Record<string, string
     !request.success ||
     !(await verify(
       version,
-      redsys.secretKey,
+      keyFor(redsys, version),
       request.data.ds_merchant_order,
       signed.data.Ds_MerchantParameters,
       signed.data.Ds_Signature,
@@ -82,11 +85,21 @@ export async function fakeRedsysPageRoute(env: Env, request: Request): Promise<R
   const redsys = fakeRedsys(env);
   const { signed, request: asked } = await signedRequest(redsys, await formOf(request));
   const amount = formatEur(cents(Number(asked.ds_merchant_amount)));
-  const buttons = RESULT_KEYS.map(
-    (result) =>
-      `<button name="result" value="${result}" style="width: 100%; min-height: 48px; font-size: 1.125rem; ` +
-      `margin-bottom: 1rem">${RESULTS[result].label}</button>`,
-  ).join('');
+  // Bizum only (`PAYMETHODS` `z`): no card, and the mobile filled in, or Bizum's own confirmation of a request to pay.
+  const bizumOnly = asked.ds_merchant_paymethods === 'z';
+  const shown = bizumOnly ? RESULT_KEYS.filter((result) => result !== 'card') : RESULT_KEYS;
+  const bizumLine = !bizumOnly
+    ? ''
+    : asked.ds_merchant_bizum_idoper === undefined
+      ? `Bizum · ${asked.ds_merchant_bizum_mobilenumber ?? 'el teu mòbil'}`
+      : 'Bizum · confirma-ho amb el codi per SMS';
+  const buttons = shown
+    .map(
+      (result) =>
+        `<button name="result" value="${result}" style="width: 100%; min-height: 48px; font-size: 1.125rem; ` +
+        `margin-bottom: 1rem">${RESULTS[result].label}</button>`,
+    )
+    .join('');
   const html = `<!doctype html>
 <html lang="ca">
   <head>
@@ -97,6 +110,7 @@ export async function fakeRedsysPageRoute(env: Env, request: Request): Promise<R
   <body style="font-family: system-ui, sans-serif; max-width: 24rem; margin: 3rem auto; padding: 0 1rem; text-align: center">
     <p style="font-size: 0.875rem">Redsys de prova · no es cobra res · ${asked.ds_merchant_order}</p>
     <h1 style="font-size: 2.5rem; margin: 1rem 0 2rem">${amount}</h1>
+    ${bizumLine === '' ? '' : `<p>${bizumLine.replaceAll('<', '&lt;')}</p>`}
     <form method="post" action="/v1/redsys/fake/realizarPago/result">${hidden(signed)}${buttons}</form>
   </body>
 </html>`;
@@ -147,7 +161,7 @@ export async function fakeRedsysResultRoute(env: Env, request: Request): Promise
   const notification = {
     Ds_SignatureVersion: version,
     Ds_MerchantParameters: merchantParameters,
-    Ds_Signature: await sign(version, redsys.secretKey, asked.ds_merchant_order, merchantParameters),
+    Ds_Signature: await sign(version, keyFor(redsys, version), asked.ds_merchant_order, merchantParameters),
   };
   const result = await verifiedResult(redsys, notification);
   if (result === undefined) throw new Error('The Redsys fake signed a notification badly');

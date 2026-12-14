@@ -38,7 +38,7 @@ const stripe = {
   paymentMethodConfiguration: 'pmc_x',
 };
 const paycomet = { livemode: false };
-const redsys = { livemode: false };
+const redsys = { livemode: false, bizumRequest: true };
 
 describe('who takes «Pagar ara»', () => {
   it('is PAYCOMET while the event has it, Stripe while it has only Stripe, and nobody with neither', () => {

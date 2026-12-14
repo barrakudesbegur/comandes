@@ -12,6 +12,7 @@
 export * from './age-check.ts';
 export * from './api-clients.ts';
 export * from './audit.ts';
+export * from './bizum.ts';
 export type * from './brand.ts';
 export * from './cash-box.ts';
 export * from './collaborators.ts';

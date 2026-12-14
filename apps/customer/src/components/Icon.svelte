@@ -32,6 +32,10 @@
       'M9.4 4v16M14.6 4v16M4 9.4h16M4 14.6h16',
     ],
     expand: ['M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'],
+    phone: [
+      'M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3z',
+      'M11 18h2',
+    ],
   } as const;
 
   export type IconName = keyof typeof PATHS;

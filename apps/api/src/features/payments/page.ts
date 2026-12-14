@@ -32,6 +32,35 @@ export const ATTEMPT_TTL_MS = 15 * 60 * 1000;
 /** When the alarm asks the bank about a try it hasn't heard of, after the try was made. */
 export const POLL_DELAYS_MS: readonly number[] = [30_000, 2 * 60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000];
 
+/**
+ * The same for a Bizum request to pay (docs/plan-bizum-rtp.md): the customer is on our page waiting, and approves in
+ * seconds, so the first minutes are asked often, in case the notification doesn't come (it never reaches a laptop).
+ * The poll at 4½ minutes is the last one inside Bizum's 4 minutes and some slack: a request still unanswered then has
+ * lapsed (`BIZUM_LAPSED_MS`).
+ */
+export const BIZUM_POLL_DELAYS_MS: readonly number[] = [
+  6_000,
+  12_000,
+  20_000,
+  30_000,
+  45_000,
+  60_000,
+  90_000,
+  2 * 60_000,
+  3 * 60_000,
+  4.5 * 60_000,
+  15 * 60_000,
+  30 * 60_000,
+];
+
+/** When a Bizum request nobody answered counts as lapsed: Bizum's 4 minutes, and 30 seconds for the answer to land. */
+export const BIZUM_LAPSED_MS = 4.5 * 60_000;
+
+/** A try's poll times. */
+export function pollDelaysOf(payment: Pick<PaymentDoc, 'bizumRequest'>): readonly number[] {
+  return payment.bizumRequest === true ? BIZUM_POLL_DELAYS_MS : POLL_DELAYS_MS;
+}
+
 /** What a bank brings to the shared rules. */
 export interface PageSpec {
   readonly provider: PageProvider;
@@ -298,10 +327,10 @@ export function applyRefund(
   return true;
 }
 
-/** How many of the poll times have passed for a try made at `createdAt`. */
-export function pollsDue(createdAt: string, nowMs: number): number {
-  const age = nowMs - ms(createdAt);
-  return POLL_DELAYS_MS.filter((delay) => delay <= age).length;
+/** How many of the poll times have passed for a try. */
+export function pollsDue(payment: Pick<PaymentDoc, 'createdAt' | 'bizumRequest'>, nowMs: number): number {
+  const age = nowMs - ms(payment.createdAt);
+  return pollDelaysOf(payment).filter((delay) => delay <= age).length;
 }
 
 /** The `returned` bookkeeping: the first return from a pending try. */
@@ -311,7 +340,7 @@ export function returnedExtra(payment: PaymentDoc, result: 'ok' | 'ko'): Partial
 
 /** The `polls` bookkeeping: one more, or as many as have passed. */
 export function polledExtra(payment: PaymentDoc, nowMs: number): Pick<PaymentDoc, 'polls'> {
-  return { polls: Math.max((payment.polls ?? 0) + 1, pollsDue(payment.createdAt, nowMs)) };
+  return { polls: Math.max((payment.polls ?? 0) + 1, pollsDue(payment, nowMs)) };
 }
 
 // Polling -----------------------------------------------------------------------------------------------------------
@@ -335,7 +364,7 @@ function polls(spec: PageSpec, room: RoomState): Poll[] {
       const ref = pageOrderOf(spec, payment);
       if (payment.provider !== spec.provider || ref === undefined) continue;
       if (payment.status === 'succeeded') continue;
-      const delay = POLL_DELAYS_MS[payment.polls ?? 0];
+      const delay = pollDelaysOf(payment)[payment.polls ?? 0];
       if (delay === undefined) continue;
       found.push({ order, payment, ref, dueAt: ms(payment.createdAt) + delay });
     }
@@ -354,7 +383,11 @@ export function pollTask(
   spec: PageSpec,
   name: string,
   command: string,
-  ask: (host: AlarmHost, ref: string) => Promise<Outcome | undefined>,
+  ask: (
+    host: AlarmHost,
+    ref: string,
+    poll: { readonly payment: PaymentDoc; readonly nowMs: number },
+  ) => Promise<Outcome | undefined>,
 ): AlarmTask {
   const lastPolled = new WeakMap<RoomState, Map<PaymentId, number>>();
   const dueAt = (room: RoomState, poll: Poll): number => {
@@ -380,7 +413,7 @@ export function pollTask(
       for (const poll of polls(spec, host.room)) {
         if (dueAt(host.room, poll) > nowMs) continue;
         tried.set(poll.payment.id, nowMs);
-        const outcome = await ask(host, poll.ref);
+        const outcome = await ask(host, poll.ref, { payment: poll.payment, nowMs });
         await host.system(command, {
           kind: 'polled',
           orderId: poll.order.id,

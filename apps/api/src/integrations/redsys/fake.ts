@@ -1,4 +1,7 @@
+import { cents } from '@comandes/domain';
+
 import type { RedsysConfig } from '../../env.ts';
+import type { BizumStart } from './bizum.ts';
 import { signedForm } from './form.ts';
 import type { RedsysPayments, RedsysStatus } from './payments.ts';
 
@@ -24,6 +27,53 @@ function pageUrl(publicOrigin: string, ref: string): string {
 
 const outcomes = new Map<string, RedsysStatus>();
 
+/**
+ * The fake's Bizum, by the number's last digit, so every path can be tried locally: 1 rejected in the bank's app,
+ * 2 never answered (Bizum gives up after 4 minutes), 3 a bank without requests to pay (Redsys's page, on Bizum),
+ * 4 Bizum's own confirmation (Redsys's page, backed up), 9 no Bizum; anything else approved. An approval or a rejection
+ * lands 5 seconds after the request, and only the query sees it (as on a laptop, where Redsys's notification can't
+ * reach): the room's polling pays the order.
+ */
+export const FAKE_BIZUM_DELAY_MS = 5_000;
+
+interface FakeRequest {
+  readonly at: number;
+  readonly amountCents: number;
+  readonly answer: 'approve' | 'reject' | 'ignore';
+}
+
+const requests = new Map<string, FakeRequest>();
+
+function fakeBizumStart(order: string, amountCents: number, phone: string, nowMs: number): BizumStart {
+  const last = phone.at(-1);
+  switch (last) {
+    case '3':
+      return { kind: 'noRequestToPay', code: 'BIZ00202' };
+    case '4':
+      return { kind: 'backup', idOper: `FAKE${order}` };
+    case '9':
+      return { kind: 'notBizum', code: 'BIZ00009' };
+    default:
+      requests.set(order, {
+        at: nowMs,
+        amountCents,
+        answer: last === '1' ? 'reject' : last === '2' ? 'ignore' : 'approve',
+      });
+      return { kind: 'sent' };
+  }
+}
+
+/** What the fake's query says about a request to pay, once its answer has landed. */
+function fakeBizumStatus(order: string, nowMs: number): RedsysStatus | undefined {
+  const request = requests.get(order);
+  if (request === undefined || request.answer === 'ignore' || nowMs - request.at < FAKE_BIZUM_DELAY_MS) {
+    return undefined;
+  }
+  return request.answer === 'approve'
+    ? { state: 'succeeded', amountCents: cents(request.amountCents), authCode: 'FAKE68', refundedCents: [] }
+    : { state: 'failed', failureReason: 'Redsys: 0184', refundedCents: [] };
+}
+
 export function recordFakeRedsysOutcome(order: string, status: RedsysStatus): void {
   outcomes.set(order, status);
 }
@@ -35,10 +85,15 @@ export function fakeRedsysPayments(redsys: RedsysConfig, publicOrigin: string): 
       return signedForm(redsys, `${publicOrigin}/v1/redsys/fake/realizarPago`, input);
     },
     status(order) {
-      return Promise.resolve(outcomes.get(order) ?? { state: 'pending', refundedCents: [] });
+      return Promise.resolve(
+        outcomes.get(order) ?? fakeBizumStatus(order, Date.now()) ?? { state: 'pending', refundedCents: [] },
+      );
+    },
+    bizumRequest(input) {
+      return Promise.resolve(fakeBizumStart(input.order, input.amountCents, input.phone, Date.now()));
     },
     refund(input) {
-      const status = outcomes.get(input.order);
+      const status = outcomes.get(input.order) ?? fakeBizumStatus(input.order, Date.now());
       if (status !== undefined) {
         outcomes.set(input.order, { ...status, refundedCents: [...status.refundedCents, input.amountCents] });
       }

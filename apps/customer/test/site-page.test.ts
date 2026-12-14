@@ -54,7 +54,7 @@ describe('/privadesa', () => {
     const aepd = screen.getByRole('link', { name: 'Agència Espanyola de Protecció de Dades' });
     expect(aepd.parentElement?.textContent).toMatch(/pots reclamar a l'Agència Espanyola de Protecció de Dades\.$/u);
     expect(aepd.getAttribute('rel')).toBe('external noopener');
-    expect(screen.getByText(/^Actualitzada el 11 de desembre del 2026\.$/u)).toBeTruthy();
+    expect(screen.getByText(/^Actualitzada el 14 de desembre del 2026\.$/u)).toBeTruthy();
   });
 
   it("says so when the association isn't filled in yet, and still shows the policy", async () => {

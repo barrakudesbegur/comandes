@@ -77,10 +77,17 @@ const EnvSchema = z.object({
   REDSYS_MERCHANT_CODE: optionalSecret,
   REDSYS_TERMINAL: optionalSecret,
   REDSYS_SECRET_KEY: optionalSecret,
+  // A live terminal's own key for HMAC_SHA512_V2 (Canales › «Ver clave de firma» › «SHA-512»), which isn't the
+  // 32-character 3DES key above (that one, «SHA-256», keeps signing HMAC_SHA256_V1 and the query). Test terminals
+  // have one key for both: then leave this out.
+  REDSYS_SECRET_KEY_SHA512: optionalSecret,
   // Plain vars (wrangler.jsonc), per environment: Redsys's live hosts or its test ones (sis-t), and the signature
   // version of the form and REST calls (its query service only takes HMAC_SHA256_V1).
   REDSYS_LIVEMODE: z.enum(['true', 'false']).default('false'),
   REDSYS_SIGNATURE_VERSION: z.enum(['HMAC_SHA512_V2', 'HMAC_SHA256_V1']).default('HMAC_SHA512_V2'),
+  // Bizum from comandes' own page (Redsys's «request to pay», docs/plan-bizum-rtp.md): on wherever Redsys is, unless a
+  // var says `off`. Then Bizum is only on Redsys's page, as before.
+  REDSYS_BIZUM_REQUEST: z.enum(['on', 'off']).default('on'),
   VAPID_PUBLIC_KEY: optionalSecret,
   VAPID_PRIVATE_KEY: optionalSecret,
   VAPID_SUBJECT: optionalSecret,
@@ -146,6 +153,8 @@ export interface RedsysHosts {
   readonly form: string;
   /** REST operations (refunds): `trataPeticionREST`. */
   readonly rest: string;
+  /** Bizum's request to pay over REST (RTP's own `trataPeticionREST`). */
+  readonly rtp: string;
   /** The query service (Consulta SOAP). */
   readonly soap: string;
 }
@@ -162,13 +171,27 @@ export interface RedsysConfig {
   readonly merchantCode: string;
   /** The terminal, as given (`1` or `001`). */
   readonly terminal: string;
-  /** The terminal's signing key: 32 Base64 characters, 24 bytes. */
+  /**
+   * The terminal's 3DES key, «SHA-256» in Canales: 32 Base64 characters, 24 bytes. It signs `HMAC_SHA256_V1` and the
+   * query service.
+   */
   readonly secretKey: string;
+  /**
+   * The key `HMAC_SHA512_V2` signs with (the form, REST, Bizum's requests, V2 notifications): the live terminal's own
+   * «SHA-512» key (`REDSYS_SECRET_KEY_SHA512`) when it's set, else `secretKey`, as on test terminals. V2 uses only its
+   * first 16 characters (Redsys's «Firmar una operación»).
+   */
+  readonly sha512Key: string;
   /** False on a test terminal: sis-t's hosts, no real money moves. */
   readonly livemode: boolean;
   /** How the form and REST calls are signed. */
   readonly signatureVersion: RedsysSignatureVersion;
   readonly hosts: RedsysHosts;
+  /**
+   * Bizum from comandes' own page: a request to pay sent to the customer's mobile (`REDSYS_BIZUM_REQUEST`, on unless
+   * `off`). Off: Bizum is only on Redsys's page.
+   */
+  readonly bizumRequest: boolean;
   /**
    * Local only (`REDSYS_SECRET_KEY=fake`): a pretend Redsys whose page is `/v1/redsys/fake/realizarPago`, signing with
    * Redsys's public test key. Never on staging or production.
@@ -362,14 +385,24 @@ export const REDSYS_PUBLIC_TEST_KEY = 'sq7HjrUOBfKmC576ILgskD5srU870gJ7';
 export const REDSYS_LIVE_HOSTS: RedsysHosts = {
   form: 'https://sis.redsys.es/sis/realizarPago',
   rest: 'https://sis.redsys.es/sis/rest/trataPeticionREST',
+  rtp: 'https://sis.redsys.es/sis/rest/RTP/trataPeticionREST',
   soap: 'https://sis.redsys.es/apl02/services/SerClsWSConsulta',
 };
 
 export const REDSYS_TEST_HOSTS: RedsysHosts = {
   form: 'https://sis-t.redsys.es:25443/sis/realizarPago',
   rest: 'https://sis-t.redsys.es:25443/sis/rest/trataPeticionREST',
+  rtp: 'https://sis-t.redsys.es:25443/sis/rest/RTP/trataPeticionREST',
   soap: 'https://sis-t.redsys.es:25443/apl02/services/SerClsWSConsulta',
 };
+
+/**
+ * A live terminal's SHA-512 key: 16 printable characters, no spaces (the live terminal's is exactly that). V2 uses a
+ * 16-character key as it is, one byte a character (Redsys's «Firmar una operación»).
+ */
+function isSha512Key(value: string): boolean {
+  return /^[!-~]{16}$/u.test(value);
+}
 
 /** A Redsys key: 32 Base64 characters that decode to the 24 bytes 3DES needs. */
 function isRedsysKey(value: string): boolean {
@@ -422,14 +455,21 @@ function redsysConfig(value: z.output<typeof EnvSchema>): RedsysConfig | undefin
     console.error('REDSYS_SECRET_KEY is not a Redsys key (32 Base64 characters): Redsys is off.');
     return undefined;
   }
+  const sha512 = fake ? undefined : value.REDSYS_SECRET_KEY_SHA512?.trim();
+  if (sha512 !== undefined && !isSha512Key(sha512)) {
+    console.error('REDSYS_SECRET_KEY_SHA512 is not a Redsys key (16 characters, no spaces): Redsys is off.');
+    return undefined;
+  }
   const livemode = !fake && value.REDSYS_LIVEMODE === 'true';
   return {
     merchantCode,
     terminal: terminalNumber,
     secretKey,
+    sha512Key: sha512 ?? secretKey,
     livemode,
     signatureVersion: value.REDSYS_SIGNATURE_VERSION,
     hosts: livemode ? REDSYS_LIVE_HOSTS : REDSYS_TEST_HOSTS,
+    bizumRequest: value.REDSYS_BIZUM_REQUEST === 'on',
     fake,
   };
 }

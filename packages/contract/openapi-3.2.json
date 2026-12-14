@@ -992,6 +992,82 @@
           }
         ]
       },
+      "BizumRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "const": "sent"
+              },
+              "paymentId": {
+                "$ref": "#/components/schemas/PaymentId"
+              },
+              "amountCents": {
+                "$ref": "#/components/schemas/PositiveCents"
+              },
+              "currency": {
+                "const": "eur",
+                "description": "Always `eur`."
+              },
+              "expiresAt": {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When Bizum stops waiting for the customer’s approval (4 minutes)."
+              }
+            },
+            "required": ["outcome", "paymentId", "amountCents", "currency", "expiresAt"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "const": "redirect"
+              },
+              "reason": {
+                "enum": ["noRequestToPay", "backup", "unavailable"],
+                "type": "string",
+                "description": "`noRequestToPay`: the customer’s bank has Bizum but takes no requests to pay; Redsys’s page opens on Bizum with the number filled in. `backup`: Bizum asks the customer to confirm on its own page (a code by SMS). `unavailable`: requests to pay can’t be sent now; Redsys’s page opens on Bizum."
+              },
+              "redirect": {
+                "$ref": "#/components/schemas/PaymentRedirect"
+              }
+            },
+            "required": ["outcome", "reason", "redirect"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "const": "notBizum"
+              }
+            },
+            "required": ["outcome"]
+          }
+        ],
+        "discriminator": {
+          "propertyName": "outcome"
+        },
+        "description": "What became of a Bizum request for what the order still owes.\n\n- `sent`: the request is in the customer’s bank app. Say «Accepta el pagament a l’app del teu banc», and wait for the order’s stream: the payment succeeds (`paymentState` `paid`) or fails. Bizum waits 4 minutes.\n- `redirect`: send the customer to `redirect.url`, as for any try on the bank’s page.\n- `notBizum`: that number has no Bizum. Nothing was sent; offer another number, or the card."
+      },
+      "BizumRequestInput": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30,
+            "description": "The customer’s mobile, as they typed it: a Spanish one with or without `+34` (spaces and dashes are fine), or one from abroad with `+` and its country code. Bizum sends the request to the bank that number belongs to. Not a mobile: `validation`.",
+            "examples": ["600 00 00 01", "+34600000001"]
+          },
+          "returnUrl": {
+            "type": "string",
+            "maxLength": 2000,
+            "format": "uri",
+            "description": "Where Redsys’s page sends the customer back, when the answer is `redirect` (as `ReturnUrl`)."
+          }
+        },
+        "required": ["phone"]
+      },
       "BringInput": {
         "type": "object",
         "properties": {
@@ -6171,6 +6247,10 @@
                 "type": "string",
                 "maxLength": 12,
                 "description": "Redsys’s order number for it (`Ds_Merchant_Order`), to find it in Redsys’s admin module."
+              },
+              "bizumRequest": {
+                "type": "boolean",
+                "description": "`true`: a Bizum request to pay, sent to the customer’s mobile (`POST …/bizum-request`). While it’s `pending`, the customer approves it in their bank’s app; Bizum waits 4 minutes from `createdAt`."
               }
             },
             "required": ["id", "orderId", "amountCents", "status", "createdAt", "method"]
@@ -7848,10 +7928,14 @@
           "livemode": {
             "type": "boolean",
             "description": "False on a test terminal: no real money moves."
+          },
+          "bizumRequest": {
+            "type": "boolean",
+            "description": "Whether customers can pay with Bizum from your own page: they type their mobile, and `POST …/orders/{orderId}/bizum-request` sends a payment request to their bank’s app, where they approve it (Redsys’s Bizum «request to pay»). False or absent: Bizum is only on Redsys’s page."
           }
         },
         "required": ["livemode"],
-        "description": "Present while this event’s customers pay on Redsys’s page (Banco Sabadell): then «Pagar ara» places the order with `paymentProvider: \"redsys\"` and sends the customer to `redirect.url` (ADR 0017)."
+        "description": "Present while this event’s customers pay on Redsys (Banco Sabadell): then «Pagar ara» places the order with `paymentProvider: \"redsys\"`, and either sends the customer to `redirect.url` (card, and Bizum, on Redsys’s page) or, with `bizumRequest`, asks for Bizum from your own page (ADR 0017)."
       },
       "RefreshInput": {
         "type": "object",
@@ -23225,6 +23309,423 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PaymentRedirect"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventNotOpenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PaymentProviderChangedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request. `amountTooLow`: Below the minimum for card payments",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AmountTooLowProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`featureDisabled`: That feature is switched off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureDisabledProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [{}]
+      }
+    },
+    "/events/{eventId}/orders/{orderId}/bizum-request": {
+      "post": {
+        "operationId": "requestBizumPayment",
+        "summary": "Ask for Bizum in the customer’s bank app",
+        "description": "Bizum from your own page (Redsys’s Bizum «request to pay»): sends a payment request for what the order still owes to the customer’s mobile, and they approve it in their bank’s app. Only while the event has `redsys` with `bizumRequest`; otherwise `paymentProviderChanged`, as for `POST …/payment-redirect`. The answer says what to do next (`BizumRequest`): wait for the order’s stream, go to Redsys’s page (the customer’s bank takes no requests to pay, or Bizum wants its own confirmation), or offer another number or the card. Any other try is superseded, as with `POST …/payment-redirect`. Each request buzzes somebody’s phone, so they’re few: 3 per order, a few per number in a quarter of an hour and per customer in an hour, and a resend for the same order only 20 seconds after the last (`rateLimited`). A member’s pay QR uses `POST /events/{eventId}/pay/{payToken}/bizum-request`.\n\n**Auth:** a client key and a customer token.",
+        "tags": ["Payments"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OrderId"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BizumRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BizumRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventNotOpenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PaymentProviderChangedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request. `amountTooLow`: Below the minimum for card payments",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AmountTooLowProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`featureDisabled`: That feature is switched off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureDisabledProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "clientKey": [],
+            "customerToken": []
+          }
+        ]
+      }
+    },
+    "/events/{eventId}/pay/{payToken}/bizum-request": {
+      "post": {
+        "operationId": "requestPayLinkBizumPayment",
+        "summary": "Ask for Bizum for a pay link",
+        "description": "As `POST …/orders/{orderId}/bizum-request`, for a member’s pay QR. A `redirect` comes back to the pay page in comandes’ customer app.\n\n**Auth:** no credentials.",
+        "tags": ["Payments"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "payToken",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PayToken"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "phone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 30,
+                    "description": "The customer’s mobile, as they typed it: a Spanish one with or without `+34` (spaces and dashes are fine), or one from abroad with `+` and its country code. Bizum sends the request to the bank that number belongs to. Not a mobile: `validation`.",
+                    "examples": ["600 00 00 01", "+34600000001"]
+                  }
+                },
+                "required": ["phone"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BizumRequest"
                 }
               }
             }

@@ -1,7 +1,7 @@
 import { createCipheriv } from 'node:crypto';
 
 import { constantTimeEqual } from '../../auth/crypto.ts';
-import type { RedsysSignatureVersion } from '../../env.ts';
+import type { RedsysConfig, RedsysSignatureVersion } from '../../env.ts';
 
 /**
  * Redsys's signatures (ADR 0017), all keyed per order from the terminal's one key:
@@ -63,7 +63,18 @@ async function hmac(hash: 'SHA-256' | 'SHA-512', key: Uint8Array, data: string):
   return new Uint8Array(await crypto.subtle.sign('HMAC', imported, encoder.encode(data)));
 }
 
-/** V2's key for one order: the Base64 text of AES-128-CBC(order). */
+/**
+ * The terminal's key for a version: V1 and the query sign with the 3DES key («SHA-256» in Canales), V2 with the
+ * SHA-512 one (the same key on a test terminal).
+ */
+export function keyFor(redsys: Pick<RedsysConfig, 'secretKey' | 'sha512Key'>, version: ReadableVersion): string {
+  return version === 'HMAC_SHA256_V1' ? redsys.secretKey : redsys.sha512Key;
+}
+
+/**
+ * V2's key for one order: the Base64 text of AES-128-CBC(order), keyed with the key's first 16 characters (fewer are
+ * padded with `0`s on the right), as Redsys's «Firmar una operación» says.
+ */
 export async function orderKeyV2(secretKey: string, order: string): Promise<string> {
   const aesKey = await crypto.subtle.importKey(
     'raw',

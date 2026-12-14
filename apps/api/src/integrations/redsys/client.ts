@@ -2,11 +2,12 @@ import { z } from 'zod';
 
 import { type Cents, cents } from '@comandes/domain';
 
-import type { RedsysConfig } from '../../env.ts';
+import type { RedsysConfig, RedsysSignatureVersion } from '../../env.ts';
 import {
   decodeParameters,
   encodeParameters,
   isReadableVersion,
+  keyFor,
   sameSignature,
   sign,
   signSoap,
@@ -69,19 +70,19 @@ const ErrorAnswer = z.object({ errorCode: z.string().min(1) });
 export async function restCall(
   config: RedsysConfig,
   parameters: Readonly<Record<string, string>>,
-  options: { readonly timeoutMs?: number } = {},
+  options: { readonly timeoutMs?: number; readonly url?: string; readonly version?: RedsysSignatureVersion } = {},
 ): Promise<Record<string, string>> {
   const order = parameters['DS_MERCHANT_ORDER'] ?? '';
-  const version = config.signatureVersion;
+  const version = options.version ?? config.signatureVersion;
   const merchantParameters = encodeParameters(version, parameters);
   const body = {
     Ds_SignatureVersion: version,
     Ds_MerchantParameters: merchantParameters,
-    Ds_Signature: await sign(version, config.secretKey, order, merchantParameters),
+    Ds_Signature: await sign(version, keyFor(config, version), order, merchantParameters),
   };
   let response: Response;
   try {
-    response = await fetch(config.hosts.rest, {
+    response = await fetch(options.url ?? config.hosts.rest, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(body),
@@ -109,7 +110,7 @@ export async function restCall(
     !isReadableVersion(answerVersion) ||
     !(await verify(
       answerVersion,
-      config.secretKey,
+      keyFor(config, answerVersion),
       fields['ds_order'] ?? order,
       signed.data.Ds_MerchantParameters,
       signed.data.Ds_Signature,

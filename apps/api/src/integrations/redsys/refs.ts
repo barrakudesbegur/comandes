@@ -59,21 +59,32 @@ export interface RedsysRef {
   /** When comandes' page posted the form: it posts it once. */
   readonly openedAt?: string;
   readonly createdAt: string;
+  /**
+   * Bizum's (migration 0013): `page`, Redsys's page straight on Bizum, with `bizumPhone` filled in; `request`, a request
+   * to pay sent to the customer's bank app, whose page posts only to back it up (`bizumIdOper`).
+   */
+  readonly bizum?: 'page' | 'request';
+  /** The customer's mobile, for a `page` try, until its page opens. */
+  readonly bizumPhone?: string;
+  /** Bizum's id for a request to pay it asked to back up (`BIZ00233`). */
+  readonly bizumIdOper?: string;
 }
 
 const purpose = (ref: string): string => `redsys-return:${ref}`;
+const phonePurpose = (ref: string): string => `redsys-bizum-phone:${ref}`;
 
 /** Writes a try's row. A clash on the order number (one in 2^54) throws: the caller tries once more. */
 export async function insertRedsysRef(
   db: D1Database,
   pepper: string,
-  value: Omit<RedsysRef, 'openedAt'>,
+  value: Omit<RedsysRef, 'openedAt' | 'bizumIdOper'>,
 ): Promise<void> {
   await run(
     db,
     `INSERT INTO redsys_refs
-       (ref, redsys_order, event_id, order_id, payment_id, amount_cents, description, return_url, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (ref, redsys_order, event_id, order_id, payment_id, amount_cents, description, return_url, expires_at, created_at,
+        bizum, bizum_phone)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       value.ref,
       value.redsysOrder,
@@ -85,16 +96,34 @@ export async function insertRedsysRef(
       await seal(pepper, purpose(value.ref), value.returnUrl),
       value.expiresAt,
       value.createdAt,
+      value.bizum ?? null,
+      value.bizumPhone === undefined ? null : await seal(pepper, phonePurpose(value.ref), value.bizumPhone),
     ],
   );
 }
 
+/** Bizum asked to back up a request to pay (`BIZ00233`): the try's page posts it, with this id. */
+export async function setBizumIdOper(db: D1Database, ref: string, idOper: string): Promise<void> {
+  await run(db, "UPDATE redsys_refs SET bizum_id_oper = ? WHERE ref = ? AND bizum = 'request'", [idOper, ref]);
+}
+
 /**
  * Marks comandes' page opened, once: `true` the first time, `false` after. A second open would post the same order
- * number, which Redsys refuses (`SIS0051`), so the page sends the customer back to their order instead.
+ * number, which Redsys refuses (`SIS0051`), so the page sends the customer back to their order instead. The mobile
+ * kept for Bizum's page goes with it: the form has it now.
  */
 export async function markOpened(db: D1Database, ref: string, at: string): Promise<boolean> {
-  return (await run(db, 'UPDATE redsys_refs SET opened_at = ? WHERE ref = ? AND opened_at IS NULL', [at, ref])) > 0;
+  const changed = await run(
+    db,
+    'UPDATE redsys_refs SET opened_at = ?, bizum_phone = NULL WHERE ref = ? AND opened_at IS NULL',
+    [at, ref],
+  );
+  return changed > 0;
+}
+
+/** Clears the mobiles of Bizum tries whose page was never opened before they expired: kept no longer than needed. */
+export async function forgetExpiredBizumPhones(db: D1Database, now: string): Promise<void> {
+  await run(db, 'UPDATE redsys_refs SET bizum_phone = NULL WHERE bizum_phone IS NOT NULL AND expires_at <= ?', [now]);
 }
 
 const RefRow = z.object({
@@ -112,11 +141,14 @@ const RefRow = z.object({
   expires_at: z.string(),
   opened_at: z.string().nullable(),
   created_at: z.string(),
+  bizum: z.enum(['page', 'request']).nullable(),
+  bizum_phone: z.string().nullable(),
+  bizum_id_oper: z.string().nullable(),
 });
 
 const COLUMNS =
   'ref, redsys_order, event_id, order_id, payment_id, amount_cents, description, return_url, expires_at, opened_at, ' +
-  'created_at';
+  'created_at, bizum, bizum_phone, bizum_id_oper';
 
 async function open(pepper: string, row: z.output<typeof RefRow>): Promise<RedsysRef | undefined> {
   const returnUrl = await unseal(pepper, purpose(row.ref), row.return_url);
@@ -124,6 +156,9 @@ async function open(pepper: string, row: z.output<typeof RefRow>): Promise<Redsy
     console.error('A Redsys try’s return URL can’t be opened', { ref: row.ref });
     return undefined;
   }
+  // A mobile that can't be opened only means Bizum's page asks for it again.
+  const bizumPhone =
+    row.bizum_phone === null ? undefined : await unseal(pepper, phonePurpose(row.ref), row.bizum_phone);
   return {
     ref: row.ref,
     redsysOrder: row.redsys_order,
@@ -136,6 +171,9 @@ async function open(pepper: string, row: z.output<typeof RefRow>): Promise<Redsy
     expiresAt: row.expires_at,
     ...(row.opened_at === null ? {} : { openedAt: row.opened_at }),
     createdAt: row.created_at,
+    ...(row.bizum === null ? {} : { bizum: row.bizum }),
+    ...(bizumPhone === undefined ? {} : { bizumPhone }),
+    ...(row.bizum_id_oper === null ? {} : { bizumIdOper: row.bizum_id_oper }),
   };
 }
 

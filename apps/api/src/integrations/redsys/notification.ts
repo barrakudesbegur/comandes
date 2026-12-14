@@ -8,7 +8,7 @@ import { roomFor } from '../../room/stub.ts';
 import type { RoomReply } from '../../room/types.ts';
 import { authorised, responseCode } from './payments.ts';
 import { findByRedsysOrder, type RedsysRef } from './refs.ts';
-import { decodeParameters, isReadableVersion, verify } from './signature.ts';
+import { decodeParameters, isReadableVersion, keyFor, verify } from './signature.ts';
 
 /**
  * `POST /v1/redsys/notifications`: Redsys's word on an operation (redirection manual v4.2, p.15), the source of truth
@@ -65,7 +65,7 @@ export async function verifiedResult(redsys: RedsysConfig, fields: SignedFields)
   const result = parsed.data;
   const signed = await verify(
     version,
-    redsys.secretKey,
+    keyFor(redsys, version),
     result.ds_order,
     fields.Ds_MerchantParameters,
     fields.Ds_Signature,

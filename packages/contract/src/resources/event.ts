@@ -134,11 +134,21 @@ export const RedsysPublic = component(
   'RedsysPublic',
   z.object({
     livemode: z.boolean().meta({ description: 'False on a test terminal: no real money moves.' }),
+    bizumRequest: z
+      .boolean()
+      .exactOptional()
+      .meta({
+        description:
+          'Whether customers can pay with Bizum from your own page: they type their mobile, and ' +
+          '`POST …/orders/{orderId}/bizum-request` sends a payment request to their bank’s app, where they approve it ' +
+          '(Redsys’s Bizum «request to pay»). False or absent: Bizum is only on Redsys’s page.',
+      }),
   }),
   {
     description:
-      'Present while this event’s customers pay on Redsys’s page (Banco Sabadell): then «Pagar ara» places the order ' +
-      'with `paymentProvider: "redsys"` and sends the customer to `redirect.url` (ADR 0017).',
+      'Present while this event’s customers pay on Redsys (Banco Sabadell): then «Pagar ara» places the order with ' +
+      '`paymentProvider: "redsys"`, and either sends the customer to `redirect.url` (card, and Bizum, on Redsys’s ' +
+      'page) or, with `bizumRequest`, asks for Bizum from your own page (ADR 0017).',
   },
 );
 

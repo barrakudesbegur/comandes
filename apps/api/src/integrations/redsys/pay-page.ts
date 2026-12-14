@@ -5,7 +5,7 @@ import { getOrganization } from '../../db/organization.ts';
 import { config } from '../../env.ts';
 import { redsysGateway } from '../../features/payments/gateway.ts';
 import { queryRoom } from '../../room/stub.ts';
-import type { RedsysForm } from './form.ts';
+import type { FormInput, RedsysForm } from './form.ts';
 import { findRedsysRef, markOpened, type RedsysRef } from './refs.ts';
 
 /**
@@ -95,6 +95,7 @@ export function payPageHtml(
   amountCents: Cents,
   backUrl: string,
   seller: PayPageSeller | undefined,
+  heading = 'Obrint la pàgina del banc…',
 ): string {
   const amount = formatEur(amountCents);
   const fields = Object.entries(form.fields)
@@ -118,7 +119,7 @@ export function payPageHtml(
           <path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
         </svg>
       </span>
-      <h1>Obrint la pàgina del banc…</h1>
+      <h1>${attribute(heading)}</h1>
       <p>${amount}</p>
       ${seller === undefined ? '' : sellerLine(seller)}
       <form id="pay" method="post" action="${attribute(form.action)}" data-back="${attribute(backUrl)}">
@@ -161,6 +162,13 @@ async function stillCurrent(env: Env, found: RedsysRef): Promise<boolean> {
   }
 }
 
+/** A Bizum try's part of the form: Redsys's page straight on Bizum, with the mobile, or the backup's id. */
+function bizumForm(found: RedsysRef): Pick<FormInput, 'bizum'> {
+  if (found.bizum === 'page') return { bizum: found.bizumPhone === undefined ? {} : { phone: found.bizumPhone } };
+  if (found.bizum === 'request') return { bizum: found.bizumIdOper === undefined ? {} : { idOper: found.bizumIdOper } };
+  return {};
+}
+
 export async function redsysPayPageRoute(env: Env, ref: string): Promise<Response> {
   const cfg = config(env);
   const found = await findRedsysRef(env.DB, cfg.sessionPepper, ref);
@@ -169,6 +177,8 @@ export async function redsysPayPageRoute(env: Env, ref: string): Promise<Respons
   const gateway = redsysGateway(env, cfg);
   const now = new Date();
   if (gateway === undefined || Date.parse(found.expiresAt) <= now.getTime()) return redirect(back);
+  // A request to pay posts nothing, unless Bizum asked to back it up: then its page confirms it, same order number.
+  if (found.bizum === 'request' && found.bizumIdOper === undefined) return redirect(back);
   if (found.openedAt !== undefined || !(await stillCurrent(env, found))) return redirect(back);
   // Who sells, for the line under the amount: the page goes on without it if it can't be read.
   const seller = await getOrganization(env.DB).catch((error: unknown) => {
@@ -184,9 +194,11 @@ export async function redsysPayPageRoute(env: Env, ref: string): Promise<Respons
     urlOk: `${cfg.publicOrigin}/v1/redsys/return/${ref}/ok`,
     urlKo: `${cfg.publicOrigin}/v1/redsys/return/${ref}/ko`,
     merchantUrl: `${cfg.publicOrigin}/v1/redsys/notifications`,
+    ...bizumForm(found),
   });
   if (!(await markOpened(env.DB, ref, now.toISOString()))) return redirect(back);
-  return new Response(payPageHtml(form, found.amountCents, back, seller), {
+  const heading = found.bizum === undefined ? undefined : 'Obrint Bizum…';
+  return new Response(payPageHtml(form, found.amountCents, back, seller, heading), {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'content-security-policy': await payPageCsp(),

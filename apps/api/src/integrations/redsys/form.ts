@@ -1,7 +1,7 @@
 import type { Cents } from '@comandes/domain';
 
 import type { RedsysConfig } from '../../env.ts';
-import { encodeParameters, sign } from './signature.ts';
+import { encodeParameters, keyFor, sign } from './signature.ts';
 
 /**
  * The signed form of one Redsys try (ADR 0017): what comandes' page posts to Redsys's `realizarPago` (or the local
@@ -21,6 +21,16 @@ export interface FormInput {
   readonly urlKo: string;
   /** Where the notification goes. */
   readonly merchantUrl: string;
+  /**
+   * Bizum only (`DS_MERCHANT_PAYMETHODS` `z`): the page opens straight on Bizum. Left out, the page offers every method
+   * the terminal has, Bizum among them.
+   */
+  readonly bizum?: {
+    /** The customer's mobile (E.164), filled in on Bizum's page. */
+    readonly phone?: string;
+    /** Bizum's own confirmation of a request to pay it asked to back up (`BIZ00233`): `Ds_Bizum_IdOper`. */
+    readonly idOper?: string;
+  };
 }
 
 export interface RedsysForm {
@@ -72,6 +82,9 @@ export async function signedForm(redsys: RedsysConfig, action: string, input: Fo
     DS_MERCHANT_CONSUMERLANGUAGE: CATALAN,
     DS_MERCHANT_PRODUCTDESCRIPTION: plainDescription(input.description),
     DS_MERCHANT_MERCHANTDATA: input.merchantData,
+    ...(input.bizum === undefined ? {} : { DS_MERCHANT_PAYMETHODS: 'z' }),
+    ...(input.bizum?.phone === undefined ? {} : { DS_MERCHANT_BIZUM_MOBILENUMBER: input.bizum.phone }),
+    ...(input.bizum?.idOper === undefined ? {} : { DS_MERCHANT_BIZUM_IDOPER: input.bizum.idOper }),
   };
   const merchantParameters = encodeParameters(version, parameters);
   return {
@@ -79,7 +92,7 @@ export async function signedForm(redsys: RedsysConfig, action: string, input: Fo
     fields: {
       Ds_SignatureVersion: version,
       Ds_MerchantParameters: merchantParameters,
-      Ds_Signature: await sign(version, redsys.secretKey, input.order, merchantParameters),
+      Ds_Signature: await sign(version, keyFor(redsys, version), input.order, merchantParameters),
     },
   };
 }

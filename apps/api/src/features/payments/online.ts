@@ -65,7 +65,7 @@ interface OnlinePlan {
 }
 
 /** What a payment on the customer's phone would be for now: what the order still owes. */
-function onlineAmount(room: RoomState, doc: OrderDoc, command: string): Cents {
+export function onlineAmount(room: RoomState, doc: OrderDoc, command: string): Cents {
   if (doc.status === 'cancelled' || doc.status === 'expired') {
     throw new ApiProblem('invalidTransition', { orderId: doc.id, orderStatus: doc.status, command });
   }
@@ -81,7 +81,7 @@ function onlineAmount(room: RoomState, doc: OrderDoc, command: string): Cents {
 }
 
 /** Marks the pending phone payments cancelled (a new attempt supersedes them); the outbox cancels Stripe's. */
-function supersedePending(doc: OrderDoc): { readonly payments: PaymentDoc[]; readonly superseded: boolean } {
+export function supersedePending(doc: OrderDoc): { readonly payments: PaymentDoc[]; readonly superseded: boolean } {
   const superseded = doc.payments.some((payment) => payment.method === 'customerPhone' && payment.status === 'pending');
   const payments = doc.payments.map((payment): PaymentDoc => {
     if (payment.method !== 'customerPhone' || payment.status !== 'pending') return payment;
@@ -175,7 +175,7 @@ function runOnline(ctx: CommandContext<OnlinePrepared>, doc: OrderDoc, viaPayLin
   };
 }
 
-function customersOrder(room: RoomState, tokenHash: string, orderId: OrderId): OrderDoc {
+export function customersOrder(room: RoomState, tokenHash: string, orderId: OrderId): OrderDoc {
   const customer = customerByTokenHash(room.sql, tokenHash);
   if (customer === undefined) throw new ApiProblem('unauthorized', {}, 'Unknown customer token for this event.');
   const doc = findOrder(room, orderId);
@@ -300,7 +300,7 @@ function validPayLink(
 }
 
 /** The order a pay token reaches, while it's valid. */
-function payLinkOrder(room: RoomState, tokenHash: string, nowMs: number): { doc: OrderDoc; expiresAt: string } {
+export function payLinkOrder(room: RoomState, tokenHash: string, nowMs: number): { doc: OrderDoc; expiresAt: string } {
   const link = validPayLink(room, tokenHash, nowMs);
   if (link === undefined) throw new ApiProblem('notFound', {}, 'This pay link has expired.');
   return link;

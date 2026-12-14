@@ -109,6 +109,8 @@ export const PaymentDoc = z.object({
   redsysOrder: z.string().exactOptional(),
   /** How it was paid on Redsys's page (`Ds_ProcessedPayMethod`: 68 Bizum, 71 Google Pay, 72 Apple Pay…). */
   payMethod: z.string().max(10).exactOptional(),
+  /** A Bizum request to pay, sent to the customer's bank app (docs/plan-bizum-rtp.md): Bizum waits 4 minutes. */
+  bizumRequest: z.boolean().exactOptional(),
 });
 export type PaymentDoc = z.output<typeof PaymentDoc>;
 
@@ -343,6 +345,7 @@ export function paymentView(payment: PaymentDoc): PaymentView {
         ...opt('stripePaymentIntentId', payment.stripePaymentIntentId),
         ...opt('paycometOrder', payment.paycometOrder),
         ...opt('redsysOrder', payment.redsysOrder),
+        ...opt('bizumRequest', payment.bizumRequest),
       };
     case 'tapToPay':
       return {

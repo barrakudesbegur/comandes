@@ -18,7 +18,14 @@ import {
   OrderStatus,
   PayLink,
 } from '../resources/order.ts';
-import { OnlinePayment, PaymentRedirect, PaymentRedirectInput, PaymentState } from '../resources/payment.ts';
+import {
+  BizumRequest,
+  BizumRequestInput,
+  OnlinePayment,
+  PaymentRedirect,
+  PaymentRedirectInput,
+  PaymentState,
+} from '../resources/payment.ts';
 import { Tables } from '../resources/venue.ts';
 import { entryParams, eventParams, orderParams } from './params.ts';
 
@@ -359,6 +366,31 @@ export const createPaymentRedirect = operation({
   )
   .output(PaymentRedirect);
 
+const bizumProblems = [...redirectProblems, 'validation', 'rateLimited'] as const;
+
+const BIZUM_REQUEST_DESCRIPTION =
+  'Bizum from your own page (Redsys’s Bizum «request to pay»): sends a payment request for what the order still owes ' +
+  'to the customer’s mobile, and they approve it in their bank’s app. Only while the event has `redsys` with ' +
+  '`bizumRequest`; otherwise `paymentProviderChanged`, as for `POST …/payment-redirect`. The answer says what to do ' +
+  'next (`BizumRequest`): wait for the order’s stream, go to Redsys’s page (the customer’s bank takes no requests to ' +
+  'pay, or Bizum wants its own confirmation), or offer another number or the card. Any other try is superseded, as ' +
+  'with `POST …/payment-redirect`. Each request buzzes somebody’s phone, so they’re few: 3 per order, a few per ' +
+  'number in a quarter of an hour and per customer in an hour, and a resend for the same order only 20 seconds after ' +
+  'the last (`rateLimited`).';
+
+export const requestBizumPayment = operation({
+  method: 'POST',
+  path: '/events/{eventId}/orders/{orderId}/bizum-request',
+  operationId: 'requestBizumPayment',
+  summary: 'Ask for Bizum in the customer’s bank app',
+  description: `${BIZUM_REQUEST_DESCRIPTION} A member’s pay QR uses \`POST /events/{eventId}/pay/{payToken}/bizum-request\`.`,
+  tag: 'Payments',
+  auth: ['customer'],
+  problems: [...bizumProblems],
+})
+  .input(z.object({ params: orderParams, headers: z.object(idempotencyHeaders), body: BizumRequestInput }))
+  .output(BizumRequest);
+
 export const streamEvent = operation({
   method: 'GET',
   path: '/events/{eventId}/stream',
@@ -520,6 +552,27 @@ export const createPayLinkRedirect = operation({
 })
   .input(z.object({ params: payParams, headers: z.object(idempotencyHeaders) }))
   .output(PaymentRedirect);
+
+export const requestPayLinkBizumPayment = operation({
+  method: 'POST',
+  path: '/events/{eventId}/pay/{payToken}/bizum-request',
+  operationId: 'requestPayLinkBizumPayment',
+  summary: 'Ask for Bizum for a pay link',
+  description:
+    'As `POST …/orders/{orderId}/bizum-request`, for a member’s pay QR. A `redirect` comes back to the pay page in ' +
+    'comandes’ customer app.',
+  tag: 'Payments',
+  auth: ['public'],
+  problems: [...bizumProblems],
+})
+  .input(
+    z.object({
+      params: payParams,
+      headers: z.object(idempotencyHeaders),
+      body: BizumRequestInput.pick({ phone: true }),
+    }),
+  )
+  .output(BizumRequest);
 
 export const createPushSubscription = operation({
   method: 'POST',

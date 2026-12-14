@@ -97,6 +97,15 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
 - Each `POST …/payment-redirect` makes a new try with a new Redsys order number; a try is never reused.
 - A key Redsys refuses (a probe, at most every 10 minutes) counts as Redsys unavailable.
 
+**Bizum from your own page** (docs/plan-bizum-rtp.md), while the event has `redsys` with `bizumRequest`: Redsys's Bizum «request to pay».
+1. The client places the order as above (`paymentProvider: 'redsys'`), or takes the one it placed and is still waiting, and doesn't follow its `redirect`.
+2. It sends the customer's mobile: `POST …/orders/{orderId}/bizum-request` (`{ phone }`, an Idempotency-Key; a pay QR: `POST …/pay/{payToken}/bizum-request`). The answer (`BizumRequest`) says what's next:
+   - `sent`: the request is in the customer's bank app. «Accepta el Bizum a l'app del teu banc», with Bizum's 4 minutes counting down, until the order's stream says it's paid or failed. The payment carries `bizumRequest: true`.
+   - `redirect` (`noRequestToPay`, `backup` or `unavailable`): send the customer to `redirect.url`, as for any try on the bank's page. Redsys's page opens straight on Bizum: with the number filled in, or with Bizum's own confirmation by SMS.
+   - `notBizum`: nothing was sent; offer another number or the card.
+3. Each request buzzes somebody's phone, so they're few: 3 per order, 8 per customer an hour, 4 per number in 15 minutes and 15 a day, and a resend for the same order only 20 seconds after the last while it waits (`rateLimited`).
+4. Redsys notifies the result as for its page; the room also asks Redsys's query every few seconds for the first minutes, and fails a request still unanswered after 4½ minutes (a later OK still pays).
+
 **The fallback.** A request for a bank's page after a manager switched to another provider (`reason: 'switched'`), or while that bank can't start a payment (`unavailable`), gets `paymentProviderChanged` (409) and nothing is created. The client pays with Stripe on the spot: it places the order without `paymentProvider`, or calls `…/online-payment` for an order it has. With `switched`, it reads the event again. It's a 409 and not a 503 because the client retries a 503 first, which is too slow at a bar.
 
 ## Integrations (secret key)

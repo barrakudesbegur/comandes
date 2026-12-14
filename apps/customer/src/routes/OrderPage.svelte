@@ -5,8 +5,11 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, scale, slide } from 'svelte/transition';
 
+  import { formatBizumPhone } from '@comandes/domain';
+
   import AgeMark from '../components/AgeMark.svelte';
   import Icon from '../components/Icon.svelte';
+  import BizumPay from '../components/payment/BizumPay.svelte';
   import Payer from '../components/payment/Payer.svelte';
   import RedirectPay from '../components/payment/RedirectPay.svelte';
   import Steps from '../components/Steps.svelte';
@@ -30,6 +33,19 @@
     viewWithReturn,
     withoutReturn,
   } from '../lib/bank-page.ts';
+  import {
+    type BizumNext,
+    bizumHere,
+    bizumNext,
+    bizumRefusal,
+    type BizumState,
+    bizumState,
+    clock,
+    latestRequest,
+    rememberedPhone,
+    secondsLeft,
+    viewWithBizum,
+  } from '../lib/bizum.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
@@ -83,7 +99,56 @@
   /** Paid with Stripe's form here: the page has celebrated, and waits for the stream to say so. */
   let paidHere = $state(false);
   const back = $derived(order === undefined || paidHere ? undefined : returnState(record, order, now));
-  const view = $derived(order === undefined ? undefined : viewWithReturn(orderView(order), back));
+
+  /**
+   * A Bizum request in the customer's bank app (docs/plan-bizum-rtp.md): the page counts down Bizum's 4 minutes while
+   * it waits, and the stream says when it's paid or failed.
+   */
+  let tick = $state(Date.now());
+  const bizum = $derived(order === undefined || paidHere ? undefined : bizumState(order, tick));
+  const request = $derived(order === undefined ? undefined : latestRequest(order));
+  const left = $derived(request === undefined ? 0 : secondsLeft(request.createdAt, tick));
+  $effect(() => {
+    if (bizum !== 'waiting') return;
+    const timer = setInterval(() => {
+      tick = Date.now();
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+    };
+  });
+  let notArrived = $state(false);
+
+  /** The order as it is now, for a request the stream doesn't carry (sent, rejected in the app, lapsed). */
+  function refreshOrder(): void {
+    const eventId = session.event?.id;
+    const token = customer.token;
+    if (eventId === undefined || token === undefined) return;
+    void api
+      .getOrder(eventId, orderId, token)
+      .then((fresh) => {
+        customer.receive(fresh);
+      })
+      .catch(() => undefined);
+  }
+
+  // The stream says when the order is paid, but not when the request is rejected in the bank's app or lapses: while
+  // it waits, the page asks every few seconds, and at once when it's shown again (back from the bank's app).
+  $effect(() => {
+    if (bizum !== 'waiting' && bizum !== 'lapsed') return;
+    const timer = setInterval(refreshOrder, 4000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshOrder();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  });
+  const sentTo = $derived(bizum === 'waiting' ? rememberedPhone() : undefined);
+
+  const view = $derived(order === undefined ? undefined : viewWithBizum(viewWithReturn(orderView(order), back), bizum));
 
   // After 60 s without the payment: «Encara no ens ha arribat».
   $effect(() => {
@@ -125,9 +190,60 @@
     });
   });
 
+  // Bizum's request paid, rejected or lapsed while the page watched: the celebration, or another try.
+  let lastBizum: BizumState | undefined;
+  $effect(() => {
+    const state = bizum;
+    const paid = order !== undefined && order.status !== 'awaitingPayment' && order.money.balanceCents === 0;
+    untrack(() => {
+      const was = lastBizum;
+      lastBizum = state;
+      if (state === was) return;
+      if ((was === 'waiting' || was === 'lapsed') && paid) {
+        notArrived = false;
+        paidNow = true;
+        celebrating = true;
+        haptics.success();
+      } else if (state === 'waiting') {
+        notArrived = false;
+        announce("Accepta el Bizum a l'app del teu banc.");
+      } else if (state === 'lapsed') {
+        haptics.warning();
+        announce("No s'ha acceptat a temps. La comanda encara t'espera.");
+      }
+    });
+  });
+
   // Another try: on the bank's page while the event has `redsys` or `paycomet`, else with Stripe's form here.
   let fellBack = $state(false);
   const provider = $derived(onlineProvider(session.event, fellBack));
+  const bizumFirst = $derived(provider === 'redsys' && bizumHere(session.event, fellBack));
+
+  /** Bizum again for this order: another number, or the same once more. */
+  async function retryBizum(phone: string): Promise<BizumNext | undefined> {
+    const eventId = session.event?.id;
+    const token = customer.token;
+    if (eventId === undefined || token === undefined) return undefined;
+    try {
+      const next = bizumNext(await api.bizumRequest(eventId, orderId, phone, newIdempotencyKey(), token));
+      if (next.kind === 'wait') refreshOrder();
+      return next;
+    } catch (error) {
+      const refusal = bizumRefusal(error);
+      if (refusal !== undefined) return refusal;
+      const fallback = providerFallback(error);
+      if (fallback === undefined) {
+        haptics.error();
+        toast(errorMessage(error, undefined, 'payment'), 'error');
+        return undefined;
+      }
+      fellBack = true;
+      if (fallback.reason === 'switched') void session.refresh();
+      haptics.warning();
+      announce('Paga aquí mateix');
+      return undefined;
+    }
+  }
   let payer: { pay: () => Promise<void> } | undefined = $state();
   let paying = $state(false);
   const stripeKey = newIdempotencyKey();
@@ -335,7 +451,7 @@
 
   // No update reload in place (lib/updater.ts) while paying, celebrating, waiting for the bank's payment, or asking
   // for notifications: a page change, or the plain order page, comes soon after.
-  holdUpdatesWhile(() => paying || celebrating || notifyBusy || back === 'confirming');
+  holdUpdatesWhile(() => paying || celebrating || notifyBusy || back === 'confirming' || bizum === 'waiting');
 
   const cancelNote = $derived(
     order === undefined || order.money.paidCents === 0
@@ -396,9 +512,52 @@
       {/if}
     </section>
 
-    {#if back === 'failed' && order.money.balanceCents > 0}
+    {#if bizum === 'waiting'}
+      <section class="card bizum-wait" aria-label="Bizum" transition:slide={{ duration: reduced ? 0 : 220 }}>
+        <span class="bizum-ring" aria-hidden="true"><Icon name="phone" size={40} stroke={2} /></span>
+        <p class="bizum-clock">
+          <span aria-hidden="true">Tens <strong class="disp">{clock(left)}</strong></span>
+          <span class="visually-hidden">Tens 4 minuts per acceptar-lo.</span>
+        </p>
+        {#if sentTo !== undefined}
+          <p class="sub">Enviat al {formatBizumPhone(sentTo)}</p>
+        {/if}
+        {#if !notArrived}
+          <button type="button" class="chip chip-soft" onclick={() => (notArrived = true)}>No m'arriba</button>
+        {:else}
+          <div class="not-arrived" transition:slide={{ duration: reduced ? 0 : 200 }}>
+            <p class="sub">
+              Obre l'app del teu banc: el trobaràs a Bizum. Si no hi és, torna-l'hi a enviar o paga amb targeta.
+            </p>
+            <BizumPay amountCents={order.money.balanceCents} label="Tornar a enviar" start={retryBizum} />
+            <RedirectPay
+              bank="redsys"
+              variant="secondary"
+              label="Pagar amb targeta"
+              how="A la pàgina segura del Banc Sabadell."
+              amountCents={order.money.balanceCents}
+              start={retryRedirect}
+            />
+          </div>
+        {/if}
+      </section>
+    {/if}
+
+    {#if (back === 'failed' || bizum === 'lapsed') && order.money.balanceCents > 0}
       <section class="retry" aria-label="Pagar la comanda" transition:slide={{ duration: reduced ? 0 : 220 }}>
-        {#if isBankProvider(provider)}
+        {#if bizumFirst}
+          <div class="card bizum-again">
+            <BizumPay amountCents={order.money.balanceCents} label="Tornar-ho a provar" start={retryBizum} />
+          </div>
+          <RedirectPay
+            bank="redsys"
+            variant="secondary"
+            label="Pagar amb targeta"
+            how="A la pàgina segura del Banc Sabadell."
+            amountCents={order.money.balanceCents}
+            start={retryRedirect}
+          />
+        {:else if isBankProvider(provider)}
           <RedirectPay
             bank={provider}
             amountCents={order.money.balanceCents}
@@ -836,6 +995,78 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+
+  .bizum-again {
+    padding: 16px;
+  }
+
+  /* Waiting for the approval in the bank's app: the phone rings, the clock counts down. */
+  .bizum-wait {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 16px;
+    text-align: center;
+  }
+
+  .bizum-ring {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 84px;
+    height: 84px;
+    border-radius: 50%;
+    background: var(--primary-soft);
+    color: var(--primary);
+    animation: ring 1.6s ease-in-out infinite;
+  }
+
+  .bizum-clock {
+    margin: 0;
+    font-size: 1.0625rem;
+    font-weight: 700;
+  }
+
+  .bizum-clock strong {
+    font-size: 1.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .not-arrived {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+  }
+
+  .not-arrived > .sub {
+    margin: 0;
+  }
+
+  @keyframes ring {
+    0%,
+    60%,
+    100% {
+      transform: rotate(0);
+    }
+    10%,
+    30%,
+    50% {
+      transform: rotate(-9deg);
+    }
+    20%,
+    40% {
+      transform: rotate(9deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bizum-ring {
+      animation: none;
+    }
   }
 
   /* The bank couldn't take it: Stripe's form, here on the page, does. */

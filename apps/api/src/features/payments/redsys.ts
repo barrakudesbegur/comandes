@@ -8,11 +8,12 @@ import { outcomeOf, type RedsysPayments } from '../../integrations/redsys/paymen
 import { insertRedsysRef, newRedsysOrder, newRedsysRef } from '../../integrations/redsys/refs.ts';
 import { alarmTasks } from '../../room/alarms.ts';
 import { defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
-import { findOrder } from '../orders/store.ts';
+import { findOrder, type PaymentDoc } from '../orders/store.ts';
 import { redsysGateway, redsysWorks, stripeOnlineAvailable } from './gateway.ts';
 import {
   applyOutcome,
   applyRefund,
+  BIZUM_LAPSED_MS,
   findAttempt,
   Outcome,
   type PageAttempt,
@@ -75,8 +76,10 @@ export async function startRedsysAttempt(
     readonly description: string;
     /** Until when comandes' page posts the form (`attemptExpiry`). */
     readonly expiresAt: string;
+    /** A Bizum try (migration 0013): Redsys's page on Bizum with the mobile filled in, or a request to pay. */
+    readonly bizum?: { readonly kind: 'page' | 'request'; readonly phone?: string };
   },
-): Promise<PageAttempt> {
+): Promise<RedsysAttempt> {
   const ref = newRedsysRef();
   const returnHash = await sha256Hex(input.returnUrl);
   const row = {
@@ -89,6 +92,12 @@ export async function startRedsysAttempt(
     returnUrl: input.returnUrl,
     expiresAt: input.expiresAt,
     createdAt: ctx.now,
+    ...(input.bizum === undefined
+      ? {}
+      : {
+          bizum: input.bizum.kind,
+          ...(input.bizum.kind === 'page' && input.bizum.phone !== undefined ? { bizumPhone: input.bizum.phone } : {}),
+        }),
   };
   let redsysOrder = newRedsysOrder();
   let url: string;
@@ -118,7 +127,13 @@ export async function startRedsysAttempt(
     url,
     amountCents: input.amountCents,
     returnHash,
+    ref,
   };
+}
+
+/** A Redsys try, with our key for it (its row in D1). */
+export interface RedsysAttempt extends PageAttempt {
+  readonly ref: string;
 }
 
 // What Redsys says -------------------------------------------------------------------------------------------------
@@ -220,13 +235,24 @@ export const redsysTryCurrent = defineQuery({
 
 // Polling -----------------------------------------------------------------------------------------------------------
 
-alarmTasks.redsysPolls = pollTask(REDSYS, 'redsysPolls', REDSYS_COMMAND, async (host, order) => {
+alarmTasks.redsysPolls = pollTask(REDSYS, 'redsysPolls', REDSYS_COMMAND, async (host, order, { payment, nowMs }) => {
   const gateway = redsysGateway(host.env, host.config);
   if (gateway === undefined) return undefined;
   try {
-    return outcomeOf(await gateway.status(order));
+    return outcomeOf(await gateway.status(order)) ?? lapsed(payment, nowMs);
   } catch (error) {
     console.warn('The Redsys query failed while polling', { order, error });
     return undefined;
   }
 });
+
+/**
+ * A Bizum request to pay that Redsys still calls unfinished once Bizum has stopped waiting (4 minutes, and some
+ * slack): the customer didn't approve it in time. It fails here, so the order page offers another try; if Redsys
+ * says it was paid after all, that still counts (an OK wins over a KO).
+ */
+function lapsed(payment: PaymentDoc, nowMs: number): Outcome | undefined {
+  if (payment.bizumRequest !== true || payment.status !== 'pending') return undefined;
+  if (nowMs - Date.parse(payment.createdAt) < BIZUM_LAPSED_MS) return undefined;
+  return { response: 'KO', failureReason: "Bizum: no s'ha acceptat a temps" };
+}

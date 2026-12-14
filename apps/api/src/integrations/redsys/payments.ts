@@ -3,11 +3,13 @@ import { z } from 'zod';
 import type { Cents } from '@comandes/domain';
 
 import type { Config, RedsysConfig } from '../../env.ts';
+import { type BizumStart, type BizumStartInput, startBizumRequest } from './bizum.ts';
 import { monitor, REDSYS_CODES, RedsysApiError, type RedsysOperation, restCall } from './client.ts';
 import { fakeRedsysPayments } from './fake.ts';
 import { EURO, type FormInput, type RedsysForm, signedForm } from './form.ts';
 
 export type { FormInput, RedsysForm } from './form.ts';
+export type { BizumStart, BizumStartInput } from './bizum.ts';
 
 /**
  * The Redsys calls the payments make (ADR 0017):
@@ -49,6 +51,11 @@ export interface RedsysPayments {
   status: (order: string, options?: { readonly timeoutMs?: number }) => Promise<RedsysStatus>;
   /** A full or partial refund. It went through when this returns; a `RedsysApiError` says why not. */
   refund: (input: RefundInput) => Promise<void>;
+  /**
+   * Bizum's request to pay, pushed to the customer's bank app (./bizum.ts). A `RedsysApiError` with `unclear` means it
+   * may have gone out.
+   */
+  bizumRequest: (input: BizumStartInput) => Promise<BizumStart>;
   probe: () => Promise<RedsysProbe>;
 }
 
@@ -61,6 +68,11 @@ export function redsysPayments(config: Config): RedsysPayments | undefined {
 
 /** An order number that can't exist (its first four characters digits, as the query requires): the probe's. */
 export const PROBE_ORDER = '0000PROBE000';
+/**
+ * The V2 probe's order number: a refund of it can never refund anything, since ours are digits and capitals
+ * (`newRedsysOrder`) and this has small letters. Redsys answers `SIS0054` (no such order) with a good key.
+ */
+export const PROBE_V2_ORDER = '0000v2probe';
 const PROBE_TIMEOUT_MS = 3_000;
 
 /** A `Ds_Response` as a number (`0000`, `0`, `900`, `0900`…), or `undefined`. */
@@ -153,6 +165,41 @@ export async function probeWith(ask: () => Promise<readonly RedsysOperation[]>):
   }
 }
 
+/**
+ * The V2 key's probe: a V2-signed refund of 1 cent of an order that can't exist. `SIS0042` (the signature) means the
+ * SHA-512 key is wrong; anything else tells nothing (`SIS0054`, no such order, is what a good key gets).
+ */
+export async function probeV2With(refund: () => Promise<unknown>): Promise<'rejected' | 'unknown'> {
+  try {
+    await refund();
+    return 'unknown';
+  } catch (error) {
+    return error instanceof RedsysApiError && error.code === 'SIS0042' ? 'rejected' : 'unknown';
+  }
+}
+
+/**
+ * Both keys' probes: the query's (`Monitor`, signed with the 3DES key) and a V2 refund that can't refund anything
+ * (signed with the SHA-512 key). A V2 key Redsys refuses makes Redsys unavailable only while the form and REST sign
+ * with V2; otherwise it's logged.
+ */
+export async function probeBoth(
+  redsys: Pick<RedsysConfig, 'signatureVersion'>,
+  v1: () => Promise<RedsysProbe>,
+  v2: () => Promise<'rejected' | 'unknown'>,
+): Promise<RedsysProbe> {
+  const [query, sha512] = await Promise.all([v1(), v2()]);
+  if (query === 'rejected') return 'rejected';
+  if (sha512 === 'rejected') {
+    if (redsys.signatureVersion === 'HMAC_SHA512_V2') {
+      console.error('Redsys refuses our SHA-512 key (HMAC_SHA512_V2): check REDSYS_SECRET_KEY_SHA512.');
+      return 'rejected';
+    }
+    console.warn('Redsys refuses our SHA-512 key; unused while REDSYS_SIGNATURE_VERSION is HMAC_SHA256_V1.');
+  }
+  return query;
+}
+
 /** comandes' page for a try, on an https origin. */
 export function redsysPageUrl(publicOrigin: string, ref: string): string {
   if (!publicOrigin.startsWith('https://')) {
@@ -191,7 +238,28 @@ export function redsysWith(redsys: RedsysConfig, publicOrigin: string): RedsysPa
       }
     },
 
-    probe: () => probeWith(() => monitor(redsys, PROBE_ORDER, { timeoutMs: PROBE_TIMEOUT_MS })),
+    bizumRequest: (input) => startBizumRequest(redsys, input),
+
+    probe: () =>
+      probeBoth(
+        redsys,
+        () => probeWith(() => monitor(redsys, PROBE_ORDER, { timeoutMs: PROBE_TIMEOUT_MS })),
+        () =>
+          probeV2With(() =>
+            restCall(
+              redsys,
+              {
+                DS_MERCHANT_ORDER: PROBE_V2_ORDER,
+                DS_MERCHANT_MERCHANTCODE: redsys.merchantCode,
+                DS_MERCHANT_TERMINAL: redsys.terminal,
+                DS_MERCHANT_TRANSACTIONTYPE: REFUND,
+                DS_MERCHANT_CURRENCY: EURO,
+                DS_MERCHANT_AMOUNT: '1',
+              },
+              { version: 'HMAC_SHA512_V2', timeoutMs: PROBE_TIMEOUT_MS },
+            ),
+          ),
+      ),
   };
 }
 
@@ -212,7 +280,7 @@ const health = new Map<string, { readonly probe: RedsysProbe; readonly at: numbe
 const inflight = new Map<string, Promise<RedsysProbe>>();
 
 function healthKey(redsys: RedsysConfig): string {
-  return `${redsys.merchantCode}:${redsys.terminal}:${String(redsys.livemode)}:${redsys.secretKey}`;
+  return `${redsys.merchantCode}:${redsys.terminal}:${String(redsys.livemode)}:${redsys.secretKey}:${redsys.sha512Key}`;
 }
 
 /** The last probe's answer while it's fresh, or `undefined`. */
