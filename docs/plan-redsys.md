@@ -676,6 +676,28 @@ Sabadell sent it on 11 Dec: the live terminal's merchant code, terminal `1`, and
 
    **14 Dec:** cards still get SIS0754, every test card, challenge cards included. Passed: 5, 6, 7's success (Bizum `700000000`) and 12 (notifications reach staging, once Cloudflare's rule was in: A.5). Also 7's failure (`ko@ko.ko`: «Usuari no actiu per a compra Bizum», then back on `ko` to «No s'ha pogut pagar» and «Tornar-ho a provar»). Next: 8 (refunds of the Bizum payment, from the member app: Redsys's Bizum page says a Bizum payment can't be cancelled, only refunded, so a type 3 refund answering `0900` is what to see) and 9. Cards (2, 3, 4) wait for sis-t or the live terminal.
 
+### C.4. The live terminal on staging, before production (plan.md › Decisions log, 14 Dec)
+
+Cards still fail on sis-t, so the paid checks run with real money on staging's «Assaig», against the live terminal. In order:
+
+1. **The live admin module** (https://canales.redsys.es/admincanales-web/index.jsp#/login): the user logs in in Claude's Chrome tab (the password is the user's), and Claude sets what C.1 set on the test terminal: «Notificación online» «HTTP», «Sincronización» «Asíncrona», «Enviar parámetros en las URLs» «SI, sin mostrar recibo Redsys», the three URLs empty; read back after a reload. Claude also reads, without changing, whether the live terminal checks where the form comes from, and which methods it has (Bizum).
+2. **The live key on staging.** The merchant code is the same; check the terminal number in the email (`1` on the test one). The user copies the key and runs:
+
+   ```sh
+   ! pbpaste | tr -d '\n' | npx wrangler secret put REDSYS_SECRET_KEY --env staging --cwd apps/api && pbcopy < /dev/null
+   ```
+
+3. **Staging on the live hosts.** Claude sets the var `REDSYS_LIVEMODE` to `true` for comandes-staging in the Cloudflare dashboard (Workers › comandes-staging › Settings › Variables), which needs no code deploy: the tree may hold agents' uncommitted work, and `deploy.ts` refuses a dirty tree. The next staging deploy puts `false` back from `wrangler.jsonc`. Until both 2 and 3 are done the probe refuses the key and Stripe pays, so the order of 2 and 3 doesn't matter.
+4. **Check:** staging's «Assaig» shows `redsys: { livemode: true }`, and «Pagar» opens Redsys's live page for the association, with no SIS error. If it shows one because the live terminal checks the form's site, go to D with these checks.
+5. **Paid checks, real money, refunded at once:** the user pays an «Aigua» (1,50 €) by card, then one by Bizum if the live page offers it (at most 3 per card a day while the velocity checks stand). Claude checks each: the notification answered 200 (Canales › «Notificaciones»), the order paid, the query (`Monitor`) agreeing. Then the refunds from the member app (partial, then the rest), each `0900`.
+6. **Staging back to the test terminal:** the user puts the test key back, and Claude sets `REDSYS_LIVEMODE` to `false` (or deploys staging):
+
+   ```sh
+   ! printf sq7HjrUOBfKmC576ILgskD5srU870gJ7 | npx wrangler secret put REDSYS_SECRET_KEY --env staging --cwd apps/api
+   ```
+
+Then D, with only D.3 and one 1 € payment and refund in D.4.
+
 ### D. Production
 
 Only after all of these:
