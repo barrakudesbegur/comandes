@@ -34,7 +34,7 @@ export interface Receipt {
 }
 
 /** The association's name on the customer's receipt. */
-export const RECEIPT_MERCHANT = 'Barrakudes de Begur';
+export const RECEIPT_MERCHANT = 'Barrakudes Begur';
 
 /** At most this many lines; a longer order ends with «…». Keeps the QR readable. */
 const MAX_LINES = 12;

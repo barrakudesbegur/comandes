@@ -458,7 +458,7 @@ describe('the receipt (5.10)', () => {
   it('has the association, the date and time, the number, the lines, the total, the card and the result', () => {
     expect(receiptText(receipt())).toBe(
       [
-        'Barrakudes de Begur',
+        'Barrakudes Begur',
         'Rebut · 27/12/2026 21:43',
         'Comanda 12',
         '',
