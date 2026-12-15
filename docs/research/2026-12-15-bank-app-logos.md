@@ -19,6 +19,20 @@ Researched on 15 Dec 2026. No single company gives every bank the logo.
 - **Ethoca** (Mastercard): our logo is approved since Sep 2024, but it doesn't reach our customers' banks.
 - **Brandfetch:** claimed and verified. None of these banks is known to use it, and its Transaction API didn't match our card text on 15 Dec.
 - **Bizum:** not known what the bank apps show for a shop.
+- **Apple:** Maps didn't have us on 15 Dec. A brand in Apple Business shows its logo in Maps and Wallet [apple-brand], and linking it to our Tap to Pay merchant ID puts it on that payment's screen [apple-pay]. Apple doesn't say how Wallet picks the logo for other terminals; users say it comes from Maps.
+- **Tapix** (Dateio) names Revolut, ING and bunq as clients [tapix], so it's the way in for those three.
+
+## Who to write to
+
+| Who | Address | Where it's published |
+|---|---|---|
+| Tapix (Revolut, ING, bunq) | info@dateio.eu | Its website |
+| CaixaBank and imagin, app | info.app.caixabank@caixabank.com | App Store and Google Play |
+| BBVA, app | bbvabancamovil@bbva.com | Google Play |
+| Santander, app | apps_movilidad@gruposantander.es | App Store and Google Play |
+| N26 | support@n26.com, or the app's chat | Google Play |
+
+Asked so far (15 Dec): Snowdrop (its contact form) and Banco Sabadell.
 
 ## References
 
@@ -27,3 +41,6 @@ Researched on 15 Dec 2026. No single company gives every bank the logo.
 - [sabadell] https://thepaypers.com/fintech/news/banco-sabadell-partners-with-snowdrop-to-enhance-app-experience
 - [snowdrop] https://cloud.google.com/customers/snowdrop
 - [bbva] https://www.bbva.com/es/bbva-integra-en-su-app-en-espana-google-maps-platform-para-ofrecer-mas-informacion-sobre-pagos-en-comercios/
+- [apple-brand] https://support.apple.com/guide/business/add-a-brand-abcba97d099e/web
+- [apple-pay] https://support.apple.com/guide/business/display-your-brand-during-payment-abcbd58ead6b/web
+- [tapix] https://www.tapix.io/
