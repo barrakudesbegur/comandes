@@ -19,7 +19,7 @@ Researched on 15 Dec 2026. No single company gives every bank the logo.
 - **Ethoca** (Mastercard): our logo is approved since Sep 2024, but it doesn't reach our customers' banks.
 - **Brandfetch:** claimed and verified. None of these banks is known to use it, and its Transaction API didn't match our card text on 15 Dec.
 - **Bizum:** not known what the bank apps show for a shop.
-- **Apple:** Maps didn't have us on 15 Dec. A brand in Apple Business shows its logo in Maps and Wallet [apple-brand], and linking it to our Tap to Pay merchant ID puts it on that payment's screen [apple-pay]. Apple doesn't say how Wallet picks the logo for other terminals; users say it comes from Maps.
+- **Apple:** our brand is verified in Apple Business and linked to Stripe's Tap to Pay, so that payment's screen shows our logo [apple-pay]. On 15 Dec it was still named «Barrakudes», with no location, and Maps didn't find us. A location needs a place the public can visit. Apple doesn't say how Wallet picks the logo for other terminals; users say it comes from Maps [apple-brand].
 - **Tapix** (Dateio) names Revolut, ING and bunq as clients [tapix], so it's the way in for those three.
 
 ## Who to write to
