@@ -21,7 +21,7 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 ## Waiting: our logo in the bank apps (15 Dec)
 
-Asked Snowdrop, Banco Sabadell, Tapix, CaixaBank, BBVA, Santander and N26; no answers yet. Who supplies whom, what's missing and what to do with each answer: `docs/research/2026-12-15-bank-app-logos.md`. For the user, in Apple Business: rename the brand from «Barrakudes» to «Barrakudes Begur».
+Asked Snowdrop, Banco Sabadell, Tapix, CaixaBank, BBVA, Santander and N26; no answers yet. Who supplies whom, what's missing and what to do with each answer: `docs/research/2026-12-15-bank-app-logos.md`. In Apple Business, the brand's new name, «Barrakudes Begur», is submitted (15 Dec) and waits for Apple's review.
 
 ## Tap to Pay: Apple granted iPhone publishing (9 Dec); iPhone and Android builds with it (10 Dec)
 
