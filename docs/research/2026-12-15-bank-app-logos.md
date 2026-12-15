@@ -30,9 +30,13 @@ Researched on 15 Dec 2026. No single company gives every bank the logo.
 | CaixaBank and imagin, app | info.app.caixabank@caixabank.com | App Store and Google Play |
 | BBVA, app | bbvabancamovil@bbva.com | Google Play |
 | Santander, app | apps_movilidad@gruposantander.es | App Store and Google Play |
-| N26 | support@n26.com, or the app's chat | Google Play |
+| N26 | support@n26.com | Google Play |
 
-Asked so far (15 Dec): Snowdrop (its contact form) and Banco Sabadell.
+Asked on 15 Dec, no answers yet: Snowdrop (its contact form), Banco Sabadell, Tapix, CaixaBank, BBVA, Santander and N26. The banks were also asked which company supplies their data: write to that one next.
+
+Still missing: the physical terminal's merchant number. Redsys's admin module lists only the virtual terminal, so it has to come from a receipt or from Sabadell. Send it to whoever answers.
+
+The name set in the admin module («Barrakudes Begur») doesn't reach the card: on 14 Dec Wise received `BARRAKUDES BEGUR` from the live virtual terminal. Sabadell was asked for the spelling without capitals; if it agrees, change `STATEMENT_NAME` in `apps/api/src/integrations/paycomet/payments.ts` too.
 
 ## References
 

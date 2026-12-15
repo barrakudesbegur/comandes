@@ -19,6 +19,10 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
+## Waiting: our logo in the bank apps (15 Dec)
+
+Asked Snowdrop, Banco Sabadell, Tapix, CaixaBank, BBVA, Santander and N26; no answers yet. Who supplies whom, what's missing and what to do with each answer: `docs/research/2026-12-15-bank-app-logos.md`. For the user, in Apple Business: rename the brand from «Barrakudes» to «Barrakudes Begur».
+
 ## Tap to Pay: Apple granted iPhone publishing (9 Dec); iPhone and Android builds with it (10 Dec)
 
 Apple's email of 9 Dec (Case-ID 23842431; a copy and its screenshot in the gitignored `temp/apple/`) grants the publishing entitlement: TestFlight and App Store builds of `org.barrakudesbegur.comandes.personal` may carry Tap to Pay on iPhone. Decisions: plan.md › Decisions log, 10 Dec. Ops: mobile.md › 5d, tap-to-pay-iphone-review.md › Granted, app-review.md › Tap to Pay in the review notes.
