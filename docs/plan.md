@@ -345,7 +345,7 @@ Agents add one line per decision the spec didn't settle: the date, the workstrea
   - **Refund notifications** match our first unmatched refund of that payment and amount. Otherwise they're recorded as a refund «Fet al panell de PAYCOMET».
   - **Chargebacks** are stored on the payment and audited (`payment.paycomet.chargeback`); no money moves.
   - **Refunds:** after an unclear try, check `/info` and never refund blind. A refund with no `authCode` gets one from `/info` first. The refund's `originalIp` is `127.0.0.1`, since a Worker has none.
-  - **Merchant descriptor:** the event's name without accents, at most 25 characters, else «Barrakudes».
+  - **Merchant descriptor:** `BARRAKUDES BEGUR` for every event (since 15 Dec; before, the event's name).
   - **Return URLs:** `returnUrl` is checked whenever it's sent, even with Stripe. The first-party customer app also counts the Worker's own origin, and locally any localhost origin passes.
   - **Pay links** may use PAYCOMET even with Stripe off.
   - **Reports:** label phone rows by provider only once PAYCOMET took a payment.
@@ -422,3 +422,4 @@ Agents add one line per decision the spec didn't settle: the date, the workstrea
 - 2026-12-14 · contract, quina · `requestBizumPayment` (`POST …/orders/{orderId}/bizum-request`) joins quina's subset (`x-comandes-quina`), at quina's ask: its player gets Bizum from its own page as comandes' customer app does. The pay-QR operations stay out: they aren't quina's.
 - 2026-12-14 · domain, member, api · The Quina venue map moved from `apps/api/src/seed/quina-venue.ts` to `packages/domain/src/quina-venue.ts`, unchanged, so the API's script and test and the member app's dev fake import one map. The dev fake serves it (A1–E5; its tables take the fixtures' ids `tb001`–`tb025`, column by column) and puts its orders on those tables with the map's labels; the unit tests' fixtures keep their own small map.
 - 2026-12-14 · member, find · The read-only venue map (the table picker's, and «Per taula»'s) fits the width of its box instead of the window's, no taller than 60 % of the screen; it scrolls sideways only when fitting would make a table smaller than 44 pt, and then shows the scroll bar and «Llisca per veure tot el mapa ↔». An area's name goes to the first corner of it (or just above it) that no table covers, else it isn't drawn; «€» sits inside its table's corner.
+- 2026-12-15 · paycomet · Card statements say `BARRAKUDES BEGUR` for every event, as Stripe's already do, not the event's name (the user). Banks find the merchant's name and logo by that text, so a name per event would never match.

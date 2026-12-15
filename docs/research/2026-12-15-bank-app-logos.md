@@ -1,0 +1,29 @@
+# Our name and logo in customers' bank apps
+
+Researched on 15 Dec 2026. No single company gives every bank the logo.
+
+- **The name** is the bank's that takes the payment: Sabadell sets it on each terminal (physical and virtual), Stripe in its Dashboard. Visa makes that bank correct a name that confuses cardholders [visa, 1.5.1.12]. We want `BARRAKUDES BEGUR` everywhere. comandes sends Redsys no name, so the terminal's is used; PAYCOMET gets `BARRAKUDES BEGUR`.
+- **The logo** is the choice of the customer's bank, which usually buys the data. Redsys has no field for one.
+- **The rules:** Mastercard already makes Spanish banks show the trading name, location, contact details and logo, when available [mastercard, 6.2 Europe]. Visa asks for the name, address, phone and website from 23 Jan 2027, not the logo [visa, 4.1.8.9].
+
+| Bank | Where it gets the data | Our way in |
+|---|---|---|
+| Sabadell | Snowdrop (Jan 2025): name, logo and map [sabadell]. Snowdrop uses Google Places [snowdrop] | Snowdrop, and the Google listing |
+| BBVA | Google Places (2022), physical terminals only: a photo, not a logo [bbva] | The Google listing |
+| Santander | A map of purchases; its supplier isn't public | The bank |
+| CaixaBank, imagin, N26 | Nothing public found | The bank |
+| Revolut | Unclear | The customer: «Improve merchant info» on the payment |
+| Wise | Its own team, which added our logo (Dec 2026). Past payments don't change | Done; a new payment on the physical terminal isn't checked |
+
+- **Google's listing** is found from the card text as it is (`BARRAKUDES BEGUR BEGUR ES` opens it, 15 Dec), so its longer name doesn't stop the match. An app that shows Google's name would show that longer one.
+- **Ethoca** (Mastercard): our logo is approved since Sep 2024, but it doesn't reach our customers' banks.
+- **Brandfetch:** claimed and verified. None of these banks is known to use it, and its Transaction API didn't match our card text on 15 Dec.
+- **Bizum:** not known what the bank apps show for a shop.
+
+## References
+
+- [visa] https://corporate.visa.com/content/dam/VCOM/download/about-visa/visa-rules-public.pdf (24 Oct 2026)
+- [mastercard] https://26201168.fs1.hubspotusercontent-eu1.net/hubfs/26201168/mastercard-rules.pdf (3 Jun 2025, a vendor's copy)
+- [sabadell] https://thepaypers.com/fintech/news/banco-sabadell-partners-with-snowdrop-to-enhance-app-experience
+- [snowdrop] https://cloud.google.com/customers/snowdrop
+- [bbva] https://www.bbva.com/es/bbva-integra-en-su-app-en-espana-google-maps-platform-para-ofrecer-mas-informacion-sobre-pagos-en-comercios/

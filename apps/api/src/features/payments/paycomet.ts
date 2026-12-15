@@ -104,8 +104,6 @@ export async function startAttempt(
       ref,
       amountCents: input.amountCents,
       description: input.description,
-      // The event, as the customer remembers it, on their bank statement (25 plain characters).
-      merchantDescriptor: ctx.room.event.name,
       originalIp: callerIp(ctx.caller),
       returnUrl: `${ctx.config.publicOrigin}/v1/paycomet/return/${ref}`,
     });

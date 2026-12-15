@@ -11,7 +11,7 @@ import { config } from '../src/env.ts';
 import { setPaycometGatewayForTests, setPaymentsGatewayForTests } from '../src/features/payments/gateway.ts';
 import { PaycometApiError, PaycometClient } from '../src/integrations/paycomet/client.ts';
 import { fakePaycometPayments } from '../src/integrations/paycomet/fake.ts';
-import { merchantDescriptor, paycometWith, statusOf } from '../src/integrations/paycomet/payments.ts';
+import { paycometWith, statusOf } from '../src/integrations/paycomet/payments.ts';
 import { newRef } from '../src/integrations/paycomet/refs.ts';
 import { returnLocation } from '../src/integrations/paycomet/return.ts';
 import { md5Hex, notificationHash, sha512Hex } from '../src/integrations/paycomet/signature.ts';
@@ -160,7 +160,6 @@ describe('the PAYCOMET client', () => {
       ref: 'CMD0123456789ABCDEFG',
       amountCents: cents(1250),
       description: 'Quina Musical · comanda',
-      merchantDescriptor: 'Barrakudes Begur (prova)',
       originalIp: '203.0.113.7',
       returnUrl: 'https://comandes.example.org/v1/paycomet/return/CMD0123456789ABCDEFG',
     });
@@ -182,7 +181,7 @@ describe('the PAYCOMET client', () => {
         secure: 1,
         userInteraction: 1,
         productDescription: 'Quina Musical · comanda',
-        merchantDescriptor: 'Barrakudes Begur prova',
+        merchantDescriptor: 'BARRAKUDES BEGUR',
         urlOk: 'https://comandes.example.org/v1/paycomet/return/CMD0123456789ABCDEFG?r=ok',
         urlKo: 'https://comandes.example.org/v1/paycomet/return/CMD0123456789ABCDEFG?r=ko',
       },
@@ -198,7 +197,6 @@ describe('the PAYCOMET client', () => {
       ref: 'CMDX',
       amountCents: cents(100),
       description: 'x',
-      merchantDescriptor: 'x',
       originalIp: '127.0.0.1',
       returnUrl: 'https://comandes.example.org/v1/paycomet/return/CMDX',
     });
@@ -265,12 +263,10 @@ describe('the PAYCOMET client', () => {
     });
   });
 
-  it('makes references PAYCOMET takes, and descriptors of plain characters', () => {
+  it('makes references PAYCOMET takes', () => {
     const refs = new Set(Array.from({ length: 50 }, () => newRef()));
     expect(refs.size).toBe(50);
     for (const ref of refs) expect(ref).toMatch(/^CMD[0-9A-Z]{17}$/u);
-    expect(merchantDescriptor('Associació Barrakudes Begur · Quina')).toBe('Associacio Barrakudes Beg');
-    expect(merchantDescriptor('···')).toBe('Barrakudes');
   });
 });
 
@@ -361,7 +357,6 @@ describe('the local fake', () => {
         ref: 'CMDX',
         amountCents: cents(100),
         description: 'x',
-        merchantDescriptor: 'x',
         originalIp: '127.0.0.1',
         returnUrl: 'http://localhost:8787/v1/paycomet/return/CMDX',
       }),

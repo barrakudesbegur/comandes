@@ -19,8 +19,6 @@ export interface FormInput {
   readonly amountCents: Cents;
   /** What PAYCOMET's page and panel show: the event and the order. */
   readonly description: string;
-  /** What the customer's bank statement shows: at most 25 plain characters (`merchantDescriptor`). */
-  readonly merchantDescriptor: string;
   /** The customer's IP (`CF-Connecting-IP`), for PAYCOMET's fraud checks. */
   readonly originalIp: string;
   /** Our return route for this attempt; PAYCOMET's `urlOk`/`urlKo` add `?r=ok|ko`. */
@@ -72,18 +70,11 @@ const LANGUAGE = 'ca';
 const SERVER_IP = '127.0.0.1';
 const MAX_DESCRIPTION = 200;
 
-/** PAYCOMET's descriptor: plain letters, digits and spaces, at most 25 (`merchantDescriptor`). */
-export function merchantDescriptor(name: string): string {
-  const plain = name
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/[^A-Za-z0-9 ]/gu, ' ')
-    .replace(/\s+/gu, ' ')
-    .trim()
-    .slice(0, 25)
-    .trim();
-  return plain === '' ? 'Barrakudes' : plain;
-}
+/**
+ * The name on the customer's bank statement (PAYCOMET's `merchantDescriptor`: at most 25 plain characters). The same for
+ * every event and the same as Stripe's: banks find the logo by this name.
+ */
+const STATEMENT_NAME = 'BARRAKUDES BEGUR';
 
 const Amount = z.union([z.string().regex(/^\d+$/u), z.int().min(0)]).transform((value) => Number(value));
 
@@ -193,7 +184,7 @@ export function paycometWith(client: PaycometClient, paycomet: PaycometConfig): 
           secure: 1,
           userInteraction: 1,
           productDescription: input.description.slice(0, MAX_DESCRIPTION),
-          merchantDescriptor: merchantDescriptor(input.merchantDescriptor),
+          merchantDescriptor: STATEMENT_NAME,
           urlOk: `${input.returnUrl}?r=ok`,
           urlKo: `${input.returnUrl}?r=ko`,
         },

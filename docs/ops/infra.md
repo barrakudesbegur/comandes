@@ -147,7 +147,7 @@ Checked with the Stripe CLI (logged in to "Barrakudes de Begur"), in test mode a
 | | Test mode | Live mode |
 |---|---|---|
 | Country, currency | ES, EUR | ES, EUR |
-| Card statements | | **1 Dec:** descriptor changed from `BARRAKUDES DE BEGUR` to `BARRAKUDES BEGUR` (prefix `BARRAKUDES`), to match the brand name, the domain and the Brandfetch profile; the trading name stays «Barrakudes de Begur». MCC changed from 5734 (computer software, "Shopping" in banking apps) to **8641** (civic, social and fraternal associations). Logo in banking apps: submitted to Ethoca (Sep 2024) and claimed on Brandfetch, but Brandfetch's Transaction API doesn't match the descriptor yet (its profile has no location; reported to Brandfetch 1 Dec) |
+| Card statements | | **1 Dec:** descriptor changed from `BARRAKUDES DE BEGUR` to `BARRAKUDES BEGUR` (prefix `BARRAKUDES`), to match the brand name, the domain and the Brandfetch profile; the trading name stays «Barrakudes de Begur». MCC changed from 5734 (computer software, "Shopping" in banking apps) to **8641** (civic, social and fraternal associations). Logo in banking apps: submitted to Ethoca (Sep 2024) and claimed on Brandfetch, but Brandfetch's Transaction API doesn't match the descriptor yet (reported to Brandfetch 1 Dec). Which bank takes it from where: docs/research/2026-12-15-bank-app-logos.md |
 | Account type | Standard, non-profit | the same |
 | Charges, payouts | enabled, enabled | enabled, enabled |
 | `card_payments` capability | active | active |
