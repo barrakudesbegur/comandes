@@ -407,6 +407,9 @@ export const s = {
     'refund.updated': 'Retornada',
   } satisfies Partial<Record<EventLogEntryType, string>>,
   historyOther: 'Canvi',
+  /** A charge that failed, was cancelled or gave way to another try. */
+  historyNotCharged: 'Cobrament no fet',
+  historyNotRefunded: 'Retorn no fet',
   fromCustomer: 'des del mòbil del client',
 
   // Sheets ----------------------------------------------------------------------------------------------------------

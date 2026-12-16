@@ -22,6 +22,7 @@ import { EditSheet, type EditKind } from './EditSheet.tsx';
 import { nowSentence, orderNow } from './find.ts';
 import { useNowNames } from './FoundRow.tsx';
 import { HandoverSheet } from './HandoverSheet.tsx';
+import { historyLabel } from './history.ts';
 import { useNow, useOrder, useRoster, useViewer } from './hooks.ts';
 import {
   alcoholLines,
@@ -654,8 +655,7 @@ function History({ order }: { readonly order: Order }): ReactNode {
       <Card padding={16}>
         {entries.map((entry, index) => {
           const last = index === entries.length - 1;
-          const labels: Readonly<Partial<Record<string, string>>> = s.history;
-          const label = labels[entry.type] ?? s.historyOther;
+          const label = historyLabel(order, entry);
           const name = entry.memberId === undefined ? undefined : roster.name(entry.memberId);
           const approver = entry.approverId === undefined ? undefined : roster.name(entry.approverId);
           const who =
