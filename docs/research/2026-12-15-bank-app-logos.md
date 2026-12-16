@@ -36,7 +36,7 @@ Asked on 15 Dec, no answers yet: Snowdrop (its contact form), Banco Sabadell, Ta
 
 The physical terminals (three) have a merchant number of their own, different from the virtual terminal's (Sabadell, 15 Dec; the user has both). Anyone asked for our logo needs both numbers: those asked on 15 Dec got only the virtual one, and need a follow-up.
 
-Sabadell sent the question of the name and the logo on to PAYCOMET's terminal support (serviciotpv@paycomet.com).
+Sabadell sent the question of the name and the logo on to PAYCOMET's terminal support (serviciotpv@paycomet.com), which answered on 16 Dec that it only does technical support for the virtual terminal and doesn't know about the app's logo. It said nothing of the name. Next for the logo: Sabadell's own app team, app@bancsabadell.com (the address on the app's store pages).
 
 The name set in the admin module («Barrakudes Begur») doesn't reach the card: on 14 Dec Wise received `BARRAKUDES BEGUR` from the live virtual terminal. Sabadell was asked for the spelling without capitals; if it agrees, change `STATEMENT_NAME` in `apps/api/src/integrations/paycomet/payments.ts` too.
 
