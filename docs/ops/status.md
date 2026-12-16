@@ -21,7 +21,7 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 ## The bank's answer on limits and Bizum (16 Dec): not all done
 
-The branch answered «En principi tot arreglat», without saying what. Checked on production the same day, with a pay QR on «Demostració» cancelled on the bank's page: **the live page still offers only cards, no Bizum**, so `REDSYS_BIZUM_REQUEST` stays `off`. The limits aren't checked: that takes four real payments with one card in a day, and one with a foreign card. A pay QR on «Demostració» is the way to see the live page while «Quina Musical» is a draft.
+The branch answered «En principi tot arreglat», without saying what. Checked on production the same day, with a pay QR on «Demostració» cancelled on the bank's page: **the live page still offers only cards, no Bizum**, so `REDSYS_BIZUM_REQUEST` stays `off`. PAYCOMET's support was asked how to switch Bizum on (16 Dec), and the branch is told it isn't. The limits aren't checked: that takes four real payments with one card in a day, and one with a foreign card. A pay QR on «Demostració» is the way to see the live page while «Quina Musical» is a draft.
 
 ## Waiting: our logo in the bank apps (15 Dec)
 
