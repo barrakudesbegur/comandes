@@ -32,7 +32,9 @@ Researched on 15 Dec 2026. No single company gives every bank the logo.
 | Santander, app | apps_movilidad@gruposantander.es | App Store and Google Play |
 | N26 | support@n26.com | Google Play |
 
-Asked on 15 Dec, no answers yet: Snowdrop (its contact form), Banco Sabadell, Tapix, CaixaBank, BBVA, Santander and N26. The banks were also asked which company supplies their data: write to that one next.
+**Snowdrop added us (16 Dec, a day after its contact form):** its QA says our details are in its data and «should now be returned». So Sabadell's app should show our name and logo on new payments; nobody has seen it yet. It didn't say which other Spanish banks use it.
+
+Asked on 15 Dec, no answers yet: Tapix, CaixaBank, BBVA, Santander and N26. The banks were also asked which company supplies their data: write to that one next.
 
 The physical terminals (three) have a merchant number of their own, different from the virtual terminal's (Sabadell, 15 Dec; the user has both). Anyone asked for our logo needs both numbers: those asked on 15 Dec got only the virtual one, and need a follow-up.
 
