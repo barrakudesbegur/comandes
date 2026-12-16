@@ -34,7 +34,9 @@ Researched on 15 Dec 2026. No single company gives every bank the logo.
 
 Asked on 15 Dec, no answers yet: Snowdrop (its contact form), Banco Sabadell, Tapix, CaixaBank, BBVA, Santander and N26. The banks were also asked which company supplies their data: write to that one next.
 
-Still missing: the physical terminal's merchant number. Redsys's admin module lists only the virtual terminal, so it has to come from a receipt or from Sabadell. Send it to whoever answers.
+The physical terminals (three) have a merchant number of their own, different from the virtual terminal's (Sabadell, 15 Dec; the user has both). Anyone asked for our logo needs both numbers: those asked on 15 Dec got only the virtual one, and need a follow-up.
+
+Sabadell sent the question of the name and the logo on to PAYCOMET's terminal support (serviciotpv@paycomet.com).
 
 The name set in the admin module («Barrakudes Begur») doesn't reach the card: on 14 Dec Wise received `BARRAKUDES BEGUR` from the live virtual terminal. Sabadell was asked for the spelling without capitals; if it agrees, change `STATEMENT_NAME` in `apps/api/src/integrations/paycomet/payments.ts` too.
 
