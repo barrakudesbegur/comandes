@@ -33,7 +33,7 @@ No secret, account id, NIF or person's name is written here.
 | `STRIPE_PAYMENT_METHOD_CONFIGURATION` | not set: online payments stay off even with the keys |
 | `EXPO_ACCESS_TOKEN` | `disabled`, and unused since Expo Push went on 5 Dec: to delete (secrets.md › Gone since 5 Dec) |
 | `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT` | set 5 Dec (`scripts/worker-secrets-phones.sh`): push straight to Apple and Google (mobile.md › Push) |
-| `PAYCOMET_API_TOKEN`, `PAYCOMET_TERMINAL`, `PAYCOMET_ACCOUNT_CODE`, `PAYCOMET_PASSWORD` | not set (5 Dec): PAYCOMET is off, and customers pay with Stripe. They come with Sabadell's production terminal |
+| `PAYCOMET_API_TOKEN`, `PAYCOMET_TERMINAL`, `PAYCOMET_ACCOUNT_CODE`, `PAYCOMET_PASSWORD` | not set, and not needed: PAYCOMET is dropped (17 Dec, ADR 0015) |
 | `REDSYS_MERCHANT_CODE`, `REDSYS_TERMINAL`, `REDSYS_SECRET_KEY` | not set (9 Dec): Redsys is off, and events pay with Stripe. They come with Sabadell's live Redsys terminal; the third makes Redsys every event's default (secrets.md › Redsys) |
 | `SEED_TOKEN` | **not set, ever.** Production can't be seeded |
 
@@ -108,10 +108,10 @@ node apps/api/scripts/quina-venue.ts --event quina-2026
 3. **The Zero Trust token** on `comandes-access-sync` (secrets.md › `ZERO_TRUST_API_TOKEN`). Until then, external members can't sign in; `@barrakudesbegur.org` members can.
 4. **The venue address** of both events (Administració › Esdeveniments › «Adreça del recinte»), with a street, a postal code and the town: Stripe's Terminal Location, which Tap to Pay needs, is made from it. quina-musical's notes give 2025's venue (a tent on Plaça Esteva i Cruañas, Begur) but nothing confirmed for 2026.
 5. **The venue map:** `node apps/api/scripts/quina-venue.ts --event quina-2026` ([above](#the-venue-map-the-user)), then «Assaig» copies it, and the table QRs printed from it.
-6. **VAT and stock**, and the Quina's start time (still the 20:00 placeholder on 17 Dec; quina's plan says 18:00). The prices are the organizers' of 30 Nov; the cards' come from quina's cloud.
+6. **VAT and stock**, and the start times (the Quina's is right since 17 Dec: 18:00). The prices are the organizers' of 30 Nov; the cards' come from quina's cloud.
 7. **Members:** invite them, and make each event's managers. The director is done: on 30 Nov she was written into D1 as a member (`barrakudes`, **not** an admin) and as a manager of both events, with audit entries by `system`, because no admin session was at hand. Her first Google sign-in finds that record. One leftover: each event's room still holds the `managerIds` it was configured with, so «Persones» lists no manager until the next `event.configure`; the first event edit (the venue address, the start times) brings it in line. Her PIN she sets herself, in her profile (the photo at the top right).
 8. **The phones' update server and push:** done 5 Dec (`comandes-updates`, its `PUBLISH_TOKEN`, `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT`). Left: the GitHub environments (`! scripts/github-secrets.sh`, secrets.md › The phones' release secrets). Expo Push is gone (mobile.md › Done on 5 Dec).
-9. **PAYCOMET** (from 5 Dec, ADR 0015): Sabadell's production terminal, then its notification URL `https://comandes.barrakudesbegur.org/v1/paycomet/notifications` and the other panel settings (infra.md › PAYCOMET), the four secrets (secrets.md › PAYCOMET), and a live 1 € payment and refund with each provider by 20 Dec (rehearsal.md).
+9. ~~PAYCOMET~~: dropped on 17 Dec (ADR 0015). Nothing to do.
 10. **Redsys** (from 9 Dec, ADR 0017): Sabadell's live «TPV Virtual Redsys», its admin-module settings and the velocity checks lifted (infra.md › Redsys), then its three secrets (secrets.md › Redsys), following docs/plan-redsys.md › Go-live checklist › D.
 
 Each `secret put` and each deploy is a new version: none of it while an event is open (deploy.md › The guard).

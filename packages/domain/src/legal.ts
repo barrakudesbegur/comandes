@@ -89,7 +89,7 @@ export const PAYMENT_CONNECTION_NOTICE =
 /** When each text last changed. */
 export const LEGAL_UPDATED_ON: Readonly<Record<LegalDocumentId, string>> = {
   sale: '2026-12-11',
-  privacy: '2026-12-14',
+  privacy: '2026-12-17',
 };
 
 const span = (text: string): LegalSpan => ({ text });
@@ -201,7 +201,7 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
       [
         strong('El pagament'),
         span(
-          ": el fa Stripe o, segons l'esdeveniment, el Banc Sabadell (amb Redsys o PAYCOMET). No veiem ni guardem la targeta: només l'import, l'estat i la referència del pagament.",
+          ": el fa Stripe o, segons l'esdeveniment, el Banc Sabadell (amb Redsys). No veiem ni guardem la targeta: només l'import, l'estat i la referència del pagament.",
         ),
       ],
       [
@@ -276,7 +276,7 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
       [
         strong('Banc Sabadell'),
         span(
-          ', quan pagues a la seva pàgina segura (Redsys o PAYCOMET) o amb Bizum aquí, que fa el pagament com a responsable independent.',
+          ', quan pagues a la seva pàgina segura (Redsys) o amb Bizum aquí, que fa el pagament com a responsable independent.',
         ),
       ],
       [

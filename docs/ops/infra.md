@@ -219,7 +219,7 @@ Sources: [iPhone](https://docs.stripe.com/terminal/payments/setup-reader/tap-to-
 
 ### Redsys (Banco Sabadell's TPV Virtual Redsys): the default
 
-Customers' payments on Redsys's own page (ADR 0017, `docs/plan-redsys.md`, research in `docs/research/2026-12-07-redsys-sabadell.md`). It's the default: an event without a manager's choice pays on Redsys wherever its three secrets are set. Stripe and PAYCOMET stay set up beside it. The merchant code (FUC), the terminal and the key are secrets ([secrets.md](secrets.md) › Redsys), so none of Sabadell's is written here.
+Customers' payments on Redsys's own page (ADR 0017, `docs/plan-redsys.md`, research in `docs/research/2026-12-07-redsys-sabadell.md`). It's the default: an event without a manager's choice pays on Redsys wherever its three secrets are set. Stripe stays set up beside it. The merchant code (FUC), the terminal and the key are secrets ([secrets.md](secrets.md) › Redsys), so none of Sabadell's is written here.
 
 | Terminal | Hosts (`REDSYS_LIVEMODE`) | Worker | State, 9 Dec |
 |---|---|---|---|
@@ -253,7 +253,9 @@ Local development:
 2. **Redsys's real test page:** the same, with `REDSYS_SECRET_KEY=sq7HjrUOBfKmC576ILgskD5srU870gJ7` (Redsys's public test key). Its notifications can't reach localhost; the return's signed fields and the polling pay the order.
 3. Checked against sis-t on 9 Dec from a laptop (`docs/plan-redsys.md` › Built): the signed form opens Redsys's page with no SIS error, in both signature versions; the probe gets `XML0024`; a refund of an order that doesn't exist gets `SIS0054`, and one with a wrong key `SIS0042`.
 
-### PAYCOMET (Banco Sabadell's TPV Virtual)
+### PAYCOMET (Banco Sabadell's TPV Virtual): dropped, 17 Dec
+
+**Not used, and nothing here is left to do** (ADR 0015): a fixed monthly fee that can't be paused between events. Kept as a description of the code until it's removed. `serviciotpv@paycomet.com` still matters: it's also the support for Sabadell's Redsys terminals, ours included.
 
 Customers' payments on PAYCOMET's own page, while an event's online provider is PAYCOMET (ADR 0015, `docs/plan-paycomet.md`). Stripe stays set up beside it. The terminal numbers, the customer code, the password and the API key are all secrets ([secrets.md](secrets.md) › PAYCOMET), so none is written here.
 
@@ -396,7 +398,7 @@ No sign-in, two-factor, CAPTCHA or terms screen came up during this setup. These
    4. The drive's id is the last part of its URL (`https://drive.google.com/drive/folders/<id>`). It goes into `GOOGLE_SHARED_DRIVE_ID`.
 7. **The Access client secret:** not needed, because Comandes is a public client with PKCE. If a confidential client is ever wanted (only the Worker exchanges codes, so it could hold one), press **Reset secret** on the app's page, copy it once, and `npx wrangler secret put ACCESS_OIDC_CLIENT_SECRET --env production --cwd apps/api`. That would also need code to send it.
 8. **Expo, dormant since 5 Dec:** delete what it still holds, and replace the APNs key it has a copy of (mobile.md › [Done on 5 Dec](mobile.md#done-on-5-dec-no-expo-service-left), secrets.md › `APNS_PRIVATE_KEY`).
-9. **PAYCOMET:** the sandbox and production terminals from Sabadell (`docs/plan-paycomet.md` › What the user does), then each terminal's four secrets (secrets.md › PAYCOMET) and its panel settings (PAYCOMET above).
+9. ~~PAYCOMET~~: dropped on 17 Dec. Nothing to do.
 10. **The phones' secrets** (5 Dec): `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT` and the update Workers' `PUBLISH_TOKEN` are set (`scripts/worker-secrets-phones.sh`). Still to run: `! scripts/github-secrets.sh` for the GitHub environments `member-prova` and `member-release` (secrets.md › The phones' release secrets).
 
 ## Open points for the lead

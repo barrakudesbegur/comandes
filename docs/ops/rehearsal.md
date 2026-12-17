@@ -2,7 +2,7 @@
 
 **There's no rehearsal on 22 Dec** (the user, 17 Dec). The rehearsal is the one by video call on Thu 17 Dec, and some checks can be done in the venue on the morning of Sun 27 Dec. So the scenarios below are split over three moments, and nothing that can be proven earlier waits for that morning.
 
-Everything runs on **production, with live payments** (the bank's live terminal, Redsys's or PAYCOMET's, and Stripe's live mode). Customers pay on the bank's page, Redsys's by default, with the switch to Stripe and back drilled in 10 (ADR 0015, 0017). Real payments of €0.50–€1.50, all refunded. The night's runbook is [runbook.md](runbook.md).
+Everything runs on **production, with live payments** (Redsys's live terminal, the bank's, and Stripe's live mode). Customers pay on Redsys's page by default, with the switch to Stripe and back drilled in 10 (ADR 0015, 0017). Real payments of €0.50–€1.50, all refunded. The night's runbook is [runbook.md](runbook.md).
 
 Mark each scenario pass or fail in the results table at the end, with a note. Anything that fails becomes an issue before 24 Dec.
 
@@ -19,7 +19,7 @@ Mark each scenario pass or fail in the results table at the end, with a note. An
 
 ## Before: a live 1 € test with each provider (by Sun 20 Dec)
 
-Once the bank's live terminal is set up (infra.md › Redsys, or › PAYCOMET), on production, so the rehearsal starts from something known to work.
+Once the bank's live terminal is set up (infra.md › Redsys), on production, so the rehearsal starts from something known to work.
 
 1. An admin makes a throwaway event (a copy of «Quina Musical», as «Prova producció» on 4 Dec), with one entry at €1.00, and opens it. A manager sets «Pagaments en línia» › «Banc Sabadell».
 2. A phone orders it in the customer app, «Pagar ara», and pays on the bank's page with a real card.
@@ -187,7 +187,7 @@ While orders are being paid (runbook.md › Pagaments en línia).
 5. A customer pays with Stripe's card form, and while they type it, MG switches back: «Pagaments en línia» › «Banc Sabadell». They finish.
 6. A new order from C1: «Pagar ara».
 7. 16 minutes after step 1, C2 pays on that page.
-- Expect: the toast and haptic on each switch; after the first, «Pagar ara» shows Stripe's buttons with no reload (or «Paga aquí mateix», if a phone hadn't heard yet); C1's payment on the bank's page counts; every payment is recorded once, in Stripe or PAYCOMET as it was taken; Tap to Pay unchanged; step 5's Stripe payment counts after the switch back; step 6 goes to the bank's page. Step 7: the order had expired, so the payment comes back by itself, whole, as «Pagat de més», and the bank's panel shows the refund. If the bank's page refuses to pay by then (its form expired), note it: the late payment is then covered by the sandbox tests only.
+- Expect: the toast and haptic on each switch; after the first, «Pagar ara» shows Stripe's buttons with no reload (or «Paga aquí mateix», if a phone hadn't heard yet); C1's payment on the bank's page counts; every payment is recorded once, in Stripe or Redsys as it was taken; Tap to Pay unchanged; step 5's Stripe payment counts after the switch back; step 6 goes to the bank's page. Step 7: the order had expired, so the payment comes back by itself, whole, as «Pagat de més», and the bank's panel shows the refund. If the bank's page refuses to pay by then (its form expired), note it: the late payment is then covered by the sandbox tests only.
 
 ## 11. The hotfix drill, timed
 

@@ -203,7 +203,7 @@ Each event has an **online provider**, chosen by its managers and switched at an
 | The event has | Pay with | How |
 |---|---|---|
 | `redsys` | Redsys's page (card, Bizum; Apple Pay and Google Pay once the bank switches them on) | Place the order with `paymentProvider: "redsys"` and a `returnUrl`, send the customer to `redirect.url`, and read `payment=ok\|ko` when they come back ([quickstart.md](quickstart.md#7b-pay-on-the-banks-page)) |
-| `paycomet` | PAYCOMET's page (card, Apple Pay, Google Pay, Bizum) | The same, with `paymentProvider: "paycomet"` |
+| `paycomet` | PAYCOMET's page. **Dropped on 17 Dec 2026: no event has it, so don't build for it** | The same, with `paymentProvider: "paycomet"` |
 | only `stripe` | Stripe.js in your page | `payment.clientSecret` ([quickstart.md](quickstart.md#7a-pay-with-stripe)) |
 | neither | nothing on the phone | Offer only paying at handover |
 

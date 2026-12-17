@@ -2,6 +2,8 @@
 
 It amends ADR 0015, and doesn't replace it.
 
+> **17 Dec 2026: PAYCOMET is dropped** (the user; the reason is in ADR 0015). Redsys and Stripe are the two providers left, and nothing else here changes.
+
 On 7 Dec 2026 Banco Sabadell told the user it can set up a TPV Virtual on Redsys for the association. Redsys runs the virtual terminals of most Spanish banks, and Sabadell owns 9.9% of it. Sabadell's developer portal documents a «TPV Virtual Redsys» next to the PAYCOMET gateway its marketing page shows.
 
 The user decided that customers who pay on their own phone pay on **Redsys's page by default**. PAYCOMET and Stripe stay as they are, and nothing is removed. The research is in `docs/research/2026-12-07-redsys-sabadell.md`, and the plan in `docs/plan-redsys.md`.

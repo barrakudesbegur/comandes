@@ -162,7 +162,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 - **A key that doesn't work** (the probe, at most every 10 minutes) makes Redsys unavailable: Stripe takes the payments.
 - **Terminals:** Redsys's public test terminal or Sabadell's test one on staging, Sabadell's live one on production. Secrets and settings: `docs/ops/` (secrets.md, infra.md). Plan: `docs/plan-redsys.md`.
 
-**PAYCOMET** (Banco Sabadell's TPV Virtual, ADR 0015): a manager's choice
+**PAYCOMET** (Banco Sabadell's other TPV Virtual, ADR 0015): **dropped on 17 Dec 2026**, for its fixed monthly fee. The code is still there, off; this describes it until it's removed
 - **Online only.** While an event's online provider is PAYCOMET, «Pagar ara» places the order and sends the customer to PAYCOMET's own page, where they pay by card, Apple Pay, Google Pay or Bizum, and back to their order.
 - **The provider is per event.** A manager switches it in the member app («Pagaments en línia»), and the next «Pagar ara» uses it, with no deploy. Stripe stays set up, for the switch and the fallback.
 - **REST:** a form per payment (`/v1/form`), its state (`/info`) and refunds, with an API key.
@@ -200,8 +200,8 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 | When | What |
 |---|---|
 | Mon 14 Dec | API spec frozen. quina builds against a mock made from it. |
-| Thu 17 Dec | Staging running in Stripe test mode and on PAYCOMET's sandbox, for quina's end-to-end tests and real-phone tests of Apple Pay and Google Pay |
-| Sun 20 Dec | PAYCOMET's production terminal: a live 1 € payment and refund with each provider |
+| Thu 17 Dec | Staging running in Stripe test mode and on Redsys's test terminal, for quina's end-to-end tests and real-phone tests of Apple Pay and Google Pay |
+| Sun 20 Dec | A live 1 € payment and refund with Redsys and with Stripe |
 | Thu 17 Dec | Joint rehearsal of quina and comandes by video call, on the real server with live payments (Redsys and Stripe), on a separate event, «Assaig 17 desembre». Small real payments are refunded afterwards. There's no rehearsal on 22 Dec. |
 | Sun 27 Dec, morning | Tests in the venue, before opening to the public |
 | Sun 27 Dec | The Quina Musical: card sales from 17:00, the start at 18:00 |
@@ -221,12 +221,6 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 - **Sabadell is the critical path:** the test and live terminals, Bizum, Apple Pay and Google Pay switched on, refunds by REST and the query service allowed. If they're late, the Quina runs on Stripe and nothing else changes.
 - **Sabadell's default «velocity checks»** block an IP or a card after 3 payments in 24 hours: customers pay on mobile data (the venue has no Wi-Fi) behind carriers' shared IPs, so they must be lifted, in writing, and tested live.
 - **quina** reads the new values leniently (its copy was checked on 9 Dec): `Payment.provider` and `redsysOrder` are dropped, `Refund.route` is an open enum.
-
-**PAYCOMET** (docs/plan-paycomet.md)
-- **Sabadell is the critical path:** the sandbox and production terminals, the API key, Apple Pay, Google Pay and Bizum switched on. If they're late, the Quina runs on Stripe and nothing else changes.
-- **Apple Pay on PAYCOMET's page** is «only for private companies»: an association should qualify, but Sabadell confirms it.
-- **Per-IP fraud filters:** customers pay on mobile data behind carriers' shared IPs (the venue has no Wi-Fi), so PAYCOMET's filters are relaxed for our terminals.
-- **Leaving our page:** the customer comes back through the API's return route. A lost notification is caught by polling, and the order page says «Confirmant el pagament…» until the payment is recorded.
 
 **Cloudflare**
 - **Access seats:** 50 free, shared with the other projects. About 22 members today.

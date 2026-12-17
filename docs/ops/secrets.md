@@ -38,10 +38,10 @@ No value is ever written here or anywhere in git. Resource ids and URLs are in [
 | `FCM_SERVICE_ACCOUNT` | the FCM v1 service account's JSON key: member push straight to Google | **user**, with the same script | set 5 Dec, both environments |
 | `SEED_TOKEN` | lets `npm run seed:staging` load the test data | **lead** (generated). **Staging only, never production** | set |
 | `REVIEW_SIGN_IN_PASSWORD` | the review account's password, for Apple's and Google's reviewers (ADR 0009) | **user** (generated, then typed into App Store Connect). Production only | not set |
-| `PAYCOMET_API_TOKEN` | PAYCOMET's REST API key (ADR 0015) | **user** (PAYCOMET's panel) | not set |
-| `PAYCOMET_TERMINAL` | the terminal's number: sandbox on staging, production on production | **user** | not set |
-| `PAYCOMET_ACCOUNT_CODE` | the PAYCOMET account's customer code, part of every notification's hash | **user** | not set |
-| `PAYCOMET_PASSWORD` | the terminal's password, which checks the notifications (`md5(password)` in the hash) | **user** | not set |
+| `PAYCOMET_API_TOKEN` | PAYCOMET's REST API key (ADR 0015) | **user** (PAYCOMET's panel) | not set: dropped |
+| `PAYCOMET_TERMINAL` | the terminal's number: sandbox on staging, production on production | **user** | not set: dropped |
+| `PAYCOMET_ACCOUNT_CODE` | the PAYCOMET account's customer code, part of every notification's hash | **user** | not set: dropped |
+| `PAYCOMET_PASSWORD` | the terminal's password, which checks the notifications (`md5(password)` in the hash) | **user** | not set: dropped |
 | `REDSYS_MERCHANT_CODE` | Redsys's merchant code (FUC, 9 digits) (ADR 0017) | **user** (Sabadell's email; the test terminal's is the live one's, in `.secrets/redsys-merchant-code-production`) | staging: Sabadell's test terminal (11 Dec); production: not set |
 | `REDSYS_TERMINAL` | the Redsys terminal's number (usually `1`) | **user** | staging: `1`, set 10 Dec, the same for Sabadell's test terminal; production: not set |
 | `REDSYS_SECRET_KEY` | the terminal's 3DES key, «SHA-256» in Canales (32 Base64 characters): signs `HMAC_SHA256_V1` and the query service, and `HMAC_SHA512_V2` too unless the next one is set | **user** (Redsys's admin module › «Ver clave de firma», or Sabadell) | staging: Redsys's published test key, set 10 Dec, which is also Sabadell's test terminal's; production: not set |
@@ -292,6 +292,7 @@ Nothing reads `ACCESS_TEAM_DOMAIN`: no Worker needs it. If it was set on any Wor
 - **Turn it off** (`! printf disabled | npx wrangler secret put REVIEW_SIGN_IN_PASSWORD --env production --cwd apps/api`) if the password leaks. Generating a new one means typing it into App Store Connect again.
 
 ### PAYCOMET: `PAYCOMET_API_TOKEN`, `PAYCOMET_TERMINAL`, `PAYCOMET_ACCOUNT_CODE`, `PAYCOMET_PASSWORD`
+- **Don't set them: PAYCOMET is dropped** (17 Dec, ADR 0015). Without them it's off, and managers aren't offered it.
 - **What:** PAYCOMET (Banco Sabadell's TPV Virtual) takes customers' payments on its own page while an event's online provider is PAYCOMET (ADR 0015, [infra.md](infra.md) › PAYCOMET). The API needs **all four**: while any of them is missing or `disabled`, PAYCOMET is off, managers can't choose it, and customers pay with Stripe.
 - **One terminal per environment:** staging gets the **sandbox** terminal's four values, production the **production** terminal's. Never mix them: PAYCOMET notifies one URL per terminal, and the notification's hash is checked with that terminal's values.
 - **The terminal number is a secret too.** It isn't sensitive, but it identifies the association's terminal, and the repo is public.

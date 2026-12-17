@@ -1,5 +1,7 @@
 # Paycomet for online payments, with Stripe kept: the plan
 
+> **Dropped, 17 Dec 2026** (the user): PAYCOMET charges a fixed fee every month and can't be paused between events. Nothing below is left to do. Redsys is the bank's provider (`docs/plan-redsys.md`), with Stripe as the fallback.
+
 > **Update, 7 Dec 2026:** Sabadell can also set up a TPV Virtual on Redsys, and the user made Redsys the default online provider. PAYCOMET and Stripe stay as choices, and everything below still holds. See `docs/plan-redsys.md` and ADR 0017.
 
 Approved by the user on 5 Dec 2026. The research behind it is in `docs/research/2026-12-04-stripe-vs-sumup-fees.md`. One session owns it end to end (the lead of this feature), with agents for the parallel parts. Nothing here changes in person: Tap to Pay, the Stripe Terminal app, cash and Datàfon stay as they are.
@@ -175,7 +177,6 @@ The lead does P0 first, because everything depends on the contract. Then P1–P4
 | Mon 14 Dec | API freeze: everything above is in |
 | Thu 17 Dec | quina's e2e on staging pays through Paycomet's sandbox, with the switch to Stripe and back |
 | Sun 20 Dec | Production terminal: a live 1 € payment and refund with each provider |
-| By 24 Dec | If PAYCOMET is used: the switch drill to Stripe and back (rehearsal.md). No rehearsal on 22 Dec |
 | Sun 27 Dec | The Quina on the provider the rehearsal proved. If Sabadell is late, it runs on Stripe and nothing else changes |
 
 ## To check in the sandbox

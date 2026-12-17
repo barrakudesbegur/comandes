@@ -19,7 +19,7 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
-## Online rehearsal (Thu 17 Dec, 19:15 in Begur, by video call)
+## Online rehearsal (Thu 17 Dec, 19:00 in Begur, by video call)
 
 **The only rehearsal: there's none on 22 Dec** (the user, 17 Dec, told to quina's session). On the morning of the 27th the user can test in the venue before it opens to the public. Which check goes when (tonight, at home, the venue): `docs/ops/rehearsal.md` › Which check, when. With the members at home: selling and charging, the bar and deliveries, then quina (round 1, the start of round 2, the Desgraciat, the Llançament).
 - **The event, open on production since 13:36:** «Assaig 17 desembre», slug `assaig-17-des`, `evt_01ma1zt292rx347fcnd17d90q7`. Menu, stations and venue map copied from «Quina Musical», with the same 25 table ids. Redsys with Stripe behind it; Tap to Pay `enabled` on iOS and Android. A customer order to table B2, paid on delivery, reached the member app and was cancelled (number 1). Its manager is «Quina Musical»'s.
@@ -30,9 +30,10 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 - **Photos:** a member's photo comes with their Google sign-in and no other way. Two of the five association members have none: one never signed in, the other signed in once, on 30 Nov, with no `picture`. Signing in again with Google brings it (the PDF says so).
 - **Afterwards:** the short switch drill (rehearsal.md › 10), refund what was paid by card or Bizum, then close the event; it blocks deploys while it's open. Closing it ends nobody's access: it has no invitations (read in production's D1).
 
-### «Quina Musical» isn't ready to open
+### «Quina Musical»: still a draft
 
-- Read on production on 17 Dec, 16:21 in Begur: `draft`, with `startsAt` 19:00Z, so 20:00 in Begur, which the front page shows. quina's plan: card sales from 17:00, the start at 18:00. A manager changes it: Administració › Esdeveniments › «Quina Musical» › «Comença». **The field reads the device's own time zone** (`apps/member/src/features/admin/format.ts`), not the event's: in Spain type `27/12/2026 18:00`; on a device in Cyprus, `27/12/2026 19:00`. Then check that the front page says 18:00. To fix after tonight: read and show it in the event's time zone.
+- **The start is right since 17 Dec:** 18:00 in Begur (it said 20:00), set in the member web with the user's session; quina's plan has card sales from 17:00. «Assaig 17 desembre» was corrected too, to 19:00. **The «Comença» field reads the device's own time zone** (`apps/member/src/features/admin/format.ts`), not the event's, so from Cyprus it's typed an hour later. To fix: read and show it in the event's time zone.
+- **Pausing has no message of its own:** the member app sends only `paused`, so customers read «La barra està plena, torna-ho a provar en uns minuts», which is wrong before the doors. The API takes a `message` (`PUT /events/{eventId}/customer-ordering`). To add before the 27th, if it opens that morning: a pause that says «La barra encara no ha obert. Obrim a les 17:00.»
 - **When to open it is the user's call, asked on 17 Dec.** Proposed, and written so in runbook.md › Muntatge: the morning of the 27th, once nothing is left to deploy; test orders from the table QRs; then «Comandes de clients» off until doors at 17:00. Not closed again before the night.
 - Nobody is invited to it: only `@barrakudesbegur.org` accounts can work there. Anyone else who helps needs an invitation.
 - quina's session is told before anything changes the event's id, its card entry ids or its table ids: they're on printed QRs.
@@ -46,7 +47,7 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 - **If it fails on the night:** `off` and a deploy, or «Pagaments en línia» › «Stripe» with no deploy (runbook.md).
 - **Limits:** not changed. The bank's terminals team asked which filters to change, and the user answered on 17 Dec: no limit per IP, at least 20 payments a day per card, foreign cards accepted. Until they confirm, a card is refused after its third payment of the day.
 - **Asked of PAYCOMET's support by email (the user, 17 Dec, 15:32 in Begur; copy in `temp/sabadell/`), no answer yet:** Bizum on Redsys's page («Bizum en pantalla de pago», the phone form); Apple Pay and Google Pay on the Redsys terminal, both on Redsys's page and as buttons on our own («Integración directa por parte del comercio»); a way to pay without typing the card each time (inSite, «pago por referencia»); and the limits. On 9 Dec support had said Apple Pay and Google Pay aren't available with Sabadell (about Redsys), and the partners team not before Q1 2027 (about PAYCOMET's terminals): two different answers.
-- **If they say yes to the wallet buttons on our page:** Redsys's way needs our own Apple merchant ID and certificates, our domains verified, and Google's approval. PAYCOMET's has a ready-made Apple Pay button that only needs a file on our domain (docs.paycomet.com › applepay), but it's for a PAYCOMET terminal, which we don't have.
+- **If they say yes to the wallet buttons on our page:** Redsys's way needs our own Apple merchant ID and certificates, our domains verified, and Google's approval.
 - **The name:** support says Redsys always shows it in capitals, and set it back to «BARRAKUDES BEGUR».
 
 ## Waiting: our logo in the bank apps (15 Dec)
@@ -189,7 +190,7 @@ Sabadell told the user it can set up a TPV Virtual on Redsys. The user wants Red
     - once the terminal is active, lift the velocity checks (3 payments per IP or card in 24 h, €1,500, foreign cards blocked), with the per-IP limit removed entirely: the venue has no Wi-Fi, so customers pay on mobile data, where carriers put many phones behind a few shared IPs (CGNAT), and an IP whitelist can't help.
   - **Staging runs on Sabadell's test terminal** since 11 Dec (only `REDSYS_MERCHANT_CODE` changed; Redsys's public test terminal from 10 Dec before that). Checked: «Assaig» › «La cistella» › «Pagar» opens Redsys's test page for «BARRAKUDES BEGUR (SPAIN)», terminal 1, with card and Bizum. Staging's events without a stored provider show `redsys: { livemode: false }` next to `stripe`; quina's player still pays with Stripe, so quina sees no change. The admin module's settings (Go-live › C.1) are set, so notifications should reach staging (the sis-t checklist's item 12 will tell). A test payment on staging is the user's to try, with Redsys's test card. Production has no Redsys secrets.
 - **Settled by support:** no Apple Pay or Google Pay with Sabadell, on Redsys or PAYCOMET (PAYCOMET: not before Q1 2027). Card and Bizum only, so `REDSYS_WALLETS` stays off.
-- **Both gateways in parallel (the user, 9 Dec):** Redsys directly with Sabadell (best fees, the default) and PAYCOMET as the alternative. PAYCOMET's partners team answered on 9 Dec: no Apple Pay or Google Pay on Sabadell's PAYCOMET terminals before Q1 2027; they asked about the project before a sandbox. The emails to both are on the user's page. PAYCOMET's lines now say card and Bizum only (6ebb810): staging API c0514591 and member web e8d7bdf1; production API d55acbb9 and member web cf569144; `update:production` iOS 877a3082 and Android 9f49ee89.
+- **Both gateways in parallel (the user, 9 Dec; PAYCOMET dropped on 17 Dec, below):** Redsys directly with Sabadell (best fees, the default) and PAYCOMET as the alternative. PAYCOMET's partners team answered on 9 Dec: no Apple Pay or Google Pay on Sabadell's PAYCOMET terminals before Q1 2027; they asked about the project before a sandbox. The emails to both are on the user's page. PAYCOMET's lines now say card and Bizum only (6ebb810): staging API c0514591 and member web e8d7bdf1; production API d55acbb9 and member web cf569144; `update:production` iOS 877a3082 and Android 9f49ee89.
 - **Settled:** the research flagged that Stripe's terms prohibit games of chance and lotteries, while the Quina's cards are sold through Stripe. The user says Stripe is okay with it (9 Dec).
 
 ## Done: hotfixes reach every phone (5 Dec)
@@ -215,7 +216,17 @@ The user asked for the definitive plan with nothing put off, approved it (`docs/
 - **Builds out:** prova iOS `487453` (TestFlight internal), Android `487465` (Play internal). Production iOS `487508` (TestFlight «Membres Barrakudes», `BETA_APPROVED` on 5 Dec), Android `487518` (Play production, «Available on Google Play», released 5 Dec 16:17).
 - **Left (mobile.md › Done on 5 Dec › Left):** delete what Expo still holds (credentials, environment variables, the GitHub link, the project) after the user confirms; rotate the FCM key Expo held; replace the APNs key (the user, Apple's portal); delete the unused `EXPO_ACCESS_TOKEN` Worker secret.
 
-## In progress: Paycomet for online payments (from 5 Dec)
+## Dropped on 17 Dec: Paycomet for online payments (built from 5 Dec)
+
+**PAYCOMET is out** (the user): it called to say there's a fixed monthly fee, with no pausing between events, so the user told them no. **Redsys isn't affected.** Seen on 17 Dec, after that call: production shows `redsys: { livemode: true }` and the live terminal answered a Bizum request.
+
+- It was never on: no PAYCOMET secret is set on production or staging, and managers aren't offered it.
+- The privacy notice named PAYCOMET beside Redsys. Fixed in the code on 17 Dec; **it shows in comandes and quina only after the next production API deploy**, once «Assaig 17 desembre» is closed.
+- **The code stays, off, until after the Quina:** the API is frozen, and quina's copy has the `paycomet` values. Removing it is a January task.
+- **Ask the branch, in writing:** does the Redsys terminal have a monthly or inactivity fee? Sabadell's public terms list 9 €/month for an inactive terminal; the third-sector terms have none, and the association's card terminals pay none. Support couldn't say (10 Dec) and sent us to the branch.
+- `serviciotpv@paycomet.com` is also the support for our Redsys terminal, so its emails there go on.
+
+What was built, for the record:
 
 The user approved Paycomet (through Banco Sabadell) as a second online provider, chosen per event, with Stripe kept. The plan, owner and milestones: `docs/plan-paycomet.md`; the research: `docs/research/2026-12-04-stripe-vs-sumup-fees.md`. Waiting on Sabadell for a sandbox and a production terminal.
 
@@ -225,7 +236,6 @@ The user approved Paycomet (through Banco Sabadell) as a second online provider,
   - **Decisions:** plan.md › Decisions log, 5 Dec.
 - **Staging deployed (5 Dec):** the API (version 194d4fed, migration 0009 applied) and the member web build (a736f061). PAYCOMET is off there until Sabadell's sandbox terminal: «assaig» shows `stripe` and no `paycomet`. quina-musical-19 has the openapi diff (a36df6a → a73387c).
 - **Production deployed (5 Dec, the user's go-ahead):** the API (e8cf5430, migration 0009 applied) and the member web build (65697567). The guard found no open event. PAYCOMET is off there (no secrets): «quina-2026» shows `stripe` and no `paycomet`. No phone update was published: the phones' member app reads the new fields leniently, and the switch is only needed once PAYCOMET's production terminal exists.
-- **Next:** Sabadell's sandbox terminal (the user). Then set staging's four secrets (secrets.md), the panel's notification URL and the form CSS, run the sandbox checklist (plan-paycomet.md › "To check in the sandbox"), and the switch drill.
 - **To try it before Sabadell's sandbox:** the API's local fake PAYCOMET page (`PAYCOMET_API_TOKEN=fake`, `PUBLIC_ORIGIN=https://localhost:8787`, `wrangler dev --local-protocol https`; docs/ops/secrets.md), or the customer app's mock (`npm run dev:mock -w @comandes/customer`, `/quina-2026?mock=paycomet`).
 - **quina (P6):** built by `quina-musical-19`, quina's ordering session, as the user chose. It starts with the user's design pass, once it's free of the 4 Dec batch. `quina-musical-ce` sent it our wire shape and our answers (5 Dec). Nothing in quina parses our responses strictly, so our deploys don't wait for it. Send the openapi diff to `quina-musical-19` after the staging push. If it isn't listed, tell the user.
 

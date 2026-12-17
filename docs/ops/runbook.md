@@ -3,7 +3,7 @@
 For the night of **Sun 27 Dec 2026**: card sales from 17:00, the start at 18:00, the end about 22:00 (quina's plan). There's no rehearsal on 22 Dec: what's checked on 17 Dec, at home and in the venue that morning is in [rehearsal.md](rehearsal.md). Print this page. Words in quotes are the app's Catalan labels.
 
 **Who does what** (members doing a job, not kinds of member):
-- **Tech:** the person with the laptop, logged in to Cloudflare, Stripe and the bank's panel (Redsys's admin module, or PAYCOMET's), who can roll back. Not serving.
+- **Tech:** the person with the laptop, logged in to Cloudflare, Stripe and the bank's panel (Redsys's admin module), who can roll back. Not serving.
 - **The duty manager:** a manager of the event. Prices, stock, refunds, pausing customer orders, switching the customers' payments between the bank's page and Stripe, the decision to switch to plan B, the cash counts.
 - **The bar:** whoever runs each station's tablet (the bar view).
 - **The floor:** members delivering to tables and charging there.
@@ -15,7 +15,6 @@ For the night of **Sun 27 Dec 2026**: card sales from 17:00, the start at 18:00,
 - [ ] Production deployed and checked (deploy.md).
 - [ ] Every secret set (secrets.md); the live Stripe webhook endpoint created; the Sheets template in the shared drive.
 - [ ] Redsys's live terminal (the default, ADR 0017): its three secrets on production (secrets.md › Redsys), and in its admin module HTTP notifications (asynchronous), the parameters in the URLs, no receipt screen, Bizum, Apple Pay and Google Pay, and the velocity checks lifted in writing (infra.md › Redsys). If Sabadell is late, the Quina runs on Stripe and nothing else changes.
-- [ ] If PAYCOMET is used instead: its production terminal, its four secrets (secrets.md › PAYCOMET), and in its panel the notification URL, the form's CSS, Apple Pay, Google Pay and Bizum, and the relaxed per-IP filters (infra.md › PAYCOMET).
 - [ ] A live 1 € payment and refund with each provider, by Sun 20 Dec (rehearsal.md › Before: a live 1 € test with each provider).
 - [ ] The event exists as a draft: menu with prices and VAT, stations, venue map, managers, members invited.
 - [ ] Phones: the new production builds installed, from Play or, on iPhones, [the TestFlight link](#installing-on-iphones-testflight). `node scripts/member/update.ts status --channel production` lists each member's phone. Anyone still on an old build (made on EAS) installs the new one: it gets no updates or pushes. See mobile.md.
@@ -45,7 +44,7 @@ Phones, sign-ins, PINs, notifications and updates are checked at home by 26 Dec,
 - [ ] **Stripe Terminal location:** the event's location exists, with the venue's address (Stripe Dashboard, live mode › Terminal › Locations). Comandes makes it, named after the event, the first time a phone opens the event in Comandes with Stripe on; the event's venue address must be set first. «Assaig» and «Quina Musical» have had theirs since 1 Dec (plan.md › 2026-12-01 · Terminal). Never make one in the Dashboard.
 - [ ] **iPhones with the Stripe Terminal app:** each one signed in, on the event's Location, and, once the event is open, one €0.50 test payment with an order number in the note: the order turns paid in Comandes. A manager refunds it in Comandes.
 - [ ] **Stripe webhook:** Dashboard › Developers › Webhooks › the Comandes endpoint shows recent deliveries succeeding.
-- [ ] **Pagaments en línia:** the provider proved with real payments before the 27th (rehearsal.md), Redsys, PAYCOMET or Stripe (the profile › «Eines de responsable» › «Pagaments en línia»). It lists those set up on production, Redsys first.
+- [ ] **Pagaments en línia:** the provider proved with real payments before the 27th (rehearsal.md), Redsys or Stripe (the profile › «Eines de responsable» › «Pagaments en línia»). It lists those set up on production, Redsys first.
 
 **Network**
 - [ ] Mobile data on each carrier, at the bar, at the farthest tables and at the entrance: open `https://comandes.barrakudesbegur.org/v1/health` on a phone. It answers `{"status":"ok",…}` in under a second or two.
@@ -169,7 +168,7 @@ To try it first: [rehearsal.md](rehearsal.md) › 1.3.
 
 ## Pagaments en línia: the bank's page or Stripe
 
-The customers' payments on their own phone go through the event's online provider (ADR 0015, 0017): the bank's page (Redsys, the default once it's set up, or PAYCOMET), or Stripe in the app's page. Switching it is a setting, not a deploy, so it's allowed while the event is open. It changes only those payments: comandes' customer app, its pay page («QR per pagar») and quina's player app once it uses the bank's page (until then quina pays with Stripe anyway). Tap to Pay, Stripe's Terminal app, «Efectiu» and «Datàfon» don't change.
+The customers' payments on their own phone go through the event's online provider (ADR 0015, 0017): the bank's page (Redsys, the default), or Stripe in the app's page. Switching it is a setting, not a deploy, so it's allowed while the event is open. It changes only those payments: comandes' customer app, its pay page («QR per pagar») and quina's player app once it uses the bank's page (until then quina pays with Stripe anyway). Tap to Pay, Stripe's Terminal app, «Efectiu» and «Datàfon» don't change.
 
 **When to switch to Stripe** (the duty manager decides, with Tech):
 - several customers come back with «No s'ha pogut pagar» within a few minutes, and nothing is wrong with their cards (on Redsys, a customer's fourth payment of the night, or one from a shared Wi-Fi, may be Sabadell's «velocity checks» if they weren't lifted);
@@ -196,11 +195,10 @@ comandes already pays an order with Stripe by itself when the bank can't start i
 
 **Checking the bank's panel** (Tech or the duty manager, signed in)
 - **Redsys:** the admin module (https://canales.redsys.es/admincanales-web/index.jsp#/login) › Consulta de operaciones: the night's payments, refusals and refunds. Search by the time and the amount, or by the payment's Redsys order number (`redsysOrder` on the order's payment, «Ref. …» under it in the order's detail).
-- **PAYCOMET:** the panel's operations list, searched the same way, or by `paycometOrder` (PAYCOMET's «order»).
 - A payment the bank shows as paid that comandes still hasn't recorded after 30 minutes: tell Tech (the notification and the checks failed), and refund it in the panel. Note it for the report.
 - Otherwise refunds are done in comandes, never in the panel, so every refund is in one place.
 
-**Back to the bank:** the same place › «Redsys» (or «Paycomet») › «Sí, canviar». The next «Pagar ara» goes to the bank's page. Payments started with Stripe finish as usual: Stripe stays on for them, and for any app that hasn't moved to the bank's page.
+**Back to the bank:** the same place › «Redsys» › «Sí, canviar». The next «Pagar ara» goes to the bank's page. Payments started with Stripe finish as usual: Stripe stays on for them, and for any app that hasn't moved to the bank's page.
 
 To drill it both ways, before the 27th: [rehearsal.md](rehearsal.md) › 10.
 
@@ -210,7 +208,7 @@ To drill it both ways, before the 27th: [rehearsal.md](rehearsal.md) › 10.
 
 | What you see | What to do | Who decides |
 |---|---|---|
-| Customers' payments on the bank's page (Redsys or PAYCOMET) fail, while Stripe works | **Switch them to Stripe** ([Pagaments en línia](#pagaments-en-línia-the-banks-page-or-stripe)). | The duty manager |
+| Customers' payments on the bank's page (Redsys) fail, while Stripe works | **Switch them to Stripe** ([Pagaments en línia](#pagaments-en-línia-the-banks-page-or-stripe)). | The duty manager |
 | Tap to Pay and customers' phone payments both fail for 5 minutes, on both providers, while the app otherwise works (check status.stripe.com and the bank's panel) | **Cards on the Sabadell terminals, recorded in the app:** "Datàfon" in the charge sheet records an `externalTerminal` payment at once. Pause customer orders: paying from the phone won't work. | The duty manager |
 | The app can't reach the server for more than 3 minutes on every device (offline banner, `/v1/health` fails), or the venue's internet is down | **Paper:** slips, the Sabadell terminals and cash. | The duty manager, with Tech |
 
@@ -245,7 +243,7 @@ As soon as the app works again, and **before closing the event**. Two people per
    2. **Count each cash box** with two people. Enter what it holds. The difference from expected is recorded; add a note for any difference.
    3. **The final report:** the Google Sheet refreshes one last time, and the CSV and the audit archive are written.
 6. **Sabadell terminals:** run each terminal's daily close and keep the receipts. Their total must equal "Datàfon" in the report.
-7. **Stripe:** the night's payments in the Dashboard equal Tap to Pay plus the customers' phone payments that Stripe took, refunds included. **Redsys or PAYCOMET:** the night's operations in its panel equal the phone payments it took (each payment names its provider), refunds included. Together, the phone payments are the report's «Mòbil del client».
+7. **Stripe:** the night's payments in the Dashboard equal Tap to Pay plus the customers' phone payments that Stripe took, refunds included. **Redsys:** the night's operations in its panel equal the phone payments it took (each payment names its provider), refunds included. Together, the phone payments are the report's «Mòbil del client».
 8. **Export:** from the profile › "Xifres", open the Google Sheet and download the CSV into the association's shared drive.
 9. **Cash** goes to the treasurer with the count sheet. Shared devices end with the event: collect the tablets and chargers.
 10. **Tech, the next day:** the Sheet has the final numbers; `npm run deploy:guard` passes again, so deploys are open.

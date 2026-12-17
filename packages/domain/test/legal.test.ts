@@ -207,7 +207,7 @@ describe('privacyPolicy', () => {
 
   it('names both online payment providers, and the bank as the EU one', () => {
     const text = textOf(privacyPolicy(seller));
-    expect(text).toContain("el fa Stripe o, segons l'esdeveniment, el Banc Sabadell (amb Redsys o PAYCOMET)");
+    expect(text).toContain("el fa Stripe o, segons l'esdeveniment, el Banc Sabadell (amb Redsys)");
     expect(text).toContain('Banc Sabadell, quan pagues a la seva pàgina segura');
     expect(text).toContain('Fora del Banc Sabadell, aquests proveïdors');
   });
