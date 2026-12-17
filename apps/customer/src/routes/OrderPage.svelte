@@ -814,11 +814,13 @@
     font-weight: 800;
   }
 
+  /* «Ara passem a cobrar-te» breaks between words, never at «cobrar-|te». */
   .headline {
     margin-top: 6px;
     font-size: 1.875rem;
     font-weight: 800;
     line-height: 1.05;
+    text-wrap: balance;
   }
 
   /* The bank's reference, while the payment is late: a manager finds it by this in the bank's panel. */
