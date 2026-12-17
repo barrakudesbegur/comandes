@@ -17,6 +17,8 @@ Mark each scenario pass or fail in the results table at the end, with a note. An
 
 9 (plan B on paper) is explained on the call; the bar can practise it any day, with no event open.
 
+**Cut down on 17 Dec, after the call** (the user): what's left to do is one real Bizum and one real card payment, refunded (status.md › Start here). Tap to Pay and Stripe's Terminal app (1.2, 1.3) won't be used, for Stripe's fees. The rest of the «At home» row is optional.
+
 ## Before: a live 1 € test with each provider (by Sun 20 Dec)
 
 Once the bank's live terminal is set up (infra.md › Redsys), on production, so the rehearsal starts from something known to work.

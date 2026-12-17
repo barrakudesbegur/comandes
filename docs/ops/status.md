@@ -6,16 +6,17 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 Production has no open event, everything on main is released, and the rehearsal is done (below). The user starts a new session with a change to ask for, and wants to do the payment tests with Claude in it.
 
-**The payment tests (about half an hour, real money, all refunded).** Nothing of this has been tried on production. Needed: a phone in Spain with Bizum, an iPhone and an Android with the app, and the user signed in to the member web in Chrome. Claude clicks, switches, checks and refunds (each refund with the user's yes); a person pays.
+**Tap to Pay won't be used** (the user, 17 Dec night): Stripe's fees are too high. In person, cards go on the Sabadell terminals («Datàfon»). **The code stays**, in case there's an alternative to Stripe next year. To ask the user: hide the button for the 27th, so nobody charges with it by mistake? It still shows on iPhone and Android. `TAP_TO_PAY_PLATFORMS` in `apps/api/wrangler.jsonc` decides it, with a deploy; two things to check first: where Tap to Pay is off the app offers «Cobrar amb l'app de Stripe» instead, with Stripe's fees too, so both have to go; and «Demostració», which Apple's reviewers use, would lose it.
+
+**The payment tests: one Bizum and one credit card** (the user, 17 Dec night), real money, refunded. Neither has been tried on production. Needed: a phone in Spain with Bizum, a Spanish card, and the user signed in to the member web in Chrome. Claude checks and refunds (each refund with the user's yes); a person pays.
 
 1. **The event:** reopen «Assaig 17 desembre» (its «Tancament» › «Tornar-lo a obrir»). Its customer app is https://comandes.barrakudesbegur.org/assaig-17-des. While it's open, deploys are refused. Its cards read «Ja no es ven», and that's fine here. quina's player isn't linked to it any more, so order from this link. Leave «Quina Musical» alone: its orders and its report start clean on the 27th.
 2. **A card on the bank's page:** an «Aigua» (1,50 €), «Pagar ara», from a Spanish connection. Note whether the page offers Bizum. The order turns «Pagada» with Redsys's «Ref.».
 3. **A Bizum from our own page:** the same, «Paga amb Bizum», with the phone number typed by its owner. `BIZ00202` means the bank takes no requests to pay: the customer goes to Redsys's page.
-4. **The switch:** «Pagaments en línia» › «Stripe»; one payment with Apple Pay or Google Pay; back to «Redsys».
-5. **Tap to Pay** on the iPhone and on the Android: «Import lliure» 0,50 € › «Cobrar ara» › «Tap to Pay».
-6. **Pushes:** «Prova els avisos» on each phone (not tried on 17 Dec).
-7. **Refund everything** from each order's detail, one of the bank's in two parts. Check Stripe and, if the user can sign in through a Spanish VPN, Canales.
-8. **Close the event,** then `npm run deploy:guard` passes. Write the results in rehearsal.md › Results.
+4. **Refund both** from each order's detail, the card one in two parts. If the user can sign in through a Spanish VPN, check them in Canales.
+5. **Close the event,** then `npm run deploy:guard` passes. Write the results in rehearsal.md › Results.
+
+**Left out by the user's choice, so unproven live:** the switch to Stripe and back (the fallback if the bank fails on the night), and pushes on real phones. Offer them if there's time.
 
 **Not bugs:** until the bank confirms the limits are lifted, it refuses a card's or an IP's fourth payment of the day, and foreign cards.
 
@@ -47,7 +48,7 @@ Production has no open event, everything on main is released, and the rehearsal 
   - A shared device was enrolled and revoked with a PIN, and customer orders were delivered to table C3.
   - **No real payment by phone or card, so nothing to refund.** One try for 7,00 € opened Redsys's page at 20:26 and wasn't paid.
   - 3 members signed in, and 2 phones (iPhones) checked in with the update server. No Android did.
-- **Still not proven on production, and not to be left for the morning of the 27th** (rehearsal.md › Which check, when): a real card payment and a real Bizum, each refunded; whether the bank's page offers Bizum from Spain; the switch to Stripe and back; Tap to Pay on an iPhone and an Android. Pushes on real phones weren't tried either (the user).
+- **Still not proven on production, and not to be left for the morning of the 27th** (rehearsal.md › Which check, when): a real card payment and a real Bizum, each refunded; whether the bank's page offers Bizum from Spain; the switch to Stripe and back; pushes on real phones. Tap to Pay won't be used (above).
 - **The Bizum from Spain (1,50 €, quina's player) didn't come:** no Bizum try was recorded during the rehearsal. A foreign card refused on the bank's page is most likely the bank's filter (below, Limits), not a bug.
 - **Photos:** a member's photo comes with their Google sign-in and no other way. Two of the five association members have none: one never signed in, the other signed in once, on 30 Nov, with no `picture`. Signing in again with Google brings it (the PDF says so).
 - **quina's player is back on «Quina Musical»** since 22:11 in Begur (its Admin › Comandes, saved with the user's session; the ids match quina's runbook). **Until quina starts its next game, the morning of the 27th, both cards read «Ja no es ven» there. That's expected:** the linked game has ended. The new game puts them back on sale, at 15 € and 5 €. «Sincronitza ara» before then only sends the same again.

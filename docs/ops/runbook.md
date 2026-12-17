@@ -19,8 +19,9 @@ For the night of **Sun 27 Dec 2026**: card sales from 17:00, the start at 18:00,
 - [ ] The event exists as a draft: menu with prices and VAT, stations, venue map, managers, members invited.
 - [ ] Phones: the new production builds installed, from Play or, on iPhones, [the TestFlight link](#installing-on-iphones-testflight). `node scripts/member/update.ts status --channel production` lists each member's phone. Anyone still on an old build (made on EAS) installs the new one: it gets no updates or pushes. See mobile.md.
 - [ ] Production push checked on a phone of each platform, and the push drill passed (rehearsal.md › 12; mobile.md › Push).
-- [ ] The switch to Stripe and back drilled with real payments, and the hotfix drill timed (rehearsal.md › 10, 11). Not left for the 27th.
-- [ ] iPhone members who'll take cards: invited to Stripe as **Terminal Operator**, with the Stripe Terminal app installed ([Stripe Terminal app on iPhones](#stripe-terminal-app-on-iphones)).
+- [ ] A real Bizum and a real card payment on production, both refunded (status.md › Start here).
+- [ ] If there's time: the switch to Stripe and back with real payments, and the hotfix drill timed (rehearsal.md › 10, 11). Not left for the 27th.
+- [ ] **Cards in person go on the Sabadell terminals only.** Members know not to use «Tap to Pay» or «Cobrar amb l'app de Stripe»: Stripe's fees are too high (the user, 17 Dec).
 - [ ] From 18 Dec: fixes only, deployed by 24 Dec. **From opening to closing: no deploys, no `secret put`, no phone updates.**
 
 ## Muntatge: the setup checklist (the morning of 27 Dec, in the venue)
@@ -30,7 +31,6 @@ Phones, sign-ins, PINs, notifications and updates are checked at home by 26 Dec,
 **Devices**
 - [ ] Every member's phone: the app installed and signed in; a PIN set (managers); notifications allowed; above 80% charge, with a power bank for each member on the floor.
 - [ ] Every phone on the newest update: open the app for a minute on a working connection. Tech checks with `node scripts/member/update.ts status --channel production` (each phone on the update marked `← newest`).
-- [ ] Every phone that takes cards: Tap to Pay set up and, once the event is open (below), one €0.50 test payment, refunded. Android: Developer options off, no screen recorder or overlay apps running.
 - [ ] Bar tablets: enrolled as **shared devices** for their station by a manager; plugged in; auto-lock off; volume up; dark theme if the tent is dark; screen pinning (Android) or Guided Access (iPad) on.
 - [ ] Ready-board screens: a browser on `https://comandes.barrakudesbegur.org/<event slug>/llestes`, full screen, sleep off, plugged in. Tap once so the chime can play.
 - [ ] Sabadell Smart POS terminals: charged, paper in, signed in. Each takes and refunds (or voids) a €0.50 test.
@@ -41,8 +41,6 @@ Phones, sign-ins, PINs, notifications and updates are checked at home by 26 Dec,
 - [ ] Menu and prices against the printed price list, VAT per entry, limited stock entered. «Cartró normal» and «Cartró especial» show the prices quina's cloud set (check with quina).
 - [ ] **Cash floats:** count each float with two people, note it on paper, and enter it on the box the first time it's used (the bar's box, each floor member's box).
 - [ ] **Table QRs:** printed (quina's links, `quina.barrakudesbegur.org/26/t/<tableId>`), one per table. Scan three at random: the right table label shows.
-- [ ] **Stripe Terminal location:** the event's location exists, with the venue's address (Stripe Dashboard, live mode › Terminal › Locations). Comandes makes it, named after the event, the first time a phone opens the event in Comandes with Stripe on; the event's venue address must be set first. «Assaig» and «Quina Musical» have had theirs since 1 Dec (plan.md › 2026-12-01 · Terminal). Never make one in the Dashboard.
-- [ ] **iPhones with the Stripe Terminal app:** each one signed in, on the event's Location, and, once the event is open, one €0.50 test payment with an order number in the note: the order turns paid in Comandes. A manager refunds it in Comandes.
 - [ ] **Stripe webhook:** Dashboard › Developers › Webhooks › the Comandes endpoint shows recent deliveries succeeding.
 - [ ] **Pagaments en línia:** the provider proved with real payments before the 27th (rehearsal.md), Redsys or Stripe (the profile › «Eines de responsable» › «Pagaments en línia»). It lists those set up on production, Redsys first.
 
@@ -90,7 +88,6 @@ Phones, sign-ins, PINs, notifications and updates are checked at home by 26 Dec,
 **Everyday situations, not plan B**
 - **The bar is overwhelmed:** the duty manager turns off "Comandes de clients" (behind a PIN on the tablet), and back on once the queue is down. Member orders still work.
 - **Something runs out:** stock at 0 marks it "Esgotat" by itself; otherwise the duty manager sets it.
-- **One phone can't take Tap to Pay** (won't connect within a minute, PIN errors): that member uses "Datàfon", "Efectiu" or "QR per pagar".
 - **A customer's phone payment fails:** they try again («Tornar-ho a provar», back from the bank's page), or pay at the bar.
 - **«Encara no ens ha arribat»** on a customer's order after paying on the bank's page: comandes asks the bank again by itself, at about 2, 5, 15 and 30 minutes. Ask them to wait a couple of minutes. Still unpaid: the duty manager looks for it in the bank's panel, by the time and the amount, or by «Ref. …». Paid there: it reaches the order by itself. Not there: it wasn't charged, and they order again. Several customers at once: [switch to Stripe](#pagaments-en-línia-the-banks-page-or-stripe).
 - **A refund nobody asked for, «Pagat de més»:** whatever a phone payment brought beyond what its order owed goes back by itself: all of it if the order had expired, the extra if it was paid twice. Nothing to do.
@@ -140,6 +137,8 @@ Members install «Comandes Barrakudes» on iPhones from TestFlight's public link
 - **Updates** arrive by themselves, as on Play. A new build shows in TestFlight; TestFlight's automatic updates install it, or «Update» there.
 
 ## Stripe Terminal app on iPhones
+
+**Not used at the Quina** (17 Dec): Stripe's fees are too high in person. Kept for later.
 
 Apple granted Comandes Tap to Pay on iPhone for publishing on 9 Dec (mobile.md › 5d): an iPhone on a TestFlight build with it charges in Comandes, with «Tap to Pay en iPhone». Stripe's own Terminal app is the fallback: for an iPhone still on an older build, or one Comandes can't take Tap to Pay on, and Comandes links each payment to its order by itself.
 
