@@ -59,7 +59,7 @@ Phones, sign-ins, PINs, notifications and updates are checked at home by 26 Dec,
 **A test payment and refund, end to end** (live mode)
 - [ ] A customer order from a phone, from a printed table QR (quina's player), with the smallest price, paid on the event's provider: by Bizum, or by card on the bank's page and back, or with Stripe's buttons → it rings on the bar view → "Llest" → it shows on the ready board → "Recollida".
 - [ ] A manager refunds it from the order's detail. The bank's panel, or Stripe Dashboard › Payments, shows it refunded.
-- [ ] **Then pause customer orders until doors:** the duty manager turns off «Comandes de clients». Members can still sell. While it's off, customers see the menu but can't order.
+- [ ] **Then pause customer orders until doors:** the duty manager, in the profile › «Eines de responsable», turns off «Comandes de clients», picks «Encara no hem obert», and changes the text to «La barra encara no ha obert. Obrim a les 17:00.» Not from the bar view: its switch says the bar is full. Members can still sell; customers see the menu and that text, in comandes and in quina.
 
 **Plan B kit**, at each station: numbered paper slips `P1`…`P300` (a colour unlike the app's numbers), pens, a printed price list, the Sabadell terminals.
 

@@ -93,7 +93,8 @@ const PROBLEM_MESSAGES: ProblemMessages = {
       : eventStatus === 'closed'
         ? "Ja no s'accepten comandes."
         : "Ara no s'accepten comandes.",
-  orderingPaused: () => 'La barra està plena, torna-ho a provar en uns minuts',
+  // The page says why (the event's message): the bar is full, or not open yet
+  orderingPaused: () => "Ara mateix no s'accepten comandes",
   customerBlocked: () => "Des d'aquest mòbil no es pot demanar.",
   unpaidLimitReached: ({ openOrders }) =>
     openOrders > 1

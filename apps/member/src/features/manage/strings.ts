@@ -79,8 +79,17 @@ export const m = {
     customerOrders: 'Comandes de clients',
     customerOrdersOn: 'Els clients poden demanar des del mòbil',
     customerOrdersOff: 'Pausades: els membres poden continuar venent',
+    customerOrdersSay: (message: string) => `Pausades. Hi diu: «${message}»`,
     pauseAsk: 'Pausar les comandes de clients?',
-    pauseDetail: 'Veuran «La barra està plena, torna-ho a provar en uns minuts».',
+    pauseDetail: 'Els membres podreu continuar venent.',
+    pauseWhy: 'Per què?',
+    pauseReasons: { full: 'La barra està plena', notOpenYet: 'Encara no hem obert' },
+    /** `full` is what the customer app says by itself. */
+    pauseTexts: {
+      full: 'La barra està plena, torna-ho a provar en uns minuts',
+      notOpenYet: 'La barra encara no ha obert. Obrirem aviat.',
+    },
+    pauseMessage: 'Què veuran els clients',
     pauseYes: 'Sí, pausar',
     resumeAsk: 'Tornar a obrir les comandes de clients?',
     resumeYes: 'Sí, obrir',

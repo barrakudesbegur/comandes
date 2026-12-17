@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -39,6 +39,8 @@ import {
 } from './data/queries.ts';
 import { guardChange, useManagerAccess } from './guard.tsx';
 import { openEvent, reopenEvent, setCustomerOrdering } from './mutations.ts';
+import { messageToSend } from './pause.ts';
+import { PauseSheet } from './PauseSheet.tsx';
 import { hubHint as onlinePaymentsHint } from './payments/model.ts';
 import { m } from './strings.ts';
 
@@ -86,6 +88,8 @@ function ManageHub(): ReactNode {
   const open = useOptimisticMutation(openEvent);
   const reopen = useOptimisticMutation(reopenEvent);
   const ordering = useOptimisticMutation(setCustomerOrdering);
+  const [pausing, setPausing] = useState(false);
+  const [pauseText, setPauseText] = useState<string>(m.hub.pauseTexts.full);
 
   const go = (tool: Tool): void => {
     const params = { eventId };
@@ -162,23 +166,58 @@ function ManageHub(): ReactNode {
     reopen.mutate({ eventId, ...guard });
   };
 
-  const toggleOrdering = async (accepting: boolean): Promise<void> => {
+  const resumeOrdering = async (): Promise<void> => {
     const guard = await guardChange({
-      title: accepting ? m.hub.resumeAsk : m.hub.pauseAsk,
-      ...(accepting ? {} : { message: m.hub.pauseDetail }),
-      confirmLabel: accepting ? m.hub.resumeYes : m.hub.pauseYes,
+      title: m.hub.resumeAsk,
+      confirmLabel: m.hub.resumeYes,
       action: 'customerOrdering.pause',
       eventId,
     });
     if (guard === null) return;
     ordering.mutate(
-      { eventId, paused: !accepting, ...guard },
+      { eventId, paused: false, ...guard },
       {
         onSuccess: () => {
-          toast.show({ message: accepting ? m.hub.resumed : m.hub.paused });
+          toast.show({ message: m.hub.resumed });
         },
       },
     );
+  };
+
+  /** The sheet already asked; a shared tablet still wants a manager's PIN. */
+  const pauseOrdering = async (): Promise<void> => {
+    const guard = await guardChange({
+      title: m.hub.pauseAsk,
+      action: 'customerOrdering.pause',
+      eventId,
+      confirmed: true,
+    });
+    if (guard === null) return;
+    const message = messageToSend(pauseText, m.hub.pauseTexts);
+    haptics.success();
+    ordering.mutate(
+      { eventId, paused: true, ...(message === undefined ? {} : { message }), ...guard },
+      {
+        onSuccess: () => {
+          toast.show({ message: m.hub.paused });
+        },
+      },
+    );
+    setPausing(false);
+  };
+
+  const toggleOrdering = (accepting: boolean): void => {
+    if (accepting) {
+      void resumeOrdering();
+      return;
+    }
+    setPauseText(m.hub.pauseTexts.full);
+    setPausing(true);
+  };
+
+  const orderingHint = (state: { readonly paused: boolean; readonly message?: string }): string => {
+    if (!state.paused) return m.hub.customerOrdersOn;
+    return state.message === undefined ? m.hub.customerOrdersOff : m.hub.customerOrdersSay(state.message);
   };
 
   const tool = (
@@ -258,11 +297,9 @@ function ManageHub(): ReactNode {
               <>
                 <SwitchRow
                   label={m.hub.customerOrders}
-                  hint={event.customerOrdering.paused ? m.hub.customerOrdersOff : m.hub.customerOrdersOn}
+                  hint={orderingHint(event.customerOrdering)}
                   value={!event.customerOrdering.paused}
-                  onChange={(value) => {
-                    void toggleOrdering(value);
-                  }}
+                  onChange={toggleOrdering}
                   showWord
                 />
                 <Button
@@ -298,6 +335,18 @@ function ManageHub(): ReactNode {
           </Animated.View>
         )}
       </Card>
+
+      <PauseSheet
+        open={pausing}
+        text={pauseText}
+        onChangeText={setPauseText}
+        onPause={() => {
+          void pauseOrdering();
+        }}
+        onClose={() => {
+          setPausing(false);
+        }}
+      />
 
       <SectionTitle title={m.hub.tools} />
       <Card padding={16} style={{ paddingVertical: 4 }}>

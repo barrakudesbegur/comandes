@@ -32,9 +32,10 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 ### «Quina Musical»: still a draft
 
-- **The start is right since 17 Dec:** 18:00 in Begur (it said 20:00), set in the member web with the user's session; quina's plan has card sales from 17:00. «Assaig 17 desembre» stays at 19:15: the members join at 19:00, and the part before the start is tested too. **The «Comença» field reads the device's own time zone** (`apps/member/src/features/admin/format.ts`), not the event's, so from Cyprus it's typed an hour later. To fix: read and show it in the event's time zone.
-- **Pausing has no message of its own:** the member app sends only `paused`, so customers read «La barra està plena, torna-ho a provar en uns minuts», which is wrong before the doors. The API takes a `message` (`PUT /events/{eventId}/customer-ordering`). To add before the 27th, if it opens that morning: a pause that says «La barra encara no ha obert. Obrim a les 17:00.»
-- **When to open it is the user's call, asked on 17 Dec.** Proposed, and written so in runbook.md › Muntatge: the morning of the 27th, once nothing is left to deploy; test orders from the table QRs; then «Comandes de clients» off until doors at 17:00. Not closed again before the night.
+- **The start is right since 17 Dec:** 18:00 in Begur (it said 20:00), set in the member web with the user's session; quina's plan has card sales from 17:00. «Assaig 17 desembre» stays at 19:15: the members join at 19:00, and the part before the start is tested too. The «Comença» field read the device's own time zone, so from Cyprus it had to be typed an hour later; now it's always Begur's (17 Dec, not released yet).
+- **Pausing now asks what customers should read** (17 Dec, not released yet): «Eines de responsable» › «Comandes de clients» off › «La barra està plena» or «Encara no hem obert», with the text to change. The bar view's own switch still means the bar is full. quina's player shows the message in its menu, and in its cart from its next deploy.
+- **To release once «Assaig 17 desembre» is closed:** the API and customer app, the member web, and the phones' update (`npm run deploy:production`, `npm run deploy:member-web:production`, `npm run update:production`). It carries the pause message, the Begur-time field and the privacy notice without PAYCOMET.
+- **It opens on the morning of the 27th** (the user, 17 Dec; runbook.md › Muntatge), once nothing is left to deploy: test orders from the table QRs, then «Comandes de clients» off until doors at 17:00. Not closed again before the night.
 - Nobody is invited to it: only `@barrakudesbegur.org` accounts can work there. Anyone else who helps needs an invitation.
 - quina's session is told before anything changes the event's id, its card entry ids or its table ids: they're on printed QRs.
 
@@ -223,7 +224,7 @@ The user asked for the definitive plan with nothing put off, approved it (`docs/
 - It was never on: no PAYCOMET secret is set on production or staging, and managers aren't offered it.
 - The privacy notice named PAYCOMET beside Redsys. Fixed in the code on 17 Dec; **it shows in comandes and quina only after the next production API deploy**, once «Assaig 17 desembre» is closed.
 - **The code stays, off, until after the Quina:** the API is frozen, and quina's copy has the `paycomet` values. Removing it is a January task.
-- **Ask the branch, in writing:** does the Redsys terminal have a monthly or inactivity fee? Sabadell's public terms list 9 €/month for an inactive terminal; the third-sector terms have none, and the association's card terminals pay none. Support couldn't say (10 Dec) and sent us to the branch.
+- **Redsys has no monthly fee for us** (the user, 17 Dec): the association is on the bank's non-profit terms.
 - `serviciotpv@paycomet.com` is also the support for our Redsys terminal, so its emails there go on.
 
 What was built, for the record:

@@ -182,7 +182,7 @@ function EventForm({ event }: { readonly event: Event | undefined }): ReactNode 
         label={a.events.startsAt}
         value={starts}
         onChangeText={setStarts}
-        placeholder="27/12/2026 21:00"
+        placeholder="27/12/2026 18:00"
         hint={a.events.startsAtHint}
         {...shown('starts')}
       />

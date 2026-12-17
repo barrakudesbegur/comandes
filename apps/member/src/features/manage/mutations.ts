@@ -126,16 +126,22 @@ export const reopenEvent = defineMutation({
   scope: null,
 });
 
+type CustomerOrdering = Event['customerOrdering'];
+
+function customerOrderingOf({ paused, message }: CustomerOrdering): CustomerOrdering {
+  return message === undefined ? { paused } : { paused, message };
+}
+
 export const setCustomerOrdering = defineMutation({
   key: ['manage', 'event', 'customer-ordering'],
-  run: async (input: InEvent & { readonly paused: boolean }, { idempotencyKey }) =>
+  run: async (input: InEvent & CustomerOrdering, { idempotencyKey }) =>
     await backend.events.setCustomerOrdering(
-      { params: { eventId: input.eventId }, body: { paused: input.paused } },
+      { params: { eventId: input.eventId }, body: customerOrderingOf(input) },
       guarded(idempotencyKey, input),
     ),
   optimistic: (client, input) =>
     optimisticUpdate<Event>(client, keys.event.detail(input.eventId), (event) =>
-      event === undefined ? undefined : { ...event, customerOrdering: { paused: input.paused } },
+      event === undefined ? undefined : { ...event, customerOrdering: customerOrderingOf(input) },
     ),
   onSuccess: (client, event) => {
     writeEvent(client, event);

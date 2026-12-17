@@ -241,6 +241,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - **Cash boxes:** for each box, its float, expected amount, counted amount and difference.
 - **Unmatched card payments:** payments taken in Stripe's own app; attach each one to an order.
 - **Customers:** block a customer from an order's detail.
+- **Comandes de clients:** on or off while the event is open. Off asks why, «La barra està plena» or «Encara no hem obert», with the text customers will read, to change; while it's off, the row quotes it.
 - **Pagaments en línia** (ADR 0015, 0017): who takes the customers' payments on their phone, in this order: «Redsys» («Banc Sabadell · targeta i Bizum»), the default where it's set up; «Paycomet» («Banc Sabadell · targeta i Bizum»: Apple Pay and Google Pay aren't on Sabadell's PAYCOMET terminals before 2027); «Stripe» («Targeta, Apple Pay i Google Pay»). A provider that isn't set up shows «No configurat» and can't be picked. A line says what it changes: «Només els pagaments dels clients al seu mòbil. Tap to Pay segueix amb Stripe.»
   - The next «Pagar ara» uses it, in the customer app, on pay QRs and in quina's app, with no reload.
   - Optimistic, with an Idempotency-Key; the manager's approval when the event's rules ask for it (a manager's PIN on a shared device); a toast and the success haptic, or a rollback with an error toast.

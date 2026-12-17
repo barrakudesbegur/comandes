@@ -2,8 +2,45 @@ import { hashedIllustrationKey, ILLUSTRATION_KEY_PATTERN, illustrationFileName }
 
 /**
  * Small formatting helpers for admin, free of React Native: dates as people type and read them here
- * («27/12/2026 21:00», in the device's time zone), slugs and keys.
+ * («27/12/2026 18:00»), slugs and keys. Dates are in the events' time zone, not the device's: an event starts at 18:00
+ * in Begur, wherever the admin types it.
  */
+const TIME_ZONE = 'Europe/Madrid';
+
+interface DateParts {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+  readonly hour: number;
+  readonly minute: number;
+}
+
+const zoned = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TIME_ZONE,
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: 'numeric',
+  hourCycle: 'h23',
+});
+
+/** A moment's date and time in the events' time zone. */
+function partsAt(date: Date): DateParts {
+  const found = new Map(zoned.formatToParts(date).map((part) => [part.type, Number(part.value)]));
+  return {
+    year: found.get('year') ?? 0,
+    month: found.get('month') ?? 0,
+    day: found.get('day') ?? 0,
+    hour: found.get('hour') ?? 0,
+    minute: found.get('minute') ?? 0,
+  };
+}
+
+/** The same date and time read as if it were UTC, in milliseconds. */
+function asUtc({ year, month, day, hour, minute }: DateParts): number {
+  return Date.UTC(year, month - 1, day, hour, minute);
+}
 
 function two(n: number): string {
   return String(n).padStart(2, '0');
@@ -13,27 +50,30 @@ function two(n: number): string {
 export function shortDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return `${two(date.getDate())}/${two(date.getMonth() + 1)} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  const { day, month, hour, minute } = partsAt(date);
+  return `${two(day)}/${two(month)} ${two(hour)}:${two(minute)}`;
 }
 
 /** «27/12/2026». */
 export function longDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return `${two(date.getDate())}/${two(date.getMonth() + 1)}/${String(date.getFullYear())}`;
+  const { day, month, year } = partsAt(date);
+  return `${two(day)}/${two(month)}/${String(year)}`;
 }
 
-/** «27/12/2026 21:00», for an input. */
+/** «27/12/2026 18:00», for an input. */
 export function dateTimeInput(iso: string | undefined): string {
   if (iso === undefined) return '';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return `${longDate(iso)} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  const { hour, minute } = partsAt(date);
+  return `${longDate(iso)} ${two(hour)}:${two(minute)}`;
 }
 
 /**
- * Reads «27/12/2026 21:00» (or «27/12/2026», at 00:00) in the device's time zone. Returns an ISO timestamp, `null`
- * for an empty field, and `undefined` for something that isn't a date.
+ * Reads «27/12/2026 18:00» (or «27/12/2026», at 00:00) in the events' time zone. Returns an ISO timestamp, `null` for
+ * an empty field, and `undefined` for something that isn't a date, or an hour the clocks skip in March.
  */
 export function parseDateTime(text: string): string | null | undefined {
   const trimmed = text.trim();
@@ -41,9 +81,25 @@ export function parseDateTime(text: string): string | null | undefined {
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/u.exec(trimmed);
   if (match === null) return undefined;
   const [, day = '', month = '', year = '', hours = '0', minutes = '0'] = match;
-  const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hours), Number(minutes));
-  if (date.getDate() !== Number(day) || date.getMonth() !== Number(month) - 1 || Number(hours) > 23) return undefined;
-  return date.toISOString();
+  const wanted = asUtc({
+    year: Number(year),
+    month: Number(month),
+    day: Number(day),
+    hour: Number(hours),
+    minute: Number(minutes),
+  });
+  // The zone's offset depends on the moment, so it's read twice: at the wanted time taken as UTC, then at the result.
+  let at = wanted;
+  for (let pass = 0; pass < 2; pass += 1) at = wanted - (asUtc(partsAt(new Date(at))) - at);
+  const date = new Date(at);
+  const read = partsAt(date);
+  const same =
+    read.year === Number(year) &&
+    read.month === Number(month) &&
+    read.day === Number(day) &&
+    read.hour === Number(hours) &&
+    read.minute === Number(minutes);
+  return same ? date.toISOString() : undefined;
 }
 
 /** «Quina Musical 2026» → `quina-musical-2026`. */

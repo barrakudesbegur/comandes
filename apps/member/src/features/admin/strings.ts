@@ -302,7 +302,7 @@ export const a = {
     slugHint: 'Surt als enllaços: quina-2026. Minúscules, números i guions.',
     badSlug: 'Només minúscules, números i guions.',
     startsAt: 'Comença (opcional)',
-    startsAtHint: 'Dia i hora: 27/12/2026 21:00',
+    startsAtHint: "Dia i hora d'aquí, de Begur: 27/12/2026 18:00",
     badDate: 'Escriu-ho com 27/12/2026 21:00',
     venueAddress: 'Adreça del recinte',
     venueAddressHint: 'Cal per cobrar amb targeta (Stripe Terminal).',
