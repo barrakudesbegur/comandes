@@ -22,15 +22,18 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 ## Online rehearsal (Thu 17 Dec, 19:15 in Begur, by video call)
 
 An extra rehearsal before the 22 Dec one, with the members at home: selling and charging, the bar and deliveries, then quina (round 1, the start of round 2, the Desgraciat, the Llançament).
-- **The event, open on production since 13:36:** «Assaig 17 desembre», slug `assaig-17-des`, `evt_01ma1zt292rx347fcnd17d90q7`. Menu, stations and venue map copied from «Quina Musical», with the same 25 table ids. Redsys with Stripe behind it; Tap to Pay `enabled` on iOS and Android. A customer order to table B2, paid on delivery, reached the member app and was cancelled (number 1). It has no manager of its own: admins do the refunds and the closing.
+- **The event, open on production since 13:36:** «Assaig 17 desembre», slug `assaig-17-des`, `evt_01ma1zt292rx347fcnd17d90q7`. Menu, stations and venue map copied from «Quina Musical», with the same 25 table ids. Redsys with Stripe behind it; Tap to Pay `enabled` on iOS and Android. A customer order to table B2, paid on delivery, reached the member app and was cancelled (number 1). Its manager is «Quina Musical»'s.
 - **The staff's PDF** (Catalan, 12 pages) and what builds it are in the gitignored `temp/2026-12-17/` (it has members' names): `node temp/2026-12-17/guia/pdf.mjs temp/2026-12-17/guia <out.pdf>`, with `--linked` once quina's player orders at this event.
 - **quina** (its own session) has the event's ids. It published the prizes and the sponsors. Linking its player to the event waits for the user's yes there, since «Paga ara» would take real money.
 - **To see tonight for the first time on real phones:** Tap to Pay on an iPhone and an Android (0,50 €, refunded), and pushes («Prova els avisos»).
 - **Afterwards:** refund what was paid by card, then close the event; it blocks deploys while it's open.
 
-## The bank on limits and Bizum (17 Dec): neither done yet
+## Bizum from our own page: on in production (17 Dec); the limits still aren't lifted
 
-- **Bizum:** PAYCOMET's support wrote on 17 Dec that Bizum is active on the live terminal, with a capture of its panel saying so. **The live page still offers only cards** (checked at 13:30 and 13:53 with a pay QR on «Demostració», cancelled on the bank's page), so `REDSYS_BIZUM_REQUEST` stays `off`. Once the page shows Bizum: set it to `on` (`wrangler.jsonc`, a deploy), then a live 1 € request from our page, refunded.
+- **On since 14:28 on 17 Dec** (`REDSYS_BIZUM_REQUEST` `on`, API a4927a96, deployed with the guard's override while «Assaig 17 desembre» was open and empty). Every event on Redsys shows «Paga amb Bizum», the pay QR included.
+- **Why it works while the bank's page shows only cards:** they're two settings of the bank's. «Bizum: Activo» makes the terminal take Bizum, and PAYCOMET's support confirmed it on 17 Dec. «Bizum en pantalla de pago» (Redsys's Bizum guide v2.6, § 2.1) adds Bizum to Redsys's own page, as a button or a phone field; only the bank sets it, and it's still off. Our page asks for Bizum by name (`PAYMETHODS` `z`), so it doesn't need it.
+- **Checked on the live terminal:** a 1,50 € request to 700 000 000, which is nobody's mobile, came back in 0.6 s as «no Bizum on that number» (`BIZ00009`), not as a refusal by the terminal. **Not checked yet:** a real Bizum payment and its refund, and the customers whose bank takes no requests to pay (`BIZ00202`), who go to Redsys's page straight on Bizum.
+- **If it fails on the night:** `off` and a deploy, or «Pagaments en línia» › «Stripe» with no deploy (runbook.md).
 - **Limits:** not changed. The bank's terminals team asked which filters to change, and the user answered on 17 Dec: no limit per IP, at least 20 payments a day per card, foreign cards accepted. Until they confirm, a card is refused after its third payment of the day.
 - **The name:** support says Redsys always shows it in capitals, and set it back to «BARRAKUDES BEGUR».
 
