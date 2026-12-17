@@ -1,6 +1,6 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 17 Dec) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 18 Dec) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
 ## Start here (18 Dec): collect before preparing, on staging, waiting for quina
 
@@ -88,7 +88,7 @@ Production has no open event, everything on main is released, and the rehearsal 
 
 ## Waiting: our logo in the bank apps (15 Dec)
 
-**Snowdrop, which supplies Sabadell's app, added our name and logo (16 Dec);** to see with a payment by a Sabadell card. Asked Tapix, CaixaBank, BBVA, Santander and N26; no answers yet. Who supplies whom, what's missing and what to do with each answer: `docs/research/2026-12-15-bank-app-logos.md`. In Apple Business, the brand's new name, «Barrakudes Begur», is submitted (15 Dec) and waits for Apple's review. On Google, the profile is saved as «Barrakudes Begur» with no address and Begur as the service area, but Google wants a verification video before it shows the change: one take of 30 s or more, filmed in Begur with our material and something only we can open or show, uploaded from a phone with access to the profile. The old name stays public until then, and the card text already finds it.
+**Snowdrop, which supplies Sabadell's app, added our name and logo (16 Dec);** to see with a payment by a Sabadell card. Asked Tapix, CaixaBank, BBVA, Santander and N26; no answers yet. Who supplies whom, what's missing and what to do with each answer: `docs/research/2026-12-15-bank-app-logos.md`. In Apple Business, the brand's new name, «Barrakudes Begur», is submitted (15 Dec) and waits for Apple's review. **On Google, the profile is verified (Google's email, 17 Dec, about 22:05 in Begur) and the new name is public:** on 18 Dec, searching the card text `BARRAKUDES BEGUR BEGUR ES` opened «Barrakudes Begur», «Associació/Organització», with Begur as the service area, a website, and no phone, hours or photo. Google warns that editing the profile's details may ask for another verification, so the name, category and area stay as they are until after the Quina. A logo or photo is the one thing worth adding: BBVA's app shows Google's photo on payments at physical terminals.
 
 ## Tap to Pay: Apple granted iPhone publishing (9 Dec); iPhone and Android builds with it (10 Dec)
 
