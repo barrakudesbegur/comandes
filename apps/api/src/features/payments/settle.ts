@@ -32,7 +32,7 @@ export function commitSucceededPayment(
     all.push(...settled.types);
   } else if (releasesOnPayment(doc, money)) {
     // It waited for its money: now its stations get it.
-    const released = applyCommand(ctx, doc, { kind: 'release' });
+    const released = applyCommand(ctx, doc, { kind: 'release', paid: true });
     doc = released.doc;
     all.push(...released.types);
   } else if (handsOverOnPayment(doc, decisionMoney(before), money)) {

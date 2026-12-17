@@ -175,6 +175,33 @@ describe('what the order page says', () => {
     expect(orderView(order({ hold, handover: { kind: 'pickup' } })).headline).toBe('Paga-la a la barra');
   });
 
+  it('collected first: «Pagada» is a step, current once paid; not when the bar trusted them', () => {
+    const hold = { at: '2026-12-27T20:00:00.000Z' };
+    const held = orderView(order({ hold, handover: { kind: 'pickup' } }));
+    expect(held.steps.map((step) => `${step.label}:${step.state}`)).toEqual([
+      'Rebuda:current',
+      'Pagada:todo',
+      'Llesta:todo',
+      'Lliurada:todo',
+    ]);
+    const paid = orderView(
+      order({
+        releasedAt: '2026-12-27T20:04:00.000Z',
+        paymentState: 'paid',
+        handover: { kind: 'pickup' },
+      }),
+    );
+    expect(paid.headline).toBe('Pagada');
+    expect(paid.steps.map((step) => `${step.label}:${step.state}`)).toEqual([
+      'Rebuda:done',
+      'Pagada:current',
+      'Llesta:todo',
+      'Lliurada:todo',
+    ]);
+    const trusted = orderView(order({ releasedAt: '2026-12-27T20:04:00.000Z', handover: { kind: 'pickup' } }));
+    expect(trusted.steps.map((step) => step.label)).toEqual(['Rebuda', 'Llesta', 'Lliurada']);
+  });
+
   it('rejected with a reason that ends its sentence: one full stop', () => {
     const reason = "Hem vingut a cobrar-te i no t'hem trobat.";
     const view = orderView(order({ status: 'cancelled', cancellation: { kind: 'rejected', by: 'member', reason } }));

@@ -142,6 +142,10 @@ export const tb = {
       n === undefined ? 'Torna a la cua' : `Comanda ${count(n)}: torna a la cua`,
     /** Puts an unpaid order on hold (ADR 0018): out of the queue until it's paid or let through. */
     payFirst: 'Cobrar abans',
+    /** Beside «Cobrar abans», so «cobrar» isn't said twice. */
+    notPaid: (owed: Cents) => `${formatEur(owed)} sense pagar`,
+    missing: (owed: Cents) => `Falten ${formatEur(owed)}`,
+    missingShort: (owed: Cents) => `Falten ${formatEur(owed, { decimals: 'whenNeeded' })}`,
     payFirstAria: (label: string) => `${label}: cobrar-la abans de preparar-la`,
     payFirstToast: (n: number | undefined) =>
       n === undefined ? 'Primer es cobra' : `Comanda ${count(n)}: primer es cobra`,

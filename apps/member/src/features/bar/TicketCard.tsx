@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { lineNameFor, type LineId, type StationId } from '@comandes/domain';
+import { formatEur, lineNameFor, type Cents, type LineId, type StationId } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
 import { clockTime } from '@/features/orders/model';
@@ -264,28 +264,29 @@ export function TicketCard({
         })}
       </View>
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-        <PaymentTag ticket={ticket} />
-        {ticket.otherStations.length === 0 ? null : (
+      {canPayFirst ? (
+        <PayFirstRow
+          owedCents={ticket.owedCents}
+          partly={ticket.paymentState === 'partlyPaid'}
+          label={label}
+          onPayFirst={() => {
+            onPayFirst(ticket);
+          }}
+        />
+      ) : (
+        <View style={{ flexDirection: 'row' }}>
+          <PaymentTag ticket={ticket} />
+        </View>
+      )}
+      {ticket.otherStations.length === 0 ? null : (
+        <View style={{ flexDirection: 'row' }}>
           <Pill
             label={tb.ticket.alsoAt(ticket.otherStations.map((id) => stationName(id)).join(', '))}
             tone="neutral"
             size="md"
           />
-        )}
-        {canPayFirst ? (
-          <Button
-            label={tb.ticket.payFirst}
-            variant="soft"
-            size="sm"
-            accessibilityLabel={tb.ticket.payFirstAria(label)}
-            onPress={() => {
-              onPayFirst(ticket);
-            }}
-            style={{ marginLeft: 'auto' }}
-          />
-        ) : null}
-      </View>
+        </View>
+      )}
 
       {someStruck ? (
         <Button
@@ -314,6 +315,71 @@ export function TicketCard({
           onReady(ticket);
         }}
       />
+    </View>
+  );
+}
+
+/**
+ * What an unpaid ticket owes and «Cobrar abans», as one row: the amount on the left, the action on the right
+ * (ADR 0018). Its own two controls, each with its label, so screen readers hear the amount and the button apart.
+ */
+function PayFirstRow({
+  owedCents,
+  partly,
+  label,
+  onPayFirst,
+}: {
+  readonly owedCents: Cents;
+  readonly partly: boolean;
+  readonly label: string;
+  readonly onPayFirst: () => void;
+}): ReactNode {
+  const theme = useTheme();
+  const { colors } = theme;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: 48,
+        padding: 4,
+        paddingLeft: 12,
+        borderRadius: theme.radii.pill,
+        backgroundColor: colors.badBg,
+      }}
+    >
+      {/* The red and the coins say it's unpaid; screen readers hear it in words. */}
+      <View
+        accessible
+        accessibilityLabel={partly ? tb.ticket.missing(owedCents) : tb.ticket.notPaid(owedCents)}
+        style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}
+      >
+        <Glyph name="cash" color={colors.badText} size={18} />
+        <Text variant="amount" size={17} color={colors.badText} numberOfLines={1} style={{ flexShrink: 0 }}>
+          {partly ? tb.ticket.missingShort(owedCents) : formatEur(owedCents)}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={tb.ticket.payFirstAria(label)}
+        onPress={() => {
+          haptics.selection();
+          onPayFirst();
+        }}
+        style={({ pressed }) => ({
+          minHeight: 44,
+          paddingHorizontal: 12,
+          borderRadius: theme.radii.pill,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: pressed ? colors.surface2 : colors.surface,
+        })}
+      >
+        <Text variant="name" size={14} numberOfLines={1}>
+          {tb.ticket.payFirst}
+        </Text>
+      </Pressable>
     </View>
   );
 }

@@ -190,7 +190,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 
 **Sidebar**
 - **All-day counts:** units of each entry still to prepare, such as "Cervesa ×14".
-- **Ready shelf:** ready pickups with "Recollida", which hands over the part ready here, and ready deliveries waiting for a member. A pickup shows how long it has waited, and «Portar-la» (ADR 0014).
+- **Ready shelf:** each order's number, title and state in full, and what can be done on a row of its own below. Ready pickups with "Recollida", which hands over the part ready here, and ready deliveries waiting for a member. A pickup shows how long it has waited, and «Portar-la» (ADR 0014).
 - **«De camí» on a delivery:** a delivery with ready lines nobody carries can be marked on its way from the bar, for a runner whose phone is away.
   - On a shared tablet the button reads «De camí» and asks «Qui se l'emporta?»: the same name grid, with whoever has the delivery's table first, marked «La seva taula». It picks the runner, not who uses the tablet, and the take goes in the runner's name (not verified, as any pick on a tablet).
   - On someone's own phone or tablet it reads «M'ho emporto» and takes it as them, as their «Per portar» does.
@@ -208,7 +208,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - Its state: «Fa 2 min», «Hi va Marta», «Ve a pagar a la barra» (a pickup that doesn't say where its customer is). With nobody going for 4 minutes it turns red: «Fa 5 min i no hi va ningú».
 - «Cobrar 43,00 €» takes the money here, and paid in full it goes to the queue, with the new-order sound. «Preparar igualment» sends it there unpaid, with «Desfer».
 - It isn't in the queue, the counts or the shelf.
-- **On a ticket that still owes:** «Cobrar abans» puts it on hold, with «Desfer». Not on one on the spot: that member is at the counter.
+- **On a ticket that still owes:** one row, the amount in red and «Cobrar abans», which puts it on hold, with «Desfer». Not on one on the spot (that member is at the counter): there, the amount alone.
 - A ticket that was on hold counts its age from when it was let through, and says «Demanada a les 21:04».
 
 **Counter sale**
@@ -334,7 +334,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
   - left unpaid on the phone (back from the bank's page, or never there): «Falta pagar-la», «Te la guardem fins a les 21:15.», the ways to pay again, and «Pagar quan me la portin» (`pay-at-handover`), offered next to every retry too;
   - «Paga ara amb el mòbil» on any open order that still owes, quiet when it isn't on hold;
   - «Com pagaràs? (opcional)», «Així venim preparats.», on a delivery that still owes: one row of chips, «Targeta», «Import just», «Amb 20 €»… (`likelyCash`, at most three). One tap saves it, changeable until it's paid, and a line confirms: «Portarem el datàfon.», «Perfecte, sense canvi.», «Portarem 15,00 € de canvi.»;
-  - the order number huge, and its status live: "Rebuda", then "Llesta, passa a recollir-la", "De camí", "Lliurada", or "Cancel·lada" with the reason;
+  - the order number huge, and its status live, with its steps: «Rebuda», «Llesta», «De camí» (a delivery), «Lliurada». An order collected before it's prepared has «Pagada» after «Rebuda» (ADR 0018): to come while it's on hold, then the step it's on once paid, with the usual celebration when a member collects it. One the bar lets through unpaid has no such step. Its status: "Rebuda", then "Llesta, passa a recollir-la", "De camí", "Lliurada", or "Cancel·lada" with the reason;
   - in parts: «Una part llesta» or «Una part de camí», with «La resta, de seguida.», and «Ja tens una part. La resta, de seguida.» once part of it is brought;
   - a pickup brought instead (ADR 0014): «Te la portem a la taula B3», or «No t'hem vist: te la portem a la taula B3» when it had waited ready, highlighted for a moment, and then the delivery's stages;
   - what was ordered, each line tagged while the order is in parts: «En preparació», «Llest», «De camí», «Lliurat» (pickup: «Recollit»), and the payment state;

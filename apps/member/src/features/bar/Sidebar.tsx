@@ -82,10 +82,11 @@ export function Sidebar({
             <SectionHead title={tb.sidebar.counts} detail={tb.sidebar.units(units)} />
             <View>
               {counts.map((row) => (
+                // A count that goes fades where it is: sliding up, it would cross the row above mid-way.
                 <Animated.View
                   key={row.key}
                   entering={listItem.entering}
-                  exiting={listItem.exiting}
+                  exiting={fade.exiting}
                   layout={listItem.layout}
                 >
                   <View
@@ -226,6 +227,51 @@ function ShelfRow({
           : colors.catMix;
   const unpaid = item.paymentState === 'unpaid' || item.paymentState === 'partlyPaid';
   const taker = item.takenBy === undefined ? undefined : memberName(item.takenBy);
+  // What can be done goes on a row of its own, under the order, so its words never get cut; a state stays beside it.
+  const canTake = item.handover.kind === 'delivery' && item.takeable && take !== undefined;
+  const actions: ReactNode = item.collectable ? (
+    <>
+      <Button
+        label={tb.sidebar.collect}
+        variant="tint"
+        size="sm"
+        haptic={false}
+        accessibilityLabel={tb.sidebar.collectAria(item.number)}
+        onPress={() => {
+          onCollect(item);
+        }}
+        style={{ flexGrow: 1 }}
+      />
+      {late && onBring !== undefined ? (
+        <Animated.View entering={arrival.entering} exiting={arrival.exiting} style={{ flexGrow: 1 }}>
+          <Button
+            label={tb.sidebar.bring}
+            variant="soft"
+            size="sm"
+            icon="take"
+            haptic={false}
+            accessibilityLabel={tb.sidebar.bringAria(item.number)}
+            onPress={() => {
+              onBring(item);
+            }}
+          />
+        </Animated.View>
+      ) : null}
+    </>
+  ) : canTake ? (
+    <DeliveryState item={item} taker={taker} fill take={take} />
+  ) : undefined;
+  const status: ReactNode =
+    item.collectable || canTake ? null : item.handover.kind === 'delivery' ? (
+      <DeliveryState
+        item={item}
+        taker={taker}
+        {...(take === undefined ? {} : { take })}
+        {...(onChangeRunner === undefined ? {} : { onChangeRunner })}
+      />
+    ) : item.waitingStations.length > 0 ? (
+      <Pill label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))} tone="neutral" />
+    ) : null;
   return (
     <View style={{ paddingVertical: 9, gap: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -287,45 +333,11 @@ function ShelfRow({
             </View>
           </View>
         </Pressable>
-        {item.collectable ? (
-          <View style={{ gap: 6, alignItems: 'stretch' }}>
-            <Button
-              label={tb.sidebar.collect}
-              variant="tint"
-              size="sm"
-              haptic={false}
-              accessibilityLabel={tb.sidebar.collectAria(item.number)}
-              onPress={() => {
-                onCollect(item);
-              }}
-            />
-            {late && onBring !== undefined ? (
-              <Animated.View entering={arrival.entering} exiting={arrival.exiting}>
-                <Button
-                  label={tb.sidebar.bring}
-                  variant="soft"
-                  size="sm"
-                  icon="take"
-                  haptic={false}
-                  accessibilityLabel={tb.sidebar.bringAria(item.number)}
-                  onPress={() => {
-                    onBring(item);
-                  }}
-                />
-              </Animated.View>
-            ) : null}
-          </View>
-        ) : item.handover.kind === 'delivery' ? (
-          <DeliveryState
-            item={item}
-            taker={taker}
-            {...(take === undefined ? {} : { take })}
-            {...(onChangeRunner === undefined ? {} : { onChangeRunner })}
-          />
-        ) : item.waitingStations.length > 0 ? (
-          <Pill label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))} tone="neutral" />
-        ) : null}
+        {status}
       </View>
+      {actions === undefined ? null : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 64 }}>{actions}</View>
+      )}
       {item.toGive.length === 0 ? null : (
         <View style={{ gap: 6 }}>
           {item.toGive.map((line) => (
@@ -383,9 +395,12 @@ function DeliveryState({
   taker,
   take,
   onChangeRunner,
+  fill = false,
 }: {
   readonly item: ShelfItem;
   readonly taker: string | undefined;
+  /** On the actions' row: as wide as it can. */
+  readonly fill?: boolean;
   readonly take?: SidebarProps['take'];
   readonly onChangeRunner?: (item: ShelfItem) => void;
 }): ReactNode {
@@ -393,7 +408,7 @@ function DeliveryState({
     if (take === undefined) return <Pill label={tb.sidebar.waitingMember} tone="warn" />;
     const runner = take.as === 'runner';
     return (
-      <Animated.View entering={arrival.entering} exiting={arrival.exiting}>
+      <Animated.View entering={arrival.entering} exiting={arrival.exiting} style={fill ? { flexGrow: 1 } : undefined}>
         <Button
           label={runner ? tb.sidebar.onItsWay : tb.sidebar.takeMine}
           accessibilityLabel={runner ? tb.sidebar.onItsWayAria(item.number) : tb.sidebar.takeMineAria(item.number)}

@@ -178,6 +178,21 @@
     });
   });
 
+  // On hold, and paid to a member (or on the phone): the bar starts it now. The usual celebration.
+  let wasHeld: boolean | undefined;
+  $effect(() => {
+    const held = order !== undefined && isOnHold(order);
+    const paid = order?.money.balanceCents === 0;
+    untrack(() => {
+      if (wasHeld === true && !held && paid && !celebrating) {
+        paidNow = true;
+        celebrating = true;
+        haptics.success();
+      }
+      wasHeld = held;
+    });
+  });
+
   // Bizum's request paid, rejected or lapsed while the page watched: the celebration, or another try.
   let lastBizum: BizumState | undefined;
   $effect(() => {

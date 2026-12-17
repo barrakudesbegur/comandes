@@ -120,6 +120,9 @@ describe('an order on hold', () => {
     const undone = run(held, { kind: 'release' }, { ...context(), now: soon }).order;
     expect(undone.releasedAt).toBeUndefined();
     expect(queuedSince(undone)).toBe(NOW);
+    // Paid as soon, it's let through all the same, whoever took the money: the customer sees it paid.
+    expect(run(held, { kind: 'release', paid: true }, { ...context(), now: soon }).order.releasedAt).toBe(soon);
+    expect(run(held, { kind: 'release' }, { ...context(system), now: soon }).order.releasedAt).toBe(soon);
   });
 
   it('is never one with nothing to prepare, nor one paid now', () => {

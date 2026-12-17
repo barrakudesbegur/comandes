@@ -100,8 +100,8 @@ describe('an order on hold', () => {
     const released = await getOrder(owner, eventId, orderId);
     expect(released).not.toHaveProperty('hold');
     expect(released).toMatchObject({ status: 'placed', paymentState: 'paid' });
-    // Paid within a minute of its hold: it keeps its place in the queue (HOLD_UNDO_MS).
-    expect(released).not.toHaveProperty('releasedAt');
+    // Its stations get it now; the customer's «Pagada» step reads it.
+    expect(released).toHaveProperty('releasedAt');
     expect(entryOfType(await lastLogEntries(eventId), 'order.released')).toMatchObject({
       webhook: { type: 'order.updated', data: { change: { type: 'order.released' } } },
     });

@@ -101,8 +101,11 @@ export type OrderCommand =
   | { readonly kind: 'goCollect'; readonly memberId: MemberId }
   /** Nobody has gone in a while: the floor is told again (`holdReminderAt`). */
   | { readonly kind: 'remindHold' }
-  /** «Preparar igualment», or its money arrived: the stations get it. */
-  | { readonly kind: 'release' }
+  /**
+   * «Preparar igualment», or its money arrived (`paid`): the stations get it. A member letting it go straight after
+   * holding it undoes a slip; a payment never does.
+   */
+  | { readonly kind: 'release'; readonly paid?: boolean }
   /** «Llest»: the station's lines still to prepare, or only `lineIds` of them (part of its ticket). */
   | { readonly kind: 'markTicketReady'; readonly stationId: StationId; readonly lineIds?: readonly LineId[] }
   /** «Desfer»: the station's ready lines not handed over yet, or only `lineIds` of them. */
@@ -683,11 +686,12 @@ function withoutHold(order: Order): Order {
 }
 
 /**
- * An order let through: no hold, and its stations get it now. A hold undone straight away (`HOLD_UNDO_MS`) leaves it
- * where it was in their queues.
+ * An order let through: no hold, and its stations get it now (`releasedAt`). A member who lets it go straight after it
+ * was held (`HOLD_UNDO_MS`) undoes a slip: it stays where it was in their queues, as if never held. A payment always
+ * lets it through, so the customer's «Pagada» step stays.
  */
-function released(order: Order, now: Timestamp): Order {
-  const undone = order.hold !== undefined && Date.parse(now) - Date.parse(order.hold.at) < HOLD_UNDO_MS;
+function released(order: Order, now: Timestamp, slip: boolean): Order {
+  const undone = slip && order.hold !== undefined && Date.parse(now) - Date.parse(order.hold.at) < HOLD_UNDO_MS;
   return undone ? withoutHold(order) : { ...withoutHold(order), releasedAt: now };
 }
 
@@ -818,7 +822,10 @@ export function applyOrderCommand(
       if (order.status !== 'placed' && order.status !== 'ready') return err(invalid(order, command));
       if (order.hold === undefined) return ok({ order: stored, effects: [] });
       return ok({
-        order: { ...released(order, now), version: bump(order) },
+        order: {
+          ...released(order, now, command.paid !== true && context.actor.kind === 'member'),
+          version: bump(order),
+        },
         effects: [{ kind: 'log', type: 'order.released' }],
       });
     }
@@ -1036,7 +1043,9 @@ export function applyOrderCommand(
       if (activeLines(updated).length === 0) return ok(cancelEmptyOrder(updated, context, effects));
       // What it still owed went with the line: there's nothing to wait for.
       if (isOnHold(updated) && orderMoney(updated, context.payments, context.refunds).balanceCents === 0) {
-        return ok(settle(order, released(updated, now), now, [...effects, { kind: 'log', type: 'order.released' }]));
+        return ok(
+          settle(order, released(updated, now, false), now, [...effects, { kind: 'log', type: 'order.released' }]),
+        );
       }
       return ok(settle(order, updated, now, effects));
     }

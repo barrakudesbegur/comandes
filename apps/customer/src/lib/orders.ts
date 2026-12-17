@@ -224,23 +224,35 @@ function paymentTag(order: Order): OrderView['payment'] {
   }
 }
 
+/**
+ * Whether the order waits, or waited, for its money before it's prepared (ADR 0018): on hold, or let through by its
+ * payment. Then «Pagada» is a step of its own. One let through unpaid (the bar trusted them) has no such step.
+ */
+export function paidFirst(order: Pick<Order, 'hold' | 'releasedAt' | 'paymentState'>): boolean {
+  if (order.hold !== undefined) return true;
+  return order.releasedAt !== undefined && (order.paymentState === 'paid' || order.paymentState === 'nothingDue');
+}
+
 function stepLabels(order: Order): readonly string[] {
+  const paid = paidFirst(order) ? ['Pagada'] : [];
   return order.handover.kind === 'delivery'
-    ? ['Rebuda', 'Llesta', 'De camí', 'Lliurada']
-    : ['Rebuda', 'Llesta', 'Lliurada'];
+    ? ['Rebuda', ...paid, 'Llesta', 'De camí', 'Lliurada']
+    : ['Rebuda', ...paid, 'Llesta', 'Lliurada'];
 }
 
 /** Which step the order is on: -1 before it's received (awaiting payment). */
 function stepIndex(order: Order, labels: readonly string[]): number {
+  // «Pagada» sits between «Rebuda» and «Llesta» when it's a step.
+  const paid = paidFirst(order) ? 1 : 0;
   switch (order.status) {
     case 'awaitingPayment':
     case 'cancelled':
     case 'expired':
       return -1;
     case 'placed':
-      return 0;
+      return isOnHold(order) ? 0 : paid;
     case 'ready':
-      return allOnItsWay(order) ? 2 : 1;
+      return (allOnItsWay(order) ? 2 : 1) + paid;
     case 'handedOver':
       return labels.length - 1;
   }
@@ -302,7 +314,8 @@ export function orderView(order: Order): OrderView {
         detail = `Passa a recollir-la: digues el número ${number}. La resta, de seguida.`;
         tone = 'ok';
       } else {
-        headline = 'Rebuda';
+        // Collected first and paid: the step it's on (ADR 0018).
+        headline = paidFirst(order) ? 'Pagada' : 'Rebuda';
         detail = delivery
           ? `La barra ja la prepara. Te la portem ${where(order)}.`
           : `La barra ja la prepara. Et cridarem pel ${number}.`;
