@@ -37,9 +37,13 @@ import { sendAs, type Acted } from './acting.ts';
 import {
   optimisticBring,
   optimisticCancel,
+  optimisticChangeHandover,
   optimisticGiveAway,
+  optimisticGoCollect,
   optimisticHandOver,
+  optimisticHold,
   optimisticReject,
+  optimisticRelease,
   optimisticRemoveLine,
   optimisticTake,
   optimisticTicketReady,
@@ -305,6 +309,83 @@ export const bringOrder = defineMutation({
     ),
   optimistic: (client, input) =>
     changeOrder(client, input, (order) => optimisticBring(order, input.memberId, now(), input.destination)),
+  onSuccess: applyOrder,
+  errorMessage: (error, input) => orderError(input)(error),
+});
+
+// Collecting before preparing (ADR 0018) -----------------------------------------------------------------------------
+
+export interface HoldInput extends OrderTarget {
+  /** Who does it: on the optimistic copy (the server records the real one). */
+  readonly memberId?: MemberId | undefined;
+}
+
+/** «Cobrar abans»: it leaves the queue until it's paid or let through. No `If-Match`: holding it again is harmless. */
+export const holdOrder = defineMutation({
+  key: ['orders', 'hold'],
+  run: (input: HoldInput, { idempotencyKey }) =>
+    api.orders.hold({ params: { eventId: input.eventId, orderId: input.orderId } }, sendAs(idempotencyKey, input, {})),
+  optimistic: (client, input) => changeOrder(client, input, (order) => optimisticHold(order, input.memberId, now())),
+  onSuccess: applyOrder,
+  errorMessage: (error, input) => orderError(input)(error),
+});
+
+/** «Hi vaig»: the others see who goes, so two don't walk to the same table. */
+export const goCollectOrder = defineMutation({
+  key: ['orders', 'goCollect'],
+  run: (input: HoldInput & { readonly memberId: MemberId }, { idempotencyKey }) =>
+    api.orders.goCollect(
+      { params: { eventId: input.eventId, orderId: input.orderId } },
+      sendAs(idempotencyKey, input, {}),
+    ),
+  optimistic: (client, input) =>
+    changeOrder(client, input, (order) => optimisticGoCollect(order, input.memberId, now())),
+  onSuccess: applyOrder,
+  errorMessage: (error, input) => orderError(input)(error),
+});
+
+/** «Preparar igualment»: its stations get it now, unpaid. */
+export const releaseOrder = defineMutation({
+  key: ['orders', 'release'],
+  run: (input: HoldInput, { idempotencyKey }) =>
+    api.orders.release(
+      { params: { eventId: input.eventId, orderId: input.orderId } },
+      sendAs(idempotencyKey, input, {}),
+    ),
+  optimistic: (client, input) => changeOrder(client, input, (order) => optimisticRelease(order, input.memberId, now())),
+  onSuccess: applyOrder,
+  errorMessage: (error, input) => orderError(input)(error),
+});
+
+export interface ChangeHandoverInput extends HoldInput {
+  readonly handover:
+    { readonly kind: 'pickup' } | { readonly kind: 'delivery'; readonly destination: DeliveryDestination };
+}
+
+/** «Canviar destí»: the customer sat down, changed tables, or will collect it. The same one again is harmless. */
+export const changeHandover = defineMutation({
+  key: ['orders', 'changeHandover'],
+  run: (input: ChangeHandoverInput, { idempotencyKey }) =>
+    api.orders.changeHandover(
+      {
+        params: { eventId: input.eventId, orderId: input.orderId },
+        body: {
+          handover:
+            input.handover.kind === 'pickup'
+              ? { kind: 'pickup' }
+              : {
+                  kind: 'delivery',
+                  destination:
+                    input.handover.destination.kind === 'table'
+                      ? { kind: 'table', tableId: input.handover.destination.tableId }
+                      : { kind: 'place', place: input.handover.destination.place },
+                },
+        },
+      },
+      sendAs(idempotencyKey, input, {}),
+    ),
+  optimistic: (client, input) =>
+    changeOrder(client, input, (order) => optimisticChangeHandover(order, input.handover, input.memberId, now())),
   onSuccess: applyOrder,
   errorMessage: (error, input) => orderError(input)(error),
 });

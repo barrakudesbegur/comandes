@@ -2,6 +2,9 @@ import { type DefaultBodyType, delay, http, HttpResponse, type PathParams } from
 import type { z } from 'zod';
 
 import {
+  BizumRequest,
+  BizumRequestInput,
+  HandoverPaymentInput,
   isProblemCode,
   Menu,
   OnlinePayment,
@@ -9,6 +12,7 @@ import {
   OrderCreated,
   OrderCreateInput,
   Organization,
+  PayAtHandoverInput,
   PayLink,
   PaymentRedirect,
   PROBLEMS,
@@ -202,6 +206,31 @@ export function handlers(server: MockServer) {
       const version = Number((request.headers.get('If-Match') ?? '').replaceAll('"', ''));
       const result = server.cancel(String(params['orderId']), customer.id, version);
       return 'id' in result ? checked(Order, result) : problem(result);
+    }),
+    http.post(`${BASE}/events/:eventId/orders/:orderId/pay-at-handover`, async ({ request, params }) => {
+      await network();
+      const customer = server.customerByToken(bearer(request));
+      const body = PayAtHandoverInput.safeParse(await request.json());
+      if (customer === undefined || !body.success) return problem({ code: 'notFound' });
+      const result = server.payAtHandover(String(params['orderId']), customer.id, body.data.handoverPayment);
+      return 'id' in result ? checked(Order, result) : problem(result);
+    }),
+    http.put(`${BASE}/events/:eventId/orders/:orderId/handover-payment`, async ({ request, params }) => {
+      await network();
+      const customer = server.customerByToken(bearer(request));
+      const body = HandoverPaymentInput.safeParse(await request.json());
+      if (customer === undefined || !body.success) return problem({ code: 'notFound' });
+      const result = server.setHandoverPayment(String(params['orderId']), customer.id, body.data.handoverPayment);
+      return 'id' in result ? checked(Order, result) : problem(result);
+    }),
+    http.post(`${BASE}/events/:eventId/orders/:orderId/bizum-request`, async ({ request, params }) => {
+      await network();
+      if (request.headers.get('Idempotency-Key') === null) return problem({ code: 'idempotencyKeyMissing' });
+      const customer = server.customerByToken(bearer(request));
+      const body = BizumRequestInput.safeParse(await request.json());
+      if (customer === undefined || !body.success) return problem({ code: 'notFound' });
+      const result = server.bizumRequest(String(params['orderId']), customer.id, body.data.phone);
+      return 'outcome' in result ? checked(BizumRequest, result) : problem(result);
     }),
     http.post(`${BASE}/events/:eventId/orders/:orderId/online-payment`, async ({ params }) => {
       await network();

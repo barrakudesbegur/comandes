@@ -12,7 +12,8 @@ import { readJson, writeJson } from './storage.ts';
  */
 
 /** The banks whose page takes the payment (the API's `PaymentRedirect`). */
-export type BankProvider = 'paycomet' | 'redsys';
+export const BANKS = ['paycomet', 'redsys'] as const;
+export type BankProvider = (typeof BANKS)[number];
 export type OnlineProvider = 'stripe' | BankProvider;
 
 export function isBankProvider(provider: OnlineProvider | undefined): provider is BankProvider {
@@ -59,6 +60,7 @@ export function providerFallback(error: unknown): { readonly reason: 'switched' 
 
 // The way back ---------------------------------------------------------------------------------------------------
 
+const RETURN_FIELDS = ['payment', 'orderId', 'redirect_status', 'payment_intent', 'payment_intent_client_secret'];
 const ORDER_ID = /^ord_[0-9a-z]+$/u;
 
 /** What the bank's page said, through the API's return route: `payment=ok` or `payment=ko`, and the order. */
@@ -76,16 +78,25 @@ export function paymentReturn(search: URLSearchParams | string): PaymentReturn |
   return orderId !== null && ORDER_ID.test(orderId) ? { outcome, orderId } : { outcome };
 }
 
+/**
+ * Stripe's return (`redirect_status`), for a card whose bank confirmed it on its own page: the same two answers. Cards
+ * and wallets confirm without leaving, so it's rare.
+ */
+export function stripeReturn(search: URLSearchParams): PaymentReturn | undefined {
+  const status = search.get('redirect_status');
+  if (status === null) return undefined;
+  return { outcome: status === 'failed' ? 'ko' : 'ok' };
+}
+
 /** Whether a return is about `orderId`: one that names no order is about the page's own. */
 export function returnIsFor(back: PaymentReturn, orderId: string): boolean {
   return back.orderId === undefined || back.orderId === orderId;
 }
 
-/** The same URL without the return's `payment` and `orderId`, for `history.replaceState`: a reload won't repeat it. */
+/** The same URL without the return's fields (the bank's, or Stripe's), for `history.replaceState`: a reload won't repeat it. */
 export function withoutReturn(href: string): string {
   const url = new URL(href);
-  url.searchParams.delete('payment');
-  url.searchParams.delete('orderId');
+  for (const name of RETURN_FIELDS) url.searchParams.delete(name);
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
@@ -170,6 +181,8 @@ export function bankReference(order: Pick<Order, 'payments'>): string | undefine
   return payment?.method === 'customerPhone' ? (payment.paycometOrder ?? payment.redsysOrder) : undefined;
 }
 
+const CONFIRMING_PILL: OrderView['payment'] = { label: 'Pagant…', tone: 'info' };
+
 /** The order page's big card while it waits for, or misses, the payment from the bank's page. */
 export function viewWithReturn(view: OrderView, state: ReturnState | undefined): OrderView {
   switch (state) {
@@ -187,8 +200,16 @@ export function viewWithReturn(view: OrderView, state: ReturnState | undefined):
         headline: 'Encara no ens ha arribat',
         detail: LATE_DETAIL,
         tone: 'warn',
+        payment: CONFIRMING_PILL,
       };
     case 'confirming':
+      return {
+        ...view,
+        headline: 'Confirmant el pagament…',
+        detail: 'Quan el pagament arribi, tindràs el número.',
+        tone: 'info',
+        payment: CONFIRMING_PILL,
+      };
     case 'paid':
     case 'closed':
     case undefined:

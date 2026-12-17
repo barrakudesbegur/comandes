@@ -26,13 +26,12 @@ async function cartWithPaycomet(page: Page): Promise<void> {
   await page.getByRole('link', { name: /Veure la cistella/u }).click();
   await page.getByText('Recollir a la barra').click();
   // The switch reaches the app through `event.updated`: the methods follow.
-  await expect(page.getByText('Targeta o Bizum', { exact: true })).toBeVisible();
-  await expect(page.getByText(/a la pàgina segura del Banc Sabadell/u)).toBeVisible();
+  await expect(page.getByText('Targeta o Bizum, a la pàgina segura del banc', { exact: true })).toBeVisible();
 }
 
 test('pays on PAYCOMET’s page and comes back to a paid order', async ({ page }) => {
   await cartWithPaycomet(page);
-  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
 
   await expect(page).toHaveURL(/\/__mock\/paycomet\/pagar\/MK[0-9a-z]+$/u);
   await expect(page.getByText('5,00 €')).toBeVisible();
@@ -52,7 +51,7 @@ test('pays on PAYCOMET’s page and comes back to a paid order', async ({ page }
 
 test('fails on PAYCOMET’s page, tries again from the order, and pays', async ({ page }) => {
   await cartWithPaycomet(page);
-  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
   await page.getByRole('button', { name: 'Fallar' }).click();
 
   await expect(page).toHaveURL(/\/comanda\/ord_[0-9a-z]+$/u);
@@ -74,12 +73,12 @@ test('fails on PAYCOMET’s page, tries again from the order, and pays', async (
 
 test('Back from PAYCOMET’s page to the cart asks for another try on the same order', async ({ page }) => {
   await cartWithPaycomet(page);
-  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
   await expect(page).toHaveURL(/\/__mock\/paycomet\/pagar\//u);
   const first = page.url();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'La cistella' })).toBeVisible();
-  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
   await expect(page).toHaveURL(/\/__mock\/paycomet\/pagar\//u);
   expect(page.url()).not.toBe(first);
   await page.getByRole('button', { name: 'Pagar' }).click();
@@ -95,7 +94,7 @@ test('Back from PAYCOMET’s page to the cart asks for another try on the same o
 test('pays with Stripe’s form when PAYCOMET can’t start a payment', async ({ page }) => {
   await cartWithPaycomet(page);
   await mock(page, 'setPaycometDown', true);
-  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
   await expect(page.getByText('Paga aquí mateix.')).toBeVisible();
   await page.getByRole('button', { name: /Apple Pay · 5,00/u }).click();
   await expect(page.getByText('Pagada!', { exact: true })).toBeVisible();
@@ -106,7 +105,7 @@ test('pays with Stripe’s form when the event switched to Stripe meanwhile', as
   await cartWithPaycomet(page);
   // The app isn't told: its «Pagar» meets the switch.
   await mock(page, 'setPaycomet', false, true);
-  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
   await expect(page.getByText('Paga aquí mateix.')).toBeVisible();
   await expect(page.getByText('Apple Pay, Google Pay o targeta, aquí mateix')).toBeVisible();
   await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
@@ -143,13 +142,13 @@ test('«Pagar» on a reloaded cart before its orders load tries the same order a
   page,
 }) => {
   await cartWithPaycomet(page);
-  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
   await expect(page.getByRole('button', { name: 'Pagar' })).toBeVisible();
   const first = page.url();
   // Back to the cart as a fresh page load, with the customer's stream slow to bring the orders.
   await mock(page, 'slowCustomerStream', 5000);
   await page.goto('/quina-2026/cistella');
-  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
   await expect(page.getByRole('button', { name: 'Pagar' })).toBeVisible();
   expect(page.url()).not.toBe(first);
   const open = await page.evaluate(() => {

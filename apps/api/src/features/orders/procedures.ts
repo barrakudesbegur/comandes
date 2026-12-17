@@ -128,6 +128,65 @@ const handOver = os.orders.handOver.handler(async ({ context: ctx, input }) => {
   return value;
 });
 
+const changeHandover = os.orders.changeHandover.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const header = input.headers['if-match'];
+  const { value } = await runInRoom(ctx, eventId, 'orders.changeHandover', {
+    orderId,
+    ...(header === undefined ? {} : { ifMatch: versionFromIfMatch(header) }),
+    handover: input.body.handover,
+  });
+  return value;
+});
+
+const hold = os.orders.hold.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const header = input.headers['if-match'];
+  const { value } = await runInRoom(ctx, eventId, 'orders.hold', {
+    orderId,
+    ...(header === undefined ? {} : { ifMatch: versionFromIfMatch(header) }),
+  });
+  return value;
+});
+
+const goCollect = os.orders.goCollect.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const header = input.headers['if-match'];
+  const { value } = await runInRoom(ctx, eventId, 'orders.goCollect', {
+    orderId,
+    ...(header === undefined ? {} : { ifMatch: versionFromIfMatch(header) }),
+  });
+  return value;
+});
+
+const release = os.orders.release.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const header = input.headers['if-match'];
+  const { value } = await runInRoom(ctx, eventId, 'orders.release', {
+    orderId,
+    ...(header === undefined ? {} : { ifMatch: versionFromIfMatch(header) }),
+  });
+  return value;
+});
+
+const payAtHandover = os.orders.payAtHandover.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const { value } = await runInRoom(ctx, eventId, 'orders.payAtHandover', {
+    orderId,
+    ...opt('handoverPayment', input.body?.handoverPayment),
+  });
+  return value;
+});
+
+const setHandoverPayment = os.orders.setHandoverPayment.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const { value } = await runInRoom(ctx, eventId, 'orders.setHandoverPayment', {
+    orderId,
+    handoverPayment: input.body.handoverPayment,
+  });
+  return value;
+});
+
 const reject = os.orders.reject.handler(async ({ context: ctx, input }) => {
   const { eventId, orderId } = input.params;
   const { value } = await runInRoom(
@@ -193,6 +252,12 @@ export const ORDER_PROCEDURES = {
   undoTicketReady,
   take,
   bring,
+  changeHandover,
+  hold,
+  goCollect,
+  release,
+  payAtHandover,
+  setHandoverPayment,
   handOver,
   reject,
   removeLine,

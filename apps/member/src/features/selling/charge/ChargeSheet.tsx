@@ -27,6 +27,8 @@ import {
   useOptimisticMutation,
   type Order,
 } from '@/api';
+import { saidTender } from '@/features/orders/paying';
+import { PayingLine } from '@/features/orders/PayingLine';
 import { haptics } from '@/platform/haptics';
 import { useHoldUpdates } from '@/platform/update-holds';
 import { useDeviceCashBox } from '@/shell/cash-box';
@@ -104,7 +106,7 @@ import {
   TerminalPanel,
 } from './panels.tsx';
 import { ChargedNotRecorded, INITIALIZING_AFTER_MS, wantsPreparedCard, type PreparedCard } from './prepared-card.ts';
-import { giveAwaySaleOrder, saleOrder, type Sale } from './sale.ts';
+import { giveAwaySaleOrder, saleHandoff, saleOrder, type Sale } from './sale.ts';
 import { stripeAppNote } from './stripe-app.ts';
 import { usePreparedCard } from './use-prepared-card.ts';
 
@@ -820,6 +822,12 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         ) : screen.view === 'methods' ? (
           <>
             <AmountCard amountCents={amount} balanceCents={balance} paidCents={paid} />
+            {/* How the customer said they'd pay (ADR 0018): the methods keep their places, whatever they said. */}
+            {live === undefined ? null : (
+              <View style={{ alignItems: 'center' }}>
+                <PayingLine order={live} />
+              </View>
+            )}
             <MethodsPanel
               methods={methods}
               tap={screen.tap}
@@ -848,6 +856,10 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         ) : screen.view === 'cash' ? (
           <CashPanel
             screen={screen}
+            said={saidTender(live?.handoverPayment, screen.amountCents)}
+            onSaid={(value) => {
+              dispatch({ type: 'cashSaid', cents: value });
+            }}
             onAdd={(value) => {
               dispatch({ type: 'cashAdd', cents: value });
             }}
@@ -892,6 +904,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
               screen={screen}
               cashBox={cashBox.name}
               preparing={live?.handover.kind === 'onTheSpot' && (live.status === 'placed' || live.status === 'ready')}
+              handoff={sale === undefined ? undefined : saleHandoff(live)}
             />
             {screen.method === 'tapToPay' && tapOutcome !== undefined ? <ReceiptButton onPress={openReceipt} /> : null}
           </>

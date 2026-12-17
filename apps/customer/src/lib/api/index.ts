@@ -20,6 +20,7 @@ import { API_BASE, request } from './http.ts';
 import { openStream, type StreamHandle, type StreamState } from './sse.ts';
 import type {
   CustomerStreamEvent as CustomerStreamEventType,
+  HandoverPayment,
   OrderCreateInput,
   PublicStreamEvent as PublicStreamEventType,
   PushSubscriptionInput,
@@ -63,6 +64,23 @@ export const api = {
       method: 'POST',
       body: {},
       ifMatch: version,
+      token,
+    }),
+  /**
+   * «Pagar quan me la portin», on an order that was to be paid now. Safe to ask again: it answers with the order as it
+   * is, also when it was paid meanwhile.
+   */
+  payAtHandover: (eventId: string, orderId: string, token: string) =>
+    request(Order, `/events/${enc(eventId)}/orders/${enc(orderId)}/pay-at-handover`, {
+      method: 'POST',
+      body: {},
+      token,
+    }),
+  /** How they'll pay when they get it, so the member brings change or the terminal. */
+  setHandoverPayment: (eventId: string, orderId: string, handoverPayment: HandoverPayment, token: string) =>
+    request(Order, `/events/${enc(eventId)}/orders/${enc(orderId)}/handover-payment`, {
+      method: 'PUT',
+      body: { handoverPayment },
       token,
     }),
   onlinePayment: (eventId: string, orderId: string, idempotencyKey: string, token: string) =>

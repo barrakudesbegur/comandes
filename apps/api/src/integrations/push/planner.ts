@@ -4,6 +4,8 @@ import {
   CustomerId,
   DeviceId,
   Handover,
+  HandoverPayment,
+  Hold,
   MemberId,
   type MemberPushData,
   MenuEntryId,
@@ -15,6 +17,7 @@ import {
   broughtAfterWaiting,
   CANCELLATION_KINDS,
   countedLineName,
+  cents,
   type CustomerId as CustomerIdType,
   type DeviceId as DeviceIdType,
   type EventId,
@@ -42,6 +45,9 @@ import { customerTexts, type Destination, memberTexts, type PushText } from './t
  * - `order.handover_changed`, a pickup a member brings instead (ADR 0014) → the same members, but the one who
  *   switched it, while something of it is ready and nobody carries it: «La 23 va a la taula B3». With nothing ready,
  *   the usual ready pushes follow, now for a delivery;
+ * - an order on hold (ADR 0018), as it's placed (`order.placed`), held by a member (`order.held`) or still waiting with
+ *   nobody going (`order.hold_reminded`) → the members who'd bring it, told what to collect; never its stations. A
+ *   pickup with no location tells nobody: its customer comes to the bar. `order.released` → its stations, as a new one;
  * - stock down to 5, or sold out → the event's managers.
  * Each carries a collapse id, `order:<id>` or `stock:<menu entry id>`: on a phone, a later notice about the same
  * order (or dish) replaces the earlier one («Part de la 12 llesta», then «Comanda 12 llesta»).
@@ -50,7 +56,7 @@ import { customerTexts, type Destination, memberTexts, type PushText } from './t
  * clears a stale notice itself once the order is taken or handed over (docs/plan-expo-cloud.md).
  * Customers (Web Push, the customer app's service worker): ready (the whole order, or a part while the rest is
  * prepared), brought to them instead of collected («Te la portem a la taula B3»), on its way («De camí»), cancelled
- * or rejected.
+ * or rejected, put on hold by a member («Passem a cobrar-te»).
  * Once one of a customer's orders closes, their subscriptions go if no order of theirs is still open.
  */
 
@@ -96,6 +102,9 @@ const PushOrder = z.object({
   placedBy: z.object({ memberId: MemberId, deviceId: DeviceId }).optional(),
   taken: z.object({ memberId: MemberId, at: z.string().optional() }).optional(),
   cancellation: z.object({ kind: z.enum(CANCELLATION_KINDS), reason: z.string().optional() }).optional(),
+  hold: Hold.optional(),
+  handoverPayment: HandoverPayment.optional(),
+  money: z.object({ balanceCents: z.int().min(0) }).optional(),
   /** Only what a part-ready push names (ADR 0011): custom amounts have no line name, and are never prepared. */
   lines: z
     .array(
@@ -104,7 +113,7 @@ const PushOrder = z.object({
         lineName: z.object({ one: z.string(), other: z.string() }).optional(),
         readyAt: z.string().optional(),
         handedOver: z.object({ at: z.string() }).optional(),
-        taken: z.unknown().optional(),
+        taken: z.object({ memberId: MemberId }).optional(),
         removed: z.unknown().optional(),
       }),
     )
@@ -150,6 +159,11 @@ function broughtTo(order: PushOrder): Extract<Destination, { kind: 'table' | 'pl
   return destination.kind === 'table' || destination.kind === 'place' ? destination : undefined;
 }
 
+/** Who carries a line, if anyone. */
+function carrierOf(line: PushOrder['lines'][number]): MemberIdType[] {
+  return line.taken === undefined ? [] : [line.taken.memberId];
+}
+
 /** Whether something of the order is ready, not handed over, and carried by nobody: to bring. */
 function somethingToTake(order: PushOrder): boolean {
   return order.lines.some(
@@ -170,28 +184,79 @@ function deliveryTarget(order: PushOrder, context: PlanContext, exceptMemberId?:
   return { kind: 'floor', ...except };
 }
 
+/** Where the customer of an order is: a delivery's destination, or what a pickup said (ADR 0014). */
+function customerSpot(order: PushOrder): Extract<Destination, { kind: 'table' | 'place' }> | undefined {
+  if (order.handover.kind === 'onTheSpot') return undefined;
+  const { destination } = order.handover;
+  if (destination === undefined) return undefined;
+  return destination.kind === 'table'
+    ? { kind: 'table', label: destination.tableLabel }
+    : { kind: 'place', place: destination.place };
+}
+
+/** «Cobra la 23 a la taula B3»: to who'd bring it, for an order on hold whose customer is somewhere on the floor. */
+function collectJobs(
+  order: PushOrder,
+  context: PlanContext,
+  base: { readonly eventId: EventId; readonly orderId: PushOrder['id'] },
+  options: { readonly again: boolean; readonly exceptMemberId?: MemberIdType | undefined },
+): PushJob[] {
+  const spot = customerSpot(order);
+  if (spot === undefined || order.handover.kind === 'onTheSpot') return [];
+  const { destination } = order.handover;
+  const assigned = destination?.kind === 'table' ? context.assignedTo(destination.tableId) : [];
+  const except = options.exceptMemberId === undefined ? {} : { exceptMemberId: options.exceptMemberId };
+  // Told again, everyone hears: the members of its table didn't go.
+  const target: MemberTarget =
+    assigned.length > 0 && !options.again
+      ? { kind: 'members', memberIds: assigned, ...except }
+      : { kind: 'floor', ...except };
+  const balanceCents = cents(order.money?.balanceCents ?? 0);
+  return [
+    {
+      kind: 'member',
+      target,
+      data: { kind: 'order.collect', ...base },
+      text: memberTexts.collect(order.number, spot, balanceCents, order.handoverPayment, options.again),
+      collapseId: `order:${order.id}`,
+    },
+  ];
+}
+
+function stationJobs(
+  order: PushOrder,
+  base: { readonly eventId: EventId; readonly orderId: PushOrder['id'] },
+): PushJob[] {
+  const preparing = order.tickets.filter((ticket) => ticket.status !== 'ready');
+  const stationIds = [...new Set(preparing.map((ticket) => ticket.stationId))];
+  if (stationIds.length === 0) return [];
+  return [
+    {
+      kind: 'member',
+      target: {
+        kind: 'stations',
+        stationIds,
+        ...(order.placedBy === undefined ? {} : { exceptDeviceId: order.placedBy.deviceId }),
+      },
+      data: { kind: 'order.placed', ...base },
+      text: memberTexts.orderPlaced(order.number, destinationOf(order)),
+      collapseId: `order:${order.id}`,
+    },
+  ];
+}
+
 function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): PushJob[] {
   const base = { eventId: context.eventId, orderId: order.id };
   const collapseId = `order:${order.id}`;
   switch (entry.type) {
-    case 'order.placed': {
-      const preparing = order.tickets.filter((ticket) => ticket.status !== 'ready');
-      const stationIds = [...new Set(preparing.map((ticket) => ticket.stationId))];
-      if (stationIds.length === 0) return [];
-      return [
-        {
-          kind: 'member',
-          target: {
-            kind: 'stations',
-            stationIds,
-            ...(order.placedBy === undefined ? {} : { exceptDeviceId: order.placedBy.deviceId }),
-          },
-          data: { kind: 'order.placed', ...base },
-          text: memberTexts.orderPlaced(order.number, destinationOf(order)),
-          collapseId,
-        },
-      ];
-    }
+    case 'order.placed':
+      return order.hold === undefined ? stationJobs(order, base) : collectJobs(order, context, base, { again: false });
+    case 'order.held':
+      return collectJobs(order, context, base, { again: false, exceptMemberId: order.hold?.memberId });
+    case 'order.hold_reminded':
+      return collectJobs(order, context, base, { again: true });
+    case 'order.released':
+      return stationJobs(order, base);
     case 'order.ready':
       if (order.handover.kind === 'onTheSpot') {
         if (order.placedBy === undefined) return [];
@@ -228,8 +293,38 @@ function memberJobs(entry: LogEntry, order: PushOrder, context: PlanContext): Pu
         },
       ];
     case 'order.handover_changed': {
+      if (order.handover.kind === 'onTheSpot') return [];
+      // «Canviar destí» (not a pickup brought, which switches it in the same entry): whoever carries it hears where
+      // it goes now, and members bring what's waiting there.
+      const brought = order.handover.kind === 'delivery' ? order.handover.fromPickup : undefined;
+      const moved = brought?.at !== entry.at;
+      const jobs: PushJob[] = [];
+      const carriers = [
+        ...new Set(order.lines.flatMap((line) => (line.handedOver === undefined ? carrierOf(line) : []))),
+      ];
+      if (moved && carriers.length > 0) {
+        const destination = destinationOf(order);
+        jobs.push({
+          kind: 'member',
+          target: { kind: 'members', memberIds: carriers },
+          data: { kind: 'order.ready', ...base },
+          text: memberTexts.moved(order.number, destination.kind === 'onTheSpot' ? { kind: 'pickup' } : destination),
+          collapseId,
+        });
+      }
+      // On hold, nothing of it is brought (ADR 0018).
+      if (order.handover.kind !== 'delivery' || order.hold !== undefined || !somethingToTake(order)) return jobs;
       const destination = broughtTo(order);
-      if (destination === undefined || order.handover.kind !== 'delivery' || !somethingToTake(order)) return [];
+      if (moved || destination === undefined) {
+        jobs.push({
+          kind: 'member',
+          target: deliveryTarget(order, context),
+          data: { kind: 'order.ready', ...base },
+          text: memberTexts.orderReady(order.number, destinationOf(order)),
+          collapseId,
+        });
+        return jobs;
+      }
       return [
         {
           kind: 'member',
@@ -273,7 +368,9 @@ function customerJobs(entry: LogEntry, order: PushOrder, customerId: CustomerIdT
       break;
     case 'order.handover_changed': {
       const destination = broughtTo(order);
-      if (destination !== undefined) {
+      // Only a pickup brought, as it's switched; a move was the customer's own ask.
+      const brought = order.handover.kind === 'delivery' && order.handover.fromPickup?.at === entry.at;
+      if (destination !== undefined && brought) {
         jobs.push({
           kind: 'customer',
           customerId,
@@ -286,6 +383,14 @@ function customerJobs(entry: LogEntry, order: PushOrder, customerId: CustomerIdT
       // Taken as it was switched to a delivery (ADR 0014): «Te la portem» said it already, and would be replaced.
       if (order.handover.kind === 'delivery' && order.handover.fromPickup?.at === order.taken?.at) break;
       jobs.push({ kind: 'customer', customerId, payload: payload(customerTexts.taken(order.number)) });
+      break;
+    // Only one a member held: a rule's hold was said as they ordered.
+    case 'order.held':
+      jobs.push({
+        kind: 'customer',
+        customerId,
+        payload: payload(customerTexts.held(order.number, customerSpot(order) !== undefined)),
+      });
       break;
     case 'order.cancelled':
       jobs.push({

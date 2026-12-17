@@ -6,6 +6,7 @@ import {
   CANCELLED_BY,
   EVENT_LOG_ENTRY_TYPES,
   GIVE_AWAY_REASONS,
+  HANDOVER_PAYMENT_METHODS,
   IDENTIFICATIONS,
   LINE_REMOVAL_REASONS,
   MAX_CUSTOM_AMOUNT_CENTS,
@@ -69,8 +70,50 @@ export const OrderStatus = component('OrderStatus', z.enum(ORDER_STATUSES), {
 
 export const OrderChannel = component('OrderChannel', z.enum(ORDER_CHANNELS));
 export const PaymentChoice = component('PaymentChoice', z.enum(PAYMENT_CHOICES), {
-  description: '`payNow` on the customer’s phone before it’s prepared, or `atHandover` within the unpaid limits.',
+  description:
+    '`payNow` on the customer’s phone before it’s prepared, or `atHandover`: cash or card, when they get it or before ' +
+    'it’s prepared (`hold`).',
 });
+
+export const HandoverPaymentMethod = component('HandoverPaymentMethod', z.enum(HANDOVER_PAYMENT_METHODS));
+
+export const HandoverPayment = component(
+  'HandoverPayment',
+  z.discriminatedUnion('method', [
+    z.object({
+      method: z.literal('cash'),
+      cashCents: PositiveCents.exactOptional().meta({
+        description: 'What they’ll pay with: a note, or the exact amount (`quickTenders` in @comandes/domain).',
+      }),
+    }),
+    z.object({ method: z.literal('card') }),
+  ]),
+  {
+    description:
+      'How the customer says they’ll pay at handover, so the member brings change or the card terminal. A hint, always ' +
+      'optional: they can pay any way in the end.',
+    examples: [{ method: 'card' }, { method: 'cash' }, { method: 'cash', cashCents: 2000 }],
+  },
+);
+
+export const Hold = component(
+  'Hold',
+  z.object({
+    at: Timestamp,
+    memberId: MemberId.exactOptional().meta({
+      description: 'The member who put it on hold. Absent when the event’s rule did, as it was placed (`payFirst`).',
+    }),
+    collector: z.object({ memberId: MemberId, at: Timestamp }).exactOptional().meta({
+      description: 'The member going to collect («Hi vaig»), and since when. It counts for 5 minutes.',
+    }),
+    remindedAt: Timestamp.exactOptional().meta({ description: 'When the floor was told again: nobody had gone.' }),
+  }),
+  {
+    description:
+      'The order waits for its money before anyone prepares it (ADR 0018). It stays `placed`, with its number and its ' +
+      'stock, and never expires by itself. It ends once it’s paid, or when a member lets it through.',
+  },
+);
 
 // Handover --------------------------------------------------------------------------------------------------------
 
@@ -456,6 +499,14 @@ export const Order = component(
     placedBy: z.object({ memberId: MemberId, deviceId: DeviceId }).exactOptional(),
     handover: Handover,
     paymentChoice: PaymentChoice.exactOptional().meta({ description: 'Customer orders only.' }),
+    handoverPayment: HandoverPayment.exactOptional(),
+    hold: Hold.exactOptional().meta({
+      description:
+        'Only on a `placed` order that still owes and has something to prepare. Tell the customer it’s waiting for its ' +
+        'payment, not that it’s being prepared: a member comes to collect (delivery), or they pay at the bar (pickup). ' +
+        'Offer paying on the phone too: it starts at once.',
+    }),
+    releasedAt: Timestamp.exactOptional().meta({ description: 'When its last hold ended and its stations got it.' }),
     lines: z.array(OrderLine).min(1),
     tickets: z.array(StationTicket),
     taken: Taken.exactOptional().meta({
@@ -501,6 +552,9 @@ export const OrderCreateInput = component(
     handover: HandoverInput,
     paymentChoice: PaymentChoice.exactOptional().meta({
       description: 'Required for customer orders; members leave it out.',
+    }),
+    handoverPayment: HandoverPayment.exactOptional().meta({
+      description: 'With `atHandover` only, and optional. It can be said later too (`PUT …/handover-payment`).',
     }),
     customerName: text(40).exactOptional(),
     expectedTotalCents: NonNegativeCents.exactOptional().meta({
@@ -618,6 +672,34 @@ export const BringInput = component(
   },
 );
 
+export const PayAtHandoverInput = component(
+  'PayAtHandoverInput',
+  z.object({ handoverPayment: HandoverPayment.exactOptional() }),
+  { strategy: 'input', examples: [{}, { handoverPayment: { method: 'card' } }] },
+);
+
+export const HandoverPaymentInput = component(
+  'HandoverPaymentInput',
+  z.object({
+    handoverPayment: HandoverPayment.nullable().meta({ description: '`null` takes it back.' }),
+  }),
+  { strategy: 'input', examples: [{ handoverPayment: { method: 'cash', cashCents: 2000 } }] },
+);
+
+export const ChangeHandoverInput = component(
+  'ChangeHandoverInput',
+  z.object({
+    handover: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('pickup'), destination: DestinationInput.exactOptional() }),
+      z.object({ kind: z.literal('delivery'), destination: DestinationInput }),
+    ]),
+  }),
+  {
+    strategy: 'input',
+    examples: [{ handover: { kind: 'delivery', destination: { kind: 'table', tableId: 'k7m2q' } } }],
+  },
+);
+
 export const OrderLineSummary = component(
   'OrderLineSummary',
   z.object({
@@ -667,6 +749,9 @@ export const OrderSummary = component(
     apiClientId: ApiClientId.exactOptional(),
     handover: Handover,
     paymentState: PaymentState,
+    held: z.literal(true).exactOptional().meta({
+      description: 'On hold: nobody prepares it until it’s paid, or a member lets it through (`Order.hold`).',
+    }),
     refunded: z.boolean(),
     totalCents: NonNegativeCents.meta({ description: 'What it costs (`money.dueCents`).' }),
     balanceCents: NonNegativeCents,

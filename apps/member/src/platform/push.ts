@@ -130,6 +130,7 @@ export async function setPushEnabled(on: boolean): Promise<boolean> {
 export function pushDestination(data: PushData): Href | undefined {
   switch (data.kind) {
     case 'order.ready':
+    case 'order.collect':
     case 'order.taken':
       return { pathname: '/[eventId]/per-portar', params: { eventId: data.eventId, orderId: data.orderId } };
     case 'order.placed':

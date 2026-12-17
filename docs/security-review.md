@@ -183,7 +183,7 @@ Sent to the API gap agent, which has already turned the S1 proof into a plain `i
   - reserves its stock for 15 minutes;
   - may have 50 lines of up to 99 each.
 - One request can therefore reserve every limited entry (pizzas, say) until it expires, and a script repeats it. Every real customer gets `soldOut`.
-- `atHandover` orders can't hoard like that: they're €30 and one per customer, but each new customer gets a fresh allowance. 300 orders a minute per IP can fill the bar view with fake orders and use up the numbers 1–99.
+- `atHandover` orders aren't limited since ADR 0018 (17 Dec 2026), only by a ceiling of 10 open ones and €1,000 per customer: large ones wait on hold, out of the bar's queue, but they do hold stock and a number until a member rejects them. Each new customer gets a fresh allowance. 300 orders a minute per IP can fill the bar view with fake orders and use up the numbers 1–99.
 - Blocking a customer doesn't help, since the next request is a new customer.
 - The working defence today is a manager pausing customer orders.
 

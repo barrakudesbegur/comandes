@@ -13,6 +13,7 @@ import type { RoomState } from './state.ts';
  * The tasks:
  * - `idempotency`: clears expired Idempotency-Key records, at most hourly (here);
  * - `orderExpiry`: expires orders paid now that weren't paid within 15 min (W2 sets `nextAt`/`run`);
+ * - `holdReminders`: tells the floor again about an order on hold nobody went to collect (ADR 0018);
  * - `payments`: W2's Stripe outbox (refunds and PaymentIntent cancels carried out after their command commits);
  * - `cardIntents`: Tap to Pay intents prepared ahead: expiring them, and their cancels and metadata at Stripe;
  * - `paycometPolls`: asks PAYCOMET about attempts it hasn't notified, at about 30 s, 2, 5, 15 and 30 min (ADR 0015);
@@ -67,6 +68,7 @@ const idle = (name: string): AlarmTask => ({ name, nextAt: () => undefined, run:
 export const alarmTasks: Record<
   | 'idempotency'
   | 'orderExpiry'
+  | 'holdReminders'
   | 'payments'
   | 'cardIntents'
   | 'paycometPolls'
@@ -79,6 +81,7 @@ export const alarmTasks: Record<
 > = {
   idempotency: idempotencyTask,
   orderExpiry: idle('orderExpiry'),
+  holdReminders: idle('holdReminders'),
   payments: idle('payments'),
   cardIntents: idle('cardIntents'),
   paycometPolls: idle('paycometPolls'),

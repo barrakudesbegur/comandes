@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 
-import { pickupWaitingSince, type MemberId, type OrderId, type TableId } from '@comandes/domain';
+import { isOnHold, pickupWaitingSince, type MemberId, type OrderId, type TableId } from '@comandes/domain';
 
 import { useOptimisticMutation, type Order } from '@/api';
 import { useWithActor } from '@/features/bar/ActingMember';
@@ -31,9 +31,12 @@ import {
 
 import type { Acted } from './acting.ts';
 import { useBring } from './bring.tsx';
+import { goingTo, pushedFirst } from './collect.ts';
+import { CollectCard, useHoldActions } from './Collect.tsx';
 import { HandoverSheet } from './HandoverSheet.tsx';
 import { useAssignments, useNow, useOpenOrders, useRoster, useViewer } from './hooks.ts';
 import {
+  collectBoard,
   deliveryBoard,
   destinationOf,
   lineSummary,
@@ -41,6 +44,7 @@ import {
   linesLeft,
   linesNobodyCarries,
   linesToBring,
+  linesToGiveOnCollect,
   minutesSince,
   otherCarriers,
   pickupsToBring,
@@ -51,6 +55,7 @@ import {
 import { handOver, takeOrders } from './mutations.ts';
 import { OrderNumber, SectionTitle, Thumbs, TickBox } from './parts.tsx';
 import { venueMapQuery, type VenueMap } from './queries.ts';
+import { RejectSheet } from './RejectSheet.tsx';
 import { s } from './strings.ts';
 import { VenueMiniMap } from './VenueMiniMap.tsx';
 
@@ -60,7 +65,9 @@ import { VenueMiniMap } from './VenueMiniMap.tsx';
  * rest is prepared («Una part», ADR 0010). Pick several and «M'ho emporto»: they show as taken for everyone, live.
  * The ones I carry come first, each with its table marked on the map and «Lliurat» or «Cobrar»; alcohol opens the
  * handover with «Demana el DNI». Pickups nobody came for in five minutes that say where the customer is have their
- * own group, «Ningú l'ha vinguda a buscar», each with «Portar-la» (ADR 0014). A push about a ready order («La comanda 12 de la taula 🌵 està llesta») opens this screen with it
+ * own group, «Ningú l'ha vinguda a buscar», each with «Portar-la» (ADR 0014). Orders on hold whose customer is on the
+ * floor come before them, «Cobrar abans de preparar» (ADR 0018, Collect.tsx): a push about one opens here with it first
+ * and ringed. A push about a ready order («La comanda 12 de la taula 🌵 està llesta») opens this screen with it
  * picked.
  */
 export function DeliverScreen(): ReactNode {
@@ -82,12 +89,19 @@ export function DeliverScreen(): ReactNode {
   const [handoverActor, setHandoverActor] = useState<Acted>({});
   // Each change asks «Qui ets?» first on a shared device with nobody picked (bar/ActingMember.tsx › withActor).
   const asActor = useWithActor();
-  const [charging, setCharging] = useState<Order | undefined>();
+  const [charging, setCharging] = useState<{ readonly order: Order; readonly actor: Acted } | undefined>();
+  // An order on hold paid just now with something ready to give (a bingo card): its handover comes next.
+  const [giving, setGiving] = useState<OrderId | undefined>();
+  const [rejecting, setRejecting] = useState<{ readonly order: Order; readonly actor: Acted } | undefined>();
+  const holding = useHoldActions(eventId, viewer.memberId);
 
   const board = deliveryBoard(orders, viewer.memberId, assignments);
   // Pickups nobody came for (ADR 0014): `now` ticks every half minute, so they show up without a refresh.
   const waiting = pickupsToBring(orders, now);
   const { bring, picker } = useBring(eventId, viewer.memberId);
+  // Orders on hold whose customer is on the floor (ADR 0018): collected before the bar makes them.
+  const collect = collectBoard(orders, viewer.memberId, assignments, now);
+  const toCollect = pushedFirst([...collect.going, ...collect.waiting, ...collect.taken], params.orderId);
   // What can be taken: orders with ready lines nobody carries (ADR 0012).
   const pickable = new Set<string>(
     [...board.mine, ...board.others].flatMap((group) =>
@@ -150,7 +164,7 @@ export function DeliverScreen(): ReactNode {
     }
     if (order.money.balanceCents > 0) {
       // The whole order: the payment that settles it hands it over (domain › handsOverOnPayment).
-      setCharging(order);
+      setCharging({ order, actor });
       return;
     }
     deliver.mutate({
@@ -165,7 +179,11 @@ export function DeliverScreen(): ReactNode {
   };
 
   const nothing =
-    board.carrying.length === 0 && board.mine.length === 0 && board.others.length === 0 && waiting.length === 0;
+    board.carrying.length === 0 &&
+    board.mine.length === 0 &&
+    board.others.length === 0 &&
+    waiting.length === 0 &&
+    toCollect.length === 0;
   const hasTables = board.myTables.length > 0;
 
   const overlay =
@@ -234,6 +252,51 @@ export function DeliverScreen(): ReactNode {
                 ))}
               </Animated.View>
             )}
+            {toCollect.length === 0 ? null : (
+              <Animated.View entering={arrival.entering} layout={listItem.layout} style={{ gap: 10 }}>
+                <SectionTitle title={s.collect.title} detail={s.collect.detail} count={toCollect.length} />
+                {toCollect.map((order) => {
+                  const going = goingTo(order, viewer.memberId, now);
+                  return (
+                    <CollectCard
+                      key={order.id}
+                      order={order}
+                      going={going}
+                      goingName={going.kind === 'other' ? roster.name(going.memberId) : undefined}
+                      venue={venue}
+                      now={now}
+                      highlighted={order.id === params.orderId}
+                      onOpen={() => {
+                        router.push({
+                          pathname: '/[eventId]/order/[orderId]',
+                          params: { eventId, orderId: order.id },
+                        });
+                      }}
+                      onGo={() => {
+                        asActor(({ actor }) => {
+                          holding.go(order, actor);
+                        });
+                      }}
+                      onCharge={() => {
+                        asActor(({ actor }) => {
+                          setCharging({ order, actor });
+                        });
+                      }}
+                      onRelease={() => {
+                        asActor(({ actor }) => {
+                          holding.letThrough(order, actor);
+                        });
+                      }}
+                      onNotThere={() => {
+                        asActor(({ actor }) => {
+                          setRejecting({ order, actor });
+                        });
+                      }}
+                    />
+                  );
+                })}
+              </Animated.View>
+            )}
             {waiting.length === 0 ? null : (
               <Animated.View entering={arrival.entering} layout={listItem.layout} style={{ gap: 10 }}>
                 <SectionTitle title={s.deliver.waiting} detail={s.deliver.waitingDetail} count={waiting.length} />
@@ -295,7 +358,7 @@ export function DeliverScreen(): ReactNode {
           onCharge={(order) => {
             setHandoverId(undefined);
             setTimeout(() => {
-              setCharging(order);
+              setCharging({ order, actor: handoverActor });
             }, 260);
           }}
         />
@@ -303,13 +366,39 @@ export function DeliverScreen(): ReactNode {
       {charging === undefined ? null : (
         <ChargeSheet
           open
-          order={charging}
-          title={`${s.detail.charge} ${s.theOrder(charging.number)}`}
+          order={charging.order}
+          {...(charging.actor.actingMember === undefined ? {} : { actingMember: charging.actor.actingMember })}
+          title={`${s.detail.charge} ${s.theOrder(charging.order.number)}`}
           onClose={() => {
             setCharging(undefined);
+            if (giving === undefined) return;
+            // The cards the member brought along: the handover opens with them ticked, once this sheet has gone.
+            setGiving(undefined);
+            setTimeout(() => {
+              setHandoverActor(charging.actor);
+              setHandoverId(giving);
+            }, 260);
           }}
           onCharged={(result) => {
-            if (result.settled) toast.show({ message: s.handover.charged(charging.number) });
+            if (!result.settled) return;
+            const { order } = charging;
+            if (!isOnHold(order)) {
+              toast.show({ message: s.handover.charged(order.number) });
+              return;
+            }
+            toast.show({ message: s.collect.charged(order.number) });
+            if (linesToGiveOnCollect(order).length > 0) setGiving(order.id);
+          }}
+        />
+      )}
+      {rejecting === undefined ? null : (
+        <RejectSheet
+          order={rejecting.order}
+          actor={rejecting.actor}
+          reason="notThere"
+          open
+          onClose={() => {
+            setRejecting(undefined);
           }}
         />
       )}

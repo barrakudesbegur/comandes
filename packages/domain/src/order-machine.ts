@@ -22,18 +22,24 @@ import type {
 import { type Cents, cents, maxCents, ZERO_CENTS } from './money.ts';
 import {
   activeLines,
+  collectorOf,
   type DeliveryDestination,
   type GiveAway,
   type Handover,
   heldStock,
+  HOLD_UNDO_MS,
+  holdReminderAt,
   isLineReady,
   latest,
   latestTaken,
+  type Hold,
+  isOnHold,
   type LineHandover,
   lineStation,
   lineStock,
   linesToBring,
   linesToHandOver,
+  linesToPrepare,
   type Order,
   type OrderLine,
   PAY_NOW_EXPIRY_MS,
@@ -43,6 +49,7 @@ import {
   type Timestamp,
   upgradeLines,
 } from './order.ts';
+import type { HandoverPayment } from './pay-first.ts';
 import { chargeableLines, orderMoney, type PaymentRecord, type RefundRecord } from './payment.ts';
 import type { Action } from './permissions.ts';
 import type { LineSnapshot } from './pricing.ts';
@@ -62,6 +69,8 @@ import type { StockRequest } from './stock.ts';
  *   placed → ready            everything still to hand over is ready; an on-the-spot order then goes on to handedOver
  *   ready → placed            a station undoes "ready"
  *   placed/ready → handedOver its last part is handed over (collected, delivered, or charged at the table)
+ *   awaitingPayment → placed  the customer pays at handover instead (`payAtHandover`); it gets its number
+ *   placed → placed           on hold until it's paid, or let through (`hold`, `release`, ADR 0018), status unchanged
  *   placed/ready → placed/ready a pickup a member brings becomes a delivery (`bring`, ADR 0014), status unchanged
  *   placed → cancelled        the customer (before ready), a member (unpaid), or a bar rejection
  *   ready → cancelled         a manager only
@@ -78,6 +87,22 @@ import type { StockRequest } from './stock.ts';
 export type OrderCommand =
   | { readonly kind: 'settlePayment' }
   | { readonly kind: 'expire' }
+  /**
+   * «Pagar quan me la portin», on an order that was to be paid now: it's placed, unpaid, as if the customer had chosen
+   * that from the start. `onHold` is the event's rule for it (`startsOnHold`). Asking again changes nothing, and
+   * neither does asking once it was paid meanwhile.
+   */
+  | { readonly kind: 'payAtHandover'; readonly onHold: boolean; readonly handoverPayment?: HandoverPayment }
+  /** How the customer says they'll pay at handover; left out, they take it back. */
+  | { readonly kind: 'setHandoverPayment'; readonly handoverPayment?: HandoverPayment }
+  /** «Cobrar abans» (ADR 0018): an unpaid order leaves the stations' queues until it's paid or let through. */
+  | { readonly kind: 'hold' }
+  /** «Hi vaig» (ADR 0018): a member goes to collect an order on hold. Another one saying it takes over. */
+  | { readonly kind: 'goCollect'; readonly memberId: MemberId }
+  /** Nobody has gone in a while: the floor is told again (`holdReminderAt`). */
+  | { readonly kind: 'remindHold' }
+  /** «Preparar igualment», or its money arrived: the stations get it. */
+  | { readonly kind: 'release' }
   /** «Llest»: the station's lines still to prepare, or only `lineIds` of them (part of its ticket). */
   | { readonly kind: 'markTicketReady'; readonly stationId: StationId; readonly lineIds?: readonly LineId[] }
   /** «Desfer»: the station's ready lines not handed over yet, or only `lineIds` of them. */
@@ -93,6 +118,11 @@ export type OrderCommand =
       readonly destination?: DeliveryDestination;
       readonly take?: boolean;
     }
+  /**
+   * «Canviar destí»: the customer sits down, moves to another table, or will collect it after all. To a delivery or a
+   * pickup; not for an order on the spot, whose member is waiting for it. The same one again changes nothing.
+   */
+  | { readonly kind: 'changeHandover'; readonly handover: Exclude<Handover, { readonly kind: 'onTheSpot' }> }
   /** Hands over `lineIds` (what the member carries), or, left out, everything ready that isn't handed over yet. */
   | { readonly kind: 'handOver'; readonly lineIds?: readonly LineId[] }
   | { readonly kind: 'cancel'; readonly reason?: string }
@@ -116,10 +146,17 @@ export type OrderCommandKind = OrderCommand['kind'];
 export const ORDER_COMMAND_KINDS = [
   'settlePayment',
   'expire',
+  'payAtHandover',
+  'setHandoverPayment',
+  'hold',
+  'goCollect',
+  'remindHold',
+  'release',
   'markTicketReady',
   'undoTicketReady',
   'take',
   'bring',
+  'changeHandover',
   'handOver',
   'cancel',
   'reject',
@@ -193,6 +230,13 @@ export interface NewOrderInput {
   readonly placedBy?: { readonly memberId: MemberId; readonly deviceId: DeviceId };
   readonly handover: Handover;
   readonly paymentChoice?: PaymentChoice;
+  /** Customer orders paid at handover: how they say they'll pay. */
+  readonly handoverPayment?: HandoverPayment;
+  /**
+   * Customer orders paid at handover: the event's rule holds it until it's paid (`startsOnHold`, ADR 0018). Ignored
+   * when nobody has anything to prepare on it.
+   */
+  readonly onHold?: boolean;
   readonly lines: readonly NewOrderLine[];
   readonly now: Timestamp;
   /**
@@ -313,6 +357,9 @@ export function createOrder(input: NewOrderInput): Result<OrderTransition, Domai
     ...(input.channel === 'customer' && input.paymentChoice !== undefined
       ? { paymentChoice: input.paymentChoice }
       : {}),
+    ...(input.paymentChoice === 'atHandover' && input.handoverPayment !== undefined
+      ? { handoverPayment: input.handoverPayment }
+      : {}),
     lines,
     createdAt: now,
     autoClosed: false,
@@ -352,6 +399,7 @@ export function createOrder(input: NewOrderInput): Result<OrderTransition, Domai
         status: 'placed',
         tickets: storedTickets({ status: 'placed', lines }),
         placedAt: now,
+        ...(input.onHold === true && input.paymentChoice === 'atHandover' ? { hold: { at: now } } : {}),
       };
       // On the spot: no number, never on the ready board. The member who took it waits for the stations it needs.
       const effects: OrderEffect[] =
@@ -402,6 +450,8 @@ function settle(before: Order, changed: Order, now: Timestamp, effects: readonly
     next = order.status === 'placed' ? order : { ...withoutReadyAt(order), status: 'placed' };
     if (order.status === 'ready') added.push(log('order.unready'));
   }
+  // Nothing left to prepare: there's nothing to hold back any more.
+  if (next.hold !== undefined && linesToPrepare(next).length === 0) next = withoutHold(next);
   const taken = latestTaken(next);
   next = taken === undefined ? withoutTaken(next) : { ...next, taken };
   return { order: { ...next, tickets: storedTickets(next) }, effects: [...effects, ...added] };
@@ -422,12 +472,22 @@ export function allowedAuthorities(
   switch (command.kind) {
     case 'settlePayment':
     case 'expire':
+    case 'remindHold':
     case 'autoClose':
       return ['system'];
+    case 'payAtHandover':
+    case 'setHandoverPayment':
+      return ['customer'];
+    // Its money arrived (the system), or a member trusts the customer.
+    case 'release':
+      return ['member', 'manager', 'system'];
+    case 'hold':
+    case 'goCollect':
     case 'markTicketReady':
     case 'undoTicketReady':
     case 'take':
     case 'bring':
+    case 'changeHandover':
     case 'handOver':
       return ['member', 'manager'];
     case 'cancel':
@@ -595,6 +655,52 @@ function pickLines(
   return ok(picked);
 }
 
+function sameDestination(a: DeliveryDestination | undefined, b: DeliveryDestination | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  if (a.kind === 'table') return b.kind === 'table' && a.tableId === b.tableId;
+  return b.kind === 'place' && a.place === b.place;
+}
+
+/**
+ * The handover after «Canviar destí», or undefined when it's the one it has. A pickup a member brought keeps saying so
+ * (`fromPickup`) at its new table.
+ */
+function changedHandover(
+  from: Exclude<Handover, { readonly kind: 'onTheSpot' }>,
+  to: Exclude<Handover, { readonly kind: 'onTheSpot' }>,
+): Handover | undefined {
+  if (from.kind === to.kind && sameDestination(from.destination, to.destination)) return undefined;
+  if (to.kind === 'pickup') {
+    return to.destination === undefined ? { kind: 'pickup' } : { kind: 'pickup', destination: to.destination };
+  }
+  const fromPickup = from.kind === 'delivery' ? from.fromPickup : undefined;
+  return { kind: 'delivery', destination: to.destination, ...(fromPickup === undefined ? {} : { fromPickup }) };
+}
+
+function withoutHold(order: Order): Order {
+  const { hold: _hold, ...rest } = order;
+  return rest;
+}
+
+/**
+ * An order let through: no hold, and its stations get it now. A hold undone straight away (`HOLD_UNDO_MS`) leaves it
+ * where it was in their queues.
+ */
+function released(order: Order, now: Timestamp): Order {
+  const undone = order.hold !== undefined && Date.parse(now) - Date.parse(order.hold.at) < HOLD_UNDO_MS;
+  return undone ? withoutHold(order) : { ...withoutHold(order), releasedAt: now };
+}
+
+function withHandoverPayment(order: Order, handoverPayment: HandoverPayment | undefined): Order {
+  const { handoverPayment: _before, ...rest } = order;
+  return handoverPayment === undefined ? rest : { ...rest, handoverPayment };
+}
+
+function sameHandoverPayment(a: HandoverPayment | undefined, b: HandoverPayment | undefined): boolean {
+  const cash = (payment: HandoverPayment | undefined) => (payment?.method === 'cash' ? payment.cashCents : undefined);
+  return a?.method === b?.method && cash(a) === cash(b);
+}
+
 function withoutExpiry(order: Order): Order {
   const { expiresAt: _expiresAt, ...rest } = order;
   return rest;
@@ -630,9 +736,98 @@ export function applyOrderCommand(
       });
     }
 
+    case 'payAtHandover': {
+      // Asked twice, or paid meanwhile on the bank's page: it's placed already, and that's what was wanted.
+      if (order.status === 'placed' || order.status === 'ready' || order.status === 'handedOver') {
+        return ok({ order: stored, effects: [] });
+      }
+      if (order.status !== 'awaitingPayment') return err(invalid(order, command));
+      const hold: Hold | undefined = command.onHold ? { at: now } : undefined;
+      const placed: Order = {
+        ...withHandoverPayment(withoutExpiry(order), command.handoverPayment),
+        status: 'placed',
+        paymentChoice: 'atHandover',
+        placedAt: now,
+        ...(hold === undefined ? {} : { hold }),
+        version: bump(order),
+      };
+      // A try still open at the bank is given up here; if its money arrives all the same, it counts.
+      return ok(
+        settle(order, placed, now, [
+          { kind: 'cancelPendingPayments' },
+          { kind: 'assignNumber' },
+          { kind: 'log', type: 'order.placed' },
+        ]),
+      );
+    }
+
+    case 'setHandoverPayment': {
+      if (order.status !== 'placed' && order.status !== 'ready') return err(invalid(order, command));
+      if (order.paymentChoice !== 'atHandover') return err(invalid(order, command));
+      if (sameHandoverPayment(order.handoverPayment, command.handoverPayment)) {
+        return ok({ order: stored, effects: [] });
+      }
+      const updated: Order = { ...withHandoverPayment(order, command.handoverPayment), version: bump(order) };
+      return ok({ order: updated, effects: [{ kind: 'log', type: 'order.handover_payment_changed' }] });
+    }
+
+    case 'hold': {
+      if (isOnHold(order)) return ok({ order: stored, effects: [] });
+      const { balanceCents } = orderMoney(order, context.payments, context.refunds);
+      // Only what still owes and has something to prepare; on the spot, the member is waiting for it.
+      if (
+        order.status !== 'placed' ||
+        order.handover.kind === 'onTheSpot' ||
+        balanceCents === 0 ||
+        linesToPrepare(order).length === 0
+      ) {
+        return err(invalid(order, command));
+      }
+      const { actor } = context;
+      const hold: Hold = { at: now, ...(actor.kind === 'member' ? { memberId: actor.memberId } : {}) };
+      return ok({
+        order: { ...order, hold, version: bump(order) },
+        effects: [{ kind: 'log', type: 'order.held' }],
+      });
+    }
+
+    case 'goCollect': {
+      const { hold } = order;
+      if (!isOnHold(order) || hold === undefined) return err(invalid(order, command));
+      if (hold.collector?.memberId === command.memberId && collectorOf(order, now) !== undefined) {
+        return ok({ order: stored, effects: [] });
+      }
+      const collector: Taken = { memberId: command.memberId, at: now };
+      return ok({
+        order: { ...order, hold: { ...hold, collector }, version: bump(order) },
+        effects: [{ kind: 'log', type: 'order.hold_claimed' }],
+      });
+    }
+
+    case 'remindHold': {
+      const { hold } = order;
+      const at = holdReminderAt(order);
+      if (hold === undefined || at === undefined || at > now) return ok({ order: stored, effects: [] });
+      return ok({
+        order: { ...order, hold: { ...hold, remindedAt: now }, version: bump(order) },
+        effects: [{ kind: 'log', type: 'order.hold_reminded' }],
+      });
+    }
+
+    case 'release': {
+      if (order.status !== 'placed' && order.status !== 'ready') return err(invalid(order, command));
+      if (order.hold === undefined) return ok({ order: stored, effects: [] });
+      return ok({
+        order: { ...released(order, now), version: bump(order) },
+        effects: [{ kind: 'log', type: 'order.released' }],
+      });
+    }
+
     case 'markTicketReady': {
       if (!order.lines.some((line) => lineStation(line) === command.stationId)) return err(invalid(order, command));
       if (order.status !== 'placed' && order.status !== 'ready') return err(invalid(order, command));
+      // On hold, nobody makes it (ADR 0018): a «Llest» sent before the hold landed, from a tablet offline, is refused.
+      if (isOnHold(order)) return err(invalid(order, command));
       const named =
         command.lineIds === undefined ? undefined : pickLines(order, command, command.lineIds, command.stationId);
       if (named !== undefined && !named.ok) return named;
@@ -670,6 +865,8 @@ export function applyOrderCommand(
         return err(invalid(order, command));
       }
       if (linesToBring(order).length === 0) return err(invalid(order, command));
+      // On hold, nothing of it leaves the bar: it goes with whoever collects (ADR 0018).
+      if (isOnHold(order)) return err(invalid(order, command));
       const lines = takenLines(order, command.memberId, now);
       if (lines === undefined) return ok({ order: stored, effects: [] });
       const updated: Order = { ...order, lines, version: bump(order) };
@@ -697,9 +894,24 @@ export function applyOrderCommand(
       const effects: OrderEffect[] = [{ kind: 'log', type: 'order.handover_changed' }];
       // With `take`, what's ready goes with the member at once, by the take's rules; with nothing ready, it's only
       // switched, and taken once it's ready.
-      const lines = command.take === true ? takenLines(brought, command.memberId, now) : undefined;
+      const lines = command.take === true && !isOnHold(order) ? takenLines(brought, command.memberId, now) : undefined;
       if (lines === undefined) return ok(settle(order, brought, now, effects));
       return ok(settle(order, { ...brought, lines }, now, [...effects, { kind: 'log', type: 'order.taken' }]));
+    }
+
+    case 'changeHandover': {
+      if (order.status !== 'placed' && order.status !== 'ready') return err(invalid(order, command));
+      const { handover } = order;
+      if (handover.kind === 'onTheSpot') return err(invalid(order, command));
+      const next = changedHandover(handover, command.handover);
+      if (next === undefined) return ok({ order: stored, effects: [] });
+      // Nobody carries a pickup: what a member had taken waits at the bar again.
+      const lines =
+        next.kind === 'pickup'
+          ? order.lines.map((line) => (line.handedOver === undefined ? lineWithoutTaken(line) : line))
+          : order.lines;
+      const changed: Order = { ...order, handover: next, lines, version: bump(order) };
+      return ok(settle(order, changed, now, [{ kind: 'log', type: 'order.handover_changed' }]));
     }
 
     case 'handOver': {
@@ -727,7 +939,7 @@ export function applyOrderCommand(
       if (order.status !== 'placed' && order.status !== 'ready') return err(invalid(order, command));
       return ok({
         order: {
-          ...order,
+          ...withoutHold(order),
           status: 'handedOver',
           handedOverAt: now,
           closedAt: now,
@@ -750,7 +962,7 @@ export function applyOrderCommand(
       const { paidCents } = orderMoney(order, context.payments, context.refunds);
       const { actor } = context;
       const cancelled: Order = {
-        ...withoutExpiry(order),
+        ...withoutHold(withoutExpiry(order)),
         status: 'cancelled',
         closedAt: now,
         cancellation: {
@@ -822,6 +1034,10 @@ export function applyOrderCommand(
         type: command.kind === 'removeLine' ? 'order.line_removed' : 'order.line_given_away',
       });
       if (activeLines(updated).length === 0) return ok(cancelEmptyOrder(updated, context, effects));
+      // What it still owed went with the line: there's nothing to wait for.
+      if (isOnHold(updated) && orderMoney(updated, context.payments, context.refunds).balanceCents === 0) {
+        return ok(settle(order, released(updated, now), now, [...effects, { kind: 'log', type: 'order.released' }]));
+      }
       return ok(settle(order, updated, now, effects));
     }
   }
@@ -853,7 +1069,7 @@ function cancelEmptyOrder(order: Order, context: CommandContext, effects: readon
   const { actor, now } = context;
   return {
     order: {
-      ...withoutExpiry(order),
+      ...withoutHold(withoutExpiry(order)),
       status: 'cancelled',
       closedAt: now,
       cancellation: {
@@ -875,6 +1091,14 @@ function cancelEmptyOrder(order: Order, context: CommandContext, effects: readon
 export function withLineMarks(order: Order): Order {
   const lines = upgradeLines(order);
   return lines === order.lines ? order : { ...order, lines };
+}
+
+/** Whether a payment just taken lets an order on hold through: nothing is left to pay (ADR 0018). */
+export function releasesOnPayment(
+  order: Pick<Order, 'status' | 'hold'>,
+  after: { readonly balanceCents: Cents },
+): boolean {
+  return isOnHold(order) && after.balanceCents === 0;
 }
 
 /**
@@ -912,8 +1136,19 @@ export function actionForOrderCommand(
   switch (command.kind) {
     case 'settlePayment':
     case 'expire':
+    case 'remindHold':
     case 'autoClose':
       return undefined;
+    // The customer's own, never a member's action.
+    case 'payAtHandover':
+    case 'setHandoverPayment':
+      return undefined;
+    case 'hold':
+      return 'order.hold';
+    case 'goCollect':
+      return 'order.goCollect';
+    case 'release':
+      return 'order.release';
     case 'markTicketReady':
       return 'order.markTicketReady';
     case 'undoTicketReady':
@@ -922,6 +1157,8 @@ export function actionForOrderCommand(
       return 'order.take';
     case 'bring':
       return 'order.bring';
+    case 'changeHandover':
+      return 'order.changeHandover';
     case 'handOver':
       return 'order.handOver';
     case 'cancel':

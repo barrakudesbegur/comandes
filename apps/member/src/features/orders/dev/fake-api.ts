@@ -1,6 +1,7 @@
 import {
   ApprovalInput,
   BringInput,
+  ChangeHandoverInput,
   GiveAwayInput,
   OrderReason,
   PaymentInput,
@@ -21,6 +22,7 @@ import {
   cents,
   handsOverOnPayment,
   isId,
+  isOnHold,
   isWeakPin,
   newToken,
   planRefund,
@@ -43,8 +45,13 @@ import {
   changeRule,
   optimisticBring,
   optimisticCancel,
+  optimisticChangeHandover,
   optimisticGiveAway,
+  optimisticGoCollect,
   optimisticHandOver,
+  optimisticHold,
+  optimisticRelease,
+  releasedOncePaid,
   optimisticTicketReady,
   optimisticTicketUnready,
   isMine,
@@ -78,6 +85,7 @@ import {
   stockItems as fixtureStockItems,
   table,
   CACTUS,
+  unpaidOrders,
 } from './fixtures.ts';
 
 /**
@@ -242,7 +250,7 @@ function earlierOrders(): Order[] {
 function fresh(): State {
   setFixtureClock(Date.now() - 12 * 60_000);
   const orders = new Map<string, Order>(
-    [...fixtureOrders(), ...earlierOrders()].map((order) => [order.id, atQuina(order)]),
+    [...fixtureOrders(), ...unpaidOrders(), ...earlierOrders()].map((order) => [order.id, atQuina(order)]),
   );
   return { orders, stockItems: fixtureStockItems(), seq: 2000, cashIn: 650, cashOut: 0, arrivals: 0 };
 }
@@ -463,7 +471,7 @@ function playTheBar(): void {
     }
   }
   const placed = [...data.orders.values()]
-    .filter((order) => order.status === 'placed')
+    .filter((order) => order.status === 'placed' && !isOnHold(order))
     .sort((a, b) => (a.placedAt ?? a.createdAt).localeCompare(b.placedAt ?? b.createdAt))[0];
   if (placed === undefined) return;
   // One station at a time, as a bar does: a part may be ready while the rest is still prepared (ADR 0010).
@@ -547,6 +555,48 @@ async function orderCommand(request: Request, order: Order, command: string, lin
       if (next === order) return invalid(order, 'bring');
       const brought = save(next, 'order.handover_changed', LAIA);
       return json(next.taken === undefined ? brought : save(brought, 'order.taken', LAIA));
+    }
+    case 'handover': {
+      // «Canviar destí»: to a table or place, or to collect at the bar.
+      const input = ChangeHandoverInput.safeParse(await body(request));
+      if (!input.success) return problem({ code: 'validation', issues: [{ path: [], message: 'Bad body' }] });
+      const asked = input.data.handover;
+      let destination: DeliveryDestination | undefined;
+      if (asked.destination?.kind === 'table') {
+        const { tableId } = asked.destination;
+        const found = venueMap().tables.find((candidate) => candidate.id === tableId);
+        if (found === undefined) return problem({ code: 'unknownTable', tableId });
+        destination = { kind: 'table', tableId: found.id, tableLabel: found.label };
+      } else if (asked.destination !== undefined) {
+        destination = asked.destination;
+      }
+      if (order.handover.kind === 'onTheSpot') return invalid(order, 'changeHandover');
+      const next = optimisticChangeHandover(
+        order,
+        destination === undefined
+          ? { kind: 'pickup' }
+          : asked.kind === 'pickup'
+            ? { kind: 'pickup', destination }
+            : { kind: 'delivery', destination },
+        LAIA,
+        now(),
+      );
+      return json(next === order ? order : save(next, 'order.handover_changed', LAIA));
+    }
+    // Collecting before preparing (ADR 0018). Each is harmless when it's so already.
+    case 'hold': {
+      if (isOnHold(order)) return json(order);
+      const next = optimisticHold(order, LAIA, now());
+      return next === order ? invalid(order, 'hold') : json(save(next, 'order.held', LAIA));
+    }
+    case 'go-collect': {
+      if (!isOnHold(order)) return invalid(order, 'goCollect');
+      const next = optimisticGoCollect(order, LAIA, now());
+      return json(next === order ? order : save(next, 'order.hold_claimed', LAIA));
+    }
+    case 'release': {
+      const next = optimisticRelease(order, LAIA, now());
+      return json(next === order ? order : save(next, 'order.released', LAIA));
     }
     case 'hand-over': {
       const input = LinesBody.safeParse((await body(request)) ?? {});
@@ -656,7 +706,10 @@ async function orderCommand(request: Request, order: Order, command: string, lin
       if (input.method === 'cash') data.cashIn += input.amountCents;
       const paid = withMoney({ ...order, version: order.version + 1, payments: [...order.payments, payment] });
       const settled = handsOverOnPayment(order, order, paid) ? optimisticHandOver(paid, now()) : paid;
+      // An order on hold that's settled goes to its stations (ADR 0018).
+      const released = releasedOncePaid(settled, now());
       save(settled, 'order.payment_updated', LAIA);
+      if (released !== settled) save(released, 'order.released', LAIA);
       return json(
         {
           payment,
@@ -865,7 +918,9 @@ async function route(request: Request): Promise<Response> {
   }
 
   const command =
-    /^\/orders\/([^/]+)\/(?:lines\/([^/]+)\/)?(bring|hand-over|cancel|remove|give-away|payments|refunds)$/u.exec(rest);
+    /^\/orders\/([^/]+)\/(?:lines\/([^/]+)\/)?(bring|handover|hold|go-collect|release|hand-over|cancel|remove|give-away|payments|refunds)$/u.exec(
+      rest,
+    );
   if (method === 'POST' && command !== null) {
     const orderId = command[1];
     const order = orderId !== undefined && isId('order', orderId) ? data.orders.get(orderId) : undefined;

@@ -8,11 +8,11 @@ import { openOrdersQuery, orderListQuery, type Order } from '@/api';
 import { mergeOrders } from '@/api/every-order';
 import { stationsQuery } from '@/features/bar/queries';
 import { fontFamily } from '@/theme';
-import { Card, OrderStatusPill, PaymentPill, Text } from '@/ui';
+import { Card, PaymentPill, Text } from '@/ui';
 
 import { matchHints, nowSentence, orderNow, type FoundOrder, type MatchHint, type NowNames } from './find.ts';
 import { clockTime, destinationOf, lineSummary } from './model.ts';
-import { OrderNumber, WhereLabel } from './parts.tsx';
+import { OrderNumber, StatusPill, WhereLabel } from './parts.tsx';
 import { owingOrdersQuery, rosterQuery } from './queries.ts';
 import { s } from './strings.ts';
 
@@ -119,7 +119,7 @@ export function FoundRow({
       <OrderNumber number={order.number} />
       <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-          <OrderStatusPill status={order.status} takenBy={takenBy} />
+          <StatusPill order={order} takenBy={takenBy} />
           <PaymentPill state={order.paymentState} owed={order.money.balanceCents} refunded={order.refunded} />
           <WhereLabel order={order} />
         </View>

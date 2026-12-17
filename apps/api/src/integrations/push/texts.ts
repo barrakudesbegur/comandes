@@ -1,4 +1,4 @@
-import type { CancellationKind } from '@comandes/domain';
+import { type CancellationKind, type Cents, formatEur, type HandoverPayment } from '@comandes/domain';
 
 /**
  * The pushes' texts, in Catalan: short, natural, a few words (CLAUDE.md › UI). `number` is the order number to call
@@ -42,6 +42,13 @@ function destinationText(destination: Destination): string {
     case 'place':
       return `Per portar: ${destination.place}`;
   }
+}
+
+/** «en efectiu, amb 50 €», «amb targeta», or nothing when they didn't say. */
+function payingWith(payment: HandoverPayment | undefined): string {
+  if (payment === undefined) return '';
+  if (payment.method === 'card') return ', amb targeta';
+  return payment.cashCents === undefined ? ', en efectiu' : `, en efectiu: ${formatEur(payment.cashCents)}`;
 }
 
 export const memberTexts = {
@@ -104,6 +111,37 @@ export const memberTexts = {
       body: waited ? 'Ningú l’ha vinguda a buscar. Porta-la.' : 'Era per recollir. Porta-la.',
     };
   },
+  /** An order on hold (ADR 0018), to who'd bring it: «Cobra la 23 a la taula B3». */
+  collect: (
+    number: number | undefined,
+    spot: Extract<Destination, { kind: 'table' | 'place' }>,
+    balanceCents: Cents,
+    payment: HandoverPayment | undefined,
+    again: boolean,
+  ): PushText => {
+    const order = number === undefined ? 'una comanda' : `la ${String(number)}`;
+    const where = spot.kind === 'table' ? ` a la taula ${spot.label}` : `: ${spot.place}`;
+    return {
+      title: again ? `Ningú ha cobrat ${order}${where}` : `Cobra ${order}${where}`,
+      body: `${formatEur(balanceCents)}${payingWith(payment)}. La barra l’espera per preparar-la.`,
+    };
+  },
+  /** «Canviar destí» while a member carries it: they're told where it goes now. */
+  moved: (
+    number: number | undefined,
+    destination: Extract<Destination, { kind: 'table' | 'place' | 'pickup' }>,
+  ): PushText => {
+    const order = number === undefined ? 'La comanda' : `La ${String(number)}`;
+    return {
+      title:
+        destination.kind === 'table'
+          ? `${order} ara va a la taula ${destination.label}`
+          : destination.kind === 'place'
+            ? `${order} ara va a: ${destination.place}`
+            : `${order} ara es recull a la barra`,
+      body: destination.kind === 'pickup' ? 'Deixa-la a la barra.' : 'Porta-la allà.',
+    };
+  },
   /** To the member who placed an order on the spot and is waiting for it at the bar. */
   onTheSpotReady: (): PushText => ({ title: 'Ja està llesta', body: 'La comanda que esperes és a punt.' }),
   stockLow: (name: string, remaining: number | undefined): PushText => ({
@@ -151,6 +189,11 @@ export const customerTexts = {
       : { title: yourOrder(number), body: `Te la portem ${where}.` };
   },
   taken: (number: number | undefined): PushText => ({ title: 'De camí', body: `${yourOrder(number)} ja és de camí.` }),
+  /** A member will collect it before it's prepared (ADR 0018): what happens next, never why. */
+  held: (number: number | undefined, comesToYou: boolean): PushText =>
+    comesToYou
+      ? { title: 'Ara passem a cobrar-te', body: `${yourOrder(number)}: quan estigui pagada, la preparem.` }
+      : { title: 'Paga-la i la preparem', body: `${yourOrder(number)}: passa per la barra o paga-la amb el mòbil.` },
   cancelled: (number: number | undefined, kind: CancellationKind, reason: string | undefined): PushText => ({
     title: `${yourOrder(number)} s’ha cancel·lat`,
     body:

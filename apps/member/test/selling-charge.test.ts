@@ -12,6 +12,7 @@ import {
   methodStates,
   tapTeardown,
   pieceLabel,
+  quickNotes,
   type ChargeEvent,
   type ChargeState,
   type MethodContext,
@@ -74,6 +75,20 @@ describe('the charge sheet', () => {
     expect(cashSummary(exact.screen)).toMatchObject({ enough: true, changeCents: 0, pieces: [] });
     const cleared = chargeReducer(exact, { type: 'cashClear' }, { balanceCents: cents(750) });
     expect(cleared.screen).toMatchObject({ tenderedCents: 0, entry: '' });
+  });
+
+  it('sets what the customer said they’d pay with, whatever was typed, and drops that note from the quick ones', () => {
+    const state = run([
+      { type: 'choose', method: 'cash' },
+      { type: 'cashAdd', cents: cents(500) },
+      { type: 'cashSaid', cents: cents(2000) },
+    ]);
+    if (state.screen.view !== 'cash') throw new Error('cash');
+    expect(state.screen).toMatchObject({ tenderedCents: 2000, entry: '20' });
+    expect(cashSummary(state.screen)).toMatchObject({ enough: true, changeCents: 1250 });
+    expect(quickNotes(cents(2000))).toStrictEqual([500, 1000, 5000]);
+    expect(quickNotes(cents(3000))).toStrictEqual([500, 1000, 2000, 5000]);
+    expect(quickNotes(undefined)).toStrictEqual([500, 1000, 2000, 5000]);
   });
 
   it('splits: a part is charged, the rest stays shown, then the rest is charged', () => {

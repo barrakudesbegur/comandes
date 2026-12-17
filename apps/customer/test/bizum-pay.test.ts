@@ -90,6 +90,27 @@ describe('BizumPay', () => {
     expect(busy).toEqual([true]);
   });
 
+  it('in the cart’s list is just the number: the cart’s button pays, and the card is one tap away', async () => {
+    const start = vi.fn((_phone: string) => Promise.resolve<BizumNext>({ kind: 'notBizum' }));
+    const oncard = vi.fn();
+    const { component }: { component: { pay: () => Promise<void> } } = render(BizumPay, {
+      amountCents: 1250,
+      start,
+      bare: true,
+      oncard,
+    });
+    expect(screen.queryByRole('button', { name: /Pagar/u })).toBeNull();
+    const field = screen.getByLabelText('El teu mòbil');
+    await fireEvent.input(field, { target: { value: '600000099' } });
+    // The keyboard's key orders nothing.
+    await fireEvent.submit(screen.getByRole('form', { name: 'Bizum' }));
+    expect(start).not.toHaveBeenCalled();
+    await component.pay();
+    expect((await screen.findByRole('alert')).textContent).toContain('no té Bizum');
+    await fireEvent.click(screen.getByRole('button', { name: 'Pagar amb targeta' }));
+    expect(oncard).toHaveBeenCalledOnce();
+  });
+
   it('only says why when paying isn’t possible yet', async () => {
     const start = vi.fn((_phone: string) => Promise.resolve<BizumNext>({ kind: 'wait' }));
     const onblocked = vi.fn();

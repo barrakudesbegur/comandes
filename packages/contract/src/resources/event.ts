@@ -3,12 +3,14 @@ import { z } from 'zod';
 import {
   DEFAULT_CUSTOMER_RATE_LIMITS,
   DEFAULT_TABLE_LINK_TEMPLATE,
-  DEFAULT_UNPAID_ORDER_LIMITS,
+  DEFAULT_PAY_FIRST,
   EVENT_STATUSES,
   isTableLinkTemplate,
   MAX_TABLE_LINK_TEMPLATE_LENGTH,
+  PAY_FIRST_MODES,
   RATE_LIMIT_PERIODS,
   TABLE_LINK_TEMPLATE_PATTERN,
+  UNPAID_ORDER_CEILING,
 } from '@comandes/domain';
 
 import {
@@ -17,6 +19,7 @@ import {
   exampleId,
   MemberId,
   NonNegativeCents,
+  PositiveCents,
   Seq,
   text,
   Timestamp,
@@ -59,9 +62,29 @@ export const UnpaidOrderLimits = component(
   }),
   {
     description:
-      'The limits on paying at handover («Pagar quan m’ho portin»). Orders paid now don’t count. Offer paying at ' +
-      'handover only within them.',
-    examples: [DEFAULT_UNPAID_ORDER_LIMITS],
+      'A ceiling on what a customer may have unpaid at once, against abuse: far above what anyone orders, and the same ' +
+      'at every event. Orders paid now don’t count. Nothing to show: large orders wait for their money instead ' +
+      '(`payFirst`).',
+    examples: [UNPAID_ORDER_CEILING],
+  },
+);
+
+export const PayFirst = component(
+  'PayFirst',
+  z.object({
+    mode: z.enum(PAY_FIRST_MODES),
+    aboveCents: PositiveCents.meta({
+      description:
+        'With `above`: what a customer may owe, all their open orders together, before their next one waits. Kept with ' +
+        'the other modes.',
+    }),
+  }),
+  {
+    description:
+      'Which orders paid at handover are collected before they’re prepared (ADR 0018): `never`, `above` an amount, or ' +
+      '`always`. They start on hold (`Order.hold`). `startsOnHold` in @comandes/domain says it for a cart, to tell the ' +
+      'customer before they order. Members can hold or release any order whatever this says.',
+    examples: [DEFAULT_PAY_FIRST],
   },
 );
 
@@ -180,6 +203,7 @@ const publicEventShape = {
   defaultVatRate: VatRate,
   customerOrdering: CustomerOrdering,
   unpaidOrderLimits: UnpaidOrderLimits,
+  payFirst: PayFirst,
   seller: Organization.exactOptional().meta({
     description:
       'The organization (`GET /organization`). Left out until an admin fills it in; an open event always has one.',
@@ -228,7 +252,8 @@ export const PublicEvent = component('PublicEvent', z.object(publicEventShape), 
       currency: 'eur',
       defaultVatRate: 10,
       customerOrdering: { paused: false },
-      unpaidOrderLimits: DEFAULT_UNPAID_ORDER_LIMITS,
+      unpaidOrderLimits: UNPAID_ORDER_CEILING,
+      payFirst: DEFAULT_PAY_FIRST,
       seller: {
         name: 'Barrakudes',
         taxId: 'G00000000',
@@ -360,7 +385,7 @@ export const EventInput = component(
         `\`${DEFAULT_TABLE_LINK_TEMPLATE}\`). The server fills it in.`,
     }),
     defaultVatRate: VatRate.exactOptional(),
-    unpaidOrderLimits: UnpaidOrderLimits.exactOptional(),
+    payFirst: PayFirst.exactOptional(),
     customerRateLimits: CustomerRateLimits.exactOptional(),
     notices: EventNotices.exactOptional(),
   }),
@@ -380,7 +405,7 @@ export const EventPatch = component(
       .exactOptional()
       .meta({ description: '`null` goes back to the default, this environment’s customer app.' }),
     defaultVatRate: VatRate.exactOptional(),
-    unpaidOrderLimits: UnpaidOrderLimits.exactOptional(),
+    payFirst: PayFirst.exactOptional(),
     customerRateLimits: CustomerRateLimits.exactOptional(),
     notices: EventNotices.exactOptional(),
     onlinePaymentProvider: PaymentProvider.exactOptional().meta({

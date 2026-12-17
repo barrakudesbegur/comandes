@@ -1,3 +1,4 @@
+import { onlineManager, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -14,7 +15,7 @@ import {
 } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
-import { newIdempotencyKey } from '@/api';
+import { newIdempotencyKey, useOptimisticMutation } from '@/api';
 import {
   cartLineDetail,
   cartLineName,
@@ -23,6 +24,7 @@ import {
   MenuGrid,
   needsChoices,
   newSale,
+  placeOrder,
   ProductSheet,
   quickLine,
   useCart,
@@ -31,22 +33,44 @@ import {
   type CartLine,
   type Sale,
 } from '@/features/selling';
-import { listItem, useFlash } from '@/motion';
+import { saleHandoff, saleOrder } from '@/features/selling/charge/sale';
+import { MAX_PLACE } from '@/features/selling/checkout/checkout';
+import { VenueMapView } from '@/features/selling/checkout/TablePicker';
+import { sellingTablesQuery, venueMapQuery } from '@/features/selling/data/queries';
+import { fade, listItem, useFlash, usePop } from '@/motion';
+import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { Button, Chip, Divider, IconButton, Sticker, Text } from '@/ui';
+import { BackChip, Button, Chip, Divider, IconButton, PressableScale, Sticker, Text, TextField, toast } from '@/ui';
 
 import { BarModal } from './BarModal.tsx';
+import {
+  chooseAll,
+  hasLater,
+  NEW_SPLIT,
+  splitLines,
+  splitSale,
+  type LaterSpot,
+  type SaleSplit,
+  type SplitLine,
+  type When,
+} from './sale-split.ts';
 import { tb } from './strings.ts';
 
 /**
  * «Venda» (BarView › Counter sale): a sale at the counter with selling's own menu grid, product sheet, cart and charge
- * sheet (W6), on the spot by default, or «Recollida, amb número» for one the customer picks up later. The order goes
- * with its first payment, so cash works through a drop. Cash taken on a shared device goes to the station's box: the
- * API picks the box from the device (domain.md › Cash boxes). The station's own lines are done at once, so a counter
- * sale never queues here.
+ * sheet (W6). Each line says when it's handed over (sale-split.ts): «Ara», out of the member's hands, or «Després»,
+ * prepared and brought to a table or collected with a number. Food starts as «Després». One answer does for all that
+ * comes later: the venue map, in the menu's place so the cart stays in sight, asked only when something does.
+ *
+ * The order goes with its first payment, so cash works through a drop; «Cobrar després» sends it unpaid, and only when
+ * something comes later (a customer who already has everything could leave). Cash taken on a shared device goes to the
+ * station's box: the API picks the box from the device (domain.md › Cash boxes). The station's own lines handed over now
+ * are done at once, so they never queue here.
  */
-type SaleHandover = 'onTheSpot' | 'pickup';
+type Step = 'menu' | 'where';
+/** What the member was doing when asked where the rest goes: it goes on as soon as they say. */
+type Then = 'charge' | 'later' | undefined;
 
 /** Narrower than this, the sale's menu and cart stack instead of sitting side by side. */
 const NARROW_WIDTH = 760;
@@ -76,8 +100,15 @@ export function SalePanel({
   const priced = usePricedCart(eventId, cart.lines);
   useCartFollowsMenu(cart, priced.pricing);
   const [picking, setPicking] = useState<MenuEntry | undefined>(undefined);
-  const [handover, setHandover] = useState<SaleHandover>('onTheSpot');
-  const [sale, setSale] = useState<Sale | undefined>(undefined);
+  const [split, setSplit] = useState<SaleSplit>(NEW_SPLIT);
+  const [step, setStep] = useState<Step>('menu');
+  const [then, setThen] = useState<Then>(undefined);
+  const [sale, setSale] = useState<{ readonly sale: Sale; readonly title?: string } | undefined>(undefined);
+  const place = useOptimisticMutation(placeOrder);
+  const { entryOf, menu } = priced.pricing;
+  const lines = splitLines(cart.lines, split.choices, entryOf, menu?.categories ?? []);
+  const later = hasLater(lines);
+  const allLater = lines.length > 0 && lines.every((line) => line.when === 'later' || line.fixed);
   const inCart = new Map<MenuEntryId, number>();
   for (const line of cart.lines) {
     if (line.kind === 'menuEntry') inCart.set(line.menuEntryId, (inCart.get(line.menuEntryId) ?? 0) + line.quantity);
@@ -96,17 +127,70 @@ export function SalePanel({
     cart.add(line);
   };
 
-  const charge = (): void => {
+  const startOver = (): void => {
+    cart.clear();
+    setSplit(NEW_SPLIT);
+    setStep('menu');
+    setThen(undefined);
+  };
+
+  /** Charges it, or sends it unpaid, with the rest going to `spot`; asks where first when nobody has said. */
+  const go = (what: 'charge' | 'later', spot: LaterSpot | undefined): void => {
     if (cart.lines.length === 0 || !priced.ok) return;
+    const result = splitSale(lines, spot);
+    if (!result.ok) {
+      setThen(what);
+      setStep('where');
+      return;
+    }
     const made = newSale({
       eventId,
       lines: cart.lines,
-      handover: { kind: handover },
+      handover: result.handover,
+      handOverNow: result.handOverNow,
       totalCents: priced.totalCents,
       newKey: newIdempotencyKey,
     });
-    // On the spot, this station's own lines are done as it's sold, from a phone at the bar as from its tablet.
-    setSale(handover === 'onTheSpot' ? { ...made, body: { ...made.body, atStationId: stationId } } : made);
+    if (what === 'charge') {
+      // On the spot, this station's own lines are done as it's sold, from a phone at the bar as from its tablet.
+      setSale(
+        result.handover.kind === 'onTheSpot'
+          ? { sale: { ...made, body: { ...made.body, atStationId: stationId } } }
+          : { sale: made, title: tb.sale.chargeTo(spotLabel(spot)) },
+      );
+      return;
+    }
+    const where = spotLabel(spot);
+    place.mutate(
+      {
+        sale: saleOrder(made),
+        reserve: true,
+        ...(actingMember === undefined ? {} : { actingMember: actingMember.memberId }),
+      },
+      {
+        // What to tell the customer: the number they'll be called by, or the table it goes to.
+        onSuccess: (order) => {
+          const handoff = saleHandoff(order);
+          toast.show({ message: tb.sale.sentLater(handoff?.label ?? where), duration: 8000 });
+        },
+      },
+    );
+    haptics.success();
+    // Offline it's queued: the number comes once it's sent.
+    if (!onlineManager.isOnline()) toast.show({ message: tb.sale.sentLaterQueued(where) });
+    startOver();
+  };
+
+  const pickSpot = (spot: LaterSpot): void => {
+    setSplit((current) => ({ ...current, spot }));
+    setStep('menu');
+    const what = then;
+    setThen(undefined);
+    if (what !== undefined) go(what, spot);
+  };
+
+  const choose = (key: string, when: When): void => {
+    setSplit((current) => ({ ...current, choices: { ...current.choices, [key]: when } }));
   };
 
   return (
@@ -132,15 +216,27 @@ export function SalePanel({
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <View>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text variant="sub">{tb.sale.eyebrow(station)}</Text>
               <Text variant="title" size={narrow ? 28 : 34} accessibilityRole="header">
-                {tb.sale.title}
+                {step === 'menu' ? tb.sale.title : allLater ? tb.sale.whereAll : tb.sale.where}
               </Text>
             </View>
             <Chip label={t.common.close} glyph="close" onPress={onClose} />
           </View>
-          <View style={{ flex: 1 }}>
+          {step === 'where' ? (
+            <WherePane
+              eventId={eventId}
+              value={split.spot}
+              onBack={() => {
+                setStep('menu');
+                setThen(undefined);
+              }}
+              onPick={pickSpot}
+            />
+          ) : null}
+          {/* Kept mounted under the map, so the menu is where it was on the way back. */}
+          <View style={step === 'menu' ? { flex: 1 } : { display: 'none' }}>
             <MenuGrid
               eventId={eventId}
               columns={narrow ? 2 : 3}
@@ -155,23 +251,27 @@ export function SalePanel({
 
         <View
           style={{
-            ...(narrow ? { maxHeight: '48%', margin: 8, padding: 14 } : { width: 392, margin: 12, padding: 18 }),
+            ...(narrow ? { height: '50%', margin: 8, padding: 12 } : { width: 392, margin: 12, padding: 18 }),
+            // On a phone, the map has the whole panel while it asks.
+            ...(narrow && step === 'where' ? { display: 'none' as const } : {}),
             gap: narrow ? 10 : 14,
             borderRadius: 24,
             backgroundColor: colors.surface,
             boxShadow: boxShadow(theme.shadows.card),
           }}
         >
-          <View style={{ gap: 2 }}>
-            <Text variant="heading" size={narrow ? 22 : 28} accessibilityRole="header">
-              {tb.sale.cart}
-            </Text>
-            <Text variant="body" tone="secondary">
-              {shared && actingMember !== undefined
-                ? tb.sale.chargedByShared(actingMember.shortName, station)
-                : tb.sale.chargedByOwn}
-            </Text>
-          </View>
+          {narrow ? null : (
+            <View style={{ gap: 2 }}>
+              <Text variant="heading" size={28} accessibilityRole="header">
+                {tb.sale.cart}
+              </Text>
+              <Text variant="body" tone="secondary">
+                {shared && actingMember !== undefined
+                  ? tb.sale.chargedByShared(actingMember.shortName, station)
+                  : tb.sale.chargedByOwn}
+              </Text>
+            </View>
+          )}
           <View style={{ flex: 1, minHeight: 0, borderRadius: 20, backgroundColor: colors.bg }}>
             <ScrollView contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 2 }}>
               {cart.lines.length === 0 ? (
@@ -183,6 +283,10 @@ export function SalePanel({
                   <Animated.View key={line.key} entering={listItem.entering} layout={listItem.layout}>
                     <SaleLine
                       line={line}
+                      split={lines.find((candidate) => candidate.key === line.key)}
+                      onWhen={(when) => {
+                        choose(line.key, when);
+                      }}
                       totalCents={priced.lines.find((candidate) => candidate.key === line.key)?.totalCents}
                       onMinus={() => {
                         cart.decrement(line.key);
@@ -194,45 +298,68 @@ export function SalePanel({
               )}
             </ScrollView>
           </View>
-          <View style={{ gap: 8 }}>
-            <Text variant="bodyStrong" aria-hidden>
-              {tb.sale.handover}
-            </Text>
-            <View role="radiogroup" accessibilityLabel={tb.sale.handover} style={{ flexDirection: 'row', gap: 8 }}>
+          {cart.lines.length === 0 ? null : (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
               <Chip
-                label={tb.sale.now}
+                label={tb.sale.allNow}
                 variant="soft"
-                role="radio"
-                selected={handover === 'onTheSpot'}
+                selected={!later}
                 onPress={() => {
-                  setHandover('onTheSpot');
+                  setSplit((current) => ({ ...current, choices: chooseAll(lines, 'now') }));
                 }}
                 style={{ flex: 1 }}
               />
               <Chip
-                label={tb.sale.pickup}
+                label={tb.sale.allLater}
                 variant="soft"
-                role="radio"
-                selected={handover === 'pickup'}
+                selected={allLater && later}
                 onPress={() => {
-                  setHandover('pickup');
+                  setSplit((current) => ({ ...current, choices: chooseAll(lines, 'later') }));
                 }}
                 style={{ flex: 1 }}
               />
             </View>
+          )}
+          {later ? (
+            <Animated.View entering={fade.entering} exiting={fade.exiting}>
+              <RestRow
+                spot={split.spot}
+                active={step === 'where'}
+                onPress={() => {
+                  setThen(undefined);
+                  setStep(step === 'where' ? 'menu' : 'where');
+                }}
+              />
+            </Animated.View>
+          ) : null}
+          <View style={narrow ? { flexDirection: 'row-reverse', gap: 8 } : { gap: 14 }}>
+            <Button
+              label={tb.sale.charge}
+              variant="primary"
+              size={narrow ? 'md' : 'lg'}
+              {...(narrow ? { style: { flex: 1 } } : {})}
+              disabled={cart.lines.length === 0 || !priced.ok}
+              trailing={
+                <Text variant="amount" size={narrow ? 20 : 26} color={colors.onPrimary}>
+                  {formatEur(priced.totalCents)}
+                </Text>
+              }
+              onPress={() => {
+                go('charge', split.spot);
+              }}
+            />
+            {later ? (
+              <Button
+                label={tb.sale.chargeLater}
+                variant="soft"
+                {...(narrow ? { style: { flex: 1 } } : {})}
+                disabled={!priced.ok}
+                onPress={() => {
+                  go('later', split.spot);
+                }}
+              />
+            ) : null}
           </View>
-          <Button
-            label={tb.sale.charge}
-            variant="primary"
-            size="lg"
-            disabled={cart.lines.length === 0 || !priced.ok}
-            trailing={
-              <Text variant="amount" size={26} color={colors.onPrimary}>
-                {formatEur(priced.totalCents)}
-              </Text>
-            }
-            onPress={charge}
-          />
         </View>
       </View>
 
@@ -251,15 +378,14 @@ export function SalePanel({
       {sale === undefined ? null : (
         <ChargeSheet
           open
-          sale={sale}
+          sale={sale.sale}
+          {...(sale.title === undefined ? {} : { title: sale.title })}
           {...(actingMember === undefined ? {} : { actingMember: actingMember.memberId })}
           onClose={() => {
             setSale(undefined);
           }}
           onCharged={(result) => {
-            if (!result.settled) return;
-            cart.clear();
-            setHandover('onTheSpot');
+            if (result.settled) startOver();
           }}
         />
       )}
@@ -267,14 +393,199 @@ export function SalePanel({
   );
 }
 
+function spotLabel(spot: LaterSpot | undefined): string {
+  if (spot === undefined) return tb.sale.restEmpty;
+  if (spot.kind === 'pickup') return tb.sale.pickup;
+  return spot.kind === 'table' ? tb.sale.atTable(spot.label) : spot.place;
+}
+
+/** «La resta: Taula B3»: where what comes later goes, and the way to say it early or change it. */
+function RestRow({
+  spot,
+  active,
+  onPress,
+}: {
+  readonly spot: LaterSpot | undefined;
+  readonly active: boolean;
+  readonly onPress: () => void;
+}): ReactNode {
+  const { colors } = useTheme();
+  const label = spotLabel(spot);
+  return (
+    <PressableScale
+      onPress={onPress}
+      haptic="selection"
+      accessibilityLabel={tb.sale.restAria(spot === undefined ? undefined : label)}
+      accessibilityState={{ expanded: active }}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        minHeight: 52,
+        paddingHorizontal: 16,
+        borderRadius: 18,
+        borderWidth: 2,
+        borderColor: active ? colors.primary : 'transparent',
+        backgroundColor: spot === undefined ? colors.warnBg : colors.surface2,
+      }}
+    >
+      <Text variant="bodyStrong">{tb.sale.rest}</Text>
+      <Text
+        variant="name"
+        size={18}
+        numberOfLines={1}
+        color={spot === undefined ? colors.warnText : colors.text}
+        style={{ flexShrink: 1 }}
+      >
+        {label}
+      </Text>
+    </PressableScale>
+  );
+}
+
+/** «On va la resta?»: one tap on the venue map, or «Recollida amb número» where the bar is, or a place in words. */
+function WherePane({
+  eventId,
+  value,
+  onBack,
+  onPick,
+}: {
+  readonly eventId: EventId;
+  readonly value: LaterSpot | undefined;
+  readonly onBack: () => void;
+  readonly onPick: (spot: LaterSpot) => void;
+}): ReactNode {
+  const tables = useQuery(sellingTablesQuery(eventId)).data;
+  const map = useQuery(venueMapQuery(eventId)).data;
+  const [writing, setWriting] = useState(value?.kind === 'place');
+  const [place, setPlace] = useState(value?.kind === 'place' ? value.place : '');
+  const hasMap = map !== undefined && map.tables.length > 0;
+  return (
+    <Animated.View entering={fade.entering} style={{ flex: 1, minHeight: 0, gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <BackChip label={tb.sale.backToMenu} onPress={onBack} />
+        <Text variant="sub" style={{ flex: 1 }}>
+          {hasMap ? tb.sale.whereDetail : tb.sale.noMap}
+        </Text>
+      </View>
+      <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+        {hasMap ? (
+          <VenueMapView
+            map={map}
+            selected={value?.kind === 'table' ? value.tableId : undefined}
+            onPick={(tableId) => {
+              const table = [...(tables?.tables ?? []), ...map.tables].find((candidate) => candidate.id === tableId);
+              if (table === undefined) return;
+              haptics.selection();
+              onPick({ kind: 'table', tableId: table.id, label: table.label });
+            }}
+          />
+        ) : null}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          <Button
+            label={tb.sale.pickup}
+            variant="tint"
+            size="lg"
+            icon="pickup"
+            onPress={() => {
+              onPick({ kind: 'pickup' });
+            }}
+            style={{ flexGrow: 2, flexBasis: 290 }}
+          />
+          {writing || !hasMap ? null : (
+            <Button
+              label={tb.sale.otherPlace}
+              variant="soft"
+              size="lg"
+              icon="pin"
+              onPress={() => {
+                setWriting(true);
+              }}
+              style={{ flexGrow: 1, flexBasis: 200 }}
+            />
+          )}
+        </View>
+        {writing || !hasMap ? (
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <TextField
+                label={tb.sale.place}
+                placeholder={tb.sale.placePlaceholder}
+                value={place}
+                onChangeText={setPlace}
+                maxLength={MAX_PLACE}
+                returnKeyType="done"
+              />
+            </View>
+            <Button
+              label={tb.sale.usePlace}
+              variant="primary"
+              disabled={place.trim() === ''}
+              onPress={() => {
+                onPick({ kind: 'place', place: place.trim() });
+              }}
+            />
+          </View>
+        ) : null}
+      </ScrollView>
+    </Animated.View>
+  );
+}
+
+/** «Ara» / «Després» on a line: one tap flips it. What comes later stands out, since it's what changes the sale. */
+function WhenTag({
+  when,
+  name,
+  onFlip,
+}: {
+  readonly when: When;
+  readonly name: string;
+  readonly onFlip: () => void;
+}): ReactNode {
+  const { colors } = useTheme();
+  const [flips, setFlips] = useState(0);
+  const pop = usePop(flips, 0.14);
+  const isLater = when === 'later';
+  return (
+    <Animated.View style={pop}>
+      <PressableScale
+        onPress={() => {
+          setFlips((count) => count + 1);
+          onFlip();
+        }}
+        haptic="selection"
+        accessibilityLabel={isLater ? tb.sale.laterAria(name) : tb.sale.nowAria(name)}
+        style={{
+          minHeight: 44,
+          minWidth: 82,
+          paddingHorizontal: 12,
+          borderRadius: 22,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: isLater ? colors.catFood : colors.surface2,
+        }}
+      >
+        <Text variant="name" size={15} color={isLater ? colors.text : colors.text2} numberOfLines={1}>
+          {isLater ? tb.sale.later : tb.sale.now}
+        </Text>
+      </PressableScale>
+    </Animated.View>
+  );
+}
+
 function SaleLine({
   line,
+  split,
   totalCents,
   onMinus,
+  onWhen,
 }: {
   readonly line: CartLine;
+  readonly split: SplitLine | undefined;
   readonly totalCents: Cents | undefined;
   readonly onMinus: () => void;
+  readonly onWhen: (when: When) => void;
 }): ReactNode {
   const name = cartLineName(line);
   const detail = line.kind === 'menuEntry' ? cartLineDetail(line) : '';
@@ -297,15 +608,19 @@ function SaleLine({
         <Text variant="bodyStrong" size={16} numberOfLines={1}>
           {cartLineTitle(line)}
         </Text>
-        {detail === '' ? null : (
-          <Text variant="sub" numberOfLines={1}>
-            {detail}
-          </Text>
-        )}
+        <Text variant="sub" numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
+          {detail === '' ? formatEur(total) : `${formatEur(total)} · ${detail}`}
+        </Text>
       </View>
-      <Text variant="bodyStrong" size={16} style={{ fontVariant: ['tabular-nums'] }}>
-        {formatEur(total)}
-      </Text>
+      {split === undefined || split.fixed ? null : (
+        <WhenTag
+          when={split.when}
+          name={name}
+          onFlip={() => {
+            onWhen(split.when === 'now' ? 'later' : 'now');
+          }}
+        />
+      )}
       <IconButton
         glyph="minus"
         variant="plain"

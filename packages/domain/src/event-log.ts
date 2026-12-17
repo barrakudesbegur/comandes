@@ -32,6 +32,14 @@ export const EVENT_LOG_ENTRY_TYPES = [
   'order.unready',
   'order.taken',
   'order.handover_changed',
+  // Collecting before preparing (ADR 0018): a member put it on hold; it was paid, or a member let it through
+  'order.held',
+  'order.released',
+  // A member goes to collect it; nobody had gone, so the floor was told again (members only)
+  'order.hold_claimed',
+  'order.hold_reminded',
+  // How the customer says they'll pay at handover (cash, with which note; card)
+  'order.handover_payment_changed',
   'order.lines_handed_over',
   'order.handed_over',
   'order.cancelled',
@@ -67,7 +75,8 @@ export type EventLogEntryType = (typeof EVENT_LOG_ENTRY_TYPES)[number];
  * an endpoint only gets the types it asked for.
  * - `order.updated`: any other change to an order a receiver may show: part of it ready, or ready no more, or handed
  *   over while the rest is still to come (ADR 0010); ready undone; a line removed or given away; a pickup brought to
- *   the customer instead (`order.handover_changed`, ADR 0014).
+ *   the customer instead (`order.handover_changed`, ADR 0014); put on hold until it's paid, or released to be prepared
+ *   (`order.held`, `order.released`, ADR 0018); how they'll pay at handover.
  * - `order.expired`: an order paid now that wasn't paid within 15 minutes.
  * - `event.updated`: the event opened, closed or reopened, or customer ordering was paused or resumed.
  * - `webhook.test`: the admin's «Send test» button.
@@ -149,6 +158,12 @@ export const ENTRY_AUDIENCES: Readonly<Record<EventLogEntryType, EntryAudience>>
   'order.taken': forOrder('order.taken'),
   // A pickup a member brings becomes a delivery (ADR 0014). Public: its number leaves the ready board.
   'order.handover_changed': forOrder('order.updated', true),
+  // Public: a pickup's number leaves the ready board while it's on hold, and comes back once let through.
+  'order.held': forOrder('order.updated', true),
+  'order.released': forOrder('order.updated', true),
+  'order.hold_claimed': MEMBERS_ONLY,
+  'order.hold_reminded': MEMBERS_ONLY,
+  'order.handover_payment_changed': forOrder('order.updated'),
   // Some lines handed over, with more still to come (ADR 0010). The last part is `order.handed_over`.
   'order.lines_handed_over': forOrder('order.updated', true),
   'order.handed_over': forOrder('order.handed_over', true),

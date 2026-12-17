@@ -166,10 +166,48 @@ describe('what the order page says', () => {
     expect(view.detail).toBe("La barra l'ha cancel·lada: S'ha acabat el gel. No has de pagar res.");
   });
 
-  it('awaiting payment: no number yet', () => {
-    const view = orderView(order({ status: 'awaitingPayment', paymentChoice: 'payNow' }));
-    expect(view.headline).toBe('Confirmant el pagament…');
+  it('on hold: a member comes wherever they said they’d be, else they pay at the bar', () => {
+    const hold = { at: '2026-12-27T20:00:00.000Z' };
+    const spot = { kind: 'table', tableId: tableId('k7m2q'), tableLabel: '12' } as const;
+    expect(orderView(order({ hold, handover: { kind: 'pickup', destination: spot } })).headline).toBe(
+      'Ara passem a cobrar-te',
+    );
+    expect(orderView(order({ hold, handover: { kind: 'pickup' } })).headline).toBe('Paga-la a la barra');
+  });
+
+  it('rejected with a reason that ends its sentence: one full stop', () => {
+    const reason = "Hem vingut a cobrar-te i no t'hem trobat.";
+    const view = orderView(order({ status: 'cancelled', cancellation: { kind: 'rejected', by: 'member', reason } }));
+    expect(view.detail).toBe(
+      "La barra l'ha cancel·lada: Hem vingut a cobrar-te i no t'hem trobat. No has de pagar res.",
+    );
+  });
+
+  it('awaiting payment with none on its way: still to pay, and until when it’s kept', () => {
+    const view = orderView(
+      order({ status: 'awaitingPayment', paymentChoice: 'payNow', expiresAt: '2026-12-27T20:15:00.000Z' }),
+    );
+    expect(view).toMatchObject({
+      headline: 'Falta pagar-la',
+      detail: 'Te la guardem fins a les 21:15.',
+      payment: { label: 'Per pagar', tone: 'warn' },
+      canCancel: true,
+    });
     expect(view.steps.every((step) => step.state === 'todo')).toBe(true);
+  });
+
+  it('on hold: what happens next, and never that it’s being prepared', () => {
+    const hold = { at };
+    const delivery = { kind: 'delivery', destination: { kind: 'place', place: 'Al costat de l’escenari' } } as const;
+    const brought = orderView(order({ hold, handover: delivery }));
+    expect(brought).toMatchObject({
+      headline: 'Ara passem a cobrar-te',
+      detail: 'Quan estigui pagada, la preparem.',
+      payment: { label: 'Per pagar' },
+    });
+    expect(orderView(order({ hold })).headline).toBe('Paga-la a la barra');
+    // Let through: the usual.
+    expect(orderView(order({ releasedAt: at })).detail).toContain('La barra ja la prepara.');
   });
 
   it('summarises the lines by their line names, with the plural', () => {
@@ -205,7 +243,7 @@ describe('what the order page says', () => {
   });
 });
 
-describe('the unpaid limits input', () => {
+describe('what a customer owes already', () => {
   it('counts only open orders paid at handover that still owe something', () => {
     const balances = openUnpaidBalances([
       order(),

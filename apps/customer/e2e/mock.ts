@@ -4,6 +4,10 @@ import type { Page } from '@playwright/test';
 interface MockControls {
   advance: (orderId: string) => unknown;
   bring: (orderId: string) => unknown;
+  hold: (orderId: string) => unknown;
+  collect: (orderId: string) => unknown;
+  setPayFirst: (mode: 'never' | 'above' | 'always') => void;
+  setBizum: (on: boolean) => void;
   setPaused: (paused: boolean) => void;
   crowdReady: () => void;
   crowdCollect: () => void;

@@ -5,7 +5,8 @@ import { Event, exampleId, MemberSocketMessage, Order as OrderSchema } from '@co
 import {
   DEFAULT_TABLE_LINK_TEMPLATE,
   DEFAULT_CUSTOMER_RATE_LIMITS,
-  DEFAULT_UNPAID_ORDER_LIMITS,
+  DEFAULT_PAY_FIRST,
+  UNPAID_ORDER_CEILING,
 } from '@comandes/domain';
 
 import { keys } from '../src/api/keys.ts';
@@ -25,7 +26,8 @@ const event = Event.parse({
   currency: 'eur',
   defaultVatRate: 10,
   customerOrdering: { paused: false },
-  unpaidOrderLimits: DEFAULT_UNPAID_ORDER_LIMITS,
+  unpaidOrderLimits: UNPAID_ORDER_CEILING,
+  payFirst: DEFAULT_PAY_FIRST,
   notices: { ageRestriction: '+18', noWithdrawal: 'No hi ha dret de desistiment.', notAnInvoice: 'No és una factura.' },
   customerRateLimits: DEFAULT_CUSTOMER_RATE_LIMITS,
   managerIds: [],

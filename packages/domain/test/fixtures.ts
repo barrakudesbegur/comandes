@@ -174,6 +174,8 @@ export function placeOrder(
     channel,
     handover: options.handover ?? { kind: 'pickup' },
     ...(options.paymentChoice === undefined ? {} : { paymentChoice: options.paymentChoice }),
+    ...(options.handoverPayment === undefined ? {} : { handoverPayment: options.handoverPayment }),
+    ...(options.onHold === undefined ? {} : { onHold: options.onHold }),
     ...(options.customerId === undefined ? {} : { customerId: options.customerId }),
     ...(options.placedBy === undefined ? {} : { placedBy: options.placedBy }),
     ...(options.stationsDoneAtOnce === undefined ? {} : { stationsDoneAtOnce: options.stationsDoneAtOnce }),

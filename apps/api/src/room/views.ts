@@ -10,7 +10,13 @@ import type {
   PublicEvent,
   ReadyBoard,
 } from '@comandes/contract';
-import { type CustomerId, defaultTableLinkTemplate, onlineProviderFor, withStockAvailability } from '@comandes/domain';
+import {
+  type CustomerId,
+  defaultTableLinkTemplate,
+  onlineProviderFor,
+  UNPAID_ORDER_CEILING,
+  withStockAvailability,
+} from '@comandes/domain';
 
 import type { Config } from '../env.ts';
 import { availableProviders, paycometAvailable, redsysAvailable } from '../features/payments/gateway.ts';
@@ -129,6 +135,7 @@ export function eventView(room: RoomState, config: Config): EventView {
   const { onlinePaymentProvider, ...event } = room.event;
   return {
     ...event,
+    unpaidOrderLimits: { ...UNPAID_ORDER_CEILING },
     tableLinkTemplate: event.tableLinkTemplate ?? defaultTableLinkTemplate(config.publicOrigin),
     onlinePayments: onlinePaymentsView(onlinePaymentProvider, config),
     status: room.status,

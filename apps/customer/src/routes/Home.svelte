@@ -11,7 +11,8 @@
   import { session } from '../lib/event.svelte.ts';
   import { clock } from '../lib/format.ts';
   import { illustrationUrl } from '../lib/illustration.ts';
-  import { isOpen, orderSummary, orderView } from '../lib/orders.ts';
+  import { isOpen, orderSummary } from '../lib/orders.ts';
+  import { listedView } from '../lib/paying.ts';
   import { paths } from '../lib/routes.ts';
 
   const event = $derived(session.event);
@@ -123,7 +124,7 @@
       </div>
     {/each}
     {#each customer.list as order (order.id)}
-      {@const view = orderView(order)}
+      {@const view = listedView(order)}
       {#if isOpen(order)}
         <a
           class="card order"

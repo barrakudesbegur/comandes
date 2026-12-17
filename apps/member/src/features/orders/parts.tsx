@@ -1,10 +1,21 @@
 import type { ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { formatEur } from '@comandes/domain';
+import { formatEur, isOnHold } from '@comandes/domain';
 
+import type { Order } from '@/api';
 import { useTheme } from '@/theme';
-import { AgeSign, Glyph, Pill, Sticker, stickerSource, Text, type GlyphName, type PillTone } from '@/ui';
+import {
+  AgeSign,
+  Glyph,
+  OrderStatusPill,
+  Pill,
+  Sticker,
+  stickerSource,
+  Text,
+  type GlyphName,
+  type PillTone,
+} from '@/ui';
 
 import { destinationOf, lineDetail, lineTitle, type Destination, type OrderLine } from './model.ts';
 import { s } from './strings.ts';
@@ -41,6 +52,21 @@ export function WhereLabel({
       </Text>
     </View>
   );
+}
+
+/** An order's status: «Esperant el cobrament» while it's on hold (ADR 0018), else «Rebuda», «Llesta», «De camí · Pau». */
+export function StatusPill({
+  order,
+  takenBy,
+  size,
+}: {
+  readonly order: Pick<Order, 'status' | 'hold'>;
+  readonly takenBy?: string | undefined;
+  readonly size?: 'sm' | 'md';
+}): ReactNode {
+  const sized = size === undefined ? {} : { size };
+  if (isOnHold(order)) return <Pill label={s.collect.status} tone="warn" glyph="clock" {...sized} />;
+  return <OrderStatusPill status={order.status} takenBy={takenBy} {...sized} />;
 }
 
 /** The order number, big (`.pa-onum`). On the spot orders have none: «—». */

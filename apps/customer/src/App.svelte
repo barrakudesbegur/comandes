@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { type Component, untrack } from 'svelte';
 
   import LoadFailed from './components/LoadFailed.svelte';
   import OfflineBanner from './components/OfflineBanner.svelte';
@@ -17,8 +17,18 @@
   import Home from './routes/Home.svelte';
   import MenuPage from './routes/MenuPage.svelte';
   import NotFound from './routes/NotFound.svelte';
-  import OrderPage from './routes/OrderPage.svelte';
   import Root from './routes/Root.svelte';
+
+  /**
+   * The order page loads apart, to keep the first load small (scripts/size.ts), but it's on the order path: it's fetched
+   * as soon as the first page has settled, so it's there before anyone orders, and then shows at once.
+   */
+  const ORDER_PAGE_AFTER_MS = 600;
+  let orderPage: Component<{ orderId: string }> | undefined = $state.raw();
+  async function loadOrderPage(): Promise<Component<{ orderId: string }>> {
+    orderPage ??= (await import('./routes/OrderPage.svelte')).default;
+    return orderPage;
+  }
 
   const route = $derived(router.route);
   const slug = $derived('slug' in route ? route.slug : undefined);
@@ -32,6 +42,17 @@
     });
   });
 
+  $effect(() => {
+    if (slug === undefined || session.status !== 'ready') return;
+    const timer = setTimeout(() => {
+      // Offline: the page itself asks again, and says so if it can't.
+      loadOrderPage().catch(() => undefined);
+    }, ORDER_PAGE_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  });
+
   const eventId = $derived(session.event?.slug === slug ? session.event?.id : undefined);
   $effect(() => {
     if (eventId === undefined || slug === undefined) return;
@@ -42,13 +63,14 @@
 
   // The cart's order paid on the bank's page (ADR 0015, 0017): once it's paid, wherever that shows (the order page, a later
   // visit), the cart it came from is emptied. Expired or cancelled, the cart stays, to order again.
+  // Read from the orders as the API has them, not as a change on its way shows them: it may come back.
   $effect(() => {
-    const orders = customer.list;
+    const { byId } = customer.orders;
     untrack(() => {
       if (slug === undefined) return;
       const pending = readCheckout(slug);
       if (pending?.orderId === undefined) return;
-      const outcome = checkoutOutcome(orders.find((order) => order.id === pending.orderId));
+      const outcome = checkoutOutcome(byId[pending.orderId]);
       if (outcome === 'paid') cart.clear();
       if (outcome === 'paid' || outcome === 'closed') writeCheckout(slug, undefined);
     });
@@ -158,7 +180,12 @@
     {:else if route.name === 'cart'}
       <CartPage />
     {:else if route.name === 'order'}
-      <OrderPage orderId={route.orderId} />
+      {#await orderPage ?? loadOrderPage() then OrderPage}
+        <OrderPage orderId={route.orderId} />
+        <PageShown />
+      {:catch}
+        {@render failed()}
+      {/await}
     {:else}
       {#await import('./routes/LegalPage.svelte') then module}
         <module.default page={route.page} />

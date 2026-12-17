@@ -4,6 +4,7 @@ import { Pressable, View } from 'react-native';
 import { lineNameFor, type LineId, type StationId } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
+import { clockTime } from '@/features/orders/model';
 import { haptics } from '@/platform/haptics';
 import { fontFamily, useTheme } from '@/theme';
 import { Button, Divider, Glyph, Pill, stateProps, Sticker, Text, type GlyphName, type PillTone } from '@/ui';
@@ -27,6 +28,8 @@ export interface TicketCardProps {
   readonly onReady: (ticket: StationTicket, lineIds?: readonly LineId[]) => void;
   /** Opens the order: charging, removing a line, cancelling, from any device. */
   readonly onOpen?: (ticket: StationTicket) => void;
+  /** «Cobrar abans» on an unpaid order (ADR 0018): it leaves the queue until it's paid or let through. */
+  readonly onPayFirst?: (ticket: StationTicket) => void;
 }
 
 /** What goes under a line's name: the other picks, then its price label. */
@@ -78,12 +81,13 @@ export function TicketCard({
   onToggleLine,
   onReady,
   onOpen,
+  onPayFirst,
 }: TicketCardProps): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
   const now = useNow();
-  const minutes = ageMinutes(ticket.placedAt, now);
-  const fresh = isNewTicket(ticket.placedAt, now);
+  const minutes = ageMinutes(ticket.since, now);
+  const fresh = isNewTicket(ticket.since, now);
   const done = allStruck(
     struck,
     ticket.lines.map((line) => line.key),
@@ -94,6 +98,8 @@ export function TicketCard({
   const waitingFor = ticket.placedBy === undefined ? undefined : memberName(ticket.placedBy);
   const kind = handoverPill(ticket.handover, waitingFor);
   const label = ticketLabel(ticket.number);
+  // Not on the spot: that member is at the counter, with the customer's money.
+  const canPayFirst = onPayFirst !== undefined && ticket.owedCents > 0 && ticket.handover.kind !== 'onTheSpot';
   const ring = done ? `0px 0px 0px 3px ${colors.okStrong}, ` : '';
   return (
     <View
@@ -163,6 +169,9 @@ export function TicketCard({
           <Text variant="lead" size={16} numberOfLines={1} style={{ flexShrink: 1 }}>
             {ticket.customerName}
           </Text>
+        )}
+        {ticket.orderedAt === undefined ? null : (
+          <Text variant="sub">{tb.ticket.orderedAt(clockTime(ticket.orderedAt))}</Text>
         )}
       </View>
 
@@ -264,6 +273,18 @@ export function TicketCard({
             size="md"
           />
         )}
+        {canPayFirst ? (
+          <Button
+            label={tb.ticket.payFirst}
+            variant="soft"
+            size="sm"
+            accessibilityLabel={tb.ticket.payFirstAria(label)}
+            onPress={() => {
+              onPayFirst(ticket);
+            }}
+            style={{ marginLeft: 'auto' }}
+          />
+        ) : null}
       </View>
 
       {someStruck ? (

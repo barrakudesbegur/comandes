@@ -54,3 +54,26 @@ export function quickTenders(amountCents: Cents): readonly Cents[] {
   const notes = [500, 1000, 2000, 5000].map((value) => cents(value)).filter((value) => value > amountCents);
   return [amountCents, ...notes];
 }
+
+/** The notes people pay a bar with. A 5 € note is left out: with one, the change is coins any member has. */
+const WALLET_NOTES = [1000, 2000, 5000] as const;
+
+/**
+ * What a customer who pays cash at handover is likely to pay with, besides the exact amount: one note or two that cover
+ * it, with neither to spare (22 € → 30, 40 or 50). At most three, smallest first; none above 100 €, where the member
+ * asks.
+ */
+export function likelyCash(amountCents: Cents): readonly Cents[] {
+  const sums = new Set<number>();
+  for (const note of WALLET_NOTES) {
+    if (note > amountCents) sums.add(note);
+    for (const other of WALLET_NOTES) {
+      const sum = note + other;
+      if (other <= note && sum > amountCents && note <= amountCents && other <= amountCents) sums.add(sum);
+    }
+  }
+  return [...sums]
+    .sort((a, b) => a - b)
+    .slice(0, 3)
+    .map((value) => cents(value));
+}

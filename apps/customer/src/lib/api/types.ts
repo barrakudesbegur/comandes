@@ -13,6 +13,7 @@ export type Illustration = z.output<typeof C.Illustration>;
 export type Tables = z.output<typeof C.Tables>;
 export type TableSummary = z.output<typeof C.TableSummary>;
 export type Order = z.output<typeof C.Order>;
+export type HandoverPayment = z.output<typeof C.HandoverPayment>;
 export type OrderLine = z.output<typeof C.OrderLine>;
 export type OrderCreated = z.output<typeof C.OrderCreated>;
 export type OrderCreateInput = z.input<typeof C.OrderCreateInput>;

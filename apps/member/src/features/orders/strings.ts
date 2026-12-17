@@ -109,6 +109,58 @@ export const s = {
     wasPickup: 'Era per recollir',
   },
 
+  /** How the customer says they'll pay at handover (paying.ts). */
+  paying: {
+    card: 'Amb targeta',
+    cash: 'En efectiu',
+    exact: 'En efectiu, import just',
+    cashWith: (cash: Cents, change: Cents) =>
+      `En efectiu amb ${formatEur(cash, { decimals: 'whenNeeded' })} · porta ${eur(change)} de canvi`,
+    aria: (how: string) => `Com pagarà: ${how}`,
+  },
+
+  /** An order on hold (ADR 0018): collected before it's prepared. */
+  collect: {
+    title: 'Cobrar abans de preparar',
+    detail: 'La barra no les fa fins que estiguin pagades.',
+    /** Its status, instead of «Rebuda». */
+    status: 'Esperant el cobrament',
+    /** A station's ticket while it's held, instead of «En preparació». */
+    ticket: 'Esperant el cobrament',
+    waits: (minutes: number) => (minutes < 1 ? 'ara mateix' : `espera fa ${String(minutes)} min`),
+    go: 'Hi vaig',
+    goAria: (n: number | undefined, where: string) => `Vaig a cobrar ${theOrder(n)}: ${where}`,
+    gone: 'La resta ja veu que hi vas tu',
+    goesNow: (name: string) => `Hi va ${name}`,
+    goes: (name: string, since: string) => `Hi va ${name} · ${since}`,
+    youGo: 'Hi vas tu',
+    /** What's ready already goes with whoever collects: a bingo card. */
+    bring: (lines: readonly string[]) => `Porta-li: ${joinCa(lines)}`,
+    release: 'Preparar igualment',
+    released: (n: number | undefined) => `${orderTitle(n)}: ja es prepara, per cobrar en lliurar-la`,
+    notThere: 'No hi és',
+    notThereAria: (n: number | undefined) => `No hi ha ningú: rebutjar ${theOrder(n)}`,
+    charged: (n: number | undefined) => `${orderTitle(n)} cobrada. Ja es prepara.`,
+    open: (n: number | undefined, where: string) =>
+      n === undefined ? `Obrir la comanda, ${where}` : `Obrir la comanda ${String(n)}, ${where}`,
+    bannerTitle: 'Esperant el cobrament',
+    bannerDetail: 'No es prepara fins que estigui pagada.',
+    /** On an unpaid order that's being prepared. */
+    hold: 'Cobrar abans de preparar',
+    held: (n: number | undefined) => `${orderTitle(n)}: primer es cobra`,
+  },
+
+  /** «Canviar destí»: the customer sat down, changed tables, or will collect it. */
+  move: {
+    action: 'Canviar destí',
+    title: 'On va ara?',
+    elsewhere: 'A una altra taula o lloc',
+    pickup: 'Recollir a la barra',
+    toTable: (label: string) => `Ara va a la taula ${label}`,
+    toPlace: (place: string) => `Ara va a: ${place}`,
+    toPickup: 'Ara es recull a la barra',
+  },
+
   filters: {
     label: 'Filtres',
     names: {
@@ -231,6 +283,9 @@ export const s = {
     now: {
       preparing: (stations: string, since: string) => `Es prepara a ${stations} · ${since}`,
       preparingAnywhere: (since: string) => `Es prepara · ${since}`,
+      /** On hold (ADR 0018): nobody makes it yet. */
+      held: (since: string) => `Esperant el cobrament · ${since}`,
+      heldGoing: (name: string, since: string) => `${name} la va a cobrar · ${since}`,
       partReady: 'una part llesta',
       partHandedOver: 'una part lliurada',
       readyPickup: (stations: string, since: string) => `Llesta a ${stations}, per recollir · ${since}`,
@@ -293,6 +348,7 @@ export const s = {
     tableHint: 'Per taula mostra el mapa: toca una taula per veure les seves comandes.',
     reset: 'Per defecte',
     status: {
+      held: 'Esperant el cobrament',
       preparing: 'Es preparen',
       ready: 'Llestes',
       taken: 'De camí',
@@ -316,6 +372,7 @@ export const s = {
     legend: 'Llegenda',
     stage: {
       idle: 'Sense comandes',
+      held: 'Esperant el cobrament',
       preparing: 'Es prepara',
       ready: 'Llesta',
       taken: 'De camí',
@@ -401,11 +458,19 @@ export const s = {
     'order.line_removed': 'Línia treta',
     'order.line_given_away': 'Línia invitada',
     'order.payment_updated': 'Pagament',
+    'order.held': 'Primer es cobra',
+    'order.released': 'Ja es pot preparar',
+    'order.hold_claimed': 'Van a cobrar-la',
+    'order.hold_reminded': 'Segon avís per cobrar-la',
+    'order.handover_payment_changed': 'Com pagarà',
+    /** A pickup a member brings (ADR 0014) reads `historyBrought`. */
+    'order.handover_changed': 'Destí canviat',
     'payment.created': 'Cobrament',
     'payment.updated': 'Cobrada',
     'refund.created': 'Retorn',
     'refund.updated': 'Retornada',
   } satisfies Partial<Record<EventLogEntryType, string>>,
+  historyBrought: 'Es porta al client',
   historyOther: 'Canvi',
   /** A charge that failed, was cancelled or gave way to another try. */
   historyNotCharged: 'Cobrament no fet',
@@ -465,8 +530,14 @@ export const s = {
   reject: {
     title: (n: number | undefined) => `Rebutjar ${theOrder(n)}`,
     why: 'Per què? El client ho veurà.',
-    reasons: { soldOut: "S'ha acabat", closed: 'La cuina és tancada', other: 'Un altre motiu' },
+    reasons: {
+      notThere: 'No hi era',
+      soldOut: "S'ha acabat",
+      closed: 'La cuina és tancada',
+      other: 'Un altre motiu',
+    },
     reasonText: {
+      notThere: "Hem vingut a cobrar-te i no t'hem trobat.",
       soldOut: "Ho sentim, s'ha acabat.",
       closed: 'Ho sentim, ara no ho podem fer.',
     },

@@ -30,6 +30,18 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
       advanceAll: () => {
         for (const order of server.state.orders) server.advance(order.id);
       },
+      /** A member puts an unpaid order on hold («Cobrar abans», ADR 0018): `hold(orderId)`. */
+      hold: (orderId: string) => server.hold(orderId),
+      /** A member takes in cash what an order owes: one on hold is prepared now. */
+      collect: (orderId: string) => server.collect(orderId),
+      /** Which unpaid orders are collected before they're prepared: `setPayFirst('always')`. */
+      setPayFirst: (mode: 'never' | 'above' | 'always') => {
+        server.setPayFirst(mode);
+      },
+      /** Redsys with Bizum from our own page. */
+      setBizum: (on: boolean) => {
+        server.setBizum(on);
+      },
       setPaused: (paused: boolean) => {
         server.setPaused(paused);
       },

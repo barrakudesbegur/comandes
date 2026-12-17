@@ -16,7 +16,7 @@ import {
   type Order,
 } from '@/api';
 import { useBring } from '@/features/orders/bring';
-import { takeOrders } from '@/features/orders/mutations';
+import { holdOrder, releaseOrder, takeOrders } from '@/features/orders/mutations';
 import { assignmentsQuery } from '@/features/orders/queries';
 import { ChargeSheet } from '@/features/selling';
 import { haptics } from '@/platform/haptics';
@@ -50,6 +50,7 @@ import { useScreenAwake } from './awake.ts';
 import { BarHeader } from './BarHeader.tsx';
 import { useClockOnForeground, useNow } from './clock.ts';
 import { useBarConnection, useBarDevice } from './device.tsx';
+import { HeldStrip } from './HeldStrip.tsx';
 import { useActingIdle } from './idle-watch.ts';
 import { usePendingIntents } from './intents.ts';
 import { leaveTabletMode } from './leave.ts';
@@ -57,11 +58,14 @@ import { columnsFor } from './masonry.ts';
 import {
   allDayCounts,
   applyIntents,
+  arrivalKey,
   arrivals,
   completesOrder,
+  heldOrders,
   readyShelf,
   stationQueue,
   type CountRow,
+  type HeldItem,
   type ShelfItem,
   type StationTicket,
 } from './model.ts';
@@ -160,6 +164,8 @@ export function BarView(): ReactNode {
   // Changes held back for a few seconds so «Desfer» can stop them: the API has no way back from a handover.
   const [collecting, setCollecting] = useState<ReadonlySet<OrderId>>(() => new Set());
   const [finishing, setFinishing] = useState<ReadonlySet<string>>(() => new Set());
+  // An order on hold charged at the bar (ADR 0018): the payment that settles it sends it to the queue.
+  const [heldCharging, setHeldCharging] = useState<{ readonly order: Order; readonly actor: Actor } | undefined>();
   // A pickup the customer pays at the bar: charged first, then handed over, both by whoever tapped «Recollida».
   const [charging, setCharging] = useState<
     { readonly order: Order; readonly item: ShelfItem; readonly actor: Actor } | undefined
@@ -203,11 +209,12 @@ export function BarView(): ReactNode {
             const runner = taking.get(item.orderId);
             return runner === undefined ? item : { ...item, takenBy: runner, takeable: false };
           });
+  const held = stationId === undefined ? [] : heldOrders(effective, stationId, now);
   const counts = allDayCounts(queue, strikes.struck);
 
   // New tickets: a sound and a tap of the haptics, once per batch (a reconnect can bring several at once).
   const seenRef = useRef<{ keys: ReadonlySet<string>; primed: boolean }>({ keys: new Set(), primed: false });
-  const queueKeys = queue.map((ticket) => ticket.key).join(' ');
+  const queueKeys = queue.map(arrivalKey).join(' ');
   const loaded = orders.data !== undefined;
   useEffect(() => {
     if (!loaded) return;
@@ -232,6 +239,8 @@ export function BarView(): ReactNode {
   const handOver = useOptimisticMutation(handOverOrder);
   const ordering = useOptimisticMutation(setCustomerOrdering);
   const take = useOptimisticMutation(takeOrders);
+  const hold = useOptimisticMutation(holdOrder);
+  const release = useOptimisticMutation(releaseOrder);
   const assignments = useQuery(assignmentsQuery(eventId)).data?.assignments ?? [];
 
   /**
@@ -320,6 +329,51 @@ export function BarView(): ReactNode {
   // An order's detail over the bar view: charging, removing a line, cancelling or rejecting, from any device.
   const openOrder = (ticket: { readonly orderId: OrderId }): void => {
     router.push({ pathname: '/[eventId]/order/[orderId]', params: { eventId, orderId: ticket.orderId } });
+  };
+
+  // «Cobrar abans» and «Preparar igualment» (ADR 0018): each undoes the other. Not in the demo, whose orders aren't the
+  // API's.
+  const payFirst = (ticket: { readonly orderId: OrderId; readonly number: number | undefined }): void => {
+    act(({ actor }) => {
+      const input = { eventId, orderId: ticket.orderId, memberId: actor.actingMember ?? device.member?.id, ...actor };
+      hold.mutate(input);
+      haptics.warning();
+      toast.show({
+        message: tb.ticket.payFirstToast(ticket.number),
+        duration: READY_UNDO_MS,
+        action: {
+          label: t.common.undo,
+          onPress: () => {
+            haptics.selection();
+            release.mutate(input);
+          },
+        },
+      });
+    });
+  };
+  const prepareAnyway = (item: HeldItem): void => {
+    act(({ actor }) => {
+      const input = { eventId, orderId: item.orderId, memberId: actor.actingMember ?? device.member?.id, ...actor };
+      haptics.success();
+      release.mutate(input);
+      toast.show({
+        message: tb.held.preparedToast(item.number),
+        duration: READY_UNDO_MS,
+        action: {
+          label: t.common.undo,
+          onPress: () => {
+            haptics.selection();
+            hold.mutate(input);
+          },
+        },
+      });
+    });
+  };
+  const chargeHeld = (item: HeldItem): void => {
+    act(({ actor }) => {
+      const order = effective.find((candidate) => candidate.id === item.orderId);
+      if (order !== undefined) setHeldCharging({ order, actor });
+    });
   };
 
   // «Recollida» on a pickup that still owes (the customer chose to pay at the bar) charges it first: the charge sheet
@@ -559,6 +613,13 @@ export function BarView(): ReactNode {
                   style={{ marginBottom: GAP }}
                 />
               )}
+              <HeldStrip
+                items={held}
+                memberName={memberName}
+                onCharge={chargeHeld}
+                onPrepare={prepareAnyway}
+                onOpen={openOrder}
+              />
               {loaded && queue.length === 0 ? (
                 <View
                   style={{
@@ -586,6 +647,7 @@ export function BarView(): ReactNode {
                     onToggleLine={strikes.toggle}
                     onReady={onReady}
                     onOpen={openOrder}
+                    {...(device.demo === undefined ? { onPayFirst: payFirst } : {})}
                   />
                 )}
               />
@@ -815,6 +877,16 @@ export function BarView(): ReactNode {
             // Taking it again as its carrier changes nothing.
             if (runner.id === item.takenBy) return;
             sendTake(item, { id: runner.id, name: runner.shortName }, { actingMember: runner.id });
+          }}
+        />
+      )}
+      {heldCharging === undefined ? null : (
+        <ChargeSheet
+          open
+          order={heldCharging.order}
+          {...(heldCharging.actor.actingMember === undefined ? {} : { actingMember: heldCharging.actor.actingMember })}
+          onClose={() => {
+            setHeldCharging(undefined);
           }}
         />
       )}

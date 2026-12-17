@@ -1,10 +1,13 @@
 import { z } from 'zod';
 
 import {
+  ChangeHandoverInput,
   CollaboratorId as CollaboratorIdSchema,
+  HandoverPaymentInput,
   LineId as LineIdSchema,
   MemberId as MemberIdSchema,
   OrderId as OrderIdSchema,
+  PayAtHandoverInput,
   RejectInput,
   RemoveLineInput,
   StationId as StationIdSchema,
@@ -14,12 +17,16 @@ import {
 import {
   type Action,
   actionForOrderCommand,
+  checkCustomerOrder,
   checkOrderActor,
   GIVE_AWAY_REASONS,
   giveAwayIssue,
+  holdReminderAt,
   MAX_LINES_PER_ORDER,
   type OrderCommand,
   type OrderId,
+  startsOnHold,
+  UNPAID_ORDER_CEILING,
 } from '@comandes/domain';
 
 import { ApiProblem, fromDomainProblem } from '../../http/problem.ts';
@@ -31,9 +38,18 @@ import type { RoomState } from '../../room/state.ts';
 import { emitCashBoxChanged } from '../cash/boxes.ts';
 import { movesCash } from '../payments/refunds.ts';
 import { applyCommand } from './apply.ts';
-import { resolveDestination } from './create.ts';
+import { openUnpaidBalances, resolveDestination } from './create.ts';
 import { commitOrder } from './emit.ts';
-import { decisionContext, findOrder, type OrderDoc, orders, orderView, type RefundDoc, refundView } from './store.ts';
+import {
+  decisionContext,
+  decisionMoney,
+  findOrder,
+  type OrderDoc,
+  orders,
+  orderView,
+  type RefundDoc,
+  refundView,
+} from './store.ts';
 import { ms, opt } from './util.ts';
 
 /**
@@ -209,6 +225,122 @@ export const handOver = defineCommand({
   },
 });
 
+/** «Canviar destí»: the customer sat down, changed tables, or will collect it after all. */
+export const changeHandover = defineCommand({
+  input: OrderTarget.extend({ handover: ChangeHandoverInput.shape.handover }),
+  access: { callers: ['member'], action: 'order.changeHandover', target: (input) => input.orderId },
+  run(ctx, input) {
+    const doc = targetOrder(ctx, input.orderId, input.ifMatch);
+    const { handover } = input;
+    const destination =
+      handover.destination === undefined ? undefined : resolveDestination(ctx.room, handover.destination);
+    const next =
+      handover.kind === 'pickup'
+        ? { kind: 'pickup' as const, ...opt('destination', destination) }
+        : { kind: 'delivery' as const, destination: resolveDestination(ctx.room, handover.destination) };
+    return memberView(runOrderCommand(ctx, doc, { kind: 'changeHandover', handover: next }));
+  },
+});
+
+// Collecting before preparing (ADR 0018) -------------------------------------------------------------------------------
+
+/** «Cobrar abans»: out of the stations' queues until it's paid or let through. */
+export const hold = defineCommand({
+  input: OrderTarget,
+  access: { callers: ['member'], action: 'order.hold', target: (input) => input.orderId },
+  run(ctx, input) {
+    const doc = targetOrder(ctx, input.orderId, input.ifMatch);
+    return memberView(runOrderCommand(ctx, doc, { kind: 'hold' }));
+  },
+});
+
+/** «Hi vaig»: the others see who goes to collect it. */
+export const goCollect = defineCommand({
+  input: OrderTarget,
+  access: { callers: ['member'], action: 'order.goCollect', target: (input) => input.orderId },
+  run(ctx, input) {
+    if (ctx.actor.kind !== 'member') throw new ApiProblem('forbidden');
+    const doc = targetOrder(ctx, input.orderId, input.ifMatch);
+    return memberView(runOrderCommand(ctx, doc, { kind: 'goCollect', memberId: ctx.actor.memberId }));
+  },
+});
+
+/** «Preparar igualment»: the stations get it now, unpaid. */
+export const release = defineCommand({
+  input: OrderTarget,
+  access: { callers: ['member'], action: 'order.release', target: (input) => input.orderId },
+  run(ctx, input) {
+    const doc = targetOrder(ctx, input.orderId, input.ifMatch);
+    return memberView(runOrderCommand(ctx, doc, { kind: 'release' }));
+  },
+});
+
+// The customer's own ---------------------------------------------------------------------------------------------------
+
+/** The order of the customer asking, with them as who does it. Another customer's is `notFound`. */
+function ownOrder(ctx: CommandContext<unknown>, orderId: OrderId): OrderDoc {
+  const customer = requireCustomer(ctx);
+  const doc = findOrder(ctx.room, orderId);
+  if (doc?.customerId !== customer.id) throw new ApiProblem('notFound');
+  return doc;
+}
+
+/**
+ * «Pagar quan me la portin», on an order that was to be paid now: placed, unpaid, with its number, under the same rules
+ * as a new one paid at handover (blocked, the ceiling, the event's `payFirst`). Not the pause: the order is already in
+ * and holds its stock. Asked twice, or once it was paid meanwhile, it answers with the order as it is.
+ */
+export const payAtHandover = defineCommand({
+  input: z.object({ orderId: OrderIdSchema, handoverPayment: PayAtHandoverInput.shape.handoverPayment }),
+  access: { callers: ['customer'] },
+  run(ctx, input) {
+    const doc = ownOrder(ctx, input.orderId);
+    if (doc.status !== 'awaitingPayment') {
+      return orderView(runOrderCommand(ctx, doc, { kind: 'payAtHandover', onHold: false }).doc, 'customer');
+    }
+    const totalCents = decisionMoney(doc).balanceCents;
+    const balances = openUnpaidBalances(ctx.room, doc.customerId);
+    const allowed = checkCustomerOrder({
+      eventStatus: ctx.room.status,
+      customerOrderingPaused: false,
+      customerBlocked: requireCustomer(ctx).blocked,
+      limits: UNPAID_ORDER_CEILING,
+      openUnpaidBalances: balances,
+      paymentChoice: 'atHandover',
+      totalCents,
+    });
+    if (!allowed.ok) throw fromDomainProblem(allowed.error);
+    const outcome = runOrderCommand(
+      ctx,
+      doc,
+      {
+        kind: 'payAtHandover',
+        onHold: startsOnHold(ctx.room.event.payFirst, { totalCents, openUnpaidBalances: balances }),
+        ...opt('handoverPayment', input.handoverPayment),
+      },
+      { action: 'order.payAtHandover' },
+    );
+    return orderView(outcome.doc, 'customer');
+  },
+});
+
+/** How they'll pay at handover, so the member brings change or the terminal. `null` takes it back. */
+export const setHandoverPayment = defineCommand({
+  input: z.object({ orderId: OrderIdSchema, handoverPayment: HandoverPaymentInput.shape.handoverPayment }),
+  access: { callers: ['customer'] },
+  run(ctx, input) {
+    const doc = ownOrder(ctx, input.orderId);
+    if (ctx.room.status !== 'open') throw new ApiProblem('eventNotOpen', { eventStatus: ctx.room.status });
+    const outcome = runOrderCommand(
+      ctx,
+      doc,
+      { kind: 'setHandoverPayment', ...opt('handoverPayment', input.handoverPayment ?? undefined) },
+      { action: 'order.setHandoverPayment' },
+    );
+    return orderView(outcome.doc, 'customer');
+  },
+});
+
 // Cancelling and rejecting -------------------------------------------------------------------------------------------
 
 const CancelInput = OrderTarget.extend({ reason: text(200).exactOptional() });
@@ -360,6 +492,17 @@ export const expire = defineCommand({
   },
 });
 
+/** An order on hold that nobody has gone to collect: the floor is told again, once (domain › holdReminderAt). */
+export const remindHold = defineCommand({
+  input: z.object({ orderId: OrderIdSchema }),
+  access: { callers: [] },
+  run(ctx, input) {
+    const doc = findOrder(ctx.room, input.orderId);
+    if (doc === undefined) return { reminded: false };
+    return { reminded: runOrderCommand(ctx, doc, { kind: 'remindHold' }).doc !== doc };
+  },
+});
+
 /**
  * Closing the event (domain › planEventClose): every order still placed or ready is closed as handed over with
  * `autoClosed`, and orders paid now still waiting expire. Idempotent, so W2b's close hook may call it too.
@@ -406,3 +549,27 @@ const orderExpiry: AlarmTask = {
   },
 };
 alarmTasks.orderExpiry = orderExpiry;
+
+/** The alarm: the floor is told again about each order on hold nobody went for. Due times come from the orders. */
+const holdReminders: AlarmTask = {
+  name: 'holdReminders',
+  nextAt(host) {
+    if (host.room.status !== 'open') return undefined;
+    let next: number | undefined;
+    for (const doc of orders(host.room).values()) {
+      const due = holdReminderAt(doc);
+      if (due === undefined) continue;
+      const at = ms(due);
+      if (next === undefined || at < next) next = at;
+    }
+    return next;
+  },
+  async run(host, nowMs) {
+    const due = [...orders(host.room).values()].filter((doc) => {
+      const at = holdReminderAt(doc);
+      return at !== undefined && ms(at) <= nowMs;
+    });
+    for (const doc of due) await host.system('orders.remindHold', { orderId: doc.id });
+  },
+};
+alarmTasks.holdReminders = holdReminders;

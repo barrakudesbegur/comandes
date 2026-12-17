@@ -7,16 +7,18 @@ import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import type { EventId, TableId } from '@comandes/domain';
 
 import { orderListQuery, useUnreadableOrders, type Order, type UnreadableOrder } from '@/api';
+import { useWithActor } from '@/features/bar/ActingMember';
+import { ChargeSheet } from '@/features/selling';
 import { useAndroidBack } from '@/features/selling/parts/useAndroidBack';
 import { arrival, fade, listItem } from '@/motion';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import {
+  Button,
   Card,
   Chip,
   EmptyState,
   IconButton,
-  OrderStatusPill,
   PaymentPill,
   Screen,
   SearchCloseButton,
@@ -24,6 +26,7 @@ import {
   Text,
 } from '@/ui';
 
+import type { Acted } from './acting.ts';
 import { groupOrders, sortOrders } from './arrange.ts';
 import { useArrangeControl } from './ArrangeControl.tsx';
 import type { FindScope, FoundOrder } from './find.ts';
@@ -40,7 +43,8 @@ import {
   ORDER_FILTERS,
   type OrderFilter,
 } from './model.ts';
-import { OrderNumber, WhereLabel } from './parts.tsx';
+import { OrderNumber, StatusPill, WhereLabel } from './parts.tsx';
+import { PayingLine } from './PayingLine.tsx';
 import { owingOrdersQuery } from './queries.ts';
 import { s } from './strings.ts';
 import { TablesMap, useTableSheet } from './Tables.tsx';
@@ -48,7 +52,8 @@ import { TablesMap, useTableSheet } from './Tables.tsx';
 /**
  * Comandes (screens.md › Comandes; design/mockups/MemberOrders): the open orders, live from the member socket, newest
  * first, plus the ones handed over that still owe money. Filters: «Totes», «Meves», «Sense pagar» and «Tancades»
- * (handed over, cancelled), fetched when picked, so a manager can still open one and refund it. New orders zoom in as
+ * (handed over, cancelled), fetched when picked, so a manager can still open one and refund it. Under «Sense pagar»
+ * each row has its own «Cobrar», for whoever walks around with the datàfon (ADR 0018). New orders zoom in as
  * they arrive; the first render doesn't animate.
  *
  * Before the filters (docs/plan-order-finder.md): the magnifier is «Cercar», as in Nova (the filters give way to the
@@ -66,6 +71,8 @@ export function OrdersScreen(): ReactNode {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<FindScope>('all');
+  const [charging, setCharging] = useState<{ readonly order: Order; readonly actor: Acted } | undefined>();
+  const asActor = useWithActor();
   const firstRef = useRef<Order | undefined>(undefined);
   const onResults = useCallback((found: readonly FoundOrder[]) => {
     firstRef.current = found[0]?.order;
@@ -93,6 +100,16 @@ export function OrdersScreen(): ReactNode {
   }, []);
   // Android's back closes the search first, as a step inside the screen.
   useAndroidBack(searching, stopSearching);
+
+  // «Sense pagar» is for walking around with the datàfon: each row charges by itself, without opening the order.
+  const chargeRow =
+    filter === 'unpaid'
+      ? (order: Order): void => {
+          asActor(({ actor }) => {
+            setCharging({ order, actor });
+          });
+        }
+      : undefined;
 
   const filters = searching ? (
     <Animated.View
@@ -171,7 +188,7 @@ export function OrdersScreen(): ReactNode {
     <LayoutAnimationConfig skipEntering>
       <View style={{ gap: 10 }}>
         {groups === undefined
-          ? listed.map((order) => <OrderRow key={order.id} order={order} />)
+          ? listed.map((order) => <OrderRow key={order.id} order={order} onCharge={chargeRow} />)
           : groups.map((group) => (
               <Animated.View key={group.key} layout={listItem.layout} style={{ gap: 10 }}>
                 <GroupHeader
@@ -188,7 +205,7 @@ export function OrdersScreen(): ReactNode {
                   onTable={openTable}
                 />
                 {group.items.map((order) => (
-                  <OrderRow key={order.id} order={order} />
+                  <OrderRow key={order.id} order={order} onCharge={chargeRow} />
                 ))}
               </Animated.View>
             ))}
@@ -217,6 +234,16 @@ export function OrdersScreen(): ReactNode {
       )}
       {searching ? null : arrangeSheet}
       {tableSheet}
+      {charging === undefined ? null : (
+        <ChargeSheet
+          open
+          order={charging.order}
+          {...(charging.actor.actingMember === undefined ? {} : { actingMember: charging.actor.actingMember })}
+          onClose={() => {
+            setCharging(undefined);
+          }}
+        />
+      )}
     </Screen>
   );
 }
@@ -238,42 +265,99 @@ function openOrder(order: Pick<Order, 'eventId' | 'id'>): void {
   router.push({ pathname: '/[eventId]/comandes/[orderId]', params: { eventId: order.eventId, orderId: order.id } });
 }
 
-function OrderRow({ order }: { readonly order: Order }): ReactNode {
+/**
+ * One order: its number, status, where, what, when and how much it owes; a tap opens it. With `onCharge` (the filter
+ * «Sense pagar»), «Cobrar 12,50 €» under it and how the customer says they'll pay.
+ */
+function OrderRow({
+  order,
+  onCharge,
+}: {
+  readonly order: Order;
+  readonly onCharge?: ((order: Order) => void) | undefined;
+}): ReactNode {
   const roster = useRoster();
   const destination = s.where(destinationOf(order));
   const takenBy = order.taken === undefined ? undefined : (roster.name(order.taken.memberId) ?? '…');
   const summary = lineSummary(order);
+  const open = (): void => {
+    openOrder(order);
+  };
+  const label = s.list.open(order.number, destination);
+  const time = <Text variant="label">{clockTime(order.placedAt ?? order.createdAt)}</Text>;
+  const state = (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+      <StatusPill order={order} takenBy={takenBy} />
+      <WhereLabel order={order} />
+    </View>
+  );
+  const lines = (
+    <Text variant="sub" numberOfLines={1}>
+      {summary === '' ? s.list.noLines : summary}
+    </Text>
+  );
   return (
     <Animated.View entering={arrival.entering} exiting={listItem.exiting} layout={listItem.layout}>
-      <Card
-        onPress={() => {
-          openOrder(order);
-        }}
-        accessibilityLabel={s.list.open(order.number, destination)}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 12,
-          paddingVertical: 12,
-          paddingLeft: 10,
-          paddingRight: 14,
-        }}
-      >
-        <OrderNumber number={order.number} />
-        <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-            <OrderStatusPill status={order.status} takenBy={takenBy} />
-            <WhereLabel order={order} />
+      {onCharge === undefined ? (
+        <Card
+          onPress={open}
+          accessibilityLabel={label}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            paddingVertical: 12,
+            paddingLeft: 10,
+            paddingRight: 14,
+          }}
+        >
+          <OrderNumber number={order.number} />
+          <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+            {state}
+            {lines}
           </View>
-          <Text variant="sub" numberOfLines={1}>
-            {summary === '' ? s.list.noLines : summary}
-          </Text>
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 6 }}>
-          <Text variant="label">{clockTime(order.placedAt ?? order.createdAt)}</Text>
-          <PaymentPill state={order.paymentState} owed={order.money.balanceCents} refunded={order.refunded} />
-        </View>
-      </Card>
+          <View style={{ alignItems: 'flex-end', gap: 6 }}>
+            {time}
+            <PaymentPill state={order.paymentState} owed={order.money.balanceCents} refunded={order.refunded} />
+          </View>
+        </Card>
+      ) : (
+        <Card style={{ flexDirection: 'row', gap: 12, paddingVertical: 12, paddingLeft: 10, paddingRight: 12 }}>
+          <OrderNumber number={order.number} />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Card
+              variant="flat"
+              onPress={open}
+              accessibilityLabel={label}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                minHeight: 44,
+                backgroundColor: 'transparent',
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>{state}</View>
+              {time}
+            </Card>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                {lines}
+                <PayingLine order={order} />
+              </View>
+              <Button
+                label={s.deliver.charge(order.money.balanceCents)}
+                accessibilityLabel={`${s.deliver.charge(order.money.balanceCents)}, ${s.orderTitle(order.number)}`}
+                variant="primary"
+                size="sm"
+                onPress={() => {
+                  onCharge(order);
+                }}
+              />
+            </View>
+          </View>
+        </Card>
+      )}
     </Animated.View>
   );
 }

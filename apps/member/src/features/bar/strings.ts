@@ -140,6 +140,34 @@ export const tb = {
       n !== undefined ? `Comanda ${count(n)} llesta` : waitingFor === undefined ? 'Llesta' : `Llesta · ${waitingFor}`,
     unreadyToast: (n: number | undefined) =>
       n === undefined ? 'Torna a la cua' : `Comanda ${count(n)}: torna a la cua`,
+    /** Puts an unpaid order on hold (ADR 0018): out of the queue until it's paid or let through. */
+    payFirst: 'Cobrar abans',
+    payFirstAria: (label: string) => `${label}: cobrar-la abans de preparar-la`,
+    payFirstToast: (n: number | undefined) =>
+      n === undefined ? 'Primer es cobra' : `Comanda ${count(n)}: primer es cobra`,
+    /** It waited for its money: when the customer really ordered. */
+    orderedAt: (time: string) => `Demanada a les ${time}`,
+  },
+
+  /** Orders on hold, above the queue (ADR 0018). */
+  held: {
+    title: 'Esperen el cobrament',
+    detail: 'No es preparen fins que paguin',
+    waiting: (minutes: number) => (minutes < 1 ? 'Ara mateix' : `Fa ${count(minutes)} min`),
+    nobody: (minutes: number) => `Fa ${count(minutes)} min i no hi va ningú`,
+    going: (name: string | undefined) => (name === undefined ? 'Ja hi va algú' : `Hi va ${name}`),
+    paysHere: 'Ve a pagar a la barra',
+    card: 'Amb targeta',
+    cash: 'En efectiu',
+    exact: 'En efectiu, import just',
+    cashWith: (amount: Cents) => `En efectiu: ${formatEur(amount, { decimals: 'whenNeeded' })}`,
+    charge: 'Cobrar',
+    chargeAria: (label: string, owed: Cents) => `${label}: cobrar ${formatEur(owed)}`,
+    prepare: 'Preparar igualment',
+    prepareAria: (label: string) => `${label}: preparar-la sense cobrar abans`,
+    preparedToast: (n: number | undefined) => (n === undefined ? 'A la cua' : `Comanda ${count(n)}: a la cua`),
+    aria: (label: string, where: string, owed: Cents, state: string) =>
+      [label, where, `per cobrar ${formatEur(owed)}`, state].join(', '),
   },
 
   sidebar: {
@@ -297,10 +325,33 @@ export const tb = {
     chargedByShared: (name: string, station: string) => `Cobra: ${name} · l'efectiu va a la caixa de: ${station}`,
     chargedByOwn: "L'efectiu va a la teva caixa",
     empty: 'Encara no hi ha res.',
-    handover: 'Lliurament',
     now: 'Ara',
-    pickup: 'Recollida',
+    later: 'Després',
+    allNow: 'Tot ara',
+    allLater: 'Tot després',
+    /** A line's switch: what it is, and what a tap does. */
+    nowAria: (name: string) => `${name}: se l'emporta ara. Toca per portar-ho després`,
+    laterAria: (name: string) => `${name}: després. Toca per donar-ho ara`,
+    rest: 'La resta',
+    restEmpty: 'On va?',
+    restAria: (where: string | undefined) =>
+      where === undefined ? 'La resta: triar on va' : `La resta: ${where}. Canviar`,
+    where: 'On va la resta?',
+    whereAll: 'On va?',
+    whereDetail: 'Toca la taula. El que has marcat «Ara» no entra a la cua.',
+    pickup: 'Recollida amb número',
+    otherPlace: 'Un altre lloc',
+    place: 'On és?',
+    placePlaceholder: "Al costat de l'escenari…",
+    usePlace: 'Fer servir',
+    backToMenu: 'Menú',
+    atTable: (label: string) => `Taula ${label}`,
+    noMap: 'Aquest esdeveniment encara no té mapa. Escriu on és.',
     charge: 'Cobrar',
+    chargeTo: (where: string) => `Cobrar · ${where}`,
+    chargeLater: 'Cobrar després',
+    sentLater: (what: string) => `${what} · per cobrar`,
+    sentLaterQueued: (where: string) => `${where} · s'enviarà quan torni la connexió`,
     hint: 'Toca un producte per afegir-lo. Els que diuen «tria» et pregunten quin vols.',
     minusAria: (name: string) => `Treure'n un: ${name}`,
     plusAria: (name: string) => `Afegir-ne un: ${name}`,

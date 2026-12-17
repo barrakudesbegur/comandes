@@ -30,13 +30,15 @@ import { emptyTable, tableSummaries, type TableStage, type TableSummary } from '
 
 /**
  * A state's colours and edge. The edge tells them apart without colour (WCAG 1.4.1), even in greyscale: an empty
- * table is dashed, one being prepared solid, one on its way dotted, a ready one solid dark, a served one white with a
+ * table is dashed, one waiting to be collected dashed and dark, one being prepared solid, one on its way dotted, a ready one solid dark, a served one white with a
  * faint line.
  */
 function stageLook(colors: Colors, stage: TableStage): Pick<TableLook, 'fill' | 'ink' | 'edge'> {
   switch (stage) {
     case 'ready':
       return { fill: colors.okStrong, ink: colors.onOkStrong };
+    case 'held':
+      return { fill: colors.badBg, ink: colors.badText, edge: { style: 'dashed', color: colors.badText } };
     case 'preparing':
       return { fill: colors.infoBg, ink: colors.infoText, edge: { style: 'solid', color: colors.infoText } };
     case 'taken':
@@ -48,7 +50,7 @@ function stageLook(colors: Colors, stage: TableStage): Pick<TableLook, 'fill' | 
   }
 }
 
-const LEGEND: readonly TableStage[] = ['preparing', 'ready', 'taken', 'done', 'idle'];
+const LEGEND: readonly TableStage[] = ['held', 'preparing', 'ready', 'taken', 'done', 'idle'];
 
 /** The map with each table's state, and its legend. Tapping a table opens its sheet. */
 export function TablesMap({

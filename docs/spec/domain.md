@@ -173,6 +173,8 @@ Handover:
 - a pickup may have a destination too, the same way: where the customer will be, so a member can bring it if they don't come (ADR 0014). It's optional.
 - `fromPickup` (`memberId`, `at`), on a delivery that was a pickup a member brought instead (ADR 0014).
 - `paymentChoice`: `payNow` | `atHandover` (customer orders only)
+- `handoverPayment` (optional, with `atHandover`): how the customer says they'll pay, `card`, or `cash` with the note they'll use (`cashCents`). A hint for the member who goes: they can pay any way in the end. Said while ordering or later, changed or taken back until the order closes.
+- `hold` (`at`, `memberId?`, `collector?`, `remindedAt?`): it waits for its money before anyone prepares it (ADR 0018). `releasedAt`: when its last hold ended. See Rules › Collecting before preparing.
 
 Progress:
 - `status`: see below
@@ -243,7 +245,7 @@ stateDiagram-v2
   [*] --> awaitingPayment: customer, pay now
   [*] --> placed: customer pays at handover, or a member orders
   [*] --> handedOver: on the spot, nothing to prepare
-  awaitingPayment --> placed: payment succeeded
+  awaitingPayment --> placed: payment succeeded, or the customer will pay at handover instead
   awaitingPayment --> expired: no payment within 15 min
   placed --> ready: everything still to hand over is ready
   ready --> placed: a station undoes "ready"
@@ -263,6 +265,7 @@ stateDiagram-v2
 - **`awaitingPayment`** exists only for customer orders paid now.
   - The order holds its stock but has no number yet, and members don't see it.
   - Once the payment succeeds, it becomes `placed` and gets its number.
+  - The customer can give up paying now («Pagar quan me la portin»): it becomes `placed`, unpaid, with `paymentChoice` `atHandover`, under the same rules as a new one. A try still open at the bank is cancelled here; if its money arrives all the same it counts, and what's beyond what the order owes goes back (`overpaid`).
 - **In parts** (ADR 0010):
   - A member hands over exactly the lines they carry: by default what's ready, or any line still to hand over (the bar gave it to them straight away).
   - The order stays placed or ready, holding its number, until every line still on it is handed over. Then it's `handedOver`, and `handedOverAt` is the time of its last part.
@@ -281,6 +284,7 @@ stateDiagram-v2
   - **Delivery:** the member taps "Delivered" for what they carry.
     - A payment that settles a delivery whose every line left is ready and carried by a member marks it delivered by itself.
     - It never does while a line is carried by nobody: one that got ready after the take, or one the member didn't hand over. The member app hands over what the member carries first, then charges.
+- **Changing where it goes** («Canviar destí»): any member can send an open pickup or delivery to another table or place, or make it a pickup. It keeps its number, lines and payments. What a member had taken waits at the bar again when it becomes a pickup. Not for an order on the spot.
 - **Taken** isn't a state. It's an optional mark on each ready line of a delivery (ADR 0012), for the customer's "on its way" and so other members know someone has it.
   - When everything ready is carried by others, taking moves it to you, so a member who left without the order can't strand it.
   - Undoing ready clears it from the lines no longer ready.
@@ -323,8 +327,21 @@ stateDiagram-v2
 - Reports group sales by product and price label; the per-line CSV has the label in its last column, «Etiqueta del preu». Live metrics' top entries stay one row per product.
 - Lines keep their snapshot, so later price changes never alter an order. Nor does renaming: each line keeps the line name it was placed with.
 
-### Customer limits (per event, adjustable)
-- At most **1** open unpaid order per customer, of at most **€30**. Orders paid now don't count.
+### Collecting before preparing (ADR 0018)
+- A customer may order anything and pay at handover. Whether it's prepared before it's paid is the members' call.
+- An order **on hold** stays `placed`, with its number and its stock, but it's in no station's queue, count or shelf. It ends when:
+  - it's paid in full, by any method, including on the customer's phone;
+  - a member lets it through («Preparar igualment»);
+  - what it still owed is removed or given away;
+  - it's cancelled, rejected, or everything on it got ready anyway.
+- It never expires by itself.
+- **The event's `payFirst`** decides which start on hold: `never`, `above` (the default, `aboveCents` €30) or `always`. With `above`, what the customer's other open orders owe counts too. An order with nothing to prepare (only bingo cards) is never on hold, nor is a member's.
+- **Any member can hold** («Cobrar abans») a placed order that still owes and has something to prepare, except one on the spot, and let one through.
+- **Who goes** («Hi vaig», `collector`) counts for 5 minutes (`COLLECTOR_LAPSE_MS`). With nobody going 4 minutes after it was held (`HOLD_REMINDER_MS`), or once who was going should have been there, the whole floor is told again, once.
+- **Released, it queues from then** (`releasedAt`, `queuedSince`), and its ticket says when the customer ordered.
+
+### Customer limits
+- **A ceiling, not a limit:** at most 10 open unpaid orders per customer, of €1,000 in all (`UNPAID_ORDER_CEILING`), against a script or a prank. The same at every event. Orders paid now don't count.
 - Order creation is rate-limited mainly **per customer token**. The per-IP ceiling is kept high, because hundreds of phones on mobile carriers in one square share a few public IPv4 addresses (carrier-grade NAT). A tight per-IP limit would refuse real customers during the doors rush and the Descans.
 - **Pausing:** while customer ordering is paused, new customer orders are refused with `orderingPaused`. Member orders are still accepted.
 - **Blocking:** a blocked customer's new orders are refused.
@@ -373,6 +390,8 @@ stateDiagram-v2
   - mark tickets ready and undo it;
   - take and hand over orders, whole or in parts;
   - bring a pickup to the customer instead (it becomes a delivery);
+  - change where an order goes;
+  - put an unpaid order on hold, go to collect it, and let it through;
   - take payments;
   - remove alcohol lines when an ID check fails;
   - cancel an unpaid order before it's ready.
@@ -382,7 +401,7 @@ stateDiagram-v2
   - stations, the venue map and assigned tables;
   - collaborators' allowances, changes and removal;
   - pausing customer ordering and blocking customers;
-  - the event's online provider («Pagaments en línia»), with the approval rules of the other settings;
+  - the event's online provider («Pagaments en línia») and which orders are collected before they're prepared («Cobrar abans de preparar»), with the approval rules of the other settings;
   - cash counts;
   - opening and closing the event;
   - naming managers and inviting external members to the event;
@@ -437,6 +456,10 @@ stateDiagram-v2
 | What happens | Members (push / live socket) | Customer app (Web Push + stream) | Webhooks |
 |---|---|---|---|
 | Order placed | sound in the bar view of its stations | — | `order.placed` |
+| Placed on hold, or held by a member (ADR 0018) | who'd bring it: «Cobra la 23 a la taula B3», with the amount and how they'll pay; nobody when a pickup doesn't say where | held by a member: «Ara passem a cobrar-te», or «Paga-la i la preparem» | `order.placed` (`held`), `order.updated` (`order.held`) |
+| On hold with nobody going for 4 minutes | the whole floor, once: «Ningú ha cobrat la 23…» | — | — |
+| Let through, or paid | sound in the bar view of its stations, as a new order | stream | `order.updated` (`order.released`) |
+| How they'll pay changed | live | stream | `order.updated` (`order.handover_payment_changed`) |
 | Order ready | delivery: its table's assigned members, or everyone if none | "ready" (pickup: come and collect) | `order.ready` |
 | Taken ("on its way"), for each part taken | other members see it taken | "on its way" | `order.taken` |
 | A pickup brought instead (ADR 0014) | its table's other members, while something ready is carried by nobody («La 23 va a la taula B3») | «Te la portem a la taula B3», or «No t'hem vist: …» when it had waited ready; ready board: its number leaves | `order.updated` (`change.type` `order.handover_changed`) |

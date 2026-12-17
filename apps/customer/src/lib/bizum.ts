@@ -143,6 +143,7 @@ export function viewWithBizum(view: OrderView, state: BizumState | undefined): O
         headline: 'Accepta el Bizum',
         detail: "Obre l'app del teu banc i accepta el pagament.",
         tone: 'info',
+        payment: { label: 'Pagant…', tone: 'info' },
       };
     case 'lapsed':
       return {

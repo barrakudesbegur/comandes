@@ -32,7 +32,7 @@ export type SortKey = (typeof SORT_KEYS)[number];
 /**
  * - `none`: one list;
  * - `table`: by where it goes (tables by label, then places, pickups, on the spot), with the map of tables on top;
- * - `status`: preparing, ready, on its way, handed over, cancelled;
+ * - `status`: on hold (waiting to be collected, ADR 0018), preparing, ready, on its way, handed over, cancelled;
  * - `station`: by station (an order with lines at two stations is under both);
  * - `member`: by who placed it, customers' own orders last;
  * - `payment`: still to charge, paid, refunded, nothing to charge.
@@ -104,11 +104,12 @@ export function tableOf(
   return destination?.kind === 'table' ? { tableId: destination.tableId, label: destination.tableLabel } : undefined;
 }
 
-export type StatusStage = 'preparing' | 'ready' | 'taken' | 'handedOver' | 'cancelled';
-const STATUS_ORDER: readonly StatusStage[] = ['preparing', 'ready', 'taken', 'handedOver', 'cancelled'];
+export type StatusStage = 'held' | 'preparing' | 'ready' | 'taken' | 'handedOver' | 'cancelled';
+const STATUS_ORDER: readonly StatusStage[] = ['held', 'preparing', 'ready', 'taken', 'handedOver', 'cancelled'];
 
 export function statusStage(now: OrderNow): StatusStage {
   switch (now.kind) {
+    case 'held':
     case 'preparing':
     case 'ready':
     case 'taken':

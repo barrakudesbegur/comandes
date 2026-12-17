@@ -1,13 +1,24 @@
 <script lang="ts" module>
   import { z } from 'zod';
 
+  import {
+    PAY_METHODS,
+    lastMethod,
+    payFirstNote,
+    type PayMethod,
+    payMethods,
+    pickMethod,
+    rememberMethod,
+  } from '../lib/pay-method.ts';
+
   /** The form, kept across an update reload (lib/updater.ts): the page comes back as it was left. */
   const Draft = z.object({
     handover: z.enum(['pickup', 'delivery']),
     destination: z.enum(['table', 'place']),
     place: z.string(),
     name: z.string(),
-    choice: z.enum(['payNow', 'atHandover']),
+    // One kept by a build from before the list of methods: the rest of the form still counts.
+    choice: z.enum(PAY_METHODS).optional().catch(undefined),
     fellBack: z.boolean(),
   });
 </script>
@@ -18,7 +29,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, slide } from 'svelte/transition';
 
-  import { canPayAtHandover, cents, sumCents } from '@comandes/domain';
+  import { cents, sumCents } from '@comandes/domain';
 
   import AgeMark from '../components/AgeMark.svelte';
   import Icon from '../components/Icon.svelte';
@@ -33,10 +44,12 @@
   import { lineProblemText } from '../lib/availability.ts';
   import {
     BANK_METHODS,
+    BANKS,
     isBankProvider,
     type OnlineProvider,
     onlineProvider,
     providerFallback,
+    rememberReturn,
   } from '../lib/bank-page.ts';
   import { type BizumNext, bizumHere, bizumNext, bizumRefusal, rememberPhone } from '../lib/bizum.ts';
   import { cart } from '../lib/cart.svelte.ts';
@@ -80,12 +93,16 @@
   );
   let place = $state(draft?.place ?? '');
   let name = $state(draft?.name ?? readItem('name') ?? '');
-  let choice = $state<'payNow' | 'atHandover'>(
-    draft?.choice ?? (onlineProvider(session.event, false) === undefined ? 'atHandover' : 'payNow'),
-  );
+  /** The way to pay they picked here, or used last on this phone. What's offered now decides (`method`). */
+  let choice = $state<PayMethod | undefined>(draft?.choice ?? lastMethod());
   let busy = $state(false);
   let tablesOpen = $state(false);
-  let payer: { pay: () => Promise<void> } | undefined = $state();
+  /**
+   * What the one button calls. A ref each: when a manager switches providers, the new form is there before the old one
+   * goes, and a shared ref would be emptied by the one going.
+   */
+  let bizumForm: { pay: () => Promise<void> } | undefined = $state();
+  let stripeForm: { pay: () => Promise<void> } | undefined = $state();
   let placeInput: HTMLInputElement | undefined = $state();
   let orderButton: HTMLButtonElement | undefined = $state();
   let missingPlace = $state(false);
@@ -120,22 +137,6 @@
     shownTable = table;
   });
 
-  const balances = $derived(openUnpaidBalances(customer.list));
-  const laterAllowed = $derived(
-    event !== undefined &&
-      canPayAtHandover(
-        event.unpaidOrderLimits,
-        balances.map((b) => cents(b)),
-        cents(priced.totalCents),
-      ),
-  );
-  const laterReason = $derived.by(() => {
-    if (laterAllowed || event === undefined) return 'En efectiu o amb targeta, quan te la donem';
-    const { maxOpenOrders, maxTotalCents } = event.unpaidOrderLimits;
-    if (maxOpenOrders === 0) return 'Avui cal pagar en demanar';
-    if (balances.length >= maxOpenOrders) return 'Ja tens una comanda sense pagar';
-    return `Passa de ${eur(maxTotalCents)}: cal pagar-la ara`;
-  });
   /**
    * Set when the API said to pay with Stripe instead (`paymentProviderChanged`): this checkout stays on Stripe's form,
    * even while the event still offers a bank's page (it couldn't start a payment).
@@ -153,28 +154,28 @@
     busy = value;
   }
 
-  /** Paying on the phone is off when the event has no provider (no Stripe key, no bank): only paying at handover. */
-  const cardsOn = $derived(liveProvider !== undefined);
-  /** Bizum from our own page comes first while Redsys takes requests to pay (docs/plan-bizum-rtp.md). */
-  const bizumFirst = $derived(provider === 'redsys' && bizumHere(event, fellBack));
-  let cardButton: HTMLElement | undefined = $state();
-  const payment = $derived.by((): 'payNow' | 'atHandover' | undefined => {
-    if (choice === 'atHandover' && laterAllowed) return 'atHandover';
-    if (cardsOn) return 'payNow';
-    return laterAllowed ? 'atHandover' : undefined;
-  });
+  /** Bizum from our own page while Redsys takes requests to pay (docs/plan-bizum-rtp.md). */
+  const methods = $derived(payMethods(provider, bizumHere(event, fellBack)));
+  const method = $derived(pickMethod(methods, choice));
+  const payment = $derived<'payNow' | 'atHandover'>(method === 'later' ? 'atHandover' : 'payNow');
+  /** Paid later, and collected before it's prepared (ADR 0018): said before they order. */
+  const firstNote = $derived(
+    event === undefined
+      ? undefined
+      : payFirstNote(
+          event.payFirst,
+          { totalCents: cents(priced.totalCents), openUnpaidBalances: openUnpaidBalances(customer.list) },
+          // A pickup that says where they'll be is collected there too (the floor is told so).
+          handover === 'delivery' || (destination === 'table' ? session.tableId !== undefined : place.trim() !== ''),
+        ),
+  );
 
   const placeText = $derived(place.trim());
   const destinationReady = $derived(
     handover === 'pickup' || (destination === 'table' ? session.tableId !== undefined : placeText !== ''),
   );
   const canOrder = $derived(
-    session.orderingOpen &&
-      event?.seller !== undefined &&
-      payment !== undefined &&
-      priced.count > 0 &&
-      !priced.hasProblems &&
-      destinationReady,
+    session.orderingOpen && event?.seller !== undefined && priced.count > 0 && !priced.hasProblems && destinationReady,
   );
 
   function body(paymentChoice: 'payNow' | 'atHandover'): OrderCreateInput {
@@ -216,6 +217,7 @@
 
   function remember(): void {
     writeItem('name', name.trim() === '' ? undefined : name.trim());
+    rememberMethod(method);
   }
 
   function placeFailed(error: unknown): void {
@@ -225,7 +227,7 @@
       'error',
     );
     if (error instanceof ApiProblem) {
-      if (error.code === 'unpaidLimitReached') choice = 'payNow';
+      if (error.code === 'unpaidLimitReached') choice = methods[0];
       // The saved table is gone from the venue map: forget it, so the cart asks where to bring the order.
       if (error.code === 'unknownTable') {
         session.chooseTable(undefined);
@@ -255,9 +257,7 @@
     if (
       stale !== undefined &&
       checkoutOutcome(stale) === 'paid' &&
-      (['paycomet', 'redsys'] as const).some(
-        (bank) => pending?.signature === JSON.stringify({ ...input, paymentProvider: bank }),
-      )
+      BANKS.some((bank) => pending?.signature === JSON.stringify({ ...input, paymentProvider: bank }))
     ) {
       alreadyPaid(stale.id);
       return undefined;
@@ -283,6 +283,8 @@
 
   function paid(): void {
     const orderId = pending?.orderId;
+    // Until Stripe's word reaches the order, its page says «Confirmant el pagament…», never «Falta pagar-la».
+    if (orderId !== undefined) rememberReturn(orderId, { outcome: 'ok', at: Date.now() });
     pending = undefined;
     writeCheckout(slug, undefined);
     cart.clear();
@@ -482,6 +484,44 @@
     }
   }
 
+  /**
+   * This very cart's order, placed to pay on the phone and still waiting for it (they came back from the bank's page):
+   * paying later is for that one, or there would be two. One from a cart that changed since is cancelled. Offline it
+   * can't be told, so a new one is placed, as ever: the old one expires by itself.
+   */
+  async function waitingOrder(): Promise<Order | undefined> {
+    const kept = pending;
+    const previous = await previousOrder().catch(() => undefined);
+    if (kept === undefined || previous === undefined || checkoutOutcome(previous) === 'closed') return undefined;
+    const input = body('payNow');
+    const same = [input, ...BANKS.map((paymentProvider) => ({ ...input, paymentProvider }))].some(
+      (candidate) => JSON.stringify(candidate) === kept.signature,
+    );
+    if (same) return previous;
+    if (previous.status === 'awaitingPayment') void customer.cancel(previous).catch(() => undefined);
+    return undefined;
+  }
+
+  async function payWaitingLater(waiting: Order): Promise<void> {
+    if (checkoutOutcome(waiting) === 'paid') {
+      alreadyPaid(waiting.id);
+      return;
+    }
+    try {
+      const placed = await customer.payAtHandover(waiting);
+      if (placed === undefined) return;
+      const paidMeanwhile = placed.money.balanceCents === 0;
+      keepRedirect(undefined);
+      cart.clear();
+      haptics.success();
+      router.navigate(`${paths.order(slug, placed.id)}?${paidMeanwhile ? 'pagat' : 'nova'}=1`, { replace: true });
+    } catch (error) {
+      // It expired just now: the next tap places a new one.
+      if (afterRefusedRetry(error) === 'place') keepRedirect(undefined);
+      placeFailed(error);
+    }
+  }
+
   async function order(): Promise<void> {
     if (busy) return;
     if (!canOrder) {
@@ -489,11 +529,20 @@
       return;
     }
     if (payment === 'payNow') {
-      await payer?.pay();
+      await (method === 'bizum' ? bizumForm : stripeForm)?.pay();
       return;
     }
     remember();
     setBusy(true);
+    const waiting = await waitingOrder();
+    if (waiting !== undefined) {
+      try {
+        await payWaitingLater(waiting);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const input = body('atHandover');
     const signature = JSON.stringify(input);
     const key = pending?.signature === signature ? pending.key : newIdempotencyKey();
@@ -535,12 +584,37 @@
     }
   }
 
+  const METHODS: Readonly<Record<PayMethod, string>> = {
+    bizum: 'Bizum',
+    card: 'Targeta',
+    phone: 'Pagar ara',
+    later: '',
+  };
+  const methodDetail = $derived<Readonly<Record<PayMethod, string>>>({
+    bizum: "T'arriba a l'app del banc",
+    card: 'A la pàgina segura del banc',
+    phone: isBankProvider(provider)
+      ? `${BANK_METHODS[provider]}, a la pàgina segura del banc`
+      : 'Apple Pay, Google Pay o targeta, aquí mateix',
+    later: 'En efectiu o amb targeta',
+  });
+  const laterLabel = $derived(handover === 'delivery' ? "Pagar quan m'ho portin" : 'Pagar en recollir-la');
+
+  /** The one button says it: ordering means paying (domain.md, art. 98.2 LGDCU), how much and how. */
   const orderLabel = $derived.by(() => {
-    if (!session.orderingOpen || payment === undefined) return 'Ara no es pot demanar';
+    if (!session.orderingOpen) return 'Ara no es pot demanar';
     if (busy) return 'Enviant…';
-    return payment === 'payNow'
-      ? `Demanar i pagar ${eur(priced.totalCents)}`
-      : `Demanar i pagar ${eur(priced.totalCents)} després`;
+    const ordering = `Demanar i pagar ${eur(priced.totalCents)}`;
+    switch (method) {
+      case 'bizum':
+        return `${ordering} amb Bizum`;
+      case 'card':
+        return `${ordering} amb targeta`;
+      case 'phone':
+        return ordering;
+      case 'later':
+        return `${ordering} després`;
+    }
   });
 </script>
 
@@ -732,60 +806,52 @@
 
     <fieldset class="group">
       <legend class="h">Com pagues?</legend>
-      <label class="opt">
-        <input
-          type="radio"
-          name="pay"
-          value="payNow"
-          disabled={!cardsOn}
-          bind:group={choice}
-          onchange={() => {
-            haptics.tick();
-          }}
-        />
-        <span class="radio"></span>
-        <span class="stack">
-          <strong>Pagar ara</strong>
-          <span class="sub" class:bad={!cardsOn}>
-            {!cardsOn
-              ? 'Ara no es pot pagar amb el mòbil'
-              : liveProvider === 'redsys' && bizumHere(event, fellBack)
-                ? 'Bizum o targeta'
-                : isBankProvider(liveProvider)
-                  ? BANK_METHODS[liveProvider]
-                  : 'Apple Pay, Google Pay o targeta, aquí mateix'}
-          </span>
-        </span>
-      </label>
-      <label class="opt">
-        <input
-          type="radio"
-          name="pay"
-          value="atHandover"
-          disabled={!laterAllowed}
-          bind:group={choice}
-          onchange={() => {
-            haptics.tick();
-          }}
-        />
-        <span class="radio"></span>
-        <span class="stack">
-          <strong>{handover === 'delivery' ? "Pagar quan m'ho portin" : 'Pagar en recollir-la'}</strong>
-          <span class="sub" class:bad={!laterAllowed}>{laterReason}</span>
-        </span>
-      </label>
-      {#if event !== undefined}
-        <span class="sub tiny">
-          Sense pagar, pots tenir {event.unpaidOrderLimits.maxOpenOrders === 1
-            ? '1 comanda oberta'
-            : `${String(event.unpaidOrderLimits.maxOpenOrders)} comandes obertes`}, de {eur(
-            event.unpaidOrderLimits.maxTotalCents,
-          )} com a màxim.
-        </span>
-      {/if}
+      {#each methods as way (way)}
+        <div class="way" in:fade={{ duration: reduced ? 0 : 160 }}>
+          <label class="opt">
+            <input
+              type="radio"
+              name="pay"
+              value={way}
+              checked={way === method}
+              onchange={() => {
+                haptics.tick();
+                choice = way;
+                if (way === 'later' && firstNote !== undefined) announce(firstNote);
+              }}
+            />
+            <span class="radio"></span>
+            <span class="stack">
+              <strong>{way === 'later' ? laterLabel : METHODS[way]}</strong>
+              <span class="sub">{methodDetail[way]}</span>
+            </span>
+          </label>
+          {#if way === 'bizum' && method === 'bizum'}
+            <div class="under" transition:slide={{ duration: reduced ? 0 : 220 }}>
+              <BizumPay
+                bind:this={bizumForm}
+                bare
+                amountCents={priced.totalCents}
+                disabled={!canOrder}
+                start={(phone: string) => startBizum(phone)}
+                onblocked={blocked}
+                onbusy={setBusy}
+                oncard={() => {
+                  haptics.tick();
+                  choice = 'card';
+                  void tick().then(() => orderButton?.focus());
+                }}
+              />
+            </div>
+          {:else if way === 'later' && method === 'later' && firstNote !== undefined}
+            <p class="first-note" transition:slide={{ duration: reduced ? 0 : 200 }}>{firstNote}</p>
+          {/if}
+        </div>
+      {/each}
     </fieldset>
 
-    {#if payment === 'payNow' && provider === 'stripe' && event?.stripe !== undefined}
+    <!-- After the list, not inside it: a whole card form would push «Pagar quan m'ho portin» out of sight. -->
+    {#if method === 'phone' && provider === 'stripe' && event?.stripe !== undefined}
       <div class="stripe" transition:slide={{ duration: reduced ? 0 : 220 }}>
         {#if fellBack}
           <p class="fallback" tabindex="-1" bind:this={fallbackNote} in:fade={{ duration: reduced ? 0 : 180 }}>
@@ -793,7 +859,7 @@
           </p>
         {/if}
         <Payer
-          bind:this={payer}
+          bind:this={stripeForm}
           publishableKey={event.stripe.publishableKey}
           captureMethod={event.stripe.captureMethod}
           paymentMethodConfiguration={event.stripe.paymentMethodConfiguration}
@@ -822,36 +888,13 @@
       <SaleTerms {event} totalCents={priced.totalCents} {vatCents} />
     {/if}
 
-    {#if payment === 'payNow' && bizumFirst}
-      <section class="card bizum-first" aria-label="Pagar ara" transition:slide={{ duration: reduced ? 0 : 220 }}>
-        <BizumPay
-          amountCents={priced.totalCents}
-          disabled={!canOrder}
-          start={(phone: string) => startBizum(phone)}
-          onblocked={blocked}
-          onbusy={setBusy}
-          oncard={() => {
-            cardButton?.querySelector('button')?.focus();
-          }}
-        />
-      </section>
-      <div class="card-way" bind:this={cardButton}>
-        <RedirectPay
-          bank="redsys"
-          variant="secondary"
-          label="Pagar amb targeta"
-          how="A la pàgina segura del Banc Sabadell."
-          amountCents={priced.totalCents}
-          disabled={!canOrder}
-          start={startRedirect}
-          onblocked={blocked}
-          onbusy={setBusy}
-        />
-      </div>
-    {:else if payment === 'payNow' && isBankProvider(provider)}
+    {#if (method === 'card' || method === 'phone') && isBankProvider(provider)}
       <RedirectPay
+        bind:button={orderButton}
         bank={provider}
         amountCents={priced.totalCents}
+        label={session.orderingOpen ? orderLabel : 'Ara no es pot demanar'}
+        how=""
         disabled={!canOrder}
         start={startRedirect}
         onblocked={blocked}
@@ -1049,17 +1092,21 @@
     font-weight: 700;
   }
 
-  .tiny {
-    font-size: 0.75rem;
-  }
-
   .order {
     min-height: 60px;
     font-size: 1.125rem;
   }
 
-  .bizum-first {
-    padding: 16px;
+  /* What a way to pay needs, under its own option. */
+  .under {
+    padding: 12px 4px 4px;
+  }
+
+  .first-note {
+    margin: 0;
+    padding: 10px 4px 0;
+    font-weight: 800;
+    text-wrap: pretty;
   }
 
   .stripe {

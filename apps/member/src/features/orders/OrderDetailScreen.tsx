@@ -3,7 +3,15 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { cents, formatEur, refundedLineIds, type MemberId, type OrderId, type StationId } from '@comandes/domain';
+import {
+  cents,
+  formatEur,
+  isOnHold,
+  refundedLineIds,
+  type MemberId,
+  type OrderId,
+  type StationId,
+} from '@comandes/domain';
 
 import { useOptimisticMutation, useUnreadableOrders, type Order } from '@/api';
 import { useWithActor } from '@/features/bar/ActingMember';
@@ -14,10 +22,12 @@ import { haptics } from '@/platform/haptics';
 import { useCurrentEvent, useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
 import { useTheme } from '@/theme';
-import { Button, Card, OrderStatusPill, PaymentPill, Pill, Screen, SkeletonCard, Text, toast } from '@/ui';
+import { Button, Card, PaymentPill, Pill, Screen, SkeletonCard, Text, toast } from '@/ui';
 
 import type { Acted } from './acting.ts';
 import { useBring } from './bring.tsx';
+import { goingTo } from './collect.ts';
+import { HoldBanner, useHoldActions } from './Collect.tsx';
 import { EditSheet, type EditKind } from './EditSheet.tsx';
 import { nowSentence, orderNow } from './find.ts';
 import { useNowNames } from './FoundRow.tsx';
@@ -27,7 +37,9 @@ import { useNow, useOrder, useRoster, useViewer } from './hooks.ts';
 import {
   alcoholLines,
   canBring,
+  canChangeHandover,
   canChangeLines,
+  canHold,
   clockTime,
   destinationOf,
   linesLeft,
@@ -40,8 +52,10 @@ import {
   wasPickup,
   type OrderLine,
 } from './model.ts';
+import { useMoveOrder } from './MoveOrder.tsx';
 import { handOver, markTicketReady, undoTicketReady } from './mutations.ts';
-import { lineTag, LineRow, OrderNumber, WhereLabel, type LineRowProps } from './parts.tsx';
+import { lineTag, LineRow, OrderNumber, StatusPill, WhereLabel, type LineRowProps } from './parts.tsx';
+import { PayingLine } from './PayingLine.tsx';
 import { rememberOrder } from './recent.ts';
 import { canRefund } from './refund.ts';
 import { RefundSheet } from './RefundSheet.tsx';
@@ -54,7 +68,8 @@ import { s } from './strings.ts';
  * «Llest» and «Desfer» (from any device, as at the bar), its lines with their stickers and where each one is, payments
  * and history, and «Treure línia», «Invitar línia», «Rebutjar», «Cancel·lar», and «Retornar» on any order that took
  * money, in any state (refund.ts). An open pickup has «Portar-la» (ADR 0014): brought where the customer said they'd
- * be, or wherever «On és?» says. It follows the order live; a closed one stays readable here.
+ * be, or wherever «On és?» says, and any open one «Canviar destí» (MoveOrder.tsx). On hold (ADR 0018), a banner comes
+ * first: nobody makes it until it's paid or let through; an unpaid one can be put on hold here. It follows the order live; a closed one stays readable here.
  *
  * On a shared device with nobody picked, it reads as it is; each action first asks «Qui ets?» and then goes on
  * (bar/ActingMember.tsx › withActor).
@@ -107,6 +122,8 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
   const act = useWithActor();
   const deliver = useOptimisticMutation(handOver);
   const { bring, picker } = useBring(eventId, viewer.memberId);
+  const holding = useHoldActions(eventId, viewer.memberId);
+  const { move, sheets: moveSheets } = useMoveOrder(eventId, order, viewer.memberId);
   const [sheet, setSheet] = useState<SheetKind | undefined>();
   // Who opened the sheet, on a shared device: its change keeps their name, even if it's sent later (acting.ts).
   const [sheetActor, setSheetActor] = useState<Acted>({});
@@ -122,6 +139,8 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
   const names = useNowNames(eventId);
   const nowMs = useNow();
   const state = orderNow(order);
+  const held = isOnHold(order);
+  const going = goingTo(order, viewer.memberId, nowMs);
   const now = nowSentence(state, nowMs, names);
   const close = (): void => {
     setSheet(undefined);
@@ -171,11 +190,29 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
 
   return (
     <>
+      {held ? (
+        <HoldBanner
+          order={order}
+          going={going}
+          goingName={going.kind === 'other' ? roster.name(going.memberId) : undefined}
+          now={nowMs}
+          onGo={() => {
+            act(({ actor }) => {
+              holding.go(order, actor);
+            });
+          }}
+          onRelease={() => {
+            act(({ actor }) => {
+              holding.letThrough(order, actor);
+            });
+          }}
+        />
+      ) : null}
       <Card padding={16} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <OrderNumber number={order.number} size={58} minWidth={64} />
         <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            <OrderStatusPill status={order.status} takenBy={takenBy} size="md" />
+            {held ? null : <StatusPill order={order} takenBy={takenBy} size="md" />}
             <PaymentPill
               state={order.paymentState}
               owed={order.money.balanceCents}
@@ -184,12 +221,15 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
             />
           </View>
           <WhereLabel order={order} size={18} />
-          {/* It fades in anew when the order moves on (ready, on its way…), not as the minutes tick. */}
-          <Animated.View key={state.kind} entering={fade.entering}>
-            <Text variant="bodyStrong" size={16}>
-              {now}
-            </Text>
-          </Animated.View>
+          {/* It fades in anew when the order moves on (ready, on its way…), not as the minutes tick. On hold, the banner
+              above says it. */}
+          {held ? null : (
+            <Animated.View key={state.kind} entering={fade.entering}>
+              <Text variant="bodyStrong" size={16}>
+                {now}
+              </Text>
+            </Animated.View>
+          )}
           {wasPickup(order) ? (
             <View style={{ flexDirection: 'row' }}>
               <Pill label={s.bring.wasPickup} tone="pickup" />
@@ -254,16 +294,24 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
               />
             ) : null}
           </View>
+          {/* On hold, the banner says it. */}
+          {held || !owes ? null : (
+            <View style={{ paddingHorizontal: 6 }}>
+              <PayingLine order={order} />
+            </View>
+          )}
           {live && toBring.length === 0 ? (
-            <Text variant="sub" style={{ paddingHorizontal: 6 }}>
-              {s.detail.notReady}
-            </Text>
+            held ? null : (
+              <Text variant="sub" style={{ paddingHorizontal: 6 }}>
+                {s.detail.notReady}
+              </Text>
+            )
           ) : partlyHandedOver(order) ? (
             <Text variant="sub" style={{ paddingHorizontal: 6 }}>
               {s.detail.partNote}
             </Text>
           ) : null}
-          {canBring(order) ? (
+          {canBring(order) && !held ? (
             <Animated.View entering={fade.entering} exiting={fade.exiting} style={{ gap: 6 }}>
               <Button
                 label={s.bring.action}
@@ -281,6 +329,37 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
                 {s.bring.hint}
               </Text>
             </Animated.View>
+          ) : null}
+          {canHold(order) || canChangeHandover(order) ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {canHold(order) ? (
+                <Button
+                  label={s.collect.hold}
+                  icon="clock"
+                  variant="soft"
+                  size="sm"
+                  haptic={false}
+                  onPress={() => {
+                    act(({ actor }) => {
+                      holding.hold(order, actor);
+                    });
+                  }}
+                />
+              ) : null}
+              {canChangeHandover(order) ? (
+                <Button
+                  label={s.move.action}
+                  icon="pin"
+                  variant="soft"
+                  size="sm"
+                  onPress={() => {
+                    act(({ actor }) => {
+                      move(actor);
+                    });
+                  }}
+                />
+              ) : null}
+            </View>
           ) : null}
         </View>
       ) : null}
@@ -390,6 +469,7 @@ function OrderDetail({ order }: { readonly order: Order }): ReactNode {
         />
       ) : null}
       {picker}
+      {moveSheets}
       <ChargeSheet
         open={sheet === 'charge'}
         onClose={close}
@@ -427,6 +507,7 @@ function progressTag(
       tone: 'ok',
     };
   }
+  if (progress === 'preparing' && isOnHold(order)) return undefined;
   return { label: s.detail.lineProgress[progress], tone: progress === 'ready' ? 'info' : 'neutral' };
 }
 
@@ -442,6 +523,7 @@ function Tickets({ order }: { readonly order: Order }): ReactNode {
   const unready = useOptimisticMutation(undoTicketReady);
   const act = useWithActor();
   if (order.tickets.length === 0) return null;
+  const held = isOnHold(order);
   const nameOf = (stationId: StationId): string =>
     stations?.find((station) => station.id === stationId)?.name ?? s.detail.stations;
   return (
@@ -459,7 +541,9 @@ function Tickets({ order }: { readonly order: Order }): ReactNode {
             ? s.detail.ticketReady
             : readyCount > 0
               ? s.detail.ticketPart(readyCount, lines.length)
-              : s.detail.ticketPreparing;
+              : held
+                ? s.collect.ticket
+                : s.detail.ticketPreparing;
           return (
             <Animated.View
               key={ticket.stationId}
@@ -480,7 +564,7 @@ function Tickets({ order }: { readonly order: Order }): ReactNode {
                   {name}
                 </Text>
                 <Animated.View key={label} entering={fade.entering} style={{ flexDirection: 'row' }}>
-                  <Pill label={label} tone={isReady ? 'ok' : readyCount > 0 ? 'info' : 'neutral'} />
+                  <Pill label={label} tone={isReady ? 'ok' : readyCount > 0 ? 'info' : held ? 'warn' : 'neutral'} />
                 </Animated.View>
               </View>
               {isReady || readyCount > 0 ? (
@@ -497,7 +581,8 @@ function Tickets({ order }: { readonly order: Order }): ReactNode {
                   }}
                 />
               ) : null}
-              {isReady ? null : (
+              {/* On hold, nobody makes it until it's paid or let through (the API refuses it too). */}
+              {isReady || held ? null : (
                 <Button
                   label={s.detail.markReady}
                   variant="ok"

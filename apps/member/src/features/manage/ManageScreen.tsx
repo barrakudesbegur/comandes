@@ -41,6 +41,7 @@ import { guardChange, useManagerAccess } from './guard.tsx';
 import { openEvent, reopenEvent, setCustomerOrdering } from './mutations.ts';
 import { messageToSend } from './pause.ts';
 import { PauseSheet } from './PauseSheet.tsx';
+import { PayFirstSetting } from './pay-first/PayFirstSetting.tsx';
 import { hubHint as onlinePaymentsHint } from './payments/model.ts';
 import { m } from './strings.ts';
 
@@ -291,6 +292,7 @@ function ManageHub(): ReactNode {
                     void askOpen();
                   }}
                 />
+                <PayFirstSetting event={event} />
               </>
             ) : null}
             {status === 'open' ? (
@@ -302,6 +304,7 @@ function ManageHub(): ReactNode {
                   onChange={toggleOrdering}
                   showWord
                 />
+                <PayFirstSetting event={event} />
                 <Button
                   label={m.hub.close}
                   variant="plain"

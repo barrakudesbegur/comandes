@@ -20,6 +20,12 @@ export function historyLabel(order: Order, entry: HistoryEntry): string {
     case 'refund.updated':
       if (order.refunds.some((refund) => refund.succeededAt === entry.at)) return s.history[entry.type];
       return order.refunds.some((refund) => refund.status === 'failed') ? s.historyNotRefunded : s.historyOther;
+    case 'order.handover_changed': {
+      // «Portar-la» (ADR 0014) marks the pickup with the same moment; anything else is «Canviar destí».
+      const { handover } = order;
+      const brought = handover.kind === 'delivery' && handover.fromPickup?.at === entry.at;
+      return brought ? s.historyBrought : s.history[entry.type];
+    }
     default: {
       const labels: Readonly<Partial<Record<string, string>>> = s.history;
       return labels[entry.type] ?? s.historyOther;

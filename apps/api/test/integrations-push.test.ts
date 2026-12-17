@@ -194,6 +194,82 @@ describe('which pushes an entry makes', () => {
     ]);
   });
 
+  it('an order on hold: who’d bring it is told to collect, and its stations nothing until it’s let through', () => {
+    const held = {
+      hold: { at: '2026-12-27T20:00:00.000Z' },
+      money: { balanceCents: 4250 },
+      handoverPayment: { method: 'cash', cashCents: 5000 },
+    };
+    expect(memberJobs(planPushes(entry('order.placed', held), context))).toEqual([
+      {
+        kind: 'member',
+        target: { kind: 'members', memberIds: [RUNNER] },
+        data: { kind: 'order.collect', eventId: EVENT, orderId: ORDER },
+        text: {
+          title: 'Cobra la 12 a la taula 🌵',
+          body: '42,50 €, en efectiu: 50,00 €. La barra l’espera per preparar-la.',
+        },
+        collapseId: `order:${ORDER}`,
+      },
+    ]);
+    expect(memberJobs(planPushes(entry('order.released'), context))).toMatchObject([
+      { target: { kind: 'stations', stationIds: [STATION] }, data: { kind: 'order.placed' } },
+    ]);
+    // Nobody went: the whole floor hears, not only its table's members.
+    expect(memberJobs(planPushes(entry('order.hold_reminded', held), context))).toMatchObject([
+      { target: { kind: 'floor' }, text: { title: 'Ningú ha cobrat la 12 a la taula 🌵' } },
+    ]);
+    // A pickup that doesn't say where: its customer comes to the bar.
+    const pickup = { ...held, handover: { kind: 'pickup' } };
+    expect(memberJobs(planPushes(entry('order.placed', pickup), context))).toEqual([]);
+  });
+
+  it('an order a member holds: the others who’d go, and the customer, told what happens next', () => {
+    const jobs = planPushes(
+      entry('order.held', {
+        hold: { at: '2026-12-27T20:00:00.000Z', memberId: MEMBER },
+        money: { balanceCents: 600 },
+      }),
+      context,
+    );
+    expect(memberJobs(jobs)).toMatchObject([
+      { target: { kind: 'members', memberIds: [RUNNER], exceptMemberId: MEMBER }, data: { kind: 'order.collect' } },
+    ]);
+    expect(customerJobs(jobs)).toMatchObject([
+      { payload: { title: 'Ara passem a cobrar-te', body: 'La teva comanda 12: quan estigui pagada, la preparem.' } },
+    ]);
+  });
+
+  it('a delivery moved while a member carries it: they’re told where it goes now; nothing for a held one', () => {
+    const at = '2026-12-27T20:05:00.000Z';
+    const carried = {
+      status: 'ready',
+      lines: [{ quantity: 1, readyAt: at, taken: { memberId: MEMBER } }],
+    };
+    const moving = { ...entry('order.handover_changed', carried), at };
+    expect(memberJobs(planPushes(moving, context))).toMatchObject([
+      {
+        target: { kind: 'members', memberIds: [MEMBER] },
+        text: { title: 'La 12 ara va a la taula 🌵', body: 'Porta-la allà.' },
+      },
+    ]);
+    expect(customerJobs(planPushes(moving, context))).toEqual([]);
+    const held = {
+      status: 'placed',
+      hold: { at },
+      lines: [{ quantity: 1, readyAt: at }],
+    };
+    expect(memberJobs(planPushes(entry('order.handover_changed', held), context))).toEqual([]);
+  });
+
+  it('a delivery moved to another table with something ready: its new table’s members', () => {
+    const waiting = { status: 'ready', lines: [{ quantity: 1, readyAt: '2026-12-27T20:00:00.000Z' }] };
+    expect(memberJobs(planPushes(entry('order.handover_changed', waiting), context))).toMatchObject([
+      { target: { kind: 'members', memberIds: [RUNNER] }, data: { kind: 'order.ready' } },
+    ]);
+    expect(memberJobs(planPushes(entry('order.handover_changed'), context))).toEqual([]);
+  });
+
   it('a ready delivery: its table’s members, or everyone on the floor; the customer hears too', () => {
     const jobs = planPushes(entry('order.ready', { status: 'ready' }), context);
     expect(memberJobs(jobs)).toEqual([

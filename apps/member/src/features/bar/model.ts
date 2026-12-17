@@ -1,13 +1,19 @@
 import {
+  changeToBring,
+  collectorOf,
   countedLineName,
+  HOLD_REMINDER_MS,
   isLineReady,
+  isOnHold,
   latest,
   lineNameFor,
   linesToTake,
   orderLineName,
   PICKUP_WAIT_BEFORE_BRINGING_MS,
   pickupWaitingSince,
+  queuedSince,
   type Cents,
+  type HandoverPayment,
   type LineId,
   type LineName,
   type MemberId,
@@ -24,7 +30,8 @@ import { optimisticHandOver, optimisticTicketReady, optimisticTicketUnready } fr
 /**
  * The bar view's data, derived from the open orders the live socket keeps in the cache. Pure (no React, no React
  * Native), so the queue's rules are unit tested (test/bar-model.test.ts):
- * - the queue: one station ticket per order still preparing here, oldest first;
+ * - the queue: one station ticket per order still preparing here, oldest first. An order on hold (ADR 0018) is in
+ *   neither the queue nor the counts: it waits in `heldOrders` until it's paid or let through;
  * - intents: what this device asked for and the server hasn't confirmed yet (a «Llest» still on its way, or queued
  *   offline), laid over the server's data so a ticket never pops back while its change is in flight;
  * - the ready shelf, the all-day counts and the age timers.
@@ -63,13 +70,36 @@ export interface StationTicket {
   readonly handover: Handover;
   readonly customerName: string | undefined;
   readonly placedBy: MemberId | undefined;
-  /** When it was placed: what the age timer counts from. */
-  readonly placedAt: string;
+  /** When this station got it: as it was placed, or when it was let through (ADR 0018). The age counts from it. */
+  readonly since: string;
+  /** Let through after waiting for its money: when the customer ordered, to show the real wait. */
+  readonly orderedAt: string | undefined;
   readonly lines: readonly TicketLine[];
   readonly paymentState: PaymentState;
   readonly owedCents: Cents;
   /** The order's other stations still preparing their part («També a Cuina»). */
   readonly otherStations: readonly StationId[];
+}
+
+/** An order on hold with something to prepare here (ADR 0018): who has to collect it, and how. */
+export interface HeldItem {
+  readonly key: string;
+  readonly orderId: OrderId;
+  readonly number: number | undefined;
+  readonly handover: Handover;
+  readonly customerName: string | undefined;
+  readonly owedCents: Cents;
+  /** Since when it waits for its money. */
+  readonly heldAt: string;
+  /** Who is on the way to collect it, while that still counts. */
+  readonly collector: MemberId | undefined;
+  /** A pickup that doesn't say where its customer is: they come to the bar to pay. */
+  readonly paysHere: boolean;
+  readonly payment: HandoverPayment | undefined;
+  /** The change to bring, when they said what they'd pay with. */
+  readonly changeCents: Cents | undefined;
+  /** What it has for this station: «2 Estrelles · Bikini». */
+  readonly summary: string;
 }
 
 export interface ShelfItem {
@@ -191,7 +221,7 @@ function byTime<T>(time: (item: T) => string, number: (item: T) => number | unde
 export function stationQueue(orders: readonly Order[], stationId: StationId): readonly StationTicket[] {
   const tickets: StationTicket[] = [];
   for (const order of orders) {
-    if (order.status !== 'placed') continue;
+    if (order.status !== 'placed' || isOnHold(order)) continue;
     const lines = stationLines(order, stationId).filter((line) => !isLineReady(line));
     if (lines.length === 0) continue;
     const live = liveStations(order);
@@ -203,7 +233,8 @@ export function stationQueue(orders: readonly Order[], stationId: StationId): re
       handover: order.handover,
       customerName: order.customerName,
       placedBy: order.placedBy?.memberId,
-      placedAt: placedAt(order),
+      since: queuedSince(order),
+      orderedAt: order.releasedAt === undefined ? undefined : placedAt(order),
       lines: lines.map((line) => ticketLine(order.id, line)),
       paymentState: order.paymentState,
       owedCents: order.money.balanceCents,
@@ -214,10 +245,55 @@ export function stationQueue(orders: readonly Order[], stationId: StationId): re
   }
   return tickets.sort(
     byTime(
-      (ticket) => ticket.placedAt,
+      (ticket) => ticket.since,
       (ticket) => ticket.number,
     ),
   );
+}
+
+/**
+ * «Esperen el cobrament» (ADR 0018): the orders on hold with something to prepare here, longest waiting first. They
+ * aren't in the queue nor in the counts, so nobody starts them by mistake; the strip keeps them from being forgotten.
+ */
+export function heldOrders(orders: readonly Order[], stationId: StationId, nowMs: number): readonly HeldItem[] {
+  const now = new Date(nowMs).toISOString();
+  const items = orders.flatMap((order): HeldItem[] => {
+    if (!isOnHold(order) || order.hold === undefined) return [];
+    const lines = stationLines(order, stationId).filter((line) => !isLineReady(line));
+    if (lines.length === 0) return [];
+    return [
+      {
+        key: order.id,
+        orderId: order.id,
+        number: order.number,
+        handover: order.handover,
+        customerName: order.customerName,
+        owedCents: order.money.balanceCents,
+        heldAt: order.hold.at,
+        collector: collectorOf(order, now)?.memberId,
+        paysHere: order.handover.kind === 'pickup' && order.handover.destination === undefined,
+        payment: order.handoverPayment,
+        changeCents: changeToBring(order.handoverPayment, order.money.balanceCents),
+        summary: lines.map((line) => ticketLine(order.id, line).title).join(' · '),
+      },
+    ];
+  });
+  return items.sort(
+    byTime(
+      (item) => item.heldAt,
+      (item) => item.number,
+    ),
+  );
+}
+
+/** Whether an order on hold has waited long with nobody on the way, so its card turns red (ADR 0018). */
+export function heldTooLong(item: Pick<HeldItem, 'heldAt' | 'collector'>, nowMs: number): boolean {
+  return item.collector === undefined && nowMs - Date.parse(item.heldAt) >= HOLD_REMINDER_MS;
+}
+
+/** What a ticket is remembered by for its arrival sound: one let through is new to the bar again. */
+export function arrivalKey(ticket: Pick<StationTicket, 'key' | 'since'>): string {
+  return `${ticket.key}@${ticket.since}`;
 }
 
 /** Who carries a station's ready part (ADR 0012): one member carrying all of it; else nobody yet, it still waits. */
@@ -266,6 +342,8 @@ export function readyShelf(
   const items: ShelfItem[] = [];
   for (const order of orders) {
     if (order.status !== 'ready' && order.status !== 'placed') continue;
+    // On hold, even its cards wait: they go with whoever collects it (ADR 0018).
+    if (isOnHold(order)) continue;
     // At a station that prepares nothing itself, its lines are handed out like the others'.
     const ready = handedOut.has(stationId) ? [] : stationLines(order, stationId).filter(isLineReady);
     const handOut = linesToHandOut(order, handedOut);

@@ -3,9 +3,12 @@ import {
   allowedAuthorities,
   applyOrderCommand,
   cents,
+  collectorOf,
   countedLineName,
+  HOLD_REMINDER_MS,
   isLineHandedOver,
   isLineReady,
+  isOnHold,
   latest,
   lineStage,
   stationTickets,
@@ -17,6 +20,7 @@ import {
   planRefund,
   REFUND_ROUTES,
   refundNeededWithout,
+  releasesOnPayment,
   sumCents,
   ZERO_CENTS,
   type Action,
@@ -325,13 +329,21 @@ export function filterOrders(orders: readonly Order[], filter: OrderFilter, memb
 
 // Per portar: the board -----------------------------------------------------------------------------------------------
 
-/** A delivery with something ready to bring: the whole order, or the part that's ready while the rest is prepared. */
-export function isReadyDelivery(order: Pick<Order, 'status' | 'handover' | 'lines'>): boolean {
+/** An open delivery with some part ready, on hold or not. */
+function hasReadyPart(order: Pick<Order, 'status' | 'handover' | 'lines'>): boolean {
   return (
     (order.status === 'ready' || order.status === 'placed') &&
     order.handover.kind === 'delivery' &&
     linesToBring(order).length > 0
   );
+}
+
+/**
+ * A delivery with something ready to bring: the whole order, or the part that's ready while the rest is prepared. Not
+ * while it's on hold (ADR 0018): its ready part (a bingo card) goes with whoever collects it («Porta-li: …»).
+ */
+export function isReadyDelivery(order: Pick<Order, 'status' | 'handover' | 'lines' | 'hold'>): boolean {
+  return hasReadyPart(order) && !isOnHold(order);
 }
 
 export interface Assignment {
@@ -373,7 +385,10 @@ export function deliveryBoard(
   const ready = orders.filter(isReadyDelivery).sort((a, b) => readyTime(a).localeCompare(readyTime(b)));
   const mineTables = new Set(assignments.find((entry) => entry.memberId === memberId)?.tableIds ?? []);
   const assignedToAnyone = new Set(assignments.flatMap((entry) => entry.tableIds));
-  const carrying = ready.filter((order) => linesICarry(order, memberId).length > 0);
+  // What I have in hand stays mine to hand over, even if the rest was put on hold meanwhile.
+  const carrying = orders
+    .filter((order) => hasReadyPart(order) && linesICarry(order, memberId).length > 0)
+    .sort((a, b) => readyTime(a).localeCompare(readyTime(b)));
   // What's ready and not mine: to take, or carried by someone else.
   const rest = ready.filter((order) => linesToBring(order).length > linesICarry(order, memberId).length);
   const atMyTables = (order: Order): boolean => {
@@ -407,10 +422,103 @@ export function deliveryBoard(
 /**
  * «Ningú l'ha vinguda a buscar»: open pickups whose ready part has waited at the bar for the domain's
  * `PICKUP_WAIT_BEFORE_BRINGING_MS` (5 minutes) and that say where the customer is, longest waiting first. «Portar-la»
- * brings each one there. Those with nowhere to go stay at the bar; their detail asks «On és?».
+ * brings each one there. Those with nowhere to go stay at the bar; their detail asks «On és?». One on hold is
+ * collected first (ADR 0018), with its ready part: it isn't here.
  */
 export function pickupsToBring<O extends Order>(orders: readonly O[], nowMs: number): readonly O[] {
-  return waitingPickups(orders, new Date(nowMs).toISOString()).filter((order) => pickupSpot(order) !== undefined);
+  return waitingPickups(orders, new Date(nowMs).toISOString()).filter(
+    (order) => pickupSpot(order) !== undefined && !isOnHold(order),
+  );
+}
+
+// Per cobrar: orders on hold (ADR 0018) -------------------------------------------------------------------------------
+
+/** Where the customer of an order on hold is: its delivery's destination, or what a pickup said. Undefined at the bar. */
+export function collectSpot(order: Pick<Order, 'handover'>): Spot | undefined {
+  const destination = destinationOf(order);
+  return destination.kind === 'table' || destination.kind === 'place' ? destination : pickupSpot(order);
+}
+
+/** What's ready of an order on hold (a bingo card), to give when collecting: «Porta-li: 2 Cartrons normals». */
+export function linesToGiveOnCollect(order: Pick<Order, 'status' | 'lines' | 'hold'>): readonly string[] {
+  return isOnHold(order) ? linesNobodyCarries(order).map((line) => lineTitle(line)) : [];
+}
+
+/**
+ * Whether «Cobrar abans de preparar» applies (the domain's rule for `hold`): placed, still owing, with something to
+ * prepare, and not on the spot, whose member is waiting for it.
+ */
+export function canHold(order: Pick<Order, 'status' | 'hold' | 'handover' | 'lines' | 'money'>): boolean {
+  return (
+    order.status === 'placed' &&
+    !isOnHold(order) &&
+    order.handover.kind !== 'onTheSpot' &&
+    order.money.balanceCents > 0 &&
+    linesLeft(order).some((line) => !isLineReady(line))
+  );
+}
+
+/** Whether «Canviar destí» applies: an open pickup or delivery. */
+export function canChangeHandover(order: Pick<Order, 'status' | 'handover'>): boolean {
+  return (order.status === 'placed' || order.status === 'ready') && order.handover.kind !== 'onTheSpot';
+}
+
+/** An order on hold waits long when nobody is on the way after the domain's `HOLD_REMINDER_MS` (4 minutes). */
+export function waitsToBeCollected(order: Pick<Order, 'status' | 'hold'>, nowMs: number): boolean {
+  const { hold } = order;
+  if (!isOnHold(order) || hold === undefined) return false;
+  if (collectorOf(order, new Date(nowMs).toISOString()) !== undefined) return false;
+  return nowMs - Date.parse(hold.at) >= HOLD_REMINDER_MS;
+}
+
+export interface CollectBoard {
+  /** The ones I said I'd go for. */
+  readonly going: readonly Order[];
+  /** Nobody is on the way: my tables first, then the longest waiting. */
+  readonly waiting: readonly Order[];
+  /** Another member is on the way. */
+  readonly taken: readonly Order[];
+  /** Of the ones waiting, those told to me: my tables, tables nobody has, and places. */
+  readonly announced: number;
+}
+
+/**
+ * «Cobrar abans de preparar» (ADR 0018): orders on hold whose customer is somewhere on the floor, for whoever walks
+ * around with the datàfon. A pickup that doesn't say where is the bar's: its customer comes.
+ */
+export function collectBoard(
+  orders: readonly Order[],
+  memberId: MemberId | undefined,
+  assignments: readonly Assignment[],
+  nowMs: number,
+): CollectBoard {
+  const now = new Date(nowMs).toISOString();
+  const held = orders
+    .filter((order) => isOnHold(order) && collectSpot(order) !== undefined)
+    .sort((a, b) => (a.hold?.at ?? '').localeCompare(b.hold?.at ?? ''));
+  const mineTables = new Set(assignments.find((entry) => entry.memberId === memberId)?.tableIds ?? []);
+  const assignedToAnyone = new Set(assignments.flatMap((entry) => entry.tableIds));
+  const tableOf = (order: Order): TableId | undefined => {
+    const spot = collectSpot(order);
+    return spot?.kind === 'table' ? spot.tableId : undefined;
+  };
+  const atMine = (order: Order): boolean => {
+    const tableId = tableOf(order);
+    return tableId !== undefined && mineTables.has(tableId);
+  };
+  const waiting = held.filter((order) => collectorOf(order, now) === undefined);
+  return {
+    going: held.filter((order) => memberId !== undefined && collectorOf(order, now)?.memberId === memberId),
+    waiting: [...waiting.filter(atMine), ...waiting.filter((order) => !atMine(order))],
+    taken: held.filter((order) => {
+      const collector = collectorOf(order, now);
+      return collector !== undefined && collector.memberId !== memberId;
+    }),
+    announced: waiting.filter((order) => {
+      const tableId = tableOf(order);
+      return tableId === undefined || mineTables.has(tableId) || !assignedToAnyone.has(tableId);
+    }).length,
+  };
 }
 
 /** The tab bar's counts: my open orders, and what's for me in Per portar (what I carry plus what's announced to me). */
@@ -421,9 +529,15 @@ export function badgeCounts(
   nowMs: number = Date.now(),
 ): { readonly comandes: number; readonly perPortar: number } {
   const board = deliveryBoard(orders, memberId, assignments);
+  const collect = collectBoard(orders, memberId, assignments, nowMs);
   return {
     comandes: orders.filter((order) => isMine(order, memberId)).length,
-    perPortar: board.carrying.length + board.announced + pickupsToBring(orders, nowMs).length,
+    perPortar:
+      board.carrying.length +
+      board.announced +
+      pickupsToBring(orders, nowMs).length +
+      collect.going.length +
+      collect.announced,
   };
 }
 
@@ -695,7 +809,15 @@ function withMarks(line: OrderLine, next: DomainOrder['lines'][number] | undefin
 /** The order as the domain's command left it: its status, times, taken mark, line marks and tickets. */
 function fromDomain(order: Order, next: DomainOrder, now: Timestamp): Order {
   const byId = new Map(next.lines.map((line) => [line.id, line]));
-  const { readyAt: _readyAt, handedOverAt: _handedOverAt, closedAt: _closedAt, taken: _taken, ...rest } = order;
+  const {
+    readyAt: _readyAt,
+    handedOverAt: _handedOverAt,
+    closedAt: _closedAt,
+    taken: _taken,
+    hold: _hold,
+    releasedAt: _releasedAt,
+    ...rest
+  } = order;
   const lines = order.lines.map((line) => withMarks(line, byId.get(line.id)));
   return withMoney({
     ...bumped(rest, now),
@@ -710,17 +832,33 @@ function fromDomain(order: Order, next: DomainOrder, now: Timestamp): Order {
     ...(next.handedOverAt === undefined ? {} : { handedOverAt: next.handedOverAt }),
     ...(next.closedAt === undefined ? {} : { closedAt: next.closedAt }),
     ...(next.taken === undefined ? {} : { taken: next.taken }),
+    ...(next.hold === undefined ? {} : { hold: next.hold }),
+    ...(next.releasedAt === undefined ? {} : { releasedAt: next.releasedAt }),
   });
 }
 
 /**
- * A ticket or handover command, applied by the domain's own rules (ADR 0010), so the app shows exactly what the API
+ * A ticket, handover or hold command, applied by the domain's own rules (ADR 0010), so the app shows exactly what the API
  * will do: a part ready, a part handed over, the order ready or closed once its lines say so. Unchanged when the
  * domain refuses it (the server will say why).
  */
 export function optimisticCommand(
   order: Order,
-  command: Extract<OrderCommand, { kind: 'markTicketReady' | 'undoTicketReady' | 'handOver' | 'take' | 'bring' }>,
+  command: Extract<
+    OrderCommand,
+    {
+      kind:
+        | 'markTicketReady'
+        | 'undoTicketReady'
+        | 'handOver'
+        | 'take'
+        | 'bring'
+        | 'changeHandover'
+        | 'hold'
+        | 'goCollect'
+        | 'release';
+    }
+  >,
   memberId: MemberId | undefined,
   now: Timestamp,
 ): Order {
@@ -787,6 +925,38 @@ export function optimisticBring(
   );
 }
 
+/** «Cobrar abans» (ADR 0018): out of the stations' queues until it's paid or let through. */
+export function optimisticHold(order: Order, memberId: MemberId | undefined, now: Timestamp): Order {
+  return optimisticCommand(order, { kind: 'hold' }, memberId, now);
+}
+
+/** «Hi vaig»: I go to collect it. */
+export function optimisticGoCollect(order: Order, memberId: MemberId, now: Timestamp): Order {
+  return optimisticCommand(order, { kind: 'goCollect', memberId }, memberId, now);
+}
+
+/** «Preparar igualment»: its stations get it now, unpaid. */
+export function optimisticRelease(order: Order, memberId: MemberId | undefined, now: Timestamp): Order {
+  return optimisticCommand(order, { kind: 'release' }, memberId, now);
+}
+
+/** «Canviar destí»: to another table or place, or to collect at the bar. */
+export function optimisticChangeHandover(
+  order: Order,
+  handover: Extract<OrderCommand, { kind: 'changeHandover' }>['handover'],
+  memberId: MemberId | undefined,
+  now: Timestamp,
+): Order {
+  return optimisticCommand(order, { kind: 'changeHandover', handover }, memberId, now);
+}
+
+/** An order on hold with nothing left to pay goes to its stations, as the API does with the same change. */
+export function releasedOncePaid(order: Order, now: Timestamp): Order {
+  if (!releasesOnPayment(order, order.money)) return order;
+  const { hold: _hold, ...rest } = order;
+  return { ...rest, releasedAt: now };
+}
+
 export function optimisticRemoveLine(
   order: Order,
   change: { readonly lineId: LineId; readonly reason: LineRemovalReason; readonly note?: string },
@@ -800,7 +970,7 @@ export function optimisticRemoveLine(
     ...(change.note === undefined ? {} : { note: change.note }),
   };
   const lines = order.lines.map((line) => (line.id === change.lineId ? { ...line, removed } : line));
-  return withMoney({ ...bumped(order, now), lines });
+  return releasedOncePaid(withMoney({ ...bumped(order, now), lines }), now);
 }
 
 export function optimisticGiveAway(
@@ -816,7 +986,7 @@ export function optimisticGiveAway(
     ...(change.note === undefined ? {} : { note: change.note }),
   };
   const lines = order.lines.map((line) => (line.id === change.lineId ? { ...line, giveAway } : line));
-  return withMoney({ ...bumped(order, now), lines });
+  return releasedOncePaid(withMoney({ ...bumped(order, now), lines }), now);
 }
 
 export function optimisticCancel(order: Order, reason: string | undefined, memberId: MemberId, now: Timestamp): Order {

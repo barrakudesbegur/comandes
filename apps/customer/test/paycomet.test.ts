@@ -283,11 +283,14 @@ describe('the order page’s big card', () => {
     expect(LATE_DETAIL).toBe("Si t'han cobrat, no tornis a pagar: arribarà en uns minuts.");
   });
 
-  it('is the order’s own while confirming', () => {
+  it('says it’s confirming only when they came back paid; left half-way, it’s still to pay', () => {
     const view = orderView(waiting());
-    expect(viewWithReturn(view, 'confirming')).toBe(view);
+    expect(viewWithReturn(view, 'confirming')).toMatchObject({
+      headline: 'Confirmant el pagament…',
+      payment: { label: 'Pagant…' },
+    });
     expect(viewWithReturn(view, undefined)).toBe(view);
-    expect(view.headline).toBe('Confirmant el pagament…');
+    expect(view.headline).toBe('Falta pagar-la');
   });
 
   it('shows the bank’s reference for the latest try: PAYCOMET’s, or Redsys’s order number', () => {

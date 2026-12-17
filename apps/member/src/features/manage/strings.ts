@@ -118,6 +118,35 @@ export const m = {
     admin: 'Administració',
   },
 
+  /** «Cobrar abans de preparar» (ADR 0018): which unpaid orders from customers are collected before they're made. */
+  payFirst: {
+    title: 'Cobrar abans de preparar',
+    never: 'Mai',
+    always: 'Sempre',
+    above: (amount: string) => `A partir de ${amount}`,
+    detail: {
+      never: 'La barra ho prepara tot de seguida, pagat o no.',
+      above: (amount: string) => `Quan un client deu més de ${amount}, primer es cobra i després es prepara.`,
+      always: 'Tot el que no està pagat es cobra primer. Cal algú passant amb el datàfon.',
+    },
+    ask: {
+      never: () => 'Preparar-ho tot sense cobrar abans?',
+      above: (amount: string) => `Cobrar abans a partir de ${amount}?`,
+      always: () => 'Cobrar-ho sempre abans de preparar?',
+    },
+    askDetail: 'Val per a les comandes noves dels clients. Les que ja hi són no canvien.',
+    yes: 'Sí, canviar',
+    done: {
+      never: () => 'Ara es prepara tot de seguida',
+      above: (amount: string) => `Ara es cobra abans a partir de ${amount}`,
+      always: () => 'Ara es cobra sempre abans',
+    },
+    changeAmount: "Canviar l'import",
+    amountTitle: 'A partir de quant?',
+    amountDetail: 'Compta tot el que deu el client, encara que ho demani en més d’una comanda.',
+    amountYes: (amount: string) => `A partir de ${amount}`,
+  },
+
   /** «Eines de responsable» › «Pagaments en línia» (ADR 0015, 0017): who customers pay with on their own phone. */
   online: {
     title: 'Pagaments en línia',

@@ -10,7 +10,7 @@ import { Button, Chip, Sheet, Text, TextField, toast } from '@/ui';
 import type { Acted } from './acting.ts';
 import { ApprovalPad } from './approval.tsx';
 import { useRoster, useViewer } from './hooks.ts';
-import { approvers, changeRule, needsPin, refundPlan } from './model.ts';
+import { approvers, changeRule, collectSpot, needsPin, refundPlan } from './model.ts';
 import { rejectOrder } from './mutations.ts';
 import { s } from './strings.ts';
 
@@ -19,9 +19,14 @@ import { s } from './strings.ts';
  * written. Unpaid and not ready: any member. Paid, ready or partly handed over: a manager's PIN, and what was paid goes
  * back by the method it was paid with.
  */
-type RejectChoice = keyof typeof s.reject.reasons;
+export type RejectChoice = keyof typeof s.reject.reasons;
 
 const CHOICES: readonly RejectChoice[] = ['soldOut', 'closed', 'other'];
+
+/** «No hi era» only where a member went to collect: it still owes, and its customer isn't at the counter. */
+function choicesFor(order: Order): readonly RejectChoice[] {
+  return order.money.balanceCents > 0 && collectSpot(order) !== undefined ? ['notThere', ...CHOICES] : CHOICES;
+}
 
 export interface RejectSheetProps {
   readonly order: Order;
@@ -32,15 +37,17 @@ export interface RejectSheetProps {
    * change. Left out, nobody is named (a personal device).
    */
   readonly actor?: Acted;
+  /** The reason already known: «No hi és», from collecting it (ADR 0018). */
+  readonly reason?: RejectChoice;
 }
 
-export function RejectSheet({ order, open, onClose, actor = {} }: RejectSheetProps): ReactNode {
+export function RejectSheet({ order, open, onClose, actor = {}, reason: known }: RejectSheetProps): ReactNode {
   const eventId = useEventId();
   const { colors } = useTheme();
   const viewer = useViewer();
   const roster = useRoster();
   const reject = useOptimisticMutation(rejectOrder);
-  const [choice, setChoice] = useState<RejectChoice | undefined>();
+  const [choice, setChoice] = useState<RejectChoice | undefined>(known);
   const [note, setNote] = useState('');
   const [approval, setApproval] = useState<`apr_${string}` | undefined>();
 
@@ -72,7 +79,7 @@ export function RejectSheet({ order, open, onClose, actor = {} }: RejectSheetPro
       <View style={{ gap: 8 }}>
         <Text variant="h">{s.reject.why}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {CHOICES.map((candidate) => (
+          {choicesFor(order).map((candidate) => (
             <Chip
               key={candidate}
               label={s.reject.reasons[candidate]}

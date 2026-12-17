@@ -25,6 +25,7 @@ import {
 } from '@comandes/contract';
 import {
   type CustomerId,
+  isOnHold,
   latest,
   linesToBring,
   type OrderId,
@@ -433,6 +434,7 @@ export function orderSummary(doc: OrderDoc): OrderSummaryView {
     ...opt('apiClientId', doc.apiClientId),
     handover: doc.handover,
     paymentState: money.paymentState,
+    ...(isOnHold(doc) ? { held: true as const } : {}),
     refunded: money.refunded,
     totalCents: money.dueCents,
     balanceCents: money.balanceCents,
@@ -449,9 +451,11 @@ export function orderSummary(doc: OrderDoc): OrderSummaryView {
  * without a number are never on it.
  */
 export function boardPlace(
-  doc: Pick<OrderDoc, 'handover' | 'number' | 'status' | 'lines'> | undefined,
+  doc: Pick<OrderDoc, 'handover' | 'number' | 'status' | 'lines' | 'hold'> | undefined,
 ): 'preparing' | 'ready' | 'gone' {
   if (doc?.handover.kind !== 'pickup' || doc.number === undefined) return 'gone';
+  // On hold, nobody makes it, and nothing of it is collected (ADR 0018): it comes back once paid or let through.
+  if (isOnHold(doc)) return 'gone';
   if (doc.status !== 'placed' && doc.status !== 'ready') return 'gone';
   return linesToBring(doc).length > 0 ? 'ready' : 'preparing';
 }

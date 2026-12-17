@@ -135,7 +135,7 @@ describe('orders', () => {
     expect(field(entryIn(after.body, night.pizza.id), 'availability')).toEqual({ kind: 'limited', remaining: 2 });
   });
 
-  it('places a customer order paid at handover, within the unpaid limits, to a table', async () => {
+  it('places a customer order paid at handover, to a table', async () => {
     const night = await openNight();
     const { eventId } = night;
     const first = await customerOrder(eventId, {
@@ -166,18 +166,19 @@ describe('orders', () => {
     expectProblem(priceChanged, 409, 'priceChanged');
     expect(field(priceChanged.body, 'totalCents')).toBe(300);
 
-    // A second unpaid order goes over the limit of one.
+    // Another unpaid order while the first is open: fine, and prepared straight away while it's small (ADR 0018).
     const second = await customerOrder(
       eventId,
       { lines: [line(night.aigua)], handover: PICKUP, paymentChoice: 'atHandover', expectedTotalCents: 150 },
       token,
     );
-    expectProblem(second, 409, 'unpaidLimitReached');
+    expectStatus(second, 201);
+    expect(field(second.body, 'order')).not.toHaveProperty('hold');
 
     // The customer sees their own orders, and only theirs.
     const mine = await call(`/events/${eventId}/orders`, { headers: customerHeaders(token) });
     expectStatus(mine, 200);
-    expect(field(mine.body, 'items')).toHaveLength(1);
+    expect(field(mine.body, 'items')).toHaveLength(2);
   });
 
   it('refuses customers while paused, and members still order', async () => {

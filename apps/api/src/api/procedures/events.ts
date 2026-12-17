@@ -225,7 +225,7 @@ export const create = os.events.create.handler(async ({ context: ctx, input }) =
           ...(body.venueAddress === undefined ? {} : { venueAddress: body.venueAddress }),
           ...(body.defaultVatRate === undefined ? {} : { defaultVatRate: body.defaultVatRate }),
           settings: {
-            unpaidOrderLimits: body.unpaidOrderLimits ?? defaults.unpaidOrderLimits,
+            payFirst: body.payFirst ?? defaults.payFirst,
             customerRateLimits: body.customerRateLimits ?? defaults.customerRateLimits,
             customerOrdering: defaults.customerOrdering,
             tableLinkTemplate: body.tableLinkTemplate ?? defaultTableLinkTemplate(ctx.config.publicOrigin),
@@ -288,7 +288,7 @@ export const update = os.events.update.handler(async ({ context: ctx, input }) =
     });
     const settings: EventSettings = {
       ...event.settings,
-      ...(body.unpaidOrderLimits === undefined ? {} : { unpaidOrderLimits: body.unpaidOrderLimits }),
+      ...(body.payFirst === undefined ? {} : { payFirst: body.payFirst }),
       ...(body.customerRateLimits === undefined ? {} : { customerRateLimits: body.customerRateLimits }),
       ...(body.notices === undefined ? {} : { notices: body.notices }),
       // The next «Pagar ara» uses it: the room's `event.updated` tells the customer apps to read the event again.

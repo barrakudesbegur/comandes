@@ -4,8 +4,9 @@ import type { DomainProblem } from './problems.ts';
 import { err, ok, type Result } from './result.ts';
 
 /**
- * Customer limits (domain.md › Customer limits), per event and adjustable by a manager.
- * - At most 1 open unpaid order per customer, of at most €30 in all. Orders paid now don't count.
+ * Customer limits (domain.md › Customer limits).
+ * - Customers may order anything unpaid: large orders wait for their money instead (`startsOnHold`, ADR 0018). Only a
+ *   ceiling against a script or a prank is left, far above what anyone orders. Orders paid now don't count.
  * - Order creation is rate-limited mainly per customer token. The per-IP ceiling stays high, because hundreds of
  *   phones on mobile carriers share a few public IPv4 addresses (carrier-grade NAT).
  */
@@ -14,7 +15,8 @@ export interface UnpaidOrderLimits {
   readonly maxTotalCents: Cents;
 }
 
-export const DEFAULT_UNPAID_ORDER_LIMITS: UnpaidOrderLimits = { maxOpenOrders: 1, maxTotalCents: cents(3000) };
+/** The same at every event: a limit on abuse, not on customers. */
+export const UNPAID_ORDER_CEILING: UnpaidOrderLimits = { maxOpenOrders: 10, maxTotalCents: cents(100_000) };
 
 /** Cloudflare's rate-limit binding counts over 10 or 60 seconds. */
 export const RATE_LIMIT_PERIODS = [10, 60] as const;
@@ -53,7 +55,7 @@ export interface CustomerOrderCheck {
 
 /**
  * Whether a customer may place this order now. In order: the event must be open, ordering not paused, the customer
- * not blocked, and an order paid at handover must fit the unpaid limits.
+ * not blocked, and an order paid at handover must fit under the ceiling.
  */
 export function checkCustomerOrder(check: CustomerOrderCheck): Result<void, DomainProblem> {
   if (check.eventStatus !== 'open') return err({ code: 'eventNotOpen', eventStatus: check.eventStatus });

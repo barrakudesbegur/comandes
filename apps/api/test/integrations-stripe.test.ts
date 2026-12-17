@@ -658,7 +658,7 @@ describe('Stripe Terminal', () => {
 
     // The same address again, or another setting, leaves Stripe alone; a new name renames the Location.
     expectStatus(await patch({ venueAddress: 'Passeig Marítim, 3, 17255 Begur, Girona' }), 200);
-    expectStatus(await patch({ unpaidOrderLimits: { maxOpenOrders: 1, maxTotalCents: 3000 } }), 200);
+    expectStatus(await patch({ payFirst: { mode: 'always', aboveCents: 3000 } }), 200);
     expect(captured).toHaveLength(2);
     expectStatus(await patch({ name: 'Quina Musical' }), 200);
     expect(form(captured[2]?.body ?? '')).toEqual({ display_name: 'Quina Musical' });

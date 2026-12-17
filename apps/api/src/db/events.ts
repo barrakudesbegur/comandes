@@ -5,14 +5,14 @@ import {
   CustomerRateLimits,
   EventId as EventIdSchema,
   EventNotices,
+  PayFirst,
   TableLinkTemplate,
-  UnpaidOrderLimits,
   VatRate,
 } from '@comandes/contract';
 import {
   DEFAULT_CUSTOMER_RATE_LIMITS,
   DEFAULT_EVENT_NOTICES,
-  DEFAULT_UNPAID_ORDER_LIMITS,
+  DEFAULT_PAY_FIRST,
   defaultTableLinkTemplate,
   DEFAULT_VAT_RATE,
   EVENT_STATUSES,
@@ -29,7 +29,11 @@ import { all, first, json, nullableText, orNull, run } from './sql.ts';
 /** The event registry (D1). An event's contents live in its EventRoom; status here mirrors the room's. */
 
 export const EventSettings = z.object({
-  unpaidOrderLimits: UnpaidOrderLimits,
+  /**
+   * Which unpaid orders are collected before they're prepared (ADR 0018). Absent on events saved before it: the
+   * default. What those kept as `unpaidOrderLimits` is gone: the ceiling is the same everywhere (domain).
+   */
+  payFirst: PayFirst.default({ ...DEFAULT_PAY_FIRST }),
   customerRateLimits: CustomerRateLimits,
   notices: EventNotices.exactOptional(),
   customerOrdering: CustomerOrdering,
@@ -50,7 +54,7 @@ export const DEFAULT_NOTICES: z.output<typeof EventNotices> = { ...DEFAULT_EVENT
 
 export function defaultSettings(publicOrigin: string): EventSettings {
   return {
-    unpaidOrderLimits: DEFAULT_UNPAID_ORDER_LIMITS,
+    payFirst: { ...DEFAULT_PAY_FIRST },
     customerRateLimits: DEFAULT_CUSTOMER_RATE_LIMITS,
     customerOrdering: { paused: false },
     tableLinkTemplate: defaultTableLinkTemplate(publicOrigin),

@@ -39,6 +39,8 @@ import {
   type TableId,
   type VariantId,
   type WebhookEndpointId,
+  DEFAULT_PAY_FIRST,
+  UNPAID_ORDER_CEILING,
 } from '@comandes/domain';
 
 import {
@@ -543,7 +545,8 @@ function baseEvent(id: EventId, slug: string, name: string, status: Event['statu
     currency: 'eur',
     defaultVatRate: vatRate(10),
     customerOrdering: { paused: false },
-    unpaidOrderLimits: { maxOpenOrders: 1, maxTotalCents: cents(3000) },
+    unpaidOrderLimits: { ...UNPAID_ORDER_CEILING },
+    payFirst: { ...DEFAULT_PAY_FIRST },
     notices: {
       ageRestriction: 'No venem alcohol a menors de 18 anys.',
       noWithdrawal: 'No hi ha dret de desistiment.',

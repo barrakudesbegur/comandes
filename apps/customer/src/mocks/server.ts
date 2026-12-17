@@ -14,12 +14,15 @@ import {
 import {
   adjustedCount,
   allocateOrderNumber,
+  BIZUM_REQUEST_TTL_MS,
   cents,
   checkCustomerOrder,
   createIdFactory,
   type CustomerId,
   type CustomerToken,
   type DomainProblem,
+  type HandoverPayment,
+  isOnHold,
   latestTaken,
   linesToBring,
   linesToHandOver,
@@ -30,16 +33,20 @@ import {
   orderLineName,
   type PaymentId,
   priceOrder,
+  type PayFirstPolicy,
   restoreStockItems,
+  startsOnHold,
   stationTickets,
   type StockItem,
   type StockItemId,
   type StockItemQuantity,
+  UNPAID_ORDER_CEILING,
   vatBreakdown,
   withStockAvailability,
 } from '@comandes/domain';
 
 import type {
+  BizumRequest,
   CustomerStreamEvent,
   Menu,
   MenuEntry,
@@ -70,6 +77,12 @@ import { EVENT_ID, EVENT_SLUG, icon, mockEvent, mockId, mockMenu, mockStockItems
  * «Pagar» and «Fallar»
  * come back as the API's return route does, with `?payment=ok|ko&orderId=…`. «Pagar»'s notification lands a moment
  * after the return (with `?mock=manual`, only on `__mock.paycometNotify()`), so «Confirmant el pagament…» shows.
+ *
+ * `?mock=bizum` is Redsys with Bizum from our own page: a request is accepted a few seconds later (or on
+ * `paycometNotify()`), and a mobile ending in 99 has no Bizum.
+ *
+ * Orders paid at handover follow the event's `payFirst` (ADR 0018; `__mock.setPayFirst('always')`): one on hold waits
+ * until the mock's member collects it, on a timer or with `__mock.collect(orderId)`, or it's paid here.
  */
 
 export type Problem =
@@ -126,6 +139,8 @@ export interface PaycometAttempt {
 
 /** How long after «Pagar» the pretend notification lands: long enough to see «Confirmant el pagament…». */
 const NOTIFY_DELAY_MS = 2500;
+/** How long the pretend customer takes to accept a Bizum request. */
+const BIZUM_ACCEPT_MS = 7000;
 
 interface State {
   seq: number;
@@ -147,15 +162,17 @@ interface State {
   paycomet: boolean;
   /** The event's customers pay on Redsys's page (`PublicEvent.redsys`), the default where it's set up. */
   redsys: boolean;
+  /** With Redsys: Bizum from our own page (`redsys.bizumRequest`). */
+  bizum: boolean;
   /** PAYCOMET can't start payments: asking for it gets `paymentProviderChanged` with `unavailable`. */
   paycometDown: boolean;
   attempts: PaycometAttempt[];
 }
 
 /** The mock event, with `redsys` or `paycomet` while it's on (never both, as the API). */
-function withBank(event: PublicEvent, paycomet: boolean, redsys: boolean): PublicEvent {
+function withBank(event: PublicEvent, paycomet: boolean, redsys: boolean, bizum: boolean): PublicEvent {
   const { paycomet: _was, redsys: _wasRedsys, ...rest } = event;
-  if (redsys) return { ...rest, redsys: { livemode: false, bizumRequest: false } };
+  if (redsys) return { ...rest, redsys: { livemode: false, bizumRequest: bizum } };
   return paycomet ? { ...rest, paycomet: { livemode: false } } : rest;
 }
 
@@ -179,6 +196,7 @@ function freshState(): State {
     idempotency: {},
     paycomet: false,
     redsys: false,
+    bizum: false,
     paycometDown: false,
     attempts: [],
   };
@@ -210,6 +228,7 @@ const SavedState = z.object({
   idempotency: z.record(z.string(), OrderCreatedSchema),
   paycomet: z.boolean(),
   redsys: z.boolean().default(false),
+  bizum: z.boolean().default(false),
   paycometDown: z.boolean(),
   attempts: z.array(
     z.object({
@@ -239,7 +258,7 @@ function load(): State {
     ...freshState(),
     ...saved.data,
     menu: mockMenu(),
-    event: withBank(mockEvent(), saved.data.paycomet, saved.data.redsys),
+    event: withBank(mockEvent(), saved.data.paycomet, saved.data.redsys, saved.data.bizum),
   };
 }
 
@@ -256,6 +275,7 @@ export class MockServer {
     if (this.manual) sessionStorage.setItem('comandes-mock-manual', '1');
     if (flags.has('paycomet') && !this.state.paycomet) this.setPaycomet(true);
     if (flags.has('redsys') && !this.state.redsys) this.setRedsys(true);
+    if (flags.has('bizum') && !this.state.bizum) this.setBizum(true);
     this.#restoreMenuStock();
     // «Pagar» on the pretend page came just before this page load: its notification lands now, in a moment.
     if (!this.manual) {
@@ -552,17 +572,13 @@ export class MockServer {
     const customerId = customer.id;
 
     const payNow = body.paymentChoice === 'payNow';
+    const balances = this.#unpaidBalances(customerId);
     if (!payNow) {
-      const balances = this.ordersOf(customerId)
-        .filter(
-          (order) => (order.status === 'placed' || order.status === 'ready') && order.paymentChoice === 'atHandover',
-        )
-        .map((order) => order.money.balanceCents);
       const check = checkCustomerOrder({
         eventStatus: event.status,
         customerOrderingPaused: event.customerOrdering.paused,
         customerBlocked: false,
-        limits: event.unpaidOrderLimits,
+        limits: UNPAID_ORDER_CEILING,
         openUnpaidBalances: balances,
         paymentChoice: 'atHandover',
         totalCents: priced.value.totalCents,
@@ -614,6 +630,8 @@ export class MockServer {
       ...(body.customerName === undefined ? {} : { customerName: body.customerName }),
       handover,
       paymentChoice: payNow ? 'payNow' : 'atHandover',
+      ...(payNow || body.handoverPayment === undefined ? {} : { handoverPayment: body.handoverPayment }),
+      ...(!payNow && this.#holds(total, balances) ? { hold: { at: createdAt } } : {}),
       // What a line took from the stock items stays here (`taken`): it isn't part of the contract's order.
       lines: priced.value.lines.flatMap((line) => {
         if (line.kind !== 'menuEntry') return [];
@@ -677,6 +695,94 @@ export class MockServer {
     return result;
   }
 
+  /** What the customer's open orders paid at handover still owe. */
+  #unpaidBalances(customerId: string) {
+    return this.ordersOf(customerId)
+      .filter(
+        (order) => (order.status === 'placed' || order.status === 'ready') && order.paymentChoice === 'atHandover',
+      )
+      .map((order) => order.money.balanceCents);
+  }
+
+  #holds(totalCents: Order['money']['balanceCents'], openUnpaidBalances: Order['money']['balanceCents'][]): boolean {
+    return startsOnHold(this.state.event.payFirst, { totalCents, openUnpaidBalances });
+  }
+
+  /** Which unpaid orders are collected first from now on (`__mock.setPayFirst('always')`). */
+  setPayFirst(mode: PayFirstPolicy['mode']): void {
+    this.state.event = { ...this.state.event, payFirst: { ...this.state.event.payFirst, mode } };
+    this.#emitEventUpdated();
+  }
+
+  /** `POST …/pay-at-handover`: an order waiting for its payment is placed, unpaid; any other is answered as it is. */
+  payAtHandover(orderId: string, customerId: string, handoverPayment?: HandoverPayment): Order | Problem {
+    const order = this.order(orderId);
+    if (order?.customerId !== customerId) return { code: 'notFound' };
+    if (order.status === 'cancelled' || order.status === 'expired') {
+      return { code: 'invalidTransition', orderId: order.id, orderStatus: order.status, command: 'payAtHandover' };
+    }
+    if (order.status !== 'awaitingPayment') return order;
+    const placedAt = now();
+    const { expiresAt: _expiresAt, ...rest } = order;
+    const holds = this.#holds(order.money.balanceCents, this.#unpaidBalances(customerId));
+    for (const attempt of this.state.attempts) {
+      if (attempt.orderId === order.id && attempt.outcome === undefined) attempt.outcome = 'superseded';
+    }
+    const placed = this.#update(
+      rest,
+      {
+        status: 'placed',
+        paymentChoice: 'atHandover',
+        number: this.#number(),
+        placedAt,
+        ...(handoverPayment === undefined ? {} : { handoverPayment }),
+        ...(holds ? { hold: { at: placedAt } } : {}),
+        money: { ...order.money, pendingCents: cents(0) },
+        payments: order.payments.map((payment) =>
+          payment.status === 'pending' ? { ...payment, status: 'cancelled' as const } : payment,
+        ),
+      },
+      'order.placed',
+    );
+    if (placed.handover.kind === 'pickup' && placed.number !== undefined) this.#emitBoard('preparing', placed.number);
+    this.#schedule(placed);
+    return placed;
+  }
+
+  /** `PUT …/handover-payment`. */
+  setHandoverPayment(orderId: string, customerId: string, handoverPayment: HandoverPayment | null): Order | Problem {
+    const order = this.order(orderId);
+    if (order?.customerId !== customerId) return { code: 'notFound' };
+    if ((order.status !== 'placed' && order.status !== 'ready') || order.paymentChoice !== 'atHandover') {
+      return { code: 'invalidTransition', orderId: order.id, orderStatus: order.status, command: 'setHandoverPayment' };
+    }
+    const { handoverPayment: _before, ...rest } = order;
+    return this.#update(rest, handoverPayment === null ? {} : { handoverPayment }, 'order.updated');
+  }
+
+  /** A member puts an unpaid order on hold («Cobrar abans», `__mock.hold(orderId)`). */
+  hold(orderId: string): Order | undefined {
+    const order = this.order(orderId);
+    if (order?.status !== 'placed' || order.money.balanceCents === 0) return undefined;
+    const held = this.#update(order, { hold: { at: now(), memberId: mockId('member', 1) } }, 'order.updated');
+    this.#schedule(held);
+    return held;
+  }
+
+  /** A member takes what an order owes, in cash (`__mock.collect(orderId)`): one on hold is prepared now. */
+  collect(orderId: string): Order | undefined {
+    const order = this.order(orderId);
+    if (order === undefined || order.money.balanceCents === 0) return order;
+    const { hold: _hold, ...rest } = order;
+    const collected = this.#update(
+      rest,
+      { ...this.#settled(order), ...(isOnHold(order) ? { releasedAt: now() } : {}) },
+      'order.payment_updated',
+    );
+    this.#schedule(collected);
+    return collected;
+  }
+
   /** What Stripe's webhook would do once the phone confirms the payment. */
   confirmPayment(clientSecret: string): Order | Problem {
     const orderId = /^pi_mock_(ord_[0-9a-z]+)_secret/u.exec(clientSecret)?.[1];
@@ -700,9 +806,11 @@ export class MockServer {
             },
           ];
     const placed = order.status === 'awaitingPayment';
+    const { hold: _hold, ...rest } = order;
     const updated = this.#update(
-      order,
+      rest,
       {
+        ...(isOnHold(order) ? { releasedAt: succeededAt } : {}),
         ...(placed ? { status: 'placed', number: this.#number(), placedAt: succeededAt } : {}),
         paymentState: 'paid',
         money: { ...order.money, paidCents: due, balanceCents: cents(0), pendingCents: cents(0) },
@@ -822,7 +930,7 @@ export class MockServer {
    */
   setPaycomet(on: boolean, options: { readonly silent?: boolean } = {}): void {
     this.state.paycomet = on;
-    this.state.event = withBank(this.state.event, on, this.state.redsys);
+    this.state.event = withBank(this.state.event, on, this.state.redsys, this.state.bizum);
     this.#save();
     if (options.silent !== true) this.#emitEventUpdated();
   }
@@ -830,9 +938,15 @@ export class MockServer {
   /** The same for Redsys (`__mock.setRedsys(true)`), the API's default where it's set up (ADR 0017). */
   setRedsys(on: boolean, options: { readonly silent?: boolean } = {}): void {
     this.state.redsys = on;
-    this.state.event = withBank(this.state.event, this.state.paycomet, on);
+    this.state.event = withBank(this.state.event, this.state.paycomet, on, this.state.bizum);
     this.#save();
     if (options.silent !== true) this.#emitEventUpdated();
+  }
+
+  /** Redsys with Bizum from our own page, or Redsys's page alone (`__mock.setBizum(true)`). */
+  setBizum(on: boolean): void {
+    this.state.bizum = on;
+    this.setRedsys(on || this.state.redsys);
   }
 
   /** The event's bank now: Redsys while it's on, else PAYCOMET while it's on. */
@@ -878,6 +992,46 @@ export class MockServer {
     const order = this.order(orderId);
     if (order?.customerId !== customerId) return { code: 'notFound' };
     return this.#redirectFor(order);
+  }
+
+  /** `POST …/bizum-request`: a request in the customer's bank app, accepted a few seconds on. */
+  bizumRequest(orderId: string, customerId: string, phone: string): BizumRequest | Problem {
+    const refused = this.#bankRefusal('redsys');
+    if (refused !== undefined) return refused;
+    if (!this.state.bizum) return { code: 'paymentProviderChanged', provider: 'stripe', reason: 'switched' };
+    const order = this.order(orderId);
+    if (order?.customerId !== customerId) return { code: 'notFound' };
+    if (phone.replaceAll(/\s/gu, '').endsWith('99')) return { outcome: 'notBizum' };
+    const redirect = this.#redirectFor(order);
+    if (!('url' in redirect)) return redirect;
+    const asked = this.order(orderId);
+    if (asked !== undefined) {
+      this.#update(
+        asked,
+        {
+          payments: asked.payments.map((payment) =>
+            payment.id === redirect.paymentId && payment.method === 'customerPhone'
+              ? { ...payment, bizumRequest: true }
+              : payment,
+          ),
+        },
+        'order.payment_updated',
+      );
+    }
+    const attempt = this.state.attempts.find((candidate) => candidate.paymentId === redirect.paymentId);
+    if (attempt !== undefined) {
+      attempt.outcome = 'ok';
+      attempt.notifyAt = Date.now() + BIZUM_ACCEPT_MS;
+      this.#save();
+      if (!this.manual) this.#scheduleNotify(attempt);
+    }
+    return {
+      outcome: 'sent',
+      paymentId: redirect.paymentId,
+      amountCents: redirect.amountCents,
+      currency: 'eur',
+      expiresAt: new Date(Date.now() + BIZUM_REQUEST_TTL_MS).toISOString(),
+    };
   }
 
   /** `POST …/pay/{payToken}/payment-redirect`: a pay QR on the pretend page. */
@@ -1019,9 +1173,12 @@ export class MockServer {
     const paidCents = cents(Math.min(order.money.dueCents, order.money.paidCents + payment.amountCents));
     const balanceCents = cents(order.money.dueCents - paidCents);
     const placed = order.status === 'awaitingPayment';
+    const { hold, ...rest } = order;
+    const released = hold !== undefined && balanceCents === 0;
     const updated = this.#update(
-      order,
+      released ? rest : order,
       {
+        ...(released ? { releasedAt: succeededAt } : {}),
         ...(placed ? { status: 'placed' as const, number: this.#number(), placedAt: succeededAt } : {}),
         paymentState: balanceCents === 0 ? 'paid' : 'partlyPaid',
         money: { ...order.money, paidCents, balanceCents, pendingCents: cents(0) },
@@ -1075,6 +1232,8 @@ export class MockServer {
         return 'id' in paid ? paid : undefined;
       }
       case 'placed': {
+        // Nobody prepares it until it's collected.
+        if (isOnHold(order)) return this.collect(order.id);
         const left = linesToHandOver(order);
         const first = left[0];
         const inParts = left.length > 1 && first !== undefined;
@@ -1201,9 +1360,33 @@ export class MockServer {
     return updated;
   }
 
+  /** What's left to pay, taken in cash by a member. */
+  #settled(order: Order): Pick<Order, 'paymentState' | 'money' | 'payments'> {
+    const at = now();
+    return {
+      paymentState: 'paid',
+      money: { ...order.money, paidCents: order.money.dueCents, balanceCents: cents(0) },
+      payments: [
+        ...order.payments,
+        {
+          id: ids('payment'),
+          orderId: order.id,
+          method: 'cash' as const,
+          amountCents: order.money.balanceCents,
+          status: 'succeeded' as const,
+          createdAt: at,
+          succeededAt: at,
+          tenderedCents: order.money.balanceCents,
+          changeCents: cents(0),
+          cashBoxId: mockId('cashBox', 1),
+          takenBy: { memberId: mockId('member', 1), deviceId: mockId('device', 1) },
+        },
+      ],
+    };
+  }
+
   #handOver(order: Order): Order {
     const at = now();
-    const settle = order.money.balanceCents > 0;
     const by = { memberId: mockId('member', 1), deviceId: mockId('device', 1), at };
     const updated = this.#update(
       order,
@@ -1215,28 +1398,7 @@ export class MockServer {
           line.removed === undefined && line.handedOver === undefined ? { ...line, handedOver: by } : line,
         ),
         tickets: [],
-        ...(settle
-          ? {
-              paymentState: 'paid',
-              money: { ...order.money, paidCents: order.money.dueCents, balanceCents: cents(0) },
-              payments: [
-                ...order.payments,
-                {
-                  id: ids('payment'),
-                  orderId: order.id,
-                  method: 'cash' as const,
-                  amountCents: order.money.balanceCents,
-                  status: 'succeeded' as const,
-                  createdAt: at,
-                  succeededAt: at,
-                  tenderedCents: order.money.balanceCents,
-                  changeCents: cents(0),
-                  cashBoxId: mockId('cashBox', 1),
-                  takenBy: { memberId: mockId('member', 1), deviceId: mockId('device', 1) },
-                },
-              ],
-            }
-          : {}),
+        ...(order.money.balanceCents > 0 ? this.#settled(order) : {}),
       },
       'order.handed_over',
     );

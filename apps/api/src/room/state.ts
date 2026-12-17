@@ -8,12 +8,14 @@ import {
   EventStatus as EventStatusSchema,
   MenuEntry,
   Organization,
+  PayFirst,
   PaymentProvider,
   Station,
   StockItem,
 } from '@comandes/contract';
 import {
   type CollaboratorId,
+  DEFAULT_PAY_FIRST,
   type EventId,
   type EventStatus,
   type MenuEntryId,
@@ -46,7 +48,10 @@ export const EventDoc = Event.omit({
   stripe: true,
   webPush: true,
   onlinePayments: true,
+  unpaidOrderLimits: true,
 }).extend({
+  // A room configured before ADR 0018 has none until the Worker syncs it again: the default.
+  payFirst: PayFirst.default({ ...DEFAULT_PAY_FIRST }),
   tableLinkTemplate: Event.shape.tableLinkTemplate.exactOptional(),
   onlinePaymentProvider: PaymentProvider.exactOptional(),
 });

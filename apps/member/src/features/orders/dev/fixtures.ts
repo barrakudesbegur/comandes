@@ -19,6 +19,9 @@ import {
   type PaymentProvider,
   type TableId,
   DEFAULT_TABLE_LINK_TEMPLATE,
+  DEFAULT_PAY_FIRST,
+  UNPAID_ORDER_CEILING,
+  type HandoverPayment,
 } from '@comandes/domain';
 
 import type { Event, Me, Menu, MenuEntry, Order, StockItem, Tables } from '@/api';
@@ -123,7 +126,8 @@ export function event(): Event {
     currency: 'eur',
     defaultVatRate: vatRate(10),
     customerOrdering: { paused: false },
-    unpaidOrderLimits: { maxOpenOrders: 1, maxTotalCents: cents(3000) },
+    unpaidOrderLimits: { ...UNPAID_ORDER_CEILING },
+    payFirst: { ...DEFAULT_PAY_FIRST },
     notices: {
       ageRestriction: 'No venem alcohol a menors de 18 anys.',
       noWithdrawal: 'No hi ha dret de desistiment.',
@@ -402,6 +406,8 @@ export interface LineSpec {
   readonly qty?: number;
   readonly removed?: LineRemovalReason;
   readonly giveAway?: GiveAwayReason;
+  /** Ready since it was placed, as what no station prepares is (a bingo card). */
+  readonly ready?: boolean;
 }
 
 export interface PaymentSpec {
@@ -431,6 +437,14 @@ export interface OrderSpec {
   readonly taken?: { readonly by: MemberId; readonly minutes: number };
   readonly payments?: readonly PaymentSpec[];
   readonly customerName?: string;
+  /** Paid at handover: how the customer says they'll pay. */
+  readonly paying?: HandoverPayment;
+  /** On hold (ADR 0018): since when, by whom (the event's rule when absent), and who goes to collect it. */
+  readonly hold?: {
+    readonly minutes: number;
+    readonly by?: MemberId;
+    readonly going?: { readonly by: MemberId; readonly minutes: number };
+  };
 }
 
 function specEntry(name: string): MenuEntry {
@@ -476,6 +490,7 @@ function line(orderN: number, index: number, spec: LineSpec, minutes: number): O
     alcohol: menuEntry.alcohol,
     stationId: BAR,
     ...(illustration === undefined ? {} : { illustration }),
+    ...(spec.ready === true ? { readyAt: at(minutes) } : {}),
     ...(spec.removed === undefined ? {} : { removed: { reason: spec.removed, memberId: LAIA, at: at(minutes + 1) } }),
     ...(spec.giveAway === undefined
       ? {}
@@ -577,6 +592,24 @@ export function makeOrder(spec: OrderSpec): Order {
   if (spec.taken !== undefined) {
     history.push({ seq: (seq += 1), type: 'order.taken', at: at(spec.taken.minutes), memberId: spec.taken.by });
   }
+  if (spec.hold?.by !== undefined) {
+    history.push({
+      seq: (seq += 1),
+      type: 'order.held',
+      at: at(spec.hold.minutes),
+      memberId: spec.hold.by,
+      identification: 'session',
+    });
+  }
+  if (spec.hold?.going !== undefined) {
+    history.push({
+      seq: (seq += 1),
+      type: 'order.hold_claimed',
+      at: at(spec.hold.going.minutes),
+      memberId: spec.hold.going.by,
+      identification: 'session',
+    });
+  }
   if (spec.status === 'handedOver') {
     history.push({
       seq: (seq += 1),
@@ -597,6 +630,18 @@ export function makeOrder(spec: OrderSpec): Order {
     ...(spec.customerName === undefined ? {} : { customerName: spec.customerName }),
     handover: handover(spec.where),
     ...(spec.by === undefined ? { paymentChoice: payments.length > 0 ? 'payNow' : 'atHandover' } : {}),
+    ...(spec.paying === undefined ? {} : { handoverPayment: spec.paying }),
+    ...(spec.hold === undefined
+      ? {}
+      : {
+          hold: {
+            at: at(spec.hold.minutes),
+            ...(spec.hold.by === undefined ? {} : { memberId: spec.hold.by }),
+            ...(spec.hold.going === undefined
+              ? {}
+              : { collector: { memberId: spec.hold.going.by, at: at(spec.hold.going.minutes) } }),
+          },
+        }),
     lines,
     tickets: [
       {
@@ -807,8 +852,58 @@ export const ORDER_SPECS: readonly OrderSpec[] = [
   },
 ];
 
+/**
+ * Unpaid orders from customers (ADR 0018), added to the night by the fake: two on hold, and one being prepared whose
+ * customer says how they'll pay.
+ */
+export const UNPAID_SPECS: readonly OrderSpec[] = [
+  // On hold by the event's rule: 43,00 €, the customer pays with 50 €, and a part of it is ready to bring already.
+  {
+    n: 16,
+    number: 37,
+    status: 'placed',
+    where: { table: table(10), label: '10' },
+    minutes: 7,
+    hold: { minutes: 7 },
+    paying: { method: 'cash', cashCents: cents(5000) },
+    lines: [
+      { entry: 'Combinat', options: ['Gin', 'Tònica'], qty: 5 },
+      { entry: 'Cervesa', qty: 5 },
+      { entry: 'Tall de pizza', variant: 'Formatges' },
+      { entry: 'Aigua' },
+      { entry: 'Fruits secs', ready: true },
+    ],
+    customerName: 'Berta',
+  },
+  // Held by a member at the bar, with Marc on his way.
+  {
+    n: 17,
+    number: 38,
+    status: 'placed',
+    where: { table: table(21), label: '21' },
+    minutes: 8,
+    hold: { minutes: 9, by: PAU, going: { by: MARC, minutes: 11 } },
+    lines: [{ entry: 'Combinat', options: ['Vodka', 'Red Bull'], qty: 3 }],
+  },
+  // Being prepared, unpaid: it'll be by card.
+  {
+    n: 18,
+    number: 39,
+    status: 'placed',
+    where: { table: table(11), label: '11' },
+    minutes: 10,
+    paying: { method: 'card' },
+    lines: [{ entry: 'Clara', qty: 2 }, { entry: 'Patates xips' }],
+    customerName: 'Nil',
+  },
+];
+
 export function orders(): Order[] {
   return ORDER_SPECS.map(makeOrder);
+}
+
+export function unpaidOrders(): Order[] {
+  return UNPAID_SPECS.map(makeOrder);
 }
 
 // Money and Jo --------------------------------------------------------------------------------------------------------

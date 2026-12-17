@@ -13,7 +13,8 @@ import {
 } from '@comandes/contract';
 import {
   DEFAULT_CUSTOMER_RATE_LIMITS,
-  DEFAULT_UNPAID_ORDER_LIMITS,
+  DEFAULT_PAY_FIRST,
+  UNPAID_ORDER_CEILING,
   DEFAULT_VAT_RATE,
   parseId,
   type EventId,
@@ -86,7 +87,8 @@ function event(eventId: EventId): Event {
     currency: 'eur',
     defaultVatRate: DEFAULT_VAT_RATE,
     customerOrdering: { paused: false },
-    unpaidOrderLimits: DEFAULT_UNPAID_ORDER_LIMITS,
+    unpaidOrderLimits: UNPAID_ORDER_CEILING,
+    payFirst: DEFAULT_PAY_FIRST,
     notices: {
       ageRestriction: 'No venem alcohol a menors de 18 anys.',
       noWithdrawal: 'No hi ha dret de desistiment.',

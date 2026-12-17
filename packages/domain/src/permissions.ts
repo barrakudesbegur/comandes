@@ -34,6 +34,11 @@ export const ACTION_RULES = {
   'order.take': { level: 'member', eventStatuses: OPEN },
   // «Portar-la» (ADR 0014): whoever may take deliveries may turn a pickup into one
   'order.bring': { level: 'member', eventStatuses: OPEN },
+  'order.changeHandover': { level: 'member', eventStatuses: OPEN },
+  // «Cobrar abans» and «Preparar igualment» (ADR 0018): the bar trusts or not, whoever is there
+  'order.hold': { level: 'member', eventStatuses: OPEN },
+  'order.goCollect': { level: 'member', eventStatuses: OPEN },
+  'order.release': { level: 'member', eventStatuses: OPEN },
   'order.handOver': { level: 'member', eventStatuses: OPEN },
   'order.cancelUnpaid': { level: 'member', eventStatuses: OPEN },
   'order.rejectUnpaid': { level: 'member', eventStatuses: OPEN },

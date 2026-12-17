@@ -57,7 +57,8 @@ curl "$API/events/by-slug/quina-2026" -H "Comandes-Client: $CPK"
   "currency": "eur",
   "defaultVatRate": 10,
   "customerOrdering": { "paused": false },
-  "unpaidOrderLimits": { "maxOpenOrders": 1, "maxTotalCents": 3000 },
+  "unpaidOrderLimits": { "maxOpenOrders": 10, "maxTotalCents": 100000 },
+  "payFirst": { "mode": "above", "aboveCents": 3000 },
   "seller": {
     "name": "Barrakudes",
     "taxId": "G00000000",
@@ -295,7 +296,8 @@ Each line names a menu entry, a variant (always, even when there's only one) and
 - **The price label:** an entry may carry a `priceLabel` («Des de la Quina 3»), set with its price (ADR 0013). Show it as is, next to the price. Send each line's `expectedPriceLabel` too (`null` when it showed none): the label can change while the price stays the same, and the server then refuses the order with `priceChanged` and the lines' labels now. Each placed line keeps its `priceLabel`.
 - **Limits:** 1–50 lines, a quantity of 1–99, a `note` of up to 140 characters and only on entries with `allowNotes`, and each option group's `min` and `max`.
 - **Handover:** `{ "kind": "pickup" }` (the customer collects it at the bar when its number is called), or `delivery` to a table (`{ "kind": "table", "tableId": "k7m2q" }`) or to a place the customer describes (`{ "kind": "place", "place": "Al costat de l'escenari" }`, up to 80 characters). A pickup can say where the customer will be, with the same `destination`, optional: `{ "kind": "pickup", "destination": { "kind": "table", "tableId": "k7m2q" } }`. Ask for it, saying why («On seràs? Si no passes, t'ho portem»): if they don't come, or a member chooses to bring it straight away, it becomes a delivery there (`handover.fromPickup`, ADR 0014), and your app gets an `order.updated`.
-- **Paying:** `payNow` pays on the phone before it's prepared, and needs a total of €0.50 or more with either provider (less gets `amountTooLow`). `atHandover` pays a member at handover, within the event's `unpaidOrderLimits` (orders paid now don't count). Offer it only within them, or you get `unpaidLimitReached`.
+- **Paying:** `payNow` pays on the phone before it's prepared, and needs a total of €0.50 or more with either provider (less gets `amountTooLow`). `atHandover` pays a member, in cash or by card. A large one may come back with `hold`: a member collects it before it's prepared (`payFirst` says which, so you can tell the customer first). `handoverPayment` says how they'll pay, if they like. `unpaidLimitReached` is a ceiling against abuse nobody should meet.
+- **Changing their mind:** `POST …/orders/{orderId}/pay-at-handover` turns an order `awaitingPayment` into one paid at handover, with the same id.
 - `customerName` (up to 40 characters) is the name to call out. It's optional.
 
 ## 6. Place the order
@@ -721,7 +723,7 @@ function showRefusal(error: unknown): void {
 | `unavailable` | The entry isn't on sale now (`reason`, if any). |
 | `orderingPaused` | Ordering is paused: try again in a few minutes. |
 | `eventNotOpen` | The event hasn't opened, or has closed. |
-| `unpaidLimitReached` | Too much left to pay at handover: pay now instead. |
+| `unpaidLimitReached` | Far too much left to pay at handover (a ceiling against abuse): pay now instead. |
 | `amountTooLow` | Too little to pay by card: pay at handover instead. |
 | `paymentProviderChanged` | Nothing to show: pay this order with Stripe instead (step 7b). |
 | `unknownTable` | The saved table isn't at this event: pick another. |

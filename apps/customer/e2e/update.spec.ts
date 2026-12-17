@@ -95,7 +95,9 @@ test('a new build waits while a payment is confirmed, then reloads onto the paid
   await twoBeers(page);
   await page.getByRole('link', { name: /Veure la cistella/u }).click();
   await page.getByText('Recollir a la barra').click();
-  await page.getByRole('button', { name: /^Pagar 5,00/u }).click();
+  // The switch reaches the app through `event.updated`: the bank's page takes the payment then, not Stripe's form.
+  await expect(page.getByText('Targeta o Bizum, a la pàgina segura del banc', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
   await expect(page).toHaveURL(/\/__mock\/paycomet\/pagar\//u);
   await page.getByRole('button', { name: 'Pagar' }).click();
   await expect(page).toHaveURL(/\/quina-2026\/comanda\/ord_[0-9a-z]+$/u);

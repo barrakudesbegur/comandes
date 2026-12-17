@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
 import type { Device, Event, MemberProfile, Session, SessionDevice } from '@comandes/contract';
-import type { MemberId } from '@comandes/domain';
+import { type MemberId, UNPAID_ORDER_CEILING } from '@comandes/domain';
 
 import type { IssuedTokens, Transport } from '../auth/sessions.ts';
 import type { DeviceRecord } from '../db/devices.ts';
@@ -99,7 +99,7 @@ export function eventDoc(
     timeZone: 'Europe/Madrid',
     currency: 'eur',
     defaultVatRate: event.defaultVatRate,
-    unpaidOrderLimits: event.settings.unpaidOrderLimits,
+    payFirst: event.settings.payFirst,
     notices: event.settings.notices ?? DEFAULT_NOTICES,
     ...opt('venueAddress', event.venueAddress),
     tableLinkTemplate: tableLinkTemplateOf(event.settings, config.publicOrigin),
@@ -125,6 +125,7 @@ export function eventFromRecord(
   const { onlinePaymentProvider, ...doc } = eventDoc(event, managerIds, config);
   return {
     ...doc,
+    unpaidOrderLimits: { ...UNPAID_ORDER_CEILING },
     onlinePayments: onlinePaymentsView(onlinePaymentProvider, config),
     status: event.status,
     customerOrdering: event.settings.customerOrdering,

@@ -22,6 +22,7 @@ import {
 } from '../resources/operations.ts';
 import {
   BringInput,
+  ChangeHandoverInput,
   GiveAwayInput,
   LinesInput,
   Order,
@@ -473,6 +474,62 @@ export const bringOrder = operation({
   problems: ['invalidTransition', 'unknownTable', 'eventNotOpen', ...GUARD],
 })
   .input(z.object({ params: orderParams, headers: optionallyGuarded, body: BringInput.optional() }))
+  .output(Order);
+
+export const changeOrderHandover = operation({
+  ...orderCommand(
+    'changeOrderHandover',
+    'handover',
+    'Change where an order goes',
+    '«Canviar destí»: the customer sat down, moved to another table, or will collect it after all. An open pickup or ' +
+      'delivery goes to the table or place given, or becomes a pickup; it keeps its number, lines and payments. What a ' +
+      'member had taken waits at the bar again when it becomes a pickup. Webhooks and the customer’s stream get ' +
+      '`order.updated` with `change.type` `order.handover_changed`. The same one again changes nothing; an order on ' +
+      'the spot is `invalidTransition`.',
+  ),
+  problems: ['invalidTransition', 'unknownTable', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: orderParams, headers: optionallyGuarded, body: ChangeHandoverInput }))
+  .output(Order);
+
+export const holdOrder = operation({
+  ...orderCommand(
+    'holdOrder',
+    'hold',
+    'Collect before preparing',
+    '«Cobrar abans» (ADR 0018): a placed order that still owes leaves its stations’ queues and counts until it’s paid ' +
+      'or let through (`POST …/release`), and the members on the floor are told to collect. Holding it again changes ' +
+      'nothing. One that’s paid, with nothing to prepare, or on the spot is `invalidTransition`.',
+  ),
+  problems: ['invalidTransition', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: orderParams, headers: optionallyGuarded }))
+  .output(Order);
+
+export const goCollectOrder = operation({
+  ...orderCommand(
+    'goCollectOrder',
+    'go-collect',
+    'Go to collect an order on hold',
+    '«Hi vaig» (ADR 0018): the others see who goes, so two members don’t walk to the same table. It counts for 5 ' +
+      'minutes; another member saying it takes over. An order that isn’t on hold is `invalidTransition`.',
+  ),
+  problems: ['invalidTransition', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: orderParams, headers: optionallyGuarded }))
+  .output(Order);
+
+export const releaseOrder = operation({
+  ...orderCommand(
+    'releaseOrder',
+    'release',
+    'Prepare without collecting first',
+    '«Preparar igualment» (ADR 0018): the stations get an order on hold now, unpaid. A payment that settles it does the ' +
+      'same by itself. One that isn’t on hold changes nothing.',
+  ),
+  problems: ['invalidTransition', 'eventNotOpen', ...GUARD],
+})
+  .input(z.object({ params: orderParams, headers: optionallyGuarded }))
   .output(Order);
 
 export const handOverOrder = operation({

@@ -51,6 +51,7 @@ import type {
 } from './data/types.ts';
 import { guarded, type Guard } from './guard.tsx';
 import { applyEntryPatch, type MenuEntryPatch } from './menu/model.ts';
+import { withPayFirst, type PayFirst } from './pay-first/model.ts';
 import { switchErrorMessage, withOnlineProvider } from './payments/model.ts';
 
 interface InEvent extends Guard {
@@ -175,6 +176,32 @@ export const setOnlinePaymentProvider = defineMutation({
     writeEvent(client, event);
   },
   errorMessage: (error, input) => switchErrorMessage(error, input.provider) ?? errorMessage(error),
+  scope: null,
+});
+
+/**
+ * «Cobrar abans de preparar» (ADR 0018), through the event's PATCH (`payFirst`). It counts for the orders placed from
+ * then on: those already there stay as they are.
+ */
+export const setPayFirst = defineMutation({
+  key: ['manage', 'event', 'pay-first'],
+  run: async (input: InEvent & { readonly payFirst: PayFirst }, { idempotencyKey }) =>
+    await backend.events.update(
+      { params: { eventId: input.eventId }, body: { payFirst: input.payFirst } },
+      guarded(idempotencyKey, input),
+    ),
+  optimistic: async (client, input) => {
+    const detail = await optimisticUpdate<Event>(client, keys.event.detail(input.eventId), (event) =>
+      event === undefined ? undefined : withPayFirst(event, input.payFirst),
+    );
+    const list = await optimisticUpdate<Event[]>(client, w9Keys.events(), (events) =>
+      events?.map((event) => (event.id === input.eventId ? withPayFirst(event, input.payFirst) : event)),
+    );
+    return { entries: [...detail.entries, ...list.entries] };
+  },
+  onSuccess: (client, event) => {
+    writeEvent(client, event);
+  },
   scope: null,
 });
 

@@ -34,6 +34,7 @@ export * from './order.ts';
 export * from './order-machine.ts';
 export * from './order-number.ts';
 export * from './order-search.ts';
+export * from './pay-first.ts';
 export * from './payment.ts';
 export * from './permissions.ts';
 export * from './pricing.ts';

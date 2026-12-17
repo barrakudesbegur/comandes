@@ -134,6 +134,10 @@ _Avoid_: Table service, runner
 A handover done straight away by the member who took the order, such as a sale at the bar counter.
 _Avoid_: Counter sale, immediate
 
+**Hold**:
+An unpaid order kept out of its stations' queues until it's paid or a member lets it through. The event's rule puts large orders on hold as they're placed, and any member can hold or release one. It's still a placed order, with its number.
+_Avoid_: Pending, blocked, suspicious, awaiting payment (an order paid now that isn't paid yet)
+
 **Payment**:
 Money received for an order by one method, at any moment from placing to handover: on the customer's own phone, by Tap to Pay, on an external card terminal, or in cash. An order can have several payments, and whether it's paid follows from them.
 _Avoid_: Tender, charge, transaction
@@ -251,10 +255,11 @@ The terms above are English, for code and docs. The apps speak Catalan, and each
 | Order | comanda | Already noted. |
 | Order number | "Comanda 46"; "número" only as a label | |
 | Handover | lliurament | A part handed over: «Lliurat» on the line, «Part lliurada» in the history. |
-| Tray | safata | On screen: «Ja li dones ara» at checkout. |
+| Tray | safata | On screen: «Ja li dones ara» at checkout; «Ara» and «Després» on each line of the bar's «Venda». |
 | Pickup | Recollida (member) · "Recollir a la barra" (customer) | Bringing one instead: «Portar-la» (member), «Te la portem» (customer). |
 | Delivery | A taula / Per portar (member) · "Portar-m'ho" (customer) | |
 | On the spot | Ara (the chip) · "Venda al moment" (the order) | |
+| Hold | «Cobrar abans» (to hold it) · «Esperen el cobrament» (those on hold) · «Preparar igualment» (to release it) | Customers read what happens next, never «retinguda» or «sospitosa». |
 | Payment | pagament; members "cobren", customers "paguen" | |
 | Online provider | «Pagaments en línia» (the setting); members read «Redsys», «Stripe»; customers read «la pàgina segura del Banc Sabadell» | Never "passarel·la" on screen. |
 | Give-away | **invitació** / invitar («A qui?»: Col·laborador, Membre, Client, Altres; the earlier reason "Cortesia") | On the _Avoid_ list ("invitation"): needs the UI note. For people, "Convidar" and "Accés" would keep "invitació" to one meaning; today people invitations still say "Invitació". |

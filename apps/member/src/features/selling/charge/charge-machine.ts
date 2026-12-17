@@ -148,6 +148,8 @@ export type ChargeEvent =
   | { readonly type: 'wholeBalance' }
   | { readonly type: 'cashKey'; readonly key: KeypadKey }
   | { readonly type: 'cashAdd'; readonly cents: Cents }
+  /** What the customer said they'd pay with (ADR 0018): it sets what they gave, rather than adding to it. */
+  | { readonly type: 'cashSaid'; readonly cents: Cents }
   | { readonly type: 'cashExact' }
   | { readonly type: 'cashClear' }
   | {
@@ -328,6 +330,9 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent, context: C
       const tendered = minCents(MAX_TENDER, cents(screen.tenderedCents + event.cents));
       return { ...state, screen: { ...screen, tenderedCents: tendered, entry: entryFor(tendered) } };
     }
+    case 'cashSaid':
+      if (screen.view !== 'cash') return state;
+      return { ...state, screen: { ...screen, tenderedCents: event.cents, entry: entryFor(event.cents) } };
     case 'cashExact':
       if (screen.view !== 'cash') return state;
       return {
@@ -434,6 +439,11 @@ export function cashSummary(screen: Extract<ChargeView, { view: 'cash' }>): Cash
 
 /** The quick buttons: what each adds to what the customer handed over. */
 export const QUICK_NOTES: readonly Cents[] = [cents(500), cents(1000), cents(2000), cents(5000)];
+
+/** The quick notes beside what the customer said they'd pay with, which has its own button, first after «Exacte». */
+export function quickNotes(said: Cents | undefined): readonly Cents[] {
+  return QUICK_NOTES.filter((note) => note !== said);
+}
 
 /** «2 × 5,00 €» for the change pills. */
 export function pieceLabel(piece: ChangePiece): string {

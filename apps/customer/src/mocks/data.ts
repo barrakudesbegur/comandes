@@ -1,5 +1,6 @@
 import {
   cents,
+  DEFAULT_PAY_FIRST,
   encodeUlid,
   ID_PREFIXES,
   type Id,
@@ -8,6 +9,7 @@ import {
   isTableId,
   type StockItem,
   type TableId,
+  UNPAID_ORDER_CEILING,
   vatRate,
   CROCKFORD_ALPHABET,
 } from '@comandes/domain';
@@ -78,7 +80,8 @@ export function mockEvent(): PublicEvent {
     currency: 'eur',
     defaultVatRate: vatRate(10),
     customerOrdering: { paused: false },
-    unpaidOrderLimits: { maxOpenOrders: 1, maxTotalCents: cents(3000) },
+    unpaidOrderLimits: { ...UNPAID_ORDER_CEILING },
+    payFirst: { ...DEFAULT_PAY_FIRST },
     // A placeholder NIF, address, email and phone: the real ones come from the API and never live in this public repo.
     seller: {
       name: 'Associació Juvenil Barrakudes',

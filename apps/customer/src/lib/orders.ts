@@ -1,6 +1,8 @@
 import {
   broughtAfterWaiting,
+  type Cents,
   countedLineName,
+  isOnHold,
   lineStage,
   linesToBring,
   linesToHandOver,
@@ -8,7 +10,7 @@ import {
 } from '@comandes/domain';
 
 import type { CustomerStreamEvent, Order } from './api/index.ts';
-import { eur } from './format.ts';
+import { clock, eur } from './format.ts';
 
 /**
  * The customer's orders as the stream tells them: a snapshot, then whole orders as they change. Pure, so it's tested
@@ -53,8 +55,8 @@ export function isOpen(order: Pick<Order, 'status'>): boolean {
   return order.status === 'awaitingPayment' || order.status === 'placed' || order.status === 'ready';
 }
 
-/** What open orders paid at handover still owe: the input of the unpaid limits (`canPayAtHandover`). */
-export function openUnpaidBalances(orders: readonly Order[]): number[] {
+/** What open orders paid at handover still owe: with a new one, whether it waits for its money (`startsOnHold`). */
+export function openUnpaidBalances(orders: readonly Order[]): Cents[] {
   return orders
     .filter((order) => isOpen(order) && order.paymentChoice === 'atHandover' && order.money.balanceCents > 0)
     .map((order) => order.money.balanceCents);
@@ -207,7 +209,6 @@ function handoverLine(order: Order): string {
 }
 
 function paymentTag(order: Order): OrderView['payment'] {
-  if (order.status === 'awaitingPayment') return { label: 'Pagant…', tone: 'info' };
   if (order.refunded) return { label: 'Retornada', tone: 'info' };
   switch (order.paymentState) {
     case 'paid':
@@ -250,7 +251,9 @@ function cancelledDetail(order: Order): string {
   const back = order.money.refundedCents > 0 ? order.money.refundedCents : order.money.paidCents;
   const refund = back > 0 ? ` Et tornem ${eur(back)}.` : ' No has de pagar res.';
   if (cancellation?.by === 'customer') return `L'has cancel·lada tu.${refund}`;
-  const reason = cancellation?.reason === undefined ? '' : `: ${cancellation.reason}`;
+  // The bar's reasons are sentences: «Hem vingut a cobrar-te i no t'hem trobat.» One full stop, not two.
+  const said = cancellation?.reason?.trim().replace(/[.!…]+$/u, '');
+  const reason = said === undefined || said === '' ? '' : `: ${said}`;
   return `La barra l'ha cancel·lada${reason}.${refund}`;
 }
 
@@ -266,13 +269,27 @@ export function orderView(order: Order): OrderView {
   let tone: Tone = 'neutral';
 
   switch (order.status) {
+    // Nothing says it's being paid: they left the bank's page, say. While a payment is on its way, `payingView`
+    // (paying.ts) says so instead.
     case 'awaitingPayment':
-      headline = 'Confirmant el pagament…';
-      detail = 'Quan el pagament arribi, tindràs el número.';
-      tone = 'info';
+      headline = 'Falta pagar-la';
+      detail =
+        order.expiresAt === undefined
+          ? "La comanda encara t'espera."
+          : `Te la guardem fins a les ${clock(order.expiresAt)}.`;
+      tone = 'warn';
       break;
     case 'placed':
-      if (partReady(order) && carried) {
+      if (isOnHold(order)) {
+        // Collected before it's prepared (ADR 0018): what happens next, never why.
+        // A member goes to wherever they are, a pickup's spot too (the floor is told so); with none, the bar.
+        headline =
+          order.handover.kind === 'onTheSpot' || order.handover.destination === undefined
+            ? 'Paga-la a la barra'
+            : 'Ara passem a cobrar-te';
+        detail = 'Quan estigui pagada, la preparem.';
+        tone = 'info';
+      } else if (partReady(order) && carried) {
         headline = 'Una part de camí';
         detail = `Arriba ara ${where(order)}. La resta, de seguida.`;
         tone = 'info';
@@ -331,6 +348,7 @@ export function orderView(order: Order): OrderView {
   if (
     open &&
     order.status !== 'awaitingPayment' &&
+    !isOnHold(order) &&
     order.paymentChoice === 'atHandover' &&
     order.money.balanceCents > 0
   ) {

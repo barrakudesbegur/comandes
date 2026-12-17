@@ -1,5 +1,5 @@
 import { MemberPushData, OrderId } from '@comandes/contract';
-import type { EventId, OrderId as OrderIdValue, StationId } from '@comandes/domain';
+import { type EventId, isOnHold, type OrderId as OrderIdValue, type StationId } from '@comandes/domain';
 
 import type { Order } from '@/api';
 import { isReadyDelivery, linesNobodyCarries } from '@/features/orders/model';
@@ -22,7 +22,7 @@ export interface PresentedNotice {
 }
 
 /** The order pushes (MemberPushData). `order.taken` was a silent push that went away (docs/plan-expo-cloud.md). */
-export type OrderPushKind = 'order.placed' | 'order.ready' | 'order.taken';
+export type OrderPushKind = 'order.placed' | 'order.ready' | 'order.collect' | 'order.taken';
 
 export interface NoticeTarget {
   readonly orderId: OrderIdValue;
@@ -138,7 +138,12 @@ function stationDone(order: Order, stationId: StationId | undefined): boolean {
 }
 
 function placedNeedsAttention(order: Order, stationId: StationId | undefined): boolean {
-  return order.status === 'placed' && !stationDone(order, stationId);
+  return order.status === 'placed' && !isOnHold(order) && !stationDone(order, stationId);
+}
+
+/** Still on hold, and nobody has said «Hi vaig» (ADR 0018). Who goes lapses, but the floor is told again then. */
+function collectNeedsAttention(order: Order): boolean {
+  return isOnHold(order) && order.hold?.collector === undefined;
 }
 
 function readyNeedsAttention(order: Order): boolean {
@@ -150,8 +155,9 @@ function readyNeedsAttention(order: Order): boolean {
  * - «Nova comanda» (`order.placed`, a station's tablet): while it's being prepared, and its station's part isn't ready;
  * - «a punt» (`order.ready`, a delivery, a part of one, or a pickup brought instead): while something of it is ready
  *   and nobody carries it. Taken, handed over or cancelled, it's done;
+ * - «Cobra la 23» (`order.collect`, ADR 0018): while it's on hold and nobody is on the way;
  * - on the spot, «Ja està llesta» comes as the order hands itself over: it stays, unless the order was cancelled;
- * - a notice known only by its tag: while either of the first two would keep it;
+ * - a notice known only by its tag: while any of the first three would keep it;
  * - `order.taken` never: it was only ever a signal.
  */
 export function needsAttention(
@@ -171,8 +177,10 @@ export function needsAttention(
       return placedNeedsAttention(order, stationId);
     case 'order.ready':
       return readyNeedsAttention(order);
+    case 'order.collect':
+      return collectNeedsAttention(order);
     case undefined:
-      return placedNeedsAttention(order, stationId) || readyNeedsAttention(order);
+      return placedNeedsAttention(order, stationId) || readyNeedsAttention(order) || collectNeedsAttention(order);
   }
 }
 

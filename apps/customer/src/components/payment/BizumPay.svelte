@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { backOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, scale, slide } from 'svelte/transition';
@@ -25,6 +26,9 @@
    * «Oblida'l» are right there. `start` does the API's part (places the order, or takes the one waiting, and sends the
    * request) and says what's next: wait (the parent shows the waiting), Redsys's page (this goes there), or something
    * to say here (no Bizum on that number, too many tries).
+   *
+   * `bare`, in the cart's list of ways to pay: just the number, under its own option; the cart has the title and the
+   * one button, which calls `pay()`.
    */
   interface Props {
     amountCents: number;
@@ -37,11 +41,12 @@
     onblocked?: () => void;
     /** While it's busy, until the answer is in (or Redsys's page replaces this one). */
     onbusy?: (busy: boolean) => void;
-    /** Moves the focus to the card, after «no Bizum on that number». */
+    bare?: boolean;
+    /** Pays by card instead: offered with «no Bizum on that number» and «too many tries». */
     oncard?: () => void;
   }
 
-  const { amountCents, label, disabled = false, start, onblocked, onbusy, oncard }: Props = $props();
+  const { amountCents, label, disabled = false, start, onblocked, onbusy, bare = false, oncard }: Props = $props();
   const id = $props.id();
   const reduced = $derived(prefersReducedMotion.current);
 
@@ -50,6 +55,9 @@
   let editing = $state(kept === undefined);
   let typed = $state(kept === undefined ? '' : formatBizumPhone(kept));
   let message = $state<string>();
+  /** Bizum won't do with this number, or not now: the card is one tap away. */
+  let offerCard = $state(false);
+  let cardChip: HTMLButtonElement | undefined = $state();
   let busy = $state(false);
   let leaving = $state(false);
   let input: HTMLInputElement | undefined = $state();
@@ -96,6 +104,7 @@
     }
     haptics.tick();
     message = undefined;
+    offerCard = false;
     setBusy(true);
     announce('Enviant la sol·licitud de Bizum…');
     let next: BizumNext | undefined;
@@ -128,8 +137,9 @@
       case 'badNumber':
         haptics.warning();
         message = bizumMessage(next);
+        offerCard = oncard !== undefined && next.kind !== 'badNumber';
         if (next.kind === 'tooMany') {
-          oncard?.();
+          void tick().then(() => cardChip?.focus());
         } else {
           editing = true;
           void Promise.resolve().then(() => {
@@ -157,17 +167,22 @@
 
 <form
   class="bizum"
-  aria-labelledby="{id}-title"
+  aria-label={bare ? 'Bizum' : undefined}
+  aria-labelledby={bare ? undefined : `${id}-title`}
   novalidate
   onsubmit={(event) => {
     event.preventDefault();
-    void pay();
+    // In the cart only its button orders: the keyboard's key just puts the keyboard away.
+    if (bare) input?.blur();
+    else void pay();
   }}
 >
-  <h2 class="h title" id="{id}-title">
-    <span class="mark"><Icon name="phone" size={20} stroke={2.4} /></span>
-    Paga amb Bizum
-  </h2>
+  {#if !bare}
+    <h2 class="h title" id="{id}-title">
+      <span class="mark"><Icon name="phone" size={20} stroke={2.4} /></span>
+      Paga amb Bizum
+    </h2>
+  {/if}
 
   {#if editing || saved === undefined}
     <label class="lbl" in:fade={{ duration: reduced ? 0 : 160 }}>
@@ -177,7 +192,7 @@
         type="tel"
         inputmode="tel"
         autocomplete="tel"
-        enterkeyhint="send"
+        enterkeyhint={bare ? 'done' : 'send'}
         maxlength="20"
         aria-invalid={message !== undefined}
         aria-describedby="{id}-note{message === undefined ? '' : ` ${id}-message`}"
@@ -198,23 +213,28 @@
   {/if}
 
   {#if message !== undefined}
-    <p class="message" id="{id}-message" role="alert" transition:slide={{ duration: reduced ? 0 : 180 }}>
-      {message}
-    </p>
+    <div class="message" transition:slide={{ duration: reduced ? 0 : 180 }}>
+      <p id="{id}-message" role="alert">{message}</p>
+      {#if offerCard}
+        <button type="button" class="chip" bind:this={cardChip} onclick={() => oncard?.()}>Pagar amb targeta</button>
+      {/if}
+    </div>
   {/if}
 
-  <button
-    type="submit"
-    class="btn btn-primary pay"
-    aria-disabled={disabled || busy}
-    aria-describedby="{id}-how"
-    bind:this={button}
-  >
-    <Icon name="lock" size={20} stroke={2.4} />
-    {busy ? 'Enviant…' : (label ?? `Pagar ${eur(amountCents)} amb Bizum`)}
-  </button>
-  <p class="sub how" id="{id}-how">T'arribarà un avís a l'app del teu banc.</p>
-  <p class="sub note" id="{id}-note">
+  {#if !bare}
+    <button
+      type="submit"
+      class="btn btn-primary pay"
+      aria-disabled={disabled || busy}
+      aria-describedby="{id}-how"
+      bind:this={button}
+    >
+      <Icon name="lock" size={20} stroke={2.4} />
+      {busy ? 'Enviant…' : (label ?? `Pagar ${eur(amountCents)} amb Bizum`)}
+    </button>
+    <p class="sub how" id="{id}-how">T'arribarà un avís a l'app del teu banc.</p>
+  {/if}
+  <p class="sub note" class:bare id="{id}-note">
     {#if saved === undefined}
       El recordarem unes hores en aquest mòbil.
     {:else}
@@ -285,12 +305,19 @@
   }
 
   .message {
-    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
     padding: 10px 14px;
     border-radius: var(--radius-tile);
     background: var(--warn-bg);
     color: var(--text);
     font-weight: 800;
+  }
+
+  .message p {
+    margin: 0;
   }
 
   .pay {
@@ -312,6 +339,10 @@
 
   .note {
     font-size: 0.75rem;
+  }
+
+  .note.bare {
+    text-align: left;
   }
 
   .link {

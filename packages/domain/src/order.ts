@@ -22,6 +22,7 @@ import type {
   StationId,
   TableId,
 } from './ids.ts';
+import type { HandoverPayment } from './pay-first.ts';
 import type { CustomAmountLineSnapshot, MenuEntryLineSnapshot } from './pricing.ts';
 import type { StockRequest } from './stock.ts';
 
@@ -128,6 +129,54 @@ export interface Taken {
   readonly at: Timestamp;
 }
 
+/**
+ * «Cobrar abans» (ADR 0018): an unpaid order nobody prepares until it's paid, or until a member lets it through. The
+ * order stays placed, with its number and its stock; its lines are in no station's queue and in no count.
+ */
+export interface Hold {
+  readonly at: Timestamp;
+  /** The member who put it on hold. Absent when the event's rule did, as it was placed (`startsOnHold`). */
+  readonly memberId?: MemberId;
+  /** «Hi vaig»: the member going to collect, and since when, so two don't walk to the same table. It lapses. */
+  readonly collector?: Taken;
+  /** When the floor was told again because nobody had gone. */
+  readonly remindedAt?: Timestamp;
+}
+
+/** How long «Hi vaig» counts: after it, the order is anyone's to collect again. */
+export const COLLECTOR_LAPSE_MS = 5 * 60 * 1000;
+
+/**
+ * A hold let go this soon after it began was a slip, undone: the order keeps its place in its stations' queues, as if
+ * it had never left them. Later, it's new to them from when it's let through.
+ */
+export const HOLD_UNDO_MS = 60 * 1000;
+
+/** How long an order waits on hold with nobody going before the floor is told again, once. */
+export const HOLD_REMINDER_MS = 4 * 60 * 1000;
+
+/** Who is on their way to collect it at `now`, if anyone still is. */
+export function collectorOf(order: Pick<Order, 'status' | 'hold'>, now: Timestamp): Taken | undefined {
+  const collector = isOnHold(order) ? order.hold?.collector : undefined;
+  if (collector === undefined) return undefined;
+  return Date.parse(now) - Date.parse(collector.at) < COLLECTOR_LAPSE_MS ? collector : undefined;
+}
+
+/**
+ * When the floor is told again about an order on hold: 4 minutes after it was held, or after who was going should have
+ * been there. Only once, and never for a pickup with no location: its customer comes to the bar.
+ */
+export function holdReminderAt(order: Pick<Order, 'status' | 'hold' | 'handover'>): Timestamp | undefined {
+  const { hold, handover } = order;
+  if (!isOnHold(order) || hold === undefined || hold.remindedAt !== undefined) return undefined;
+  if (handover.kind === 'onTheSpot' || handover.destination === undefined) return undefined;
+  const at =
+    hold.collector === undefined
+      ? Date.parse(hold.at) + HOLD_REMINDER_MS
+      : Date.parse(hold.collector.at) + COLLECTOR_LAPSE_MS;
+  return new Date(at).toISOString();
+}
+
 /** One customer's request for products at an event. Payments and refunds are separate records. */
 export interface Order {
   readonly id: OrderId;
@@ -143,6 +192,12 @@ export interface Order {
   readonly handover: Handover;
   /** Customer orders only. */
   readonly paymentChoice?: PaymentChoice;
+  /** How the customer says they'll pay at handover, when they said. */
+  readonly handoverPayment?: HandoverPayment;
+  /** While it waits for its money before it's prepared (ADR 0018). Only on a placed order with something to prepare. */
+  readonly hold?: Hold;
+  /** When its last hold ended: its stations got it then, so they queue it by this and not by `placedAt`. */
+  readonly releasedAt?: Timestamp;
   readonly lines: readonly OrderLine[];
   readonly tickets: readonly StationTicket[];
   /**
@@ -178,6 +233,16 @@ export function isOpenOrder(status: OrderStatus): boolean {
 
 export function isClosedOrder(status: OrderStatus): boolean {
   return CLOSED.has(status);
+}
+
+/** Whether the order waits for its money before anyone prepares it (ADR 0018). */
+export function isOnHold(order: Pick<Order, 'status' | 'hold'>): boolean {
+  return order.status === 'placed' && order.hold !== undefined;
+}
+
+/** Since when its stations have had it to prepare: when it was let through, else when it was placed. */
+export function queuedSince(order: Pick<Order, 'releasedAt' | 'placedAt' | 'createdAt'>): Timestamp {
+  return order.releasedAt ?? order.placedAt ?? order.createdAt;
 }
 
 /** Lines that still count: not removed. Give-aways count as lines (they're prepared and handed over) but cost nothing. */
@@ -482,14 +547,17 @@ export function upgradeLines<L extends OrderLine>(
   return withTakenLines({ status: order.status, ...(order.taken === undefined ? {} : { taken: order.taken }), lines });
 }
 
-/** Units of each entry still to prepare at a station, for the bar view's all-day counts («Cervesa ×14»). */
+/**
+ * Units of each entry still to prepare at a station, for the bar view's all-day counts («Cervesa ×14»). Orders on hold
+ * aren't to prepare yet, so they don't count.
+ */
 export function allDayCounts(
-  orders: Iterable<Pick<Order, 'status' | 'lines'>>,
+  orders: Iterable<Pick<Order, 'status' | 'lines' | 'hold'>>,
   stationId: StationId,
 ): ReadonlyMap<string, { readonly name: string; readonly quantity: number }> {
   const counts = new Map<string, { name: string; quantity: number }>();
   for (const order of orders) {
-    if (order.status !== 'placed') continue;
+    if (order.status !== 'placed' || isOnHold(order)) continue;
     for (const line of linesToPrepare(order, stationId)) {
       const name = line.variantName === undefined ? line.productName : `${line.productName} · ${line.variantName}`;
       const key = `${line.menuEntryId}/${line.variantId}`;

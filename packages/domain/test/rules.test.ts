@@ -12,7 +12,7 @@ import {
   copyVenueMap,
   currentPurchasePrice,
   DEFAULT_TABLE_LINK_TEMPLATE,
-  DEFAULT_UNPAID_ORDER_LIMITS,
+  UNPAID_ORDER_CEILING,
   defaultTableLinkTemplate,
   deliveryAudience,
   ENTRY_AUDIENCES,
@@ -308,25 +308,33 @@ describe('customer limits', () => {
     eventStatus: 'open',
     customerOrderingPaused: false,
     customerBlocked: false,
-    limits: DEFAULT_UNPAID_ORDER_LIMITS,
+    limits: UNPAID_ORDER_CEILING,
     openUnpaidBalances: [],
     paymentChoice: 'atHandover',
     totalCents: cents(1200),
   } as const;
 
-  it('allow one open unpaid order of up to 30 €', () => {
+  it('let a customer order anything unpaid, up to a ceiling against abuse', () => {
     expect(checkCustomerOrder(base)).toEqual({ ok: true, value: undefined });
-    expect(checkCustomerOrder({ ...base, totalCents: cents(3000) }).ok).toBe(true);
-    expect(checkCustomerOrder({ ...base, totalCents: cents(3001) })).toEqual({
+    expect(checkCustomerOrder({ ...base, totalCents: cents(30_000) }).ok).toBe(true);
+    expect(checkCustomerOrder({ ...base, openUnpaidBalances: [cents(500), cents(4000)] }).ok).toBe(true);
+    expect(checkCustomerOrder({ ...base, totalCents: cents(100_001) })).toEqual({
       ok: false,
-      error: { code: 'unpaidLimitReached', maxOpenOrders: 1, maxTotalCents: 3000, openOrders: 0, openTotalCents: 0 },
+      error: {
+        code: 'unpaidLimitReached',
+        maxOpenOrders: 10,
+        maxTotalCents: 100_000,
+        openOrders: 0,
+        openTotalCents: 0,
+      },
     });
-    expect(checkCustomerOrder({ ...base, openUnpaidBalances: [cents(500)] })).toMatchObject({
+    const ten = Array.from({ length: 10 }, () => cents(100));
+    expect(checkCustomerOrder({ ...base, openUnpaidBalances: ten })).toMatchObject({
       ok: false,
-      error: { openOrders: 1 },
+      error: { openOrders: 10 },
     });
-    expect(canPayAtHandover(DEFAULT_UNPAID_ORDER_LIMITS, [], cents(2999))).toBe(true);
-    expect(canPayAtHandover(DEFAULT_UNPAID_ORDER_LIMITS, [cents(1)], cents(100))).toBe(false);
+    expect(canPayAtHandover(UNPAID_ORDER_CEILING, [cents(9000)], cents(2999))).toBe(true);
+    expect(canPayAtHandover(UNPAID_ORDER_CEILING, ten, cents(100))).toBe(false);
   });
 
   it('don’t count orders paid now', () => {
@@ -355,7 +363,7 @@ describe('customer limits', () => {
     });
   });
 
-  it('can be raised per event', () => {
+  it('follow the limits given', () => {
     const limits = { maxOpenOrders: 2, maxTotalCents: cents(5000) };
     expect(checkCustomerOrder({ ...base, limits, openUnpaidBalances: [cents(2000)], totalCents: cents(3000) }).ok).toBe(
       true,

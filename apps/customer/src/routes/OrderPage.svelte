@@ -1,56 +1,42 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick as svelteTick, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { backOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, scale, slide } from 'svelte/transition';
 
-  import { formatBizumPhone } from '@comandes/domain';
+  import { formatBizumPhone, isOnHold } from '@comandes/domain';
 
   import AgeMark from '../components/AgeMark.svelte';
+  import HowToPay from '../components/HowToPay.svelte';
   import Icon from '../components/Icon.svelte';
-  import BizumPay from '../components/payment/BizumPay.svelte';
-  import Payer from '../components/payment/Payer.svelte';
-  import RedirectPay from '../components/payment/RedirectPay.svelte';
+  import PayOrder from '../components/payment/PayOrder.svelte';
   import Steps from '../components/Steps.svelte';
   import Sticker from '../components/Sticker.svelte';
   import Success from '../components/Success.svelte';
-  import { api, newIdempotencyKey } from '../lib/api/index.ts';
+  import { api } from '../lib/api/index.ts';
   import {
     CONFIRM_TIMEOUT_MS,
     forgetReturn,
-    isBankProvider,
     onlineProvider,
     bankReference,
     paymentReturn,
-    providerFallback,
     recallReturn,
     rememberReturn,
     returnIsFor,
     type ReturnRecord,
     type ReturnState,
     returnState,
-    viewWithReturn,
+    stripeReturn,
     withoutReturn,
   } from '../lib/bank-page.ts';
-  import {
-    type BizumNext,
-    bizumHere,
-    bizumNext,
-    bizumRefusal,
-    type BizumState,
-    bizumState,
-    clock,
-    latestRequest,
-    rememberedPhone,
-    secondsLeft,
-    viewWithBizum,
-  } from '../lib/bizum.ts';
+  import { type BizumState, bizumState, clock, latestRequest, rememberedPhone, secondsLeft } from '../lib/bizum.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
   import { audioUnlocked, chime, haptics, keepScreenOn, unlockAudio } from '../lib/feedback.ts';
   import { eur } from '../lib/format.ts';
+  import { asksHowToPay } from '../lib/handover-payment.ts';
   import { lineIllustrationUrl } from '../lib/illustration.ts';
   import {
     lineDetail,
@@ -58,9 +44,11 @@
     lineProgressTag,
     lineTitle,
     onItsWayCount,
-    orderView,
+    openUnpaidBalances,
     readyCount,
   } from '../lib/orders.ts';
+  import { payFirstNote } from '../lib/pay-method.ts';
+  import { offersPaying, payingView, payNote } from '../lib/paying.ts';
   import { isStandalone, pushSupport, subscribeToPush } from '../lib/push.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
@@ -84,10 +72,10 @@
   /**
    * Back from the bank's page (ADR 0015, 0017): `?payment=ok|ko&orderId=…`. It's taken off the URL at once, so a reload
    * doesn't repeat it, and kept on the phone for this order instead: a reload still knows, and the 60 s of
-   * «Confirmant el pagament…» count from the return.
+   * «Confirmant el pagament…» count from the return. Stripe's (`redirect_status`) counts the same.
    */
   function takeReturn(): ReturnRecord | undefined {
-    const back = paymentReturn(router.search);
+    const back = paymentReturn(router.search) ?? stripeReturn(router.search);
     if (back !== undefined) {
       history.replaceState(history.state, '', withoutReturn(location.href));
       if (returnIsFor(back, orderId)) rememberReturn(orderId, { outcome: back.outcome, at: Date.now() });
@@ -96,16 +84,14 @@
   }
   let record = $state(takeReturn());
   let now = $state(Date.now());
-  /** Paid with Stripe's form here: the page has celebrated, and waits for the stream to say so. */
-  let paidHere = $state(false);
-  const back = $derived(order === undefined || paidHere ? undefined : returnState(record, order, now));
+  const back = $derived(order === undefined ? undefined : returnState(record, order, now));
 
   /**
    * A Bizum request in the customer's bank app (docs/plan-bizum-rtp.md): the page counts down Bizum's 4 minutes while
    * it waits, and the stream says when it's paid or failed.
    */
   let tick = $state(Date.now());
-  const bizum = $derived(order === undefined || paidHere ? undefined : bizumState(order, tick));
+  const bizum = $derived(order === undefined ? undefined : bizumState(order, tick));
   const request = $derived(order === undefined ? undefined : latestRequest(order));
   const left = $derived(request === undefined ? 0 : secondsLeft(request.createdAt, tick));
   $effect(() => {
@@ -148,7 +134,7 @@
   });
   const sentTo = $derived(bizum === 'waiting' ? rememberedPhone() : undefined);
 
-  const view = $derived(order === undefined ? undefined : viewWithBizum(viewWithReturn(orderView(order), back), bizum));
+  const view = $derived(order === undefined ? undefined : payingView(order, back, bizum));
 
   // After 60 s without the payment: «Encara no ens ha arribat».
   $effect(() => {
@@ -175,6 +161,8 @@
       if (state === 'paid') {
         forgetReturn(orderId);
         record = undefined;
+        // Paid in the cart with Stripe's form: celebrated as this page opened, before the stream said so.
+        if (paidNow) return;
         paidNow = true;
         celebrating = true;
         haptics.success();
@@ -214,84 +202,81 @@
     });
   });
 
-  // Another try: on the bank's page while the event has `redsys` or `paycomet`, else with Stripe's form here.
-  let fellBack = $state(false);
-  const provider = $derived(onlineProvider(session.event, fellBack));
-  const bizumFirst = $derived(provider === 'redsys' && bizumHere(session.event, fellBack));
-
-  /** Bizum again for this order: another number, or the same once more. */
-  async function retryBizum(phone: string): Promise<BizumNext | undefined> {
-    const eventId = session.event?.id;
-    const token = customer.token;
-    if (eventId === undefined || token === undefined) return undefined;
-    try {
-      const next = bizumNext(await api.bizumRequest(eventId, orderId, phone, newIdempotencyKey(), token));
-      if (next.kind === 'wait') refreshOrder();
-      return next;
-    } catch (error) {
-      const refusal = bizumRefusal(error);
-      if (refusal !== undefined) return refusal;
-      const fallback = providerFallback(error);
-      if (fallback === undefined) {
-        haptics.error();
-        toast(errorMessage(error, undefined, 'payment'), 'error');
-        return undefined;
-      }
-      fellBack = true;
-      if (fallback.reason === 'switched') void session.refresh();
-      haptics.warning();
-      announce('Paga aquí mateix');
-      return undefined;
-    }
-  }
-  let payer: { pay: () => Promise<void> } | undefined = $state();
+  // Paying it now, or otherwise (PayOrder.svelte has every way to pay on the phone).
+  const paysOnline = $derived(onlineProvider(session.event, false) !== undefined);
+  const offers = $derived(order !== undefined && offersPaying(order, back, bizum));
+  const note = $derived(order === undefined ? undefined : payNote(order, back, bizum));
+  const onHold = $derived(order !== undefined && isOnHold(order));
+  const delivery = $derived(order?.handover.kind === 'delivery');
   let paying = $state(false);
-  const stripeKey = newIdempotencyKey();
+  /** «Paga ara amb el mòbil», opened; by itself after a try from here that didn't go. */
+  let payOpen = $state(false);
+  let payCard: HTMLElement | undefined = $state();
+  let payToggle: HTMLElement | undefined = $state();
+  const retryHere = $derived(note?.tone === 'warn' && offers);
+  $effect(() => {
+    if (retryHere) payOpen = true;
+  });
 
-  /** «Tornar-ho a provar»: a new try on the bank's page, with a new key each time. */
-  async function retryRedirect(): Promise<string | undefined> {
-    const eventId = session.event?.id;
-    const token = customer.token;
-    if (eventId === undefined || token === undefined) return undefined;
+  /** «Pagar quan me la portin», on an order left without paying: the bar gets it now. */
+  let switching = $state(false);
+  /** Paying it is what sets the bar to work: not once it's ready. */
+  const starts = $derived(order?.status === 'awaitingPayment' || order?.status === 'placed');
+  const laterNote = $derived(
+    order === undefined || session.event === undefined
+      ? undefined
+      : payFirstNote(
+          session.event.payFirst,
+          { totalCents: order.money.balanceCents, openUnpaidBalances: openUnpaidBalances(customer.list) },
+          // A member collects it where they are, a pickup's spot too; with none, they pay at the bar.
+          order.handover.kind !== 'onTheSpot' && order.handover.destination !== undefined,
+        ),
+  );
+  async function payLater(): Promise<void> {
+    if (order === undefined || switching) return;
+    switching = true;
+    haptics.tick();
+    // The buttons go away with it: the page's heading keeps the focus.
+    document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
     try {
-      return (await api.paymentRedirect(eventId, orderId, newIdempotencyKey(), token)).url;
-    } catch (error) {
-      const fallback = providerFallback(error);
-      if (fallback === undefined) {
-        haptics.error();
-        toast(errorMessage(error, undefined, 'payment'), 'error');
-        return undefined;
-      }
-      // Nothing was created: this order pays with Stripe's form, here.
-      fellBack = true;
-      if (fallback.reason === 'switched') void session.refresh();
-      haptics.warning();
-      announce('Paga aquí mateix');
-      return undefined;
-    }
-  }
-
-  /** Stripe for this order (`POST …/online-payment`): one key for the page, so a retry reuses its PaymentIntent. */
-  async function stripeIntent(): Promise<string | undefined> {
-    const eventId = session.event?.id;
-    const token = customer.token;
-    if (eventId === undefined || token === undefined) return undefined;
-    try {
-      return (await api.onlinePayment(eventId, orderId, stripeKey, token)).clientSecret;
+      const placed = await customer.payAtHandover(order);
+      if (placed === undefined) return;
+      forgetReturn(orderId);
+      record = undefined;
+      notArrived = false;
+      paidNow = placed.money.balanceCents === 0;
+      celebrating = true;
+      haptics.success();
     } catch (error) {
       haptics.error();
-      toast(errorMessage(error, undefined, 'payment'), 'error');
-      return undefined;
+      toast(errorMessage(error), 'error');
+      // Expired meanwhile, say: the page shows it.
+      refreshOrder();
+    } finally {
+      switching = false;
     }
   }
 
+  /** Stripe's form took it: the page celebrates, then «Confirmant el pagament…» until the stream says so. */
   function stripePaid(): void {
-    forgetReturn(orderId);
-    record = undefined;
-    paidHere = true;
+    now = Date.now();
+    record = { outcome: 'ok', at: now };
+    rememberReturn(orderId, record);
     paidNow = true;
     celebrating = true;
     haptics.success();
+  }
+  /** A Bizum request went out: what the bank's page said before is history. */
+  function bizumSent(): void {
+    forgetReturn(orderId);
+    record = undefined;
+    refreshOrder();
+  }
+  async function openPay(open: boolean): Promise<void> {
+    haptics.tick();
+    payOpen = open;
+    await svelteTick();
+    (open ? payCard : payToggle)?.focus({ preventScroll: !open });
   }
   $effect(() => {
     if (!celebrating) return;
@@ -460,6 +445,22 @@
   );
 </script>
 
+<!-- The way out of paying now, next to every try: the bar takes the order as one paid when they get it. -->
+{#snippet later()}
+  <div class="later">
+    <button
+      type="button"
+      class="btn"
+      aria-disabled={switching}
+      aria-describedby="later-how"
+      onclick={() => void payLater()}
+    >
+      {delivery ? 'Pagar quan me la portin' : 'Pagar en recollir-la'}
+    </button>
+    <p class="sub" id="later-how">{laterNote ?? 'En efectiu o amb targeta.'}</p>
+  </div>
+{/snippet}
+
 <main class="page">
   <header class="topbar">
     <a class="chip back" href={paths.home(slug)} data-direction="back">
@@ -515,6 +516,9 @@
     {#if bizum === 'waiting'}
       <section class="card bizum-wait" aria-label="Bizum" transition:slide={{ duration: reduced ? 0 : 220 }}>
         <span class="bizum-ring" aria-hidden="true"><Icon name="phone" size={40} stroke={2} /></span>
+        {#if order.status !== 'awaitingPayment'}
+          <h2 class="h">Accepta el Bizum a l'app del teu banc</h2>
+        {/if}
         <p class="bizum-clock">
           <span aria-hidden="true">Tens <strong class="disp">{clock(left)}</strong></span>
           <span class="visually-hidden">Tens 4 minuts per acceptar-lo.</span>
@@ -529,69 +533,81 @@
             <p class="sub">
               Obre l'app del teu banc: el trobaràs a Bizum. Si no hi és, torna-l'hi a enviar o paga amb targeta.
             </p>
-            <BizumPay amountCents={order.money.balanceCents} label="Tornar a enviar" start={retryBizum} />
-            <RedirectPay
-              bank="redsys"
-              variant="secondary"
-              label="Pagar amb targeta"
-              how="A la pàgina segura del Banc Sabadell."
-              amountCents={order.money.balanceCents}
-              start={retryRedirect}
+            <PayOrder
+              {order}
+              label="Tornar a enviar"
+              onpaid={stripePaid}
+              onsent={bizumSent}
+              onbusy={(value: boolean) => (paying = value)}
             />
+            {#if order.status === 'awaitingPayment'}{@render later()}{/if}
           </div>
         {/if}
       </section>
     {/if}
 
-    {#if (back === 'failed' || bizum === 'lapsed') && order.money.balanceCents > 0}
-      <section class="retry" aria-label="Pagar la comanda" transition:slide={{ duration: reduced ? 0 : 220 }}>
-        {#if bizumFirst}
-          <div class="card bizum-again">
-            <BizumPay amountCents={order.money.balanceCents} label="Tornar-ho a provar" start={retryBizum} />
+    {#if offers && order.status === 'awaitingPayment'}
+      <section class="pay-now" aria-label="Pagar la comanda" transition:slide={{ duration: reduced ? 0 : 220 }}>
+        {#if paysOnline}
+          <div class="card pay-card">
+            <PayOrder
+              {order}
+              label={back === 'failed' || bizum === 'lapsed' ? 'Tornar-ho a provar' : undefined}
+              onpaid={stripePaid}
+              onsent={bizumSent}
+              onbusy={(value: boolean) => (paying = value)}
+            />
           </div>
-          <RedirectPay
-            bank="redsys"
-            variant="secondary"
-            label="Pagar amb targeta"
-            how="A la pàgina segura del Banc Sabadell."
-            amountCents={order.money.balanceCents}
-            start={retryRedirect}
-          />
-        {:else if isBankProvider(provider)}
-          <RedirectPay
-            bank={provider}
-            amountCents={order.money.balanceCents}
-            label="Tornar-ho a provar"
-            start={retryRedirect}
-          />
-        {:else if provider === 'stripe' && session.event?.stripe !== undefined}
-          <p class="fallback" in:fade={{ duration: reduced ? 0 : 180 }}>
-            <Icon name="card" size={20} stroke={2.4} /> Paga aquí mateix.
-          </p>
-          <Payer
-            bind:this={payer}
-            publishableKey={session.event.stripe.publishableKey}
-            captureMethod={session.event.stripe.captureMethod}
-            paymentMethodConfiguration={session.event.stripe.paymentMethodConfiguration}
-            amountCents={order.money.balanceCents}
-            disabled={paying}
-            createIntent={stripeIntent}
-            returnUrl={() => location.href}
-            onPaid={stripePaid}
-            onError={(message: string) => {
-              haptics.error();
-              toast(message, 'error');
-            }}
-            onBusy={(value: boolean) => (paying = value)}
-            sellerName={session.event.seller?.name ?? session.event.name}
-          />
-          <button type="button" class="btn btn-primary pay" aria-disabled={paying} onclick={() => void payer?.pay()}>
-            {paying ? 'Pagant…' : `Pagar ${eur(order.money.balanceCents)}`}
-          </button>
-        {:else}
-          <p class="card none">Ara no es pot pagar amb el mòbil.</p>
         {/if}
+        {@render later()}
       </section>
+    {:else if order.status === 'placed' || order.status === 'ready'}
+      {#if note !== undefined || (offers && paysOnline)}
+        <section
+          class="pay-now"
+          class:quiet={!onHold}
+          aria-label="Pagar la comanda"
+          transition:slide={{ duration: reduced ? 0 : 220 }}
+        >
+          {#if note !== undefined}
+            <p class="pay-note tone-{note.tone}" role="status">{note.text}</p>
+          {/if}
+          {#if offers && paysOnline}
+            {#if payOpen}
+              <div
+                class="card pay-card"
+                tabindex="-1"
+                role="group"
+                aria-label="Paga ara amb el mòbil"
+                bind:this={payCard}
+                in:slide={{ duration: reduced ? 0 : 220 }}
+              >
+                <PayOrder
+                  {order}
+                  onpaid={stripePaid}
+                  onsent={bizumSent}
+                  onbusy={(value: boolean) => (paying = value)}
+                />
+                <button type="button" class="chip chip-soft not-now" onclick={() => void openPay(false)}>Ara no</button>
+              </div>
+            {:else}
+              <button
+                type="button"
+                class={onHold ? 'btn btn-primary pay' : 'chip'}
+                bind:this={payToggle}
+                onclick={() => void openPay(true)}
+              >
+                <Icon name="phone" size={20} stroke={2.4} />
+                Paga ara amb el mòbil
+              </button>
+            {/if}
+          {/if}
+        </section>
+      {/if}
+    {/if}
+
+    {#if asksHowToPay(order) && bizum !== 'waiting' && back !== 'confirming'}
+      <div transition:slide={{ duration: reduced ? 0 : 220 }}><HowToPay {order} /></div>
     {/if}
 
     {#if order.status !== 'cancelled' && order.status !== 'expired' && order.status !== 'awaitingPayment'}
@@ -731,7 +747,10 @@
 </main>
 
 {#if celebrating}
-  <Success title={paidNow ? 'Pagada!' : 'Comanda enviada!'} detail={paidNow ? 'Ara la barra la prepara.' : undefined} />
+  <Success
+    title={paidNow ? 'Pagada!' : 'Comanda enviada!'}
+    detail={paidNow && starts ? 'Ara la barra la prepara.' : undefined}
+  />
 {/if}
 
 <style>
@@ -991,14 +1010,61 @@
     gap: 6px;
   }
 
-  .retry {
+  .pay-now {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 14px;
   }
 
-  .bizum-again {
+  /* It's being prepared already: paying now is there, without asking for attention. */
+  .quiet {
+    align-items: center;
+  }
+
+  .quiet > .pay-card,
+  .quiet > .pay-note {
+    width: 100%;
+  }
+
+  .pay-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
     padding: 16px;
+  }
+
+  .pay-card:focus {
+    outline: none;
+  }
+
+  .not-now {
+    align-self: center;
+  }
+
+  .pay-note {
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: var(--radius-tile);
+    color: var(--text);
+    font-weight: 800;
+  }
+
+  .pay {
+    min-height: 60px;
+    font-size: 1.125rem;
+  }
+
+  .later {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .later p {
+    margin: 0;
+    padding: 0 8px;
+    text-align: center;
+    text-wrap: balance;
   }
 
   /* Waiting for the approval in the bank's app: the phone rings, the clock counts down. */
@@ -1067,30 +1133,6 @@
     .bizum-ring {
       animation: none;
     }
-  }
-
-  /* The bank couldn't take it: Stripe's form, here on the page, does. */
-  .fallback {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    padding: 10px 14px;
-    border-radius: var(--radius-tile);
-    background: var(--info-bg);
-    color: var(--text);
-    font-weight: 800;
-  }
-
-  .pay {
-    min-height: 60px;
-    font-size: 1.125rem;
-  }
-
-  .none {
-    margin: 0;
-    padding: 16px;
-    font-weight: 700;
   }
 
   .tiny {

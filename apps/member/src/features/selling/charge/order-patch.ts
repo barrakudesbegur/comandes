@@ -11,6 +11,7 @@ import {
 } from '@comandes/domain';
 
 import type { Order } from '@/api/types';
+import { releasedOncePaid } from '@/features/orders/model';
 
 /**
  * The optimistic side of a payment or a give-away (CLAUDE.md › Optimistic updates): the order as it'll be once the
@@ -20,14 +21,17 @@ import type { Order } from '@/api/types';
 
 type Payment = Order['payments'][number];
 
-/** The money after `amountCents` more is paid. */
+/** The money after `amountCents` more is paid. An order on hold that owes nothing now goes to its stations (ADR 0018). */
 function withPaid(order: Order, paidCents: Cents): Order {
   const { dueCents } = order.money;
-  return {
-    ...order,
-    paymentState: paymentStateOf(dueCents, paidCents),
-    money: { ...order.money, paidCents, balanceCents: maxCents(ZERO_CENTS, cents(dueCents - paidCents)) },
-  };
+  return releasedOncePaid(
+    {
+      ...order,
+      paymentState: paymentStateOf(dueCents, paidCents),
+      money: { ...order.money, paidCents, balanceCents: maxCents(ZERO_CENTS, cents(dueCents - paidCents)) },
+    },
+    new Date().toISOString(),
+  );
 }
 
 /** A payment that succeeded at once (cash, the datàfon): it counts as paid. */
@@ -80,7 +84,7 @@ export function applyGiveAway(
   const amount = sumCents(lines.map((line) => line.totalCents));
   const dueCents = maxCents(ZERO_CENTS, cents(order.money.dueCents - amount));
   const { paidCents } = order.money;
-  return {
+  const given: Order = {
     ...order,
     lines: order.lines.map((line) => (ids.has(line.id) ? { ...line, giveAway: mark } : line)),
     paymentState: paymentStateOf(dueCents, paidCents),
@@ -92,4 +96,5 @@ export function applyGiveAway(
       vat: dueCents === 0 ? [] : order.money.vat,
     },
   };
+  return releasedOncePaid(given, giveAway.at);
 }

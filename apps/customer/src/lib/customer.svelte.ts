@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
 import { OrderCreateInput as OrderCreateInputSchema } from '@comandes/contract';
-import { type CustomerToken, isToken } from '@comandes/domain';
+import { type CustomerToken, isToken, startsOnHold } from '@comandes/domain';
 
 import {
   api,
   ApiProblem,
+  type HandoverPayment,
   isRetryable,
   NetworkError,
   type Order,
@@ -19,7 +20,14 @@ import { backoffDelay } from './api/sse.ts';
 import { errorMessage } from './errors.ts';
 import { session } from './event.svelte.ts';
 import { handoffDecision, handoffHash } from './handoff.ts';
-import { applyCustomerEvent, NO_ORDERS, orderList, type OrdersState, upsertOrder } from './orders.ts';
+import {
+  applyCustomerEvent,
+  NO_ORDERS,
+  openUnpaidBalances,
+  orderList,
+  type OrdersState,
+  upsertOrder,
+} from './orders.ts';
 import { isStandalone } from './push.ts';
 import { customerToken, readJson, writeJson } from './storage.ts';
 import { toast } from './toasts.svelte.ts';
@@ -63,6 +71,9 @@ class Customer {
   #slug: string | undefined;
   #stream: StreamHandle | undefined;
   #flushing = false;
+  /** «Com pagaràs?» answers go out one after another, so the last tap is the one that stays. */
+  #saying: Promise<unknown> = Promise.resolve();
+  #said = 0;
 
   constructor() {
     window.addEventListener('online', () => void this.#flushOutbox());
@@ -123,16 +134,88 @@ class Customer {
     const eventId = this.#eventId;
     const token = this.token;
     if (eventId === undefined || token === undefined) return;
-    this.#optimistic = {
-      ...this.#optimistic,
-      [order.id]: { ...order, status: 'cancelled', cancellation: { kind: 'cancelled', by: 'customer' } },
-    };
+    await this.#optimistically(
+      { ...order, status: 'cancelled', cancellation: { kind: 'cancelled', by: 'customer' } },
+      () => api.cancelOrder(eventId, order.id, order.version, token),
+    );
+  }
+
+  /**
+   * Pays an order waiting for its payment when they get it instead: it shows placed at once (its number comes with the
+   * answer), and goes back to waiting if the API refuses. Asking again is harmless, so a brief drop tries again.
+   */
+  async payAtHandover(order: Order): Promise<Order | undefined> {
+    const eventId = this.#eventId;
+    const { token } = this;
+    if (eventId === undefined || token === undefined) return undefined;
+    const placedAt = new Date().toISOString();
+    const policy = session.event?.payFirst;
+    const holds =
+      policy !== undefined &&
+      startsOnHold(policy, {
+        totalCents: order.money.balanceCents,
+        openUnpaidBalances: openUnpaidBalances(this.list),
+      });
+    return this.#optimistically(
+      {
+        ...order,
+        status: 'placed',
+        paymentChoice: 'atHandover',
+        placedAt,
+        // A try still open is given up; if its money arrives all the same, the order ends paid.
+        payments: order.payments.map((payment) =>
+          payment.status === 'pending' ? { ...payment, status: 'cancelled' as const } : payment,
+        ),
+        ...(holds ? { hold: { at: placedAt } } : {}),
+      },
+      async () => {
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            return await api.payAtHandover(eventId, order.id, token);
+          } catch (error) {
+            if (!isRetryable(error) || attempt >= 2) throw error;
+            await sleep(backoffDelay(attempt));
+          }
+        }
+      },
+    );
+  }
+
+  /** «Com pagaràs?»: shown at once, and taken back if the API says no. */
+  async sayHowToPay(order: Order, handoverPayment: HandoverPayment): Promise<void> {
+    const eventId = this.#eventId;
+    const { token } = this;
+    if (eventId === undefined || token === undefined) return;
+    const turn = (this.#said += 1);
+    this.#show({ ...order, handoverPayment });
+    const answer = this.#saying.then(() => api.setHandoverPayment(eventId, order.id, handoverPayment, token));
+    this.#saying = answer.catch(() => undefined);
     try {
-      const updated = await api.cancelOrder(eventId, order.id, order.version, token);
-      this.receive(updated);
+      this.receive(await answer);
     } finally {
-      const { [order.id]: _dropped, ...rest } = this.#optimistic;
-      this.#optimistic = rest;
+      // A later tap is still on its way: its answer stays on screen.
+      if (turn === this.#said) this.#settle(order.id);
+    }
+  }
+
+  #show(order: Order): void {
+    this.#optimistic = { ...this.#optimistic, [order.id]: order };
+  }
+
+  #settle(orderId: string): void {
+    const { [orderId]: _dropped, ...rest } = this.#optimistic;
+    this.#optimistic = rest;
+  }
+
+  /** Shows `order` until `send` answers: with the API's order then, or as it was if it fails. */
+  async #optimistically(order: Order, send: () => Promise<Order>): Promise<Order> {
+    this.#show(order);
+    try {
+      const updated = await send();
+      this.receive(updated);
+      return updated;
+    } finally {
+      this.#settle(order.id);
     }
   }
 

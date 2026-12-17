@@ -1,7 +1,10 @@
 import {
+  COLLECTOR_LAPSE_MS,
   isLineReady,
+  isOnHold,
   latest,
   parseOrderQuery,
+  queuedSince,
   searchOrders,
   type Cents,
   type MemberId,
@@ -301,6 +304,13 @@ export function matchHints(matches: readonly FindMatch[]): MatchHint[] {
  * carries; else what's waiting ready.
  */
 export type OrderNow =
+  /** On hold (ADR 0018): nobody makes it until it's paid. `collector` is who said «Hi vaig», which lapses. */
+  | {
+      readonly kind: 'held';
+      readonly since: Timestamp;
+      readonly collector?: { readonly memberId: MemberId; readonly at: Timestamp };
+      readonly partHandedOver: boolean;
+    }
   | {
       readonly kind: 'preparing';
       readonly stations: readonly StationId[];
@@ -367,11 +377,15 @@ export function orderNow(order: Order): OrderNow {
   const preparing = left.filter((line) => !isLineReady(line));
   const ready = left.filter(isLineReady);
   const partHandedOver = partlyHandedOver(order);
+  if (isOnHold(order) && order.hold !== undefined) {
+    const { at, collector } = order.hold;
+    return { kind: 'held', since: at, ...(collector === undefined ? {} : { collector }), partHandedOver };
+  }
   if (preparing.length > 0) {
     return {
       kind: 'preparing',
       stations: stationsOf(preparing),
-      since: order.placedAt ?? order.createdAt,
+      since: queuedSince(order),
       partReady: ready.length > 0,
       partHandedOver,
     };
@@ -411,6 +425,14 @@ export function nowSentence(now: OrderNow, nowMs: number, names: NowNames): stri
     );
   const since = (at: Timestamp): string => s.find.ago(minutesSince(at, nowMs));
   switch (now.kind) {
+    case 'held': {
+      const { collector } = now;
+      const going = collector !== undefined && nowMs - Date.parse(collector.at) < COLLECTOR_LAPSE_MS;
+      const head = going
+        ? text.heldGoing(names.member(collector.memberId) ?? '…', since(collector.at))
+        : text.held(since(now.since));
+      return now.partHandedOver ? `${head} · ${text.partHandedOver}` : head;
+    }
     case 'preparing': {
       const where = stations(now.stations);
       const extras = [...(now.partReady ? [text.partReady] : []), ...(now.partHandedOver ? [text.partHandedOver] : [])];

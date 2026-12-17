@@ -1,4 +1,4 @@
-import { type EventLogEntryType, handsOverOnPayment, type PaymentId } from '@comandes/domain';
+import { type EventLogEntryType, handsOverOnPayment, type PaymentId, releasesOnPayment } from '@comandes/domain';
 
 import type { CommandContext } from '../../room/framework.ts';
 import { emitCashBoxChanged } from '../cash/boxes.ts';
@@ -10,6 +10,7 @@ import { movesCash, refundOverpayment } from './refunds.ts';
 /**
  * What a payment that just succeeded does to its order, in the same transaction:
  * - an order paid now becomes placed and gets its number (domain › settlePayment);
+ * - a payment that settles an order on hold lets it through to its stations (domain › releasesOnPayment, ADR 0018);
  * - a payment that settles a taken delivery at the table hands it over by itself (domain › handsOverOnPayment);
  * - anything paid beyond what's due goes back at once (`overpaid`), from this payment first.
  * Then the order is committed with the entries `types` (the payment's own) plus those.
@@ -29,6 +30,11 @@ export function commitSucceededPayment(
     const settled = applyCommand(ctx, doc, { kind: 'settlePayment' });
     doc = settled.doc;
     all.push(...settled.types);
+  } else if (releasesOnPayment(doc, money)) {
+    // It waited for its money: now its stations get it.
+    const released = applyCommand(ctx, doc, { kind: 'release' });
+    doc = released.doc;
+    all.push(...released.types);
   } else if (handsOverOnPayment(doc, decisionMoney(before), money)) {
     const handedOver = applyCommand(ctx, doc, { kind: 'handOver' });
     doc = handedOver.doc;

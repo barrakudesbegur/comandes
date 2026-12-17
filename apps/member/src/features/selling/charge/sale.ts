@@ -3,8 +3,11 @@ import type { z } from 'zod';
 import type { OrderCreateInput } from '@comandes/contract';
 import { ZERO_CENTS, type Cents, type EventId, type GiveAwayInput } from '@comandes/domain';
 
+import type { Order } from '@/api/types';
+
 import { cartCount, cartToOrderLines, type CartLine } from '../cart/cart.ts';
 import type { HandoverBody } from '../checkout/checkout.ts';
+import { s } from '../strings.ts';
 
 /**
  * A sale: a checked-out cart that becomes an order together with its first payment («Cobrar ara»), or on its own
@@ -88,4 +91,21 @@ export function giveAwaySaleOrder(sale: Sale, giveAway: GiveAwayInput): SaleOrde
       expectedTotalCents: ZERO_CENTS,
     },
   };
+}
+
+/**
+ * What to tell the customer of a sale with something still to come: the number they'll be called by, or the table it
+ * goes to. Undefined for a sale on the spot, and until the order is back (offline, it's only queued).
+ */
+export function saleHandoff(
+  order: Pick<Order, 'handover' | 'number'> | undefined,
+): { readonly label: string; readonly detail: string } | undefined {
+  if (order === undefined) return undefined;
+  if (order.handover.kind === 'delivery') {
+    const { destination } = order.handover;
+    const label = destination.kind === 'table' ? s.done2.toTable(destination.tableLabel) : destination.place;
+    return { label, detail: s.done2.weBring(order.number) };
+  }
+  if (order.handover.kind !== 'pickup' || order.number === undefined) return undefined;
+  return { label: s.done2.number(order.number), detail: s.done2.theyCollect };
 }

@@ -213,6 +213,8 @@ export const s = {
     notEnough: (missing: string) => `Falten ${missing}`,
     confirm: 'Cobrat en efectiu',
     quick: (amount: string) => `Et donen ${amount}`,
+    /** What the customer said they'd pay with: its button reads the amount, tinted. */
+    said: (amount: string) => `Et donen ${amount}, com han dit`,
     piece: (count: number, value: string) => `${String(count)} × ${value}`,
     note: 'bitllet',
     coin: 'moneda',
@@ -431,6 +433,11 @@ export const s = {
     chargeRest: 'Cobrar la resta',
     done: 'Fet',
     queued: "S'enviarà quan torni la connexió",
+    /** A sale at the bar with something still to come: what to tell the customer. */
+    number: (n: number) => `Comanda ${String(n)}`,
+    theyCollect: 'El cridarem per aquest número',
+    toTable: (label: string) => `Taula ${label}`,
+    weBring: (n: number | undefined) => (n === undefined ? "L'hi portem" : `L'hi portem · comanda ${String(n)}`),
   },
 
   /**

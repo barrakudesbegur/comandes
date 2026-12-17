@@ -9,7 +9,17 @@ import { light } from '@comandes/theme';
 import { arrival, listItem } from '@/motion';
 import { announce, useAnnounceChange } from '@/platform/announce';
 import { useTheme } from '@/theme';
-import { Button, Card, Glyph, Keypad, SuccessCheck, Text, type GlyphName, type KeypadKey } from '@/ui';
+import {
+  Button,
+  Card,
+  Glyph,
+  Keypad,
+  SuccessCheck,
+  Text,
+  type ButtonVariant,
+  type GlyphName,
+  type KeypadKey,
+} from '@/ui';
 
 import { s } from '../strings.ts';
 import { SetupProgress } from '../tap-to-pay/SetupProgress.tsx';
@@ -17,7 +27,7 @@ import { TAP_TO_PAY_NAME } from '../tap-to-pay/tap-name.ts';
 import {
   cashSummary,
   pieceLabel,
-  QUICK_NOTES,
+  quickNotes,
   tapInFlight,
   type ChargeMethod,
   type ChargeView,
@@ -325,12 +335,17 @@ export function PartPanel({
 /** Cash (Main mockup › CASH): what's due, what they gave, the change big with its notes and coins. */
 export function CashPanel({
   screen,
+  said,
+  onSaid,
   onAdd,
   onExact,
   onClear,
   onKey,
 }: {
   readonly screen: Extract<ChargeView, { view: 'cash' }>;
+  /** What the customer said they'd pay with (orders/paying.ts › saidTender): the first quick amount after the exact one. */
+  readonly said: Cents | undefined;
+  readonly onSaid: (cents: Cents) => void;
   readonly onAdd: (cents: Cents) => void;
   readonly onExact: () => void;
   readonly onClear: () => void;
@@ -419,7 +434,17 @@ export function CashPanel({
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <QuickKey label={s.cash.exact} onPress={onExact} />
-        {QUICK_NOTES.map((note) => (
+        {said === undefined ? null : (
+          <QuickKey
+            label={formatEur(said, { decimals: 'whenNeeded' })}
+            accessibilityLabel={s.cash.said(formatEur(said, { decimals: 'whenNeeded' }))}
+            variant="tint"
+            onPress={() => {
+              onSaid(said);
+            }}
+          />
+        )}
+        {quickNotes(said).map((note) => (
           <QuickKey
             key={note}
             label={formatEur(note, { decimals: 'whenNeeded' })}
@@ -440,15 +465,18 @@ function QuickKey({
   label,
   onPress,
   accessibilityLabel,
+  variant = 'plain',
 }: {
   readonly label: string;
   readonly onPress: () => void;
   readonly accessibilityLabel?: string;
+  readonly variant?: ButtonVariant;
 }): ReactNode {
   return (
     <View style={{ width: '31.5%', flexGrow: 1 }}>
       <Button
         label={label}
+        variant={variant}
         onPress={onPress}
         {...(accessibilityLabel === undefined ? {} : { accessibilityLabel })}
         style={{ minHeight: 52 }}
@@ -718,9 +746,12 @@ export function TapPanel({ screen }: { readonly screen: Extract<ChargeView, { vi
 export function SuccessPanel({
   screen,
   preparing = false,
+  handoff,
   cashBox,
 }: {
   readonly screen: Extract<ChargeView, { view: 'success' }>;
+  /** A sale with something still to come: the number to call out, or the table it goes to. What to tell the customer. */
+  readonly handoff?: { readonly label: string; readonly detail: string } | undefined;
   /** An on-the-spot order the bar is still preparing (domain.md › Handover per kind). */
   readonly preparing?: boolean;
   /** Where the cash went: «la teva caixa», or the station's on a shared tablet («la caixa de la Barra»). */
@@ -751,6 +782,16 @@ export function SuccessPanel({
             <Text variant="sub">{s.done.preparingDetail}</Text>
           </View>
         ) : null}
+        {handoff === undefined ? null : (
+          <Animated.View entering={arrival.entering} style={{ alignItems: 'center', gap: 2, marginTop: 6 }}>
+            <Text variant="amount" size={44} align="center" style={{ lineHeight: 50 }}>
+              {handoff.label}
+            </Text>
+            <Text variant="sub" size={15} align="center">
+              {handoff.detail}
+            </Text>
+          </Animated.View>
+        )}
         {screen.queued ? <Text variant="sub">{s.done2.queued}</Text> : null}
       </View>
     </View>

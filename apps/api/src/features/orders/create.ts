@@ -19,7 +19,9 @@ import {
   parseId,
   type PricedOrder,
   priceOrder,
+  startsOnHold,
   type StationId,
+  UNPAID_ORDER_CEILING,
   ZERO_CENTS,
 } from '@comandes/domain';
 
@@ -59,8 +61,8 @@ import { opt } from './util.ts';
 /**
  * `POST /events/{eventId}/orders`: a member's order, a customer's (the customer app, or an app such as quina's with
  * its client key), all through the domain's rules:
- * - customers: the event open, ordering not paused, not blocked, and an order paid at handover within the unpaid
- *   limits (domain › checkCustomerOrder); prices always computed here, against the `expectedTotalCents` the app
+ * - customers: the event open, ordering not paused, not blocked (domain › checkCustomerOrder); one paid at handover may
+ *   start on hold, collected before it's prepared, by the event's `payFirst` (ADR 0018); prices always computed here, against the `expectedTotalCents` the app
  *   showed (`priceChanged`, `soldOut`, `optionSoldOut`, `unavailable`);
  * - stock reserved all or nothing, the number from the domain's allocator, the station tickets: those of stations
  *   that prepare nothing (`prepares: false`, such as «Cartrons») start ready;
@@ -175,8 +177,8 @@ function checkAwaitingPayment(room: RoomState, customerId: CustomerId | undefine
   );
 }
 
-/** What a customer's open orders paid at handover still owe: the unpaid limits count them. */
-function openUnpaidBalances(room: RoomState, customerId: CustomerId | undefined): Cents[] {
+/** What a customer's open orders paid at handover still owe: the ceiling and the event's `payFirst` count them. */
+export function openUnpaidBalances(room: RoomState, customerId: CustomerId | undefined): Cents[] {
   if (customerId === undefined) return [];
   return customerOrderDocs(room, customerId)
     .filter((doc) => (doc.status === 'placed' || doc.status === 'ready') && doc.paymentChoice !== 'payNow')
@@ -195,6 +197,11 @@ function plan(
   customer: CustomerDoc | undefined,
 ): { readonly priced: PricedOrder; readonly handover: Handover } {
   const paidNow = channel === 'customer' && input.paymentChoice === 'payNow';
+  if (input.handoverPayment !== undefined && input.paymentChoice !== 'atHandover') {
+    throw new ApiProblem('validation', {
+      issues: [{ path: ['handoverPayment'], message: 'Only with `paymentChoice: "atHandover"`' }],
+    });
+  }
   if (!paidNow && (input.paymentProvider !== undefined || input.returnUrl !== undefined)) {
     throw new ApiProblem('validation', {
       issues: [
@@ -219,7 +226,7 @@ function plan(
       eventStatus: room.status,
       customerOrderingPaused: room.customerOrdering.paused,
       customerBlocked: customer?.blocked ?? false,
-      limits: room.event.unpaidOrderLimits,
+      limits: UNPAID_ORDER_CEILING,
       openUnpaidBalances: [],
       paymentChoice: 'payNow',
       totalCents: ZERO_CENTS, // Not used for an order paid now.
@@ -250,7 +257,7 @@ function plan(
       eventStatus: room.status,
       customerOrderingPaused: room.customerOrdering.paused,
       customerBlocked: customer?.blocked ?? false,
-      limits: room.event.unpaidOrderLimits,
+      limits: UNPAID_ORDER_CEILING,
       openUnpaidBalances: openUnpaidBalances(room, customer?.id),
       paymentChoice: input.paymentChoice,
       totalCents: priced.value.totalCents,
@@ -401,6 +408,15 @@ export const create = defineCommand({
       ...(member?.deviceId === undefined ? {} : { placedBy: { memberId: member.memberId, deviceId: member.deviceId } }),
       handover,
       ...opt('paymentChoice', channel === 'customer' ? input.paymentChoice : undefined),
+      ...opt('handoverPayment', channel === 'customer' ? input.handoverPayment : undefined),
+      // A big one, or one too many unpaid, is collected before it's prepared (ADR 0018).
+      onHold:
+        channel === 'customer' &&
+        input.paymentChoice === 'atHandover' &&
+        startsOnHold(ctx.room.event.payFirst, {
+          totalCents: priced.totalCents,
+          openUnpaidBalances: openUnpaidBalances(ctx.room, customer?.id),
+        }),
       lines,
       now: ctx.now,
       nonPreparingStations: nonPreparingStations(ctx.room),

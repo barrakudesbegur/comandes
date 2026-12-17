@@ -31,11 +31,13 @@
     onbusy?: (busy: boolean) => void;
     /** `secondary` when Bizum from our page comes first (docs/plan-bizum-rtp.md): the card, below it. */
     variant?: 'primary' | 'secondary';
-    /** The line under the button, instead of what the bank's page takes. */
+    /** The line under the button, instead of what the bank's page takes. Empty: just the words (the cart's option says it). */
     how?: string | undefined;
+    /** The button itself, for a parent that moves the focus to it. */
+    button?: HTMLButtonElement | undefined;
   }
 
-  const {
+  let {
     bank,
     amountCents,
     label,
@@ -45,11 +47,12 @@
     onbusy,
     variant = 'primary',
     how,
+    button = $bindable(),
   }: Props = $props();
+  const line = $derived(how ?? `${BANK_METHODS[bank]}, a la pàgina segura del Banc Sabadell.`);
   const id = $props.id();
   const reduced = $derived(prefersReducedMotion.current);
   let busy = $state(false);
-  let button: HTMLButtonElement | undefined = $state();
 
   function setBusy(value: boolean): void {
     busy = value;
@@ -98,14 +101,14 @@
     class:btn-primary={variant === 'primary'}
     class:secondary={variant === 'secondary'}
     aria-disabled={disabled || busy}
-    aria-describedby="{id}-how"
+    aria-describedby={line === '' ? undefined : `${id}-how`}
     bind:this={button}
     onclick={() => void pay()}
   >
-    <Icon name={variant === 'primary' ? 'lock' : 'card'} size={20} stroke={2.4} />
+    {#if line !== ''}<Icon name={variant === 'primary' ? 'lock' : 'card'} size={20} stroke={2.4} />{/if}
     {busy ? 'Obrint el banc…' : (label ?? `Pagar ${eur(amountCents)}`)}
   </button>
-  <p class="sub how" id="{id}-how">{how ?? `${BANK_METHODS[bank]}, a la pàgina segura del Banc Sabadell.`}</p>
+  {#if line !== ''}<p class="sub how" id="{id}-how">{line}</p>{/if}
 </div>
 
 <!-- Said by the announcer: an overlay added with its text isn't read reliably. -->

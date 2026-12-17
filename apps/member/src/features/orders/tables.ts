@@ -20,13 +20,14 @@ import { isClosed } from './model.ts';
  *
  * The map shows one state per table, the one a member acts on first:
  * - `ready`: something is ready and nobody carries it (to bring, or to be collected);
+ * - `held`: an order there waits to be collected before it's prepared (ADR 0018);
  * - `preparing`: something is still being prepared;
  * - `taken`: everything ready is on its way with a member;
  * - `done`: it had orders tonight, all handed over or cancelled;
  * - `idle`: nothing yet.
  * Money still owed is a mark of its own («€»), whatever the state.
  */
-export type TableStage = 'idle' | 'preparing' | 'ready' | 'taken' | 'done';
+export type TableStage = 'idle' | 'held' | 'preparing' | 'ready' | 'taken' | 'done';
 
 export interface TableSummary {
   readonly tableId: TableId;
@@ -41,12 +42,12 @@ export interface TableSummary {
   readonly lastPlacedAt?: Timestamp;
 }
 
-const RANK: Readonly<Record<TableStage, number>> = { ready: 0, preparing: 1, taken: 2, done: 3, idle: 4 };
+const RANK: Readonly<Record<TableStage, number>> = { ready: 0, held: 1, preparing: 2, taken: 3, done: 4, idle: 5 };
 
 function stageOf(order: Order): TableStage {
   if (isClosed(order)) return 'done';
   const now = orderNow(order).kind;
-  return now === 'ready' || now === 'preparing' || now === 'taken' ? now : 'done';
+  return now === 'ready' || now === 'held' || now === 'preparing' || now === 'taken' ? now : 'done';
 }
 
 function placedAt(order: Order): Timestamp {

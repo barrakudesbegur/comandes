@@ -11,11 +11,13 @@ import { LegalTexts } from '../resources/legal.ts';
 import { Menu, MenuEntry, MenuEntryPatch } from '../resources/menu.ts';
 import {
   IssuedCustomer,
+  HandoverPaymentInput,
   Order,
   OrderCreated,
   OrderCreateInput,
   OrderReason,
   OrderStatus,
+  PayAtHandoverInput,
   PayLink,
 } from '../resources/order.ts';
 import {
@@ -64,8 +66,8 @@ export const getEvent = operation({
   operationId: 'getEvent',
   summary: 'Get an event’s public info',
   description:
-    'Name, whether it’s open, whether customer ordering is paused, the unpaid-order limits, the seller and the ' +
-    'notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` or `redsys` while customers ' +
+    'Name, whether it’s open, whether customer ordering is paused, which unpaid orders are collected before they’re ' +
+    'prepared (`payFirst`), the seller and the notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` or `redsys` while customers ' +
     'pay on that bank’s page.',
   tag: 'Events',
   auth: ['client', 'member', 'secret'],
@@ -179,7 +181,7 @@ export const createOrder = operation({
       '`payment.clientSecret` with Stripe.js, or, with `paymentProvider` `paycomet` or `redsys`, send the customer to ' +
       '`redirect.url` (ADR 0015, 0017). It gets its number once the payment succeeds, and expires after 15 minutes without ' +
       'one. A `payNow` total under the online minimum (0,50 €) is refused with `amountTooLow`: offer `atHandover` ' +
-      'instead. With `atHandover` it must fit the event’s unpaid limits.',
+      'instead. With `atHandover` it may be on hold (`hold`): collected before it’s prepared, by the event’s `payFirst`.',
     '- **Members:** also `onTheSpot`, custom amounts and give-aways. An on-the-spot order is created handed over when ' +
       'everything on it is done at once (the placing device’s own station prepares it, or there’s nothing to ' +
       'prepare). Otherwise it’s `placed`, with no number, until the other stations’ tickets are ready, and is then ' +
@@ -305,6 +307,43 @@ export const cancelOrder = operation({
       body: OrderReason.optional(),
     }),
   )
+  .output(Order);
+
+export const payOrderAtHandover = operation({
+  method: 'POST',
+  path: '/events/{eventId}/orders/{orderId}/pay-at-handover',
+  operationId: 'payOrderAtHandover',
+  summary: 'Pay at handover instead of now',
+  description:
+    'The order’s own customer gives up paying now: an order `awaitingPayment` becomes `placed` with `paymentChoice` ' +
+    '`atHandover`, keeping its id and its stock, and gets its number (`order.placed`). It may start on hold, as a new ' +
+    'order paid at handover would. A payment still open on the customer’s phone is cancelled; if its money arrives all ' +
+    'the same, it counts, and whatever goes beyond what the order owes is refunded (`overpaid`). Asking again, or once ' +
+    'it was paid meanwhile, changes nothing and returns the order as it is. An expired or cancelled order is ' +
+    '`invalidTransition`. It works while customer ordering is paused: the order is already in.',
+  tag: 'Orders',
+  auth: ['customer'],
+  quina: true,
+  problems: ['invalidTransition', 'customerBlocked', 'unpaidLimitReached', 'eventNotOpen'],
+})
+  .input(z.object({ params: orderParams, body: PayAtHandoverInput.optional() }))
+  .output(Order);
+
+export const setHandoverPayment = operation({
+  method: 'PUT',
+  path: '/events/{eventId}/orders/{orderId}/handover-payment',
+  operationId: 'setHandoverPayment',
+  summary: 'Say how you’ll pay at handover',
+  description:
+    'Cash (with which note, if they like) or card, so the member comes prepared. By the order’s own customer, while ' +
+    'it’s open and paid at handover. Members see it at once (`order.updated`, `change.type` ' +
+    '`order.handover_payment_changed`).',
+  tag: 'Orders',
+  auth: ['customer'],
+  quina: true,
+  problems: ['invalidTransition', 'eventNotOpen'],
+})
+  .input(z.object({ params: orderParams, body: HandoverPaymentInput }))
   .output(Order);
 
 export const createOnlinePayment = operation({

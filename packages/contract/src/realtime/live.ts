@@ -133,7 +133,7 @@ export const MemberPushData = component(
   'MemberPushData',
   z.discriminatedUnion('kind', [
     z.object({
-      kind: z.enum(['order.placed', 'order.ready', 'order.taken']),
+      kind: z.enum(['order.placed', 'order.ready', 'order.collect', 'order.taken']),
       eventId: EventId,
       orderId: OrderId,
     }),
@@ -143,7 +143,8 @@ export const MemberPushData = component(
   {
     description:
       '`order.placed`: a new order for my station’s bar view. `order.ready`: a ready delivery for my tables (or ' +
-      'everyone’s, when nobody has them). `order.taken`: no longer sent. `stock.low` and `stock.soldOut`: for the ' +
+      'everyone’s, when nobody has them). `order.collect`: an order on hold to collect before it’s prepared, for the ' +
+      'same members (ADR 0018). `order.taken`: no longer sent. `stock.low` and `stock.soldOut`: for the ' +
       'event’s managers. `test`: the test push this device asked for (`POST /me/push-test`): it points nowhere.',
   },
 );
