@@ -188,9 +188,10 @@
         // before this deploys: without it the probe finds V2 refused and Stripe takes the payments.
         "REDSYS_LIVEMODE": "true",
         "REDSYS_SIGNATURE_VERSION": "HMAC_SHA512_V2",
-        // Bizum from comandes' own page (docs/plan-bizum-rtp.md) stays off until the bank switches Bizum on for the live
-        // terminal: until then a request would land on a card-only page. Then a live check, and `on` (plan.md, 14 Dec).
-        "REDSYS_BIZUM_REQUEST": "off",
+        // Bizum from comandes' own page (docs/plan-bizum-rtp.md): on since 17 Dec, when the bank made Bizum active on the
+        // live terminal. It doesn't need the bank's «Bizum en pantalla de pago», which only adds Bizum to Redsys's own
+        // page: ours asks for Bizum by name (`PAYMETHODS` `z`). `off` sends everyone to Redsys's page.
+        "REDSYS_BIZUM_REQUEST": "on",
         // As in staging.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",
