@@ -19,7 +19,7 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 - **Secrets set:** both peppers, VAPID, Access, Google Sheets, the Zero Trust token, and Stripe in test mode on staging.
 - **Not set:** the Stripe live keys. Card payments in production stay off until the user adds them (`docs/ops/secrets.md`).
 
-## Online rehearsal (Thu 17 Dec, 19:00 in Begur, by video call)
+## Online rehearsal (Thu 17 Dec, 19:15 in Begur, by video call; the members join at 19:00)
 
 **The only rehearsal: there's none on 22 Dec** (the user, 17 Dec, told to quina's session). On the morning of the 27th the user can test in the venue before it opens to the public. Which check goes when (tonight, at home, the venue): `docs/ops/rehearsal.md` › Which check, when. With the members at home: selling and charging, the bar and deliveries, then quina (round 1, the start of round 2, the Desgraciat, the Llançament).
 - **The event, open on production since 13:36:** «Assaig 17 desembre», slug `assaig-17-des`, `evt_01ma1zt292rx347fcnd17d90q7`. Menu, stations and venue map copied from «Quina Musical», with the same 25 table ids. Redsys with Stripe behind it; Tap to Pay `enabled` on iOS and Android. A customer order to table B2, paid on delivery, reached the member app and was cancelled (number 1). Its manager is «Quina Musical»'s.
@@ -32,7 +32,7 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 ### «Quina Musical»: still a draft
 
-- **The start is right since 17 Dec:** 18:00 in Begur (it said 20:00), set in the member web with the user's session; quina's plan has card sales from 17:00. «Assaig 17 desembre» was corrected too, to 19:00. **The «Comença» field reads the device's own time zone** (`apps/member/src/features/admin/format.ts`), not the event's, so from Cyprus it's typed an hour later. To fix: read and show it in the event's time zone.
+- **The start is right since 17 Dec:** 18:00 in Begur (it said 20:00), set in the member web with the user's session; quina's plan has card sales from 17:00. «Assaig 17 desembre» stays at 19:15: the members join at 19:00, and the part before the start is tested too. **The «Comença» field reads the device's own time zone** (`apps/member/src/features/admin/format.ts`), not the event's, so from Cyprus it's typed an hour later. To fix: read and show it in the event's time zone.
 - **Pausing has no message of its own:** the member app sends only `paused`, so customers read «La barra està plena, torna-ho a provar en uns minuts», which is wrong before the doors. The API takes a `message` (`PUT /events/{eventId}/customer-ordering`). To add before the 27th, if it opens that morning: a pause that says «La barra encara no ha obert. Obrim a les 17:00.»
 - **When to open it is the user's call, asked on 17 Dec.** Proposed, and written so in runbook.md › Muntatge: the morning of the 27th, once nothing is left to deploy; test orders from the table QRs; then «Comandes de clients» off until doors at 17:00. Not closed again before the night.
 - Nobody is invited to it: only `@barrakudesbegur.org` accounts can work there. Anyone else who helps needs an invitation.
