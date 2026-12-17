@@ -1,6 +1,6 @@
 # La nit: the runbook for the Quina Musical
 
-For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (its scenarios are in [rehearsal.md](rehearsal.md)). Print this page. Words in quotes are the app's Catalan labels.
+For the night of **Sun 27 Dec 2026**: card sales from 17:00, the start at 18:00, the end about 22:00 (quina's plan). There's no rehearsal on 22 Dec: what's checked on 17 Dec, at home and in the venue that morning is in [rehearsal.md](rehearsal.md). Print this page. Words in quotes are the app's Catalan labels.
 
 **Who does what** (members doing a job, not kinds of member):
 - **Tech:** the person with the laptop, logged in to Cloudflare, Stripe and the bank's panel (Redsys's admin module, or PAYCOMET's), who can roll back. Not serving.
@@ -19,16 +19,19 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] A live 1 € payment and refund with each provider, by Sun 20 Dec (rehearsal.md › Before: a live 1 € test with each provider).
 - [ ] The event exists as a draft: menu with prices and VAT, stations, venue map, managers, members invited.
 - [ ] Phones: the new production builds installed, from Play or, on iPhones, [the TestFlight link](#installing-on-iphones-testflight). `node scripts/member/update.ts status --channel production` lists each member's phone. Anyone still on an old build (made on EAS) installs the new one: it gets no updates or pushes. See mobile.md.
-- [ ] Production push checked on a phone of each platform, and the push drill passed at the rehearsal (mobile.md › Push).
+- [ ] Production push checked on a phone of each platform, and the push drill passed (rehearsal.md › 12; mobile.md › Push).
+- [ ] The switch to Stripe and back drilled with real payments, and the hotfix drill timed (rehearsal.md › 10, 11). Not left for the 27th.
 - [ ] iPhone members who'll take cards: invited to Stripe as **Terminal Operator**, with the Stripe Terminal app installed ([Stripe Terminal app on iPhones](#stripe-terminal-app-on-iphones)).
-- [ ] After the rehearsal: fixes only, deployed by 24 Dec. **From opening to closing: no deploys, no `secret put`, no phone updates.**
+- [ ] From 18 Dec: fixes only, deployed by 24 Dec. **From opening to closing: no deploys, no `secret put`, no phone updates.**
 
-## Muntatge: the setup checklist (26 Dec, and again before doors)
+## Muntatge: the setup checklist (the morning of 27 Dec, in the venue)
+
+Phones, sign-ins, PINs, notifications and updates are checked at home by 26 Dec, so the morning is for what needs the place.
 
 **Devices**
 - [ ] Every member's phone: the app installed and signed in; a PIN set (managers); notifications allowed; above 80% charge, with a power bank for each member on the floor.
 - [ ] Every phone on the newest update: open the app for a minute on a working connection. Tech checks with `node scripts/member/update.ts status --channel production` (each phone on the update marked `← newest`).
-- [ ] Every phone that takes cards: Tap to Pay set up, and one €0.50 test payment, refunded. Android: Developer options off, no screen recorder or overlay apps running.
+- [ ] Every phone that takes cards: Tap to Pay set up and, once the event is open (below), one €0.50 test payment, refunded. Android: Developer options off, no screen recorder or overlay apps running.
 - [ ] Bar tablets: enrolled as **shared devices** for their station by a manager; plugged in; auto-lock off; volume up; dark theme if the tent is dark; screen pinning (Android) or Guided Access (iPad) on.
 - [ ] Ready-board screens: a browser on `https://comandes.barrakudesbegur.org/<event slug>/llestes`, full screen, sleep off, plugged in. Tap once so the chime can play.
 - [ ] Sabadell Smart POS terminals: charged, paper in, signed in. Each takes and refunds (or voids) a €0.50 test.
@@ -40,27 +43,33 @@ For the night of **Sun 27 Dec 2026**, and for the rehearsal on **Tue 22 Dec** (i
 - [ ] **Cash floats:** count each float with two people, note it on paper, and enter it on the box the first time it's used (the bar's box, each floor member's box).
 - [ ] **Table QRs:** printed (quina's links, `quina.barrakudesbegur.org/26/t/<tableId>`), one per table. Scan three at random: the right table label shows.
 - [ ] **Stripe Terminal location:** the event's location exists, with the venue's address (Stripe Dashboard, live mode › Terminal › Locations). Comandes makes it, named after the event, the first time a phone opens the event in Comandes with Stripe on; the event's venue address must be set first. «Assaig» and «Quina Musical» have had theirs since 1 Dec (plan.md › 2026-12-01 · Terminal). Never make one in the Dashboard.
-- [ ] **iPhones with the Stripe Terminal app:** each one signed in, on the event's Location, and one €0.50 test payment with an order number in the note: the order turns paid in Comandes. A manager refunds it in Comandes.
+- [ ] **iPhones with the Stripe Terminal app:** each one signed in, on the event's Location, and, once the event is open, one €0.50 test payment with an order number in the note: the order turns paid in Comandes. A manager refunds it in Comandes.
 - [ ] **Stripe webhook:** Dashboard › Developers › Webhooks › the Comandes endpoint shows recent deliveries succeeding.
-- [ ] **Pagaments en línia:** the provider the rehearsal proved, Redsys, PAYCOMET or Stripe (the profile › «Eines de responsable» › «Pagaments en línia»). It lists those set up on production, Redsys first.
+- [ ] **Pagaments en línia:** the provider proved with real payments before the 27th (rehearsal.md), Redsys, PAYCOMET or Stripe (the profile › «Eines de responsable» › «Pagaments en línia»). It lists those set up on production, Redsys first.
 
 **Network**
 - [ ] Mobile data on each carrier, at the bar, at the farthest tables and at the entrance: open `https://comandes.barrakudesbegur.org/v1/health` on a phone. It answers `{"status":"ok",…}` in under a second or two.
 - [ ] The venue Wi-Fi, if used: no captive portal (it would cut the tablets' live connection), same check from a tablet.
 - [ ] The tablets and the ready boards on the steadiest network. A spare 4G/5G hotspot, charged, at the bar.
 
+**Open the event** (once everything above is ready and nothing is left to deploy)
+- [ ] Tech: `npm run deploy:guard` passes (no event open yet) and nothing is waiting to deploy. `npx wrangler deployments list --env production --cwd apps/api` shows the version you expect.
+- [ ] The duty manager opens «Quina Musical». From now on, no deploys and no phone updates.
+- [ ] **Don't close it again before the night:** closing ends the tablets' enrolment and writes the final report.
+
 **A test payment and refund, end to end** (live mode)
-- [ ] A customer order from a phone, paid with Apple Pay or Google Pay (€0.50 entry or the smallest price), on the event's provider: on the bank's page and back, or with Stripe's buttons → it rings on the bar view → "Llest" → it shows on the ready board → "Recollida".
+- [ ] A customer order from a phone, from a printed table QR (quina's player), with the smallest price, paid on the event's provider: by Bizum, or by card on the bank's page and back, or with Stripe's buttons → it rings on the bar view → "Llest" → it shows on the ready board → "Recollida".
 - [ ] A manager refunds it from the order's detail. The bank's panel, or Stripe Dashboard › Payments, shows it refunded.
+- [ ] **Then pause customer orders until doors:** the duty manager turns off «Comandes de clients». Members can still sell. While it's off, customers see the menu but can't order.
 
 **Plan B kit**, at each station: numbered paper slips `P1`…`P300` (a colour unlike the app's numbers), pens, a printed price list, the Sabadell terminals.
 
 ## Abans d'obrir: two hours before doors
 
-- [ ] Tech: `npm run deploy:guard` passes (no event open yet) and nothing is waiting to deploy. `npx wrangler deployments list --env production --cwd apps/api` shows the version you expect.
 - [ ] Tech: the Cloudflare dashboard › Workers & Pages › `comandes` › Observability shows no errors in the last hour, and no «APNs refused a push» or «FCM refused a push» beyond the odd one.
 - [ ] Tech: `node scripts/member/update.ts status --channel production` shows no `!!!` line, and every phone on the newest update.
-- [ ] The duty manager opens the event. From now on, no deploys.
+- [ ] The event is open since the morning (above). If it isn't, run «Open the event» now.
+- [ ] **At doors, 17:00:** the duty manager turns «Comandes de clients» back on, and an order from a table QR goes through.
 - [ ] A member places a test order on their phone → the bar view rings → "Llest" → cancel it (unpaid, so any member can).
 - [ ] quina's console sees the event and the card entries.
 
@@ -156,7 +165,7 @@ Apple granted Comandes Tap to Pay on iPhone for publishing on 9 Dec (mobile.md �
 - Refund in the Stripe app: the duty manager refunds in Comandes, so every refund is in one place (a refund made in the Dashboard is still recorded, as an amount off the order).
 - Touch webhooks or the payment method configuration (`pmc_`): quina shares the Stripe account.
 
-The rehearsal tries all of this ([rehearsal.md](rehearsal.md) › 1.3).
+To try it first: [rehearsal.md](rehearsal.md) › 1.3.
 
 ## Pagaments en línia: the bank's page or Stripe
 
@@ -193,7 +202,7 @@ comandes already pays an order with Stripe by itself when the bank can't start i
 
 **Back to the bank:** the same place › «Redsys» (or «Paycomet») › «Sí, canviar». The next «Pagar ara» goes to the bank's page. Payments started with Stripe finish as usual: Stripe stays on for them, and for any app that hasn't moved to the bank's page.
 
-The rehearsal drills it both ways ([rehearsal.md](rehearsal.md) › 10).
+To drill it both ways, before the 27th: [rehearsal.md](rehearsal.md) › 10.
 
 ## Pla B: the Sabadell terminals and cash
 

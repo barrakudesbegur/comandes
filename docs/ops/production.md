@@ -1,6 +1,6 @@
 # Production
 
-What's live on production, what's set, and what the user still has to do before the rehearsal (22 Dec) and the Quina Musical (27 Dec). Written on 30 Nov 2026, the day of the first production deploy. How to deploy is in [deploy.md](deploy.md), the secrets in [secrets.md](secrets.md), the resources in [infra.md](infra.md).
+What's live on production, what's set, and what the user still has to do before the Quina Musical (27 Dec). Written on 30 Nov 2026, the day of the first production deploy. How to deploy is in [deploy.md](deploy.md), the secrets in [secrets.md](secrets.md), the resources in [infra.md](infra.md).
 
 No secret, account id, NIF or person's name is written here.
 
@@ -108,7 +108,7 @@ node apps/api/scripts/quina-venue.ts --event quina-2026
 3. **The Zero Trust token** on `comandes-access-sync` (secrets.md › `ZERO_TRUST_API_TOKEN`). Until then, external members can't sign in; `@barrakudesbegur.org` members can.
 4. **The venue address** of both events (Administració › Esdeveniments › «Adreça del recinte»), with a street, a postal code and the town: Stripe's Terminal Location, which Tap to Pay needs, is made from it. quina-musical's notes give 2025's venue (a tent on Plaça Esteva i Cruañas, Begur) but nothing confirmed for 2026.
 5. **The venue map:** `node apps/api/scripts/quina-venue.ts --event quina-2026` ([above](#the-venue-map-the-user)), then «Assaig» copies it, and the table QRs printed from it.
-6. **VAT and stock**, and the start times (20:00 is a placeholder). The prices are the organizers' of 30 Nov; the cards' come from quina's cloud.
+6. **VAT and stock**, and the Quina's start time (still the 20:00 placeholder on 17 Dec; quina's plan says 18:00). The prices are the organizers' of 30 Nov; the cards' come from quina's cloud.
 7. **Members:** invite them, and make each event's managers. The director is done: on 30 Nov she was written into D1 as a member (`barrakudes`, **not** an admin) and as a manager of both events, with audit entries by `system`, because no admin session was at hand. Her first Google sign-in finds that record. One leftover: each event's room still holds the `managerIds` it was configured with, so «Persones» lists no manager until the next `event.configure`; the first event edit (the venue address, the start times) brings it in line. Her PIN she sets herself, in her profile (the photo at the top right).
 8. **The phones' update server and push:** done 5 Dec (`comandes-updates`, its `PUBLISH_TOKEN`, `APNS_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT`). Left: the GitHub environments (`! scripts/github-secrets.sh`, secrets.md › The phones' release secrets). Expo Push is gone (mobile.md › Done on 5 Dec).
 9. **PAYCOMET** (from 5 Dec, ADR 0015): Sabadell's production terminal, then its notification URL `https://comandes.barrakudesbegur.org/v1/paycomet/notifications` and the other panel settings (infra.md › PAYCOMET), the four secrets (secrets.md › PAYCOMET), and a live 1 € payment and refund with each provider by 20 Dec (rehearsal.md).

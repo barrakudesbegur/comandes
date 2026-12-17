@@ -21,13 +21,21 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 ## Online rehearsal (Thu 17 Dec, 19:15 in Begur, by video call)
 
-An extra rehearsal before the 22 Dec one, with the members at home: selling and charging, the bar and deliveries, then quina (round 1, the start of round 2, the Desgraciat, the Llançament).
+**The only rehearsal: there's none on 22 Dec** (the user, 17 Dec, told to quina's session). On the morning of the 27th the user can test in the venue before it opens to the public. Which check goes when (tonight, at home, the venue): `docs/ops/rehearsal.md` › Which check, when. With the members at home: selling and charging, the bar and deliveries, then quina (round 1, the start of round 2, the Desgraciat, the Llançament).
 - **The event, open on production since 13:36:** «Assaig 17 desembre», slug `assaig-17-des`, `evt_01ma1zt292rx347fcnd17d90q7`. Menu, stations and venue map copied from «Quina Musical», with the same 25 table ids. Redsys with Stripe behind it; Tap to Pay `enabled` on iOS and Android. A customer order to table B2, paid on delivery, reached the member app and was cancelled (number 1). Its manager is «Quina Musical»'s.
 - **The staff's PDF** (Catalan, 12 pages) and what builds it are in the gitignored `temp/2026-12-17/` (it has members' names): `node temp/2026-12-17/guia/pdf.mjs temp/2026-12-17/guia <out.pdf>`, with `--linked` (the one sent, now that quina's player orders at this event).
 - **quina's player is linked to the event** (quina 21ccaa30, live since 14:52 in Begur) and, approved by the user, pays through Redsys instead of Stripe: Bizum first, then the bank's page. It published the prizes and the sponsors. Checked from comandes on production: the printed table link `/26/t/b2` opens the menu at table B2, and an order paid on delivery arrived as number 2 and was cancelled by the customer. «Paga ara» takes real money, and no real payment has been made from the player yet. The player goes back to «Quina Musical» after the rehearsal.
 - **To see tonight for the first time on real phones:** Tap to Pay on an iPhone and an Android (0,50 €, refunded), and pushes («Prova els avisos»).
+- **A real Bizum is expected tonight:** someone in Spain may pay 1,50 € from quina's player at table B2, to be refunded from the order's detail. Tell quina's session how it goes, and whether the bank's page offers Bizum from Spain. A foreign card refused on the bank's page is most likely the bank's filter (below, Limits), not a bug.
 - **Photos:** a member's photo comes with their Google sign-in and no other way. Two of the five association members have none: one never signed in, the other signed in once, on 30 Nov, with no `picture`. Signing in again with Google brings it (the PDF says so).
-- **Afterwards:** refund what was paid by card, then close the event; it blocks deploys while it's open.
+- **Afterwards:** the short switch drill (rehearsal.md › 10), refund what was paid by card or Bizum, then close the event; it blocks deploys while it's open. Closing it ends nobody's access: it has no invitations (read in production's D1).
+
+### «Quina Musical» isn't ready to open
+
+- Read on production on 17 Dec, 16:21 in Begur: `draft`, with `startsAt` 19:00Z, so 20:00 in Begur, which the front page shows. quina's plan: card sales from 17:00, the start at 18:00. A manager changes it: Administració › Esdeveniments › «Quina Musical» › «Comença». **The field reads the device's own time zone** (`apps/member/src/features/admin/format.ts`), not the event's: in Spain type `27/12/2026 18:00`; on a device in Cyprus, `27/12/2026 19:00`. Then check that the front page says 18:00. To fix after tonight: read and show it in the event's time zone.
+- **When to open it is the user's call, asked on 17 Dec.** Proposed, and written so in runbook.md › Muntatge: the morning of the 27th, once nothing is left to deploy; test orders from the table QRs; then «Comandes de clients» off until doors at 17:00. Not closed again before the night.
+- Nobody is invited to it: only `@barrakudesbegur.org` accounts can work there. Anyone else who helps needs an invitation.
+- quina's session is told before anything changes the event's id, its card entry ids or its table ids: they're on printed QRs.
 
 ## Bizum from our own page: on in production (17 Dec); the limits still aren't lifted
 
@@ -334,7 +342,7 @@ Still to check, from the first session:
 1. Re-sync both production events (above).
 2. Tell quina the new menu ids and the give-away enum values it will see.
 3. Real devices: Tap to Pay on an unrooted Android phone with the Play build (Stripe refuses rooted phones), and «Comandes Barrakudes» from the TestFlight link on an iPhone.
-4. The 22 Dec rehearsal, following `docs/ops/rehearsal.md`, then the night, following `docs/ops/runbook.md`.
+4. The checks left for home, by 24 Dec (`docs/ops/rehearsal.md` › Which check, when), then the 27th, following `docs/ops/runbook.md`.
 
 ## Waiting on the user
 
@@ -347,6 +355,6 @@ Still to check, from the first session:
 ## What quina needs from comandes
 
 quina's ordering app is live in production, switched off until an event is linked in quina's Admin. It was verified on staging's «prova»: pay at handover, card 4242 with 3-D Secure, refunds, and the quick picks. Both environments' keys are set on quina's cloud. Tell the quina session (`Quina app support comandes`):
-1. when production card payments are on, meaning the live Stripe keys and the live `pmc_`, before 22 Dec;
+1. when production card payments are on, meaning the live Stripe keys and the live `pmc_`;
 2. before adding any enum value or union member in quina's subset (`x-comandes-quina` operations), as agreed;
 3. when production's «Assaig» and «Quina Musical» are opened. quina links them from Admin, after re-reading `.secrets/quina-production.json` for the ids.

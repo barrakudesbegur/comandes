@@ -617,8 +617,8 @@ The lead (this session) does R0 first, because everything depends on the contrac
 | When Sabadell sends its test terminal | Staging on it; the sis-t checklist again, with the bank's settings |
 | Thu 17 Dec | quina's e2e on staging pays through Redsys, with the switch to Stripe and back |
 | Sun 20 Dec | Production's live terminal: a live 1 € payment and refund by card and by Bizum; five payments from one phone on mobile data with one card pass |
-| Tue 22 Dec | Rehearsal on Redsys, with the switch drill to Stripe and back |
-| Sun 27 Dec | The Quina on the provider the rehearsal proved. If Sabadell is late, it runs on Stripe and nothing else changes |
+| Thu 17 Dec, night, to 24 Dec | The switch drill to Stripe and back, with real payments (rehearsal.md › Which check, when). No rehearsal on 22 Dec |
+| Sun 27 Dec | The Quina on the provider those payments proved. If Sabadell is late, it runs on Stripe and nothing else changes |
 
 ## Go-live checklist (for when the credentials arrive)
 

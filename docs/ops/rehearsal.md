@@ -1,8 +1,21 @@
-# L'assaig: the rehearsal script (Tue 22 Dec 2026)
+# L'assaig: the rehearsal script
 
-A joint rehearsal of Comandes and quina on **production, with live payments** (the bank's live terminal, Redsys's or PAYCOMET's, and Stripe's live mode), on a separate event, "Assaig". Customers pay on the bank's page, Redsys's by default, with the switch to Stripe and back drilled in 10 (ADR 0015, 0017). Real payments of €0.50–€1, all refunded at the end. The night's runbook is [runbook.md](runbook.md); run its setup checklist first, in a shortened form.
+**There's no rehearsal on 22 Dec** (the user, 17 Dec). The rehearsal is the one by video call on Thu 17 Dec, and some checks can be done in the venue on the morning of Sun 27 Dec. So the scenarios below are split over three moments, and nothing that can be proven earlier waits for that morning.
+
+Everything runs on **production, with live payments** (the bank's live terminal, Redsys's or PAYCOMET's, and Stripe's live mode). Customers pay on the bank's page, Redsys's by default, with the switch to Stripe and back drilled in 10 (ADR 0015, 0017). Real payments of €0.50–€1.50, all refunded. The night's runbook is [runbook.md](runbook.md).
 
 Mark each scenario pass or fail in the results table at the end, with a note. Anything that fails becomes an issue before 24 Dec.
+
+## Which check, when
+
+| When | Event | What |
+|---|---|---|
+| **Thu 17 Dec, by video call** | «Assaig 17 desembre» | In the members' guide: 1.2 (0,50 € on an iPhone and an Android, refunded), 1.4, 1.5, 1.6's screen without paying, 1.7, 4 without the ID check, 7, and a test push on each phone («Prova els avisos»). Besides: a real Bizum from quina's player, refunded from the order's detail (2.1), and the bank's page opened from a Spanish connection, to see whether it offers Bizum |
+| **The same night, once the call ends** | the same, before closing it | 10 in short: «Pagaments en línia» › «Stripe», one real phone payment with Apple Pay or Google Pay, back to the bank, both refunded. Then 13: refund, count, close, and read the Google Sheet |
+| **At home, 18–24 Dec** | «Assaig 17 desembre» reopened, or a throwaway copy of «Quina Musical»; closed after each session, since an open event blocks deploys | 2.1b, 2.4, 2.5, 3, 5, 6, 8 without the rush, 10 whole (the late payment included), 11 and 12. Two phones and a tablet are enough. 1.1's step 4 (five payments with one card) only once the bank confirms the limits are lifted |
+| **In the venue, the morning of Sun 27 Dec** | «Quina Musical» itself | Only what needs the place: the runbook's setup checklist (runbook.md › Muntatge), with the network at the bar and the farthest tables, the real tablets, terminals and printed table QRs, and one order from a table QR, paid and refunded |
+
+9 (plan B on paper) is explained on the call; the bar can practise it any day, with no event open.
 
 ## Before: a live 1 € test with each provider (by Sun 20 Dec)
 
@@ -16,6 +29,8 @@ Once the bank's live terminal is set up (infra.md › Redsys, or › PAYCOMET), 
 - Expect: the first comes back to its order with «Confirmant el pagament…», then its number; the bank's panel shows the payment, then the refund. The second is in Stripe's Dashboard, paid and refunded. Each order shows «Retornada».
 
 ## Before starting
+
+For a full run with a team. A session at home takes from it what its scenarios need.
 
 - **The event:** an admin creates "Assaig" copied from the Quina event (menu, stations, venue map), so the same table QRs work. A manager sets a few entries to test prices: one drink at €0.50, one food at €1.00, one alcoholic drink at €0.50, one entry "Limitat a 2". Sets «Pagaments en línia» › «Banc Sabadell». Opens it.
 - **People and devices:**

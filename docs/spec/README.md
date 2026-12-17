@@ -202,9 +202,9 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 | Mon 14 Dec | API spec frozen. quina builds against a mock made from it. |
 | Thu 17 Dec | Staging running in Stripe test mode and on PAYCOMET's sandbox, for quina's end-to-end tests and real-phone tests of Apple Pay and Google Pay |
 | Sun 20 Dec | PAYCOMET's production terminal: a live 1 € payment and refund with each provider |
-| Tue 22 Dec | Joint rehearsal of quina and comandes, on the real server with live payments (PAYCOMET and Stripe), on a separate "Assaig" event. Small real payments (€0.50–1) are refunded afterwards. |
-| Sat 26 Dec | Setup |
-| Sun 27 Dec | The Quina Musical |
+| Thu 17 Dec | Joint rehearsal of quina and comandes by video call, on the real server with live payments (Redsys and Stripe), on a separate event, «Assaig 17 desembre». Small real payments are refunded afterwards. There's no rehearsal on 22 Dec. |
+| Sun 27 Dec, morning | Tests in the venue, before opening to the public |
+| Sun 27 Dec | The Quina Musical: card sales from 17:00, the start at 18:00 |
 
 ## Risks and open points
 

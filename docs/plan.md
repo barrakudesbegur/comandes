@@ -41,7 +41,7 @@ The quina side (the player's ordering screens, table links, quina cloud's webhoo
 | Mon 14 Dec | API frozen; oasdiff blocks breaking changes from then on |
 | Thu 17 Dec | quina's end-to-end tests on staging. Apple Pay and Google Pay tested on real phones |
 | Sun 20 Dec | Production deployed. Menu, venue map, members and stations loaded |
-| Tue 22 Dec | Rehearsal ("Assaig" event, live mode, small refunded payments) |
+| Thu 17 Dec | Rehearsal by video call («Assaig 17 desembre», live mode, small refunded payments). There's none on 22 Dec |
 | Sun 27 Dec | The Quina Musical. No deploys while the event is open |
 
 ## Definition of done (every workstream)
@@ -425,3 +425,4 @@ Agents add one line per decision the spec didn't settle: the date, the workstrea
 - 2026-12-15 · paycomet · Card statements say `BARRAKUDES BEGUR` for every event, as Stripe's already do, not the event's name (the user). Banks find the merchant's name and logo by that text, so a name per event would never match.
 - 2026-12-16 · member, orders · The order's history reads «Cobrada» and «Retornada» only for the step where the money moved (`history.ts`: the payment's or refund's `succeededAt` is the entry's own time). `payment.updated` and `refund.updated` come for failed and cancelled tries too, and those read «Cobrament no fet» and «Retorn no fet»: an order nobody had paid looked paid. No API change.
 - 2026-12-17 · bizum · `REDSYS_BIZUM_REQUEST` is `on` in production before the bank's own page shows Bizum, which the 14 Dec line waited for. Whether the terminal takes Bizum («Bizum: Activo», confirmed by support) and whether Redsys's page offers it («Bizum en pantalla de pago») are separate settings of the bank's, and ours asks for Bizum by name. A live request to a number that can't exist answered `BIZ00009`, not a refusal.
+- 2026-12-17 · ops · No rehearsal on 22 Dec (the user). Its scenarios are split over the 17 Dec video call, sessions at home by 24 Dec, and the venue on the morning of the 27th (rehearsal.md › Which check, when). What can be proven at home isn't left for that morning: the switch to Stripe and back, the hotfix and push drills, the late payment. Proposed, for the user to confirm: «Quina Musical» opens that morning, not at doors, so the test order runs on the real event and the printed QRs; customer orders are then paused until 17:00. Not a closed and reopened event: closing ends the tablets' enrolment and writes the final report.

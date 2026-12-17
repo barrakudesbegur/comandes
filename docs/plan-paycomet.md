@@ -175,7 +175,7 @@ The lead does P0 first, because everything depends on the contract. Then P1–P4
 | Mon 14 Dec | API freeze: everything above is in |
 | Thu 17 Dec | quina's e2e on staging pays through Paycomet's sandbox, with the switch to Stripe and back |
 | Sun 20 Dec | Production terminal: a live 1 € payment and refund with each provider |
-| Tue 22 Dec | Rehearsal on Paycomet, with the switch drill to Stripe and back |
+| By 24 Dec | If PAYCOMET is used: the switch drill to Stripe and back (rehearsal.md). No rehearsal on 22 Dec |
 | Sun 27 Dec | The Quina on the provider the rehearsal proved. If Sabadell is late, it runs on Stripe and nothing else changes |
 
 ## To check in the sandbox

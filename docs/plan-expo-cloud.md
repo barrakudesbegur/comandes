@@ -149,7 +149,7 @@ Each gate must pass before the next step. Each fallback keeps the event safe.
 | Mon 7 Dec | Production builds submitted; production API on direct push; the JS update out through both servers |
 | By Fri 11 Dec | Store approvals. The borrowed-iPhone session. Members told to install (Play auto-updates; TestFlight link in the group chat) |
 | Tue 15 Dec | Native freeze. Adoption checked; stragglers reminded |
-| Tue 22 Dec | Rehearsal, with the drills |
+| By 24 Dec | The hotfix and push drills, at home (rehearsal.md › 11, 12). No rehearsal on 22 Dec |
 | Sun 27 Dec | The Quina: our pipeline, our updates and our push, with EAS and Expo Push as the fallback |
 | Mon 28 Dec | The cut: no Expo services left |
 
