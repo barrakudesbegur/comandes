@@ -53,6 +53,7 @@ Phones, sign-ins, PINs, notifications and updates are checked at home by 26 Dec,
 
 **Open the event** (once everything above is ready and nothing is left to deploy)
 - [ ] Tech: `npm run deploy:guard` passes (no event open yet) and nothing is waiting to deploy. `npx wrangler deployments list --env production --cwd apps/api` shows the version you expect.
+- [ ] quina has started the night's game, and **both cards are on sale in Comandes, «Cartró normal» at 15,00 € and «Cartró especial» at 5,00 €**. Since 17 Dec they read «Ja no es ven», until that game starts.
 - [ ] The duty manager opens «Quina Musical». From now on, no deploys and no phone updates.
 - [ ] **Don't close it again before the night:** closing ends the tablets' enrolment and writes the final report.
 

@@ -2,6 +2,23 @@
 
 Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 17 Dec) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
+## Start here (17 Dec, night)
+
+Production has no open event, everything on main is released, and the rehearsal is done (below). The user starts a new session with a change to ask for, and wants to do the payment tests with Claude in it.
+
+**The payment tests (about half an hour, real money, all refunded).** Nothing of this has been tried on production. Needed: a phone in Spain with Bizum, an iPhone and an Android with the app, and the user signed in to the member web in Chrome. Claude clicks, switches, checks and refunds (each refund with the user's yes); a person pays.
+
+1. **The event:** reopen «Assaig 17 desembre» (its «Tancament» › «Tornar-lo a obrir»). Its customer app is https://comandes.barrakudesbegur.org/assaig-17-des. While it's open, deploys are refused. Its cards read «Ja no es ven», and that's fine here. quina's player isn't linked to it any more, so order from this link. Leave «Quina Musical» alone: its orders and its report start clean on the 27th.
+2. **A card on the bank's page:** an «Aigua» (1,50 €), «Pagar ara», from a Spanish connection. Note whether the page offers Bizum. The order turns «Pagada» with Redsys's «Ref.».
+3. **A Bizum from our own page:** the same, «Paga amb Bizum», with the phone number typed by its owner. `BIZ00202` means the bank takes no requests to pay: the customer goes to Redsys's page.
+4. **The switch:** «Pagaments en línia» › «Stripe»; one payment with Apple Pay or Google Pay; back to «Redsys».
+5. **Tap to Pay** on the iPhone and on the Android: «Import lliure» 0,50 € › «Cobrar ara» › «Tap to Pay».
+6. **Pushes:** «Prova els avisos» on each phone (not tried on 17 Dec).
+7. **Refund everything** from each order's detail, one of the bank's in two parts. Check Stripe and, if the user can sign in through a Spanish VPN, Canales.
+8. **Close the event,** then `npm run deploy:guard` passes. Write the results in rehearsal.md › Results.
+
+**Not bugs:** until the bank confirms the limits are lifted, it refuses a card's or an IP's fourth payment of the day, and foreign cards.
+
 ## Live
 
 | What | Where | State |
@@ -30,10 +47,10 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
   - A shared device was enrolled and revoked with a PIN, and customer orders were delivered to table C3.
   - **No real payment by phone or card, so nothing to refund.** One try for 7,00 € opened Redsys's page at 20:26 and wasn't paid.
   - 3 members signed in, and 2 phones (iPhones) checked in with the update server. No Android did.
-- **Still not proven on production, and not to be left for the morning of the 27th** (rehearsal.md › Which check, when): a real card payment and a real Bizum, each refunded; whether the bank's page offers Bizum from Spain; the switch to Stripe and back; Tap to Pay on an iPhone and an Android. Pushes on real phones: ask the user whether «Prova els avisos» arrived.
+- **Still not proven on production, and not to be left for the morning of the 27th** (rehearsal.md › Which check, when): a real card payment and a real Bizum, each refunded; whether the bank's page offers Bizum from Spain; the switch to Stripe and back; Tap to Pay on an iPhone and an Android. Pushes on real phones weren't tried either (the user).
 - **The Bizum from Spain (1,50 €, quina's player) didn't come:** no Bizum try was recorded during the rehearsal. A foreign card refused on the bank's page is most likely the bank's filter (below, Limits), not a bug.
 - **Photos:** a member's photo comes with their Google sign-in and no other way. Two of the five association members have none: one never signed in, the other signed in once, on 30 Nov, with no `picture`. Signing in again with Google brings it (the PDF says so).
-- **After it:** quina's Admin › Comandes goes back to «Quina Musical» (the user; until then the live player orders from the closed event).
+- **quina's player is back on «Quina Musical»** since 22:11 in Begur (its Admin › Comandes, saved with the user's session; the ids match quina's runbook). **Until quina starts its next game, the morning of the 27th, both cards read «Ja no es ven» there. That's expected:** the linked game has ended. The new game puts them back on sale, at 15 € and 5 €. «Sincronitza ara» before then only sends the same again.
 
 ### «Quina Musical»: still a draft
 
@@ -338,7 +355,7 @@ Released: staging API + customer (`ff2a4132`), staging member web (`80a08369`), 
 - **The tablet mode offer (plan.md › 2026-11-30 · tablet mode):** on a wide screen, a manager signed in on their own device gets a banner in «Nova» («Activar», «Ara no»); «Ara no» is remembered on the device and points to the new «Més › Mode tauleta». Checked in the browser.
 - docs/ops/infra.md and production.md now say Tap to Pay is on for Android in the Workers.
 
-## First tasks for the next session
+## Old: first tasks after the second session (30 Nov)
 
 1. **iPhones now, through Expo (the user's priority at the end of the second session).** Members register with the link above, then install from a build that includes their phone. When more have registered: `cd ~/.config/comandes/tools && node eas-gql.mjs 'query { account { byName(accountName: "barrakudesbegur") { appleDevicesPaginated(first: 100) { edges { node { createdAt deviceClass } } } } } }'` counts them, then `node adhoc.mjs` and the `production-personal-adhoc` build (runbook.md and mobile.md › 5c), and give the user the new build link for the group. `asc.mjs` and `eas-gql.mjs` in that folder are small helpers for Apple's and Expo's APIs (they never print UDIDs). The App Store Connect API key alone can't do this without the script: eas-cli refuses to make ad hoc credentials without a terminal.
    - Open questions from the user: should the 18 Apple team invitations be re-sent with access to the production app as well (internal TestFlight, no review)? They expire on 3 Dec; Apple's emails didn't reach some members.
