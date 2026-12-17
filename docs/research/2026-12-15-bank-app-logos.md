@@ -15,7 +15,7 @@ Researched on 15 Dec 2026. No single company gives every bank the logo.
 | Revolut | Unclear | The customer: «Improve merchant info» on the payment |
 | Wise | Its own team, which added our logo (Dec 2026). Past payments don't change | Done; a new payment on the physical terminal isn't checked |
 
-- **Google's listing** is found from the card text as it is (`BARRAKUDES BEGUR BEGUR ES` opens it, 15 Dec). **Verified on 17 Dec** (after the video Google asked for), so since 18 Dec it's public as «Barrakudes Begur», the card's name: an app that shows Google's name shows ours. It has no phone, hours or photo; BBVA would show a photo.
+- **Google's listing** is found from the card text as it is (`BARRAKUDES BEGUR BEGUR ES` opens it, 15 Dec). **Verified on 17 Dec** (after the video Google asked for), so since 18 Dec it's public as «Barrakudes Begur», the card's name: an app that shows Google's name shows ours. It has our logo and photos (the public panel shows the map instead), and no phone or hours.
 - **Ethoca** (Mastercard): our logo is approved since Sep 2024, but it doesn't reach our customers' banks.
 - **Brandfetch:** claimed and verified. None of these banks is known to use it, and its Transaction API didn't match our card text on 15 Dec.
 - **Bizum:** not known what the bank apps show for a shop.
