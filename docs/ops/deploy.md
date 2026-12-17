@@ -67,6 +67,8 @@ A deploy (or a rollback, or a `secret put`) makes a new version. Durable Objects
 
 The member web build has the same problem: a member's open page asks for route chunks that the new version no longer has. So production deploys of both refuse while any event is open.
 
+**After a member web deploy, wait about five minutes before using it or telling anyone.** Cloudflare answers with the old and the new build in turns while it spreads, and a page that mixes them stays blank (the console says `AsyncRequireError: Loading module … failed`). Seen on staging on 17 Dec, for five minutes and more after the deploy. Check that every script a page names answers 200, a few times in a row. A browser still blank after that needs a reload without the cache (Cmd+Shift+R).
+
 **How it checks.** It runs, through wrangler:
 ```sh
 npx wrangler d1 execute DB --remote --env production --json --command "SELECT slug, name FROM events WHERE status = 'open'" --cwd apps/api

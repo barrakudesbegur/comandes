@@ -110,6 +110,9 @@ describe('POST /me/push-test', () => {
     await register(pau, { provider: 'apns', token, apnsEnvironment: 'production' });
     const environment = await pushEnv();
     const captured = providers();
+    // The limiter counts in fixed 10 s windows: near the end of one, wait for the next, so both taps fall in it.
+    const left = 10_000 - (Date.now() % 10_000);
+    if (left < 2000) await scheduler.wait(left + 50);
     const before = Math.floor(Date.now() / 1000);
 
     const key = idempotencyKey();
