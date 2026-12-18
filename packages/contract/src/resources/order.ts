@@ -60,6 +60,7 @@ import {
   PaymentState,
   Refund,
   ReturnUrl,
+  SaveCard,
 } from './payment.ts';
 
 export const OrderStatus = component('OrderStatus', z.enum(ORDER_STATUSES), {
@@ -579,6 +580,7 @@ export const OrderCreateInput = component(
       description:
         'With `paymentProvider` `paycomet` or `redsys`: where the customer comes back to (`PaymentRedirect`).',
     }),
+    saveCard: SaveCard.exactOptional(),
   }),
   {
     strategy: 'input',

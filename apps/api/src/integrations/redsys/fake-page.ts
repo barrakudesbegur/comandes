@@ -37,6 +37,7 @@ const AskedForm = z.object({
   ds_merchant_paymethods: z.string().max(10).optional(),
   ds_merchant_bizum_mobilenumber: z.string().max(20).optional(),
   ds_merchant_bizum_idoper: z.string().max(64).optional(),
+  ds_merchant_identifier: z.string().max(40).optional(),
 });
 
 function fakeRedsys(env: Env): RedsysConfig {
@@ -155,6 +156,16 @@ export async function fakeRedsysResultRoute(env: Env, request: Request): Promise
     Ds_ConsumerLanguage: '3',
     Ds_AuthorisationCode: paid ? 'FAKE01' : '',
     ...(method === '' ? {} : { Ds_ProcessedPayMethod: method }),
+    // A card kept for later (`REQUIRED`): Redsys's reference and what it says of the card (Tokenización CIT).
+    ...(paid && method === '3' && asked.ds_merchant_identifier === 'REQUIRED'
+      ? {
+          Ds_Merchant_Identifier: `fake${asked.ds_merchant_order.toLowerCase()}`.padEnd(40, '0'),
+          Ds_ExpiryDate: '4912',
+          Ds_Card_Number: '454881******0004',
+          Ds_Card_Brand: '1',
+          Ds_Merchant_Cof_Txnid: '2512180000001',
+        }
+      : {}),
   };
   const version = redsys.signatureVersion;
   const merchantParameters = encodeParameters(version, parameters);

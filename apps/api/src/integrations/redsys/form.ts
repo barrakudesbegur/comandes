@@ -31,6 +31,32 @@ export interface FormInput {
     /** Bizum's own confirmation of a request to pay it asked to back up (`BIZ00233`): `Ds_Bizum_IdOper`. */
     readonly idOper?: string;
   };
+  /** A kept card's part (Redsys's pay-by-reference): keep the card paid with, or pay with one kept. */
+  readonly card?: CardForm;
+}
+
+/**
+ * Kept cards on the form (Redsys › Tokenización CIT, «Opción 1. Integración gestionada por Redsys»):
+ * - `save`: the first payment asks Redsys for a reference (`IDENTIFIER` `REQUIRED`) as a stored credential's first use
+ *   (`COF_INI` `S`, `COF_TYPE` `C`, «otras»: a one-click payment). Redsys makes the customer's bank check it (SCA).
+ * - `use`: a payment with the reference. Redsys's page then shows no card form, only the bank's check.
+ */
+export type CardForm =
+  | { readonly kind: 'save' }
+  | { readonly kind: 'use'; readonly reference: string; readonly cofTxnid?: string | undefined };
+
+/** The kept card's fields, on the form and over REST. */
+export function cardFields(card: CardForm | undefined): Record<string, string> {
+  if (card === undefined) return {};
+  if (card.kind === 'save') {
+    return { DS_MERCHANT_IDENTIFIER: 'REQUIRED', DS_MERCHANT_COF_INI: 'S', DS_MERCHANT_COF_TYPE: 'C' };
+  }
+  return {
+    DS_MERCHANT_IDENTIFIER: card.reference,
+    DS_MERCHANT_COF_INI: 'N',
+    DS_MERCHANT_COF_TYPE: 'C',
+    ...(card.cofTxnid === undefined ? {} : { DS_MERCHANT_COF_TXNID: card.cofTxnid }),
+  };
 }
 
 export interface RedsysForm {
@@ -85,6 +111,7 @@ export async function signedForm(redsys: RedsysConfig, action: string, input: Fo
     ...(input.bizum === undefined ? {} : { DS_MERCHANT_PAYMETHODS: 'z' }),
     ...(input.bizum?.phone === undefined ? {} : { DS_MERCHANT_BIZUM_MOBILENUMBER: input.bizum.phone }),
     ...(input.bizum?.idOper === undefined ? {} : { DS_MERCHANT_BIZUM_IDOPER: input.bizum.idOper }),
+    ...(input.bizum === undefined ? cardFields(input.card) : {}),
   };
   const merchantParameters = encodeParameters(version, parameters);
   return {

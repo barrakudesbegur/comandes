@@ -27,6 +27,9 @@ import {
   PaymentRedirect,
   PaymentRedirectInput,
   PaymentState,
+  SavedCardPayment,
+  SavedCardPaymentInput,
+  SavedCardState,
 } from '../resources/payment.ts';
 import { Tables } from '../resources/venue.ts';
 import { entryParams, eventParams, orderParams } from './params.ts';
@@ -430,6 +433,59 @@ export const requestBizumPayment = operation({
 })
   .input(z.object({ params: orderParams, headers: z.object(idempotencyHeaders), body: BizumRequestInput }))
   .output(BizumRequest);
+
+export const paySavedCard = operation({
+  method: 'POST',
+  path: '/events/{eventId}/orders/{orderId}/saved-card-payment',
+  operationId: 'paySavedCard',
+  summary: 'Pay with the kept card',
+  description:
+    'Pays what the order still owes with the card this customer kept (`GET …/customers/me/saved-card`), through ' +
+    'Redsys’s pay-by-reference over REST, with the customer’s bank’s 3-D Secure check (and the low-value exemption ' +
+    'where the bank allows it). Only while the event has `redsys` with `savedCards`; otherwise ' +
+    '`paymentProviderChanged` or `featureDisabled`. No card kept: `notFound`. Call it from the customer’s own browser ' +
+    'when they tap «Paga amb la targeta ···1234»: the answer (`SavedCardPayment`) says whether it’s paid or where to ' +
+    'go. Any other try is superseded, as with `POST …/payment-redirect`.',
+  tag: 'Payments',
+  auth: ['customer'],
+  quina: true,
+  problems: [...redirectProblems, 'validation', 'notFound'],
+})
+  .input(z.object({ params: orderParams, headers: z.object(idempotencyHeaders), body: SavedCardPaymentInput }))
+  .output(SavedCardPayment);
+
+export const getSavedCard = operation({
+  method: 'GET',
+  path: '/events/{eventId}/customers/me/saved-card',
+  operationId: 'getSavedCard',
+  summary: 'Get the kept card',
+  description:
+    'The card this customer kept at this event (`saveCard` on a payment on Redsys’s page), as Redsys describes it, ' +
+    'or `null`. Read it again after such a payment succeeds: the bank’s word comes with it.',
+  tag: 'Customers',
+  auth: ['customer'],
+  quina: true,
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(SavedCardState);
+
+export const forgetSavedCard = operation({
+  method: 'DELETE',
+  path: '/events/{eventId}/customers/me/saved-card',
+  operationId: 'forgetSavedCard',
+  summary: 'Forget the kept card',
+  description:
+    'Forgets this customer’s kept card, here and at Redsys. Answers 204 whether or not there was one. Kept cards ' +
+    'are forgotten anyway when the event closes.',
+  tag: 'Customers',
+  auth: ['customer'],
+  quina: true,
+  successStatus: 204,
+  problems: [],
+})
+  .input(z.object({ params: eventParams }))
+  .output(z.void());
 
 export const streamEvent = operation({
   method: 'GET',

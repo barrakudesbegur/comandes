@@ -71,6 +71,7 @@ describe('the config', () => {
       signatureVersion: 'HMAC_SHA512_V2',
       hosts: REDSYS_TEST_HOSTS,
       bizumRequest: true,
+      savedCards: true,
       fake: false,
     });
     const live = config({ ...env, ...ON, REDSYS_TERMINAL: '001', REDSYS_LIVEMODE: 'true' }).redsys;

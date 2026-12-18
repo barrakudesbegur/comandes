@@ -7,6 +7,7 @@ import {
   decodeParameters,
   encodeParameters,
   isReadableVersion,
+  type RedsysParameters,
   keyFor,
   sameSignature,
   sign,
@@ -45,6 +46,17 @@ export class RedsysApiError extends Error {
   }
 }
 
+/** A `Ds_Response` as a number (`0000`, `0`, `900`, `0900`…), or `undefined`. */
+export function responseCode(response: string | undefined): number | undefined {
+  return response !== undefined && /^\d{1,4}$/u.test(response.trim()) ? Number(response.trim()) : undefined;
+}
+
+/** A payment authorised: `Ds_Response` 0000 to 0099 (parameters page). */
+export function authorised(response: string | undefined): boolean {
+  const code = responseCode(response);
+  return code !== undefined && code <= 99;
+}
+
 /** Codes comandes tells apart (parameters page; Consulta SOAP manual §5). */
 export const REDSYS_CODES = {
   /** A refund that can never go through: no such order, not authorised, more than was paid, refunds not allowed. */
@@ -69,10 +81,11 @@ const ErrorAnswer = z.object({ errorCode: z.string().min(1) });
 /** One REST call, signed in the config's version. Returns Redsys's parameters, signature checked. */
 export async function restCall(
   config: RedsysConfig,
-  parameters: Readonly<Record<string, string>>,
+  parameters: RedsysParameters,
   options: { readonly timeoutMs?: number; readonly url?: string; readonly version?: RedsysSignatureVersion } = {},
 ): Promise<Record<string, string>> {
-  const order = parameters['DS_MERCHANT_ORDER'] ?? '';
+  const named = parameters['DS_MERCHANT_ORDER'];
+  const order = typeof named === 'string' ? named : '';
   const version = options.version ?? config.signatureVersion;
   const merchantParameters = encodeParameters(version, parameters);
   const body = {

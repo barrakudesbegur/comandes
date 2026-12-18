@@ -89,7 +89,7 @@ export const PAYMENT_CONNECTION_NOTICE =
 /** When each text last changed. */
 export const LEGAL_UPDATED_ON: Readonly<Record<LegalDocumentId, string>> = {
   sale: '2026-12-11',
-  privacy: '2026-12-17',
+  privacy: '2026-12-18',
 };
 
 const span = (text: string): LegalSpan => ({ text });
@@ -210,6 +210,12 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
           ", si pagues amb Bizum aquí: l'enviem al Banc Sabadell (Redsys) i a Bizum perquè el teu banc et demani el pagament a la seva app. Nosaltres no el guardem: només, xifrat, mentre es fa el pagament, i una empremta, 24 hores, per evitar abusos. El teu mòbil el recorda unes hores per a la propera comanda; «Oblida'l» l'esborra.",
         ),
       ],
+      [
+        strong('La targeta'),
+        span(
+          ", si demanes que la recordem: la guarda el Banc Sabadell (Redsys). Nosaltres només en guardem una referència, la marca i les quatre últimes xifres, per pagar amb un toc les teves comandes següents en aquest esdeveniment. «Oblida-la» l'esborra.",
+        ),
+      ],
       [strong('Els avisos'), span(", si els actives: l'adreça d'avisos del navegador.")],
     ),
     paragraph(span(PAYMENT_CONNECTION_NOTICE)),
@@ -314,6 +320,7 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
           'El mòbil de Bizum: xifrat, només mentre es fa el pagament; la seva empremta, 24 hores; al teu mòbil, unes hores.',
         ),
       ],
+      [span("La referència de la targeta: fins que l'oblidis, caduqui o tanqui l'esdeveniment.")],
       [
         span(
           "L'adreça d'avisos del navegador: s'esborra quan es tanquen les teves comandes, o com a molt 24 hores després que tanqui l'esdeveniment.",

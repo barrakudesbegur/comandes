@@ -6,6 +6,7 @@ import { type Cents, cents } from '@comandes/domain';
 import { randomBytes } from '../../auth/crypto.ts';
 import { seal, unseal } from '../../auth/sealed.ts';
 import { first, run } from '../../db/sql.ts';
+import type { CardForm } from './form.ts';
 
 /**
  * Redsys's tries in D1 (`redsys_refs`, migration 0012), written in a command's `prepare`: which event, order and payment
@@ -68,10 +69,38 @@ export interface RedsysRef {
   readonly bizumPhone?: string;
   /** Bizum's id for a request to pay it asked to back up (`BIZ00233`). */
   readonly bizumIdOper?: string;
+  /** A kept card's part (migration 0015): keep the card paid with, or pay with one kept. */
+  readonly card?: CardForm;
 }
 
 const purpose = (ref: string): string => `redsys-return:${ref}`;
 const phonePurpose = (ref: string): string => `redsys-bizum-phone:${ref}`;
+const cardPurpose = (ref: string): string => `redsys-card:${ref}`;
+
+const SealedCard = z.object({ reference: z.string().min(1).max(40), cofTxnid: z.string().max(15).optional() });
+
+/** The `card` column: `save`, or the kept card to pay with, sealed. */
+async function cardColumn(pepper: string, ref: string, card: CardForm | undefined): Promise<string | null> {
+  if (card === undefined) return null;
+  if (card.kind === 'save') return 'save';
+  const kept = { reference: card.reference, ...(card.cofTxnid === undefined ? {} : { cofTxnid: card.cofTxnid }) };
+  return seal(pepper, cardPurpose(ref), JSON.stringify(kept));
+}
+
+async function cardOf(pepper: string, ref: string, column: string | null): Promise<CardForm | undefined> {
+  if (column === null) return undefined;
+  if (column === 'save') return { kind: 'save' };
+  const opened = await unseal(pepper, cardPurpose(ref), column);
+  if (opened === undefined) return undefined;
+  let json: unknown;
+  try {
+    json = JSON.parse(opened);
+  } catch {
+    return undefined;
+  }
+  const parsed = SealedCard.safeParse(json);
+  return parsed.success ? { kind: 'use', ...parsed.data } : undefined;
+}
 
 /** Writes a try's row. A clash on the order number (one in 2^54) throws: the caller tries once more. */
 export async function insertRedsysRef(
@@ -83,8 +112,8 @@ export async function insertRedsysRef(
     db,
     `INSERT INTO redsys_refs
        (ref, redsys_order, event_id, order_id, payment_id, amount_cents, description, return_url, expires_at, created_at,
-        bizum, bizum_phone)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        bizum, bizum_phone, card)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       value.ref,
       value.redsysOrder,
@@ -98,6 +127,7 @@ export async function insertRedsysRef(
       value.createdAt,
       value.bizum ?? null,
       value.bizumPhone === undefined ? null : await seal(pepper, phonePurpose(value.ref), value.bizumPhone),
+      await cardColumn(pepper, value.ref, value.card),
     ],
   );
 }
@@ -144,11 +174,12 @@ const RefRow = z.object({
   bizum: z.enum(['page', 'request']).nullable(),
   bizum_phone: z.string().nullable(),
   bizum_id_oper: z.string().nullable(),
+  card: z.string().nullable(),
 });
 
 const COLUMNS =
   'ref, redsys_order, event_id, order_id, payment_id, amount_cents, description, return_url, expires_at, opened_at, ' +
-  'created_at, bizum, bizum_phone, bizum_id_oper';
+  'created_at, bizum, bizum_phone, bizum_id_oper, card';
 
 async function open(pepper: string, row: z.output<typeof RefRow>): Promise<RedsysRef | undefined> {
   const returnUrl = await unseal(pepper, purpose(row.ref), row.return_url);
@@ -159,6 +190,7 @@ async function open(pepper: string, row: z.output<typeof RefRow>): Promise<Redsy
   // A mobile that can't be opened only means Bizum's page asks for it again.
   const bizumPhone =
     row.bizum_phone === null ? undefined : await unseal(pepper, phonePurpose(row.ref), row.bizum_phone);
+  const card = await cardOf(pepper, row.ref, row.card);
   return {
     ref: row.ref,
     redsysOrder: row.redsys_order,
@@ -174,6 +206,7 @@ async function open(pepper: string, row: z.output<typeof RefRow>): Promise<Redsy
     ...(row.bizum === null ? {} : { bizum: row.bizum }),
     ...(bizumPhone === undefined ? {} : { bizumPhone }),
     ...(row.bizum_id_oper === null ? {} : { bizumIdOper: row.bizum_id_oper }),
+    ...(card === undefined ? {} : { card }),
   };
 }
 

@@ -208,7 +208,13 @@ interface RedirectPrepared {
   readonly attempt?: PageAttempt;
 }
 
-async function prepareRedirect(ctx: PrepareContext, doc: OrderDoc, returnUrl: string): Promise<RedirectPrepared> {
+async function prepareRedirect(
+  ctx: PrepareContext,
+  doc: OrderDoc,
+  returnUrl: string,
+  /** The customer asked to keep the card they pay with (only their own order's, never a pay QR's). */
+  saveCard = false,
+): Promise<RedirectPrepared> {
   const amountCents = onlineAmount(ctx.room, doc, 'payment.redirect');
   if (eventProvider(ctx.room.event, ctx.config) === 'redsys') {
     const gateway = await requireRedsys(ctx);
@@ -219,6 +225,7 @@ async function prepareRedirect(ctx: PrepareContext, doc: OrderDoc, returnUrl: st
       returnUrl,
       description: attemptDescription(ctx.room, doc.number),
       expiresAt: attemptExpiry(doc, Date.parse(ctx.now)),
+      ...(saveCard && ctx.config.redsys?.savedCards === true ? { card: { kind: 'save' } } : {}),
     });
     return { returnHash: attempt.returnHash, attempt };
   }
@@ -266,6 +273,7 @@ export const createRedirect = defineCommand({
     orderId: OrderIdSchema,
     /** Already checked against the caller's app's origins by the Worker. */
     returnUrl: ReturnUrl.exactOptional(),
+    saveCard: z.boolean().exactOptional(),
   }),
   access: { callers: ['customer'] },
   idempotent: true,
@@ -273,7 +281,7 @@ export const createRedirect = defineCommand({
     if (ctx.caller.kind !== 'customer') throw new ApiProblem('unauthorized');
     const doc = customersOrder(ctx.room, ctx.caller.tokenHash, input.orderId);
     const returnUrl = input.returnUrl ?? orderPageUrl(ctx.config.publicOrigin, ctx.room.event.slug, doc.id);
-    return prepareRedirect(ctx, doc, returnUrl);
+    return prepareRedirect(ctx, doc, returnUrl, input.saveCard === true);
   },
   run(ctx, input) {
     const customer = requireCustomer(ctx);

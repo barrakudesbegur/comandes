@@ -4,12 +4,23 @@ import type { Cents } from '@comandes/domain';
 
 import type { Config, RedsysConfig } from '../../env.ts';
 import { type BizumStart, type BizumStartInput, startBizumRequest } from './bizum.ts';
-import { monitor, REDSYS_CODES, RedsysApiError, type RedsysOperation, restCall } from './client.ts';
+import { type CardPaymentInput, type CardStart, dropCard, payWithCard } from './cards.ts';
+import {
+  authorised,
+  monitor,
+  REDSYS_CODES,
+  RedsysApiError,
+  type RedsysOperation,
+  responseCode,
+  restCall,
+} from './client.ts';
 import { fakeRedsysPayments } from './fake.ts';
 import { EURO, type FormInput, type RedsysForm, signedForm } from './form.ts';
 
+export { authorised, responseCode } from './client.ts';
 export type { FormInput, RedsysForm } from './form.ts';
 export type { BizumStart, BizumStartInput } from './bizum.ts';
+export type { CardBrowser, CardPaymentInput, CardStart } from './cards.ts';
 
 /**
  * The Redsys calls the payments make (ADR 0017):
@@ -56,6 +67,13 @@ export interface RedsysPayments {
    * may have gone out.
    */
   bizumRequest: (input: BizumStartInput) => Promise<BizumStart>;
+  /**
+   * A payment with a kept card, on our own page (./cards.ts). A `RedsysApiError` with `unclear` means it may have been
+   * paid: the query will tell.
+   */
+  cardPayment: (input: CardPaymentInput) => Promise<CardStart>;
+  /** Drops a kept card's reference at Redsys, with an order number of its own. */
+  dropCard: (order: string, reference: string) => Promise<void>;
   probe: () => Promise<RedsysProbe>;
 }
 
@@ -74,17 +92,6 @@ export const PROBE_ORDER = '0000PROBE000';
  */
 export const PROBE_V2_ORDER = '0000v2probe';
 const PROBE_TIMEOUT_MS = 3_000;
-
-/** A `Ds_Response` as a number (`0000`, `0`, `900`, `0900`…), or `undefined`. */
-export function responseCode(response: string | undefined): number | undefined {
-  return response !== undefined && /^\d{1,4}$/u.test(response.trim()) ? Number(response.trim()) : undefined;
-}
-
-/** A payment authorised: `Ds_Response` 0000 to 0099 (parameters page). */
-export function authorised(response: string | undefined): boolean {
-  const code = responseCode(response);
-  return code !== undefined && code <= 99;
-}
 
 const PAYMENT = '0';
 const REFUND = '3';
@@ -239,6 +246,8 @@ export function redsysWith(redsys: RedsysConfig, publicOrigin: string): RedsysPa
     },
 
     bizumRequest: (input) => startBizumRequest(redsys, input),
+    cardPayment: (input) => payWithCard(redsys, input),
+    dropCard: (order, reference) => dropCard(redsys, order, reference),
 
     probe: () =>
       probeBoth(

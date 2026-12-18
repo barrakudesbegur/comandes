@@ -332,7 +332,13 @@ export const create = defineCommand({
         const gateway = await requireRedsys(ctx);
         // The order isn't made yet: it'll expire 15 minutes from now, as the try does.
         const expiresAt = attemptExpiry({ status: 'awaitingPayment' }, Date.parse(ctx.now));
-        redirect = await startRedsysAttempt(ctx, gateway, { ...attempt, expiresAt });
+        // Keep the card paid with, when the customer asked and kept cards are on (Redsys's pay-by-reference).
+        const saveCard = input.saveCard === true && ctx.config.redsys?.savedCards === true;
+        redirect = await startRedsysAttempt(ctx, gateway, {
+          ...attempt,
+          expiresAt,
+          ...(saveCard ? { card: { kind: 'save' } } : {}),
+        });
       }
       return { orderId, ...opt('customer', customer), redirect };
     }

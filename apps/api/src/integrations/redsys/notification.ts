@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { EventId } from '@comandes/domain';
+import { cardBrand, cardExpiry, cardLast4, type EventId } from '@comandes/domain';
 
 import { sha256Hex } from '../../auth/crypto.ts';
 import { type Config, config, type RedsysConfig } from '../../env.ts';
@@ -52,6 +52,14 @@ export const RedsysResult = z.object({
   ds_merchantdata: z.string().max(1024).optional(),
   ds_date: z.string().max(20).optional(),
   ds_hour: z.string().max(20).optional(),
+  // A card kept for later (Redsys › Tokenización CIT): its reference and what the bank says of it.
+  ds_merchant_identifier: z.string().max(64).optional(),
+  ds_expirydate: z.string().max(10).optional(),
+  ds_card_brand: z.string().max(10).optional(),
+  ds_card_number: z.string().max(32).optional(),
+  ds_cardnumber: z.string().max(32).optional(),
+  ds_card_last4: z.string().max(10).optional(),
+  ds_merchant_cof_txnid: z.string().max(32).optional(),
 });
 export type RedsysResult = z.output<typeof RedsysResult>;
 
@@ -103,6 +111,28 @@ export function paymentOutcome(result: RedsysResult): Record<string, unknown> {
   return {
     response: 'KO',
     failureReason: code === '9915' ? 'Redsys: 9915 (cancel·lat pel client)' : `Redsys: ${code}`,
+  };
+}
+
+/**
+ * The card a paid try asked Redsys to keep (`REQUIRED`), as `payments.redsysUpdated` takes it: the reference, its
+ * expiry, and the brand and last four digits when the bank sends them. `undefined` without a usable reference and
+ * expiry.
+ */
+export function keptCardOf(result: RedsysResult): Record<string, string> | undefined {
+  if (!authorised(result.ds_response)) return undefined;
+  const reference = result.ds_merchant_identifier?.trim() ?? '';
+  const expiry = cardExpiry(result.ds_expirydate);
+  if (!/^[0-9A-Za-z]{1,40}$/u.test(reference) || reference === 'REQUIRED' || expiry === undefined) return undefined;
+  const brand = cardBrand(result.ds_card_brand);
+  const last4 = cardLast4(result.ds_card_number ?? result.ds_cardnumber, result.ds_card_last4);
+  const cofTxnid = result.ds_merchant_cof_txnid?.trim();
+  return {
+    reference,
+    expiry,
+    ...(brand === undefined ? {} : { brand }),
+    ...(last4 === undefined ? {} : { last4 }),
+    ...(cofTxnid === undefined || cofTxnid === '' || cofTxnid.length > 15 ? {} : { cofTxnid }),
   };
 }
 
@@ -237,6 +267,8 @@ export async function handleRedsysNotification(
     return dispatchToRoom(env, found, input, key);
   }
   const payMethod = result.ds_processedpaymethod?.trim();
+  // Only a try that asked to keep the card keeps it.
+  const card = found.card?.kind === 'save' ? keptCardOf(result) : undefined;
   return dispatchToRoom(
     env,
     found,
@@ -245,6 +277,7 @@ export async function handleRedsysNotification(
       ...where,
       ...paymentOutcome(result),
       ...(payMethod === undefined || payMethod === '' ? {} : { payMethod }),
+      ...(card === undefined ? {} : { card }),
     },
     key,
   );

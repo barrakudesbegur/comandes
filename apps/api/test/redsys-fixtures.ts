@@ -8,6 +8,8 @@ import { type FormInput, signedForm } from '../src/integrations/redsys/form.ts';
 import {
   type BizumStart,
   type BizumStartInput,
+  type CardPaymentInput,
+  type CardStart,
   forgetRedsysProbes,
   type RedsysPayments,
   type RedsysProbe,
@@ -34,6 +36,7 @@ export const REDSYS_TEST: RedsysConfig = {
   signatureVersion: 'HMAC_SHA512_V2',
   hosts: REDSYS_TEST_HOSTS,
   bizumRequest: true,
+  savedCards: true,
   fake: false,
 };
 
@@ -63,6 +66,12 @@ export interface FakeRedsys extends RedsysPayments {
    * have gone out).
    */
   readonly bizumAnswers: (BizumStart | 'unclear')[];
+  /** The payments with a kept card it was asked for. */
+  readonly cardPayments: CardPaymentInput[];
+  /** What the next ones answer, one each (default paid): a `CardStart`, or `unclear` (a timeout: it may be paid). */
+  readonly cardAnswers: (CardStart | 'unclear')[];
+  /** The references it was asked to drop. */
+  readonly droppedCards: string[];
 }
 
 export function fakeRedsys(): FakeRedsys {
@@ -77,6 +86,21 @@ export function fakeRedsys(): FakeRedsys {
     refundOutcomes: [],
     bizumRequests: [],
     bizumAnswers: [],
+    cardPayments: [],
+    cardAnswers: [],
+    droppedCards: [],
+    cardPayment(input) {
+      fake.cardPayments.push(input);
+      const answer = fake.cardAnswers.shift() ?? { kind: 'paid', amountCents: input.amountCents, authCode: '149646' };
+      if (answer === 'unclear') {
+        return Promise.reject(new RedsysApiError(0, undefined, 'The operation was aborted due to timeout', true));
+      }
+      return Promise.resolve(answer);
+    },
+    dropCard(_order, reference) {
+      fake.droppedCards.push(reference);
+      return Promise.resolve();
+    },
     pageUrl: (ref) => `${PAGE_ORIGIN}/v1/redsys/pay/${ref}`,
     bizumRequest(input) {
       fake.bizumRequests.push(input);

@@ -146,10 +146,10 @@ export async function signSoap(secretKey: string, order: string, versionElement:
 // Parameters -------------------------------------------------------------------------------------------------------
 
 /** `Ds_MerchantParameters` for a request: minified JSON, Base64URL without padding (V2) or Base64 (V1). */
-export function encodeParameters(
-  version: RedsysSignatureVersion,
-  parameters: Readonly<Record<string, string>>,
-): string {
+/** A request's parameters: strings, and objects of strings (`DS_MERCHANT_EMV3DS`). */
+export type RedsysParameters = Readonly<Record<string, string | Readonly<Record<string, string>>>>;
+
+export function encodeParameters(version: RedsysSignatureVersion, parameters: RedsysParameters): string {
   const bytes = encoder.encode(JSON.stringify(parameters));
   return version === 'HMAC_SHA512_V2' ? toBase64Url(bytes) : toBase64(bytes);
 }
@@ -157,7 +157,8 @@ export function encodeParameters(
 /**
  * Redsys's parameters, from `Ds_MerchantParameters` in either Base64 alphabet: keys in lower case (Redsys sends
  * `Ds_Order` or `DS_ORDER`), string values URL-decoded (`Ds_Date` comes as `10%2F12%2F2019`). Fields it adds later
- * (`Ds_Control_…`) come along and are ignored by whoever reads it. `undefined` when it isn't Base64 JSON of an object.
+ * (`Ds_Control_…`) come along and are ignored by whoever reads it; an object (`Ds_EMV3DS`) comes as its JSON.
+ * `undefined` when it isn't Base64 JSON of an object.
  */
 export function decodeParameters(merchantParameters: string): Record<string, string> | undefined {
   const bytes = fromBase64(merchantParameters);
@@ -173,6 +174,10 @@ export function decodeParameters(merchantParameters: string): Record<string, str
   for (const [key, value] of Object.entries(json)) {
     if (typeof value === 'string') fields[key.toLowerCase()] = urlDecoded(value);
     else if (typeof value === 'number') fields[key.toLowerCase()] = String(value);
+    // An object (`Ds_EMV3DS`) as its JSON, for whoever reads it.
+    else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      fields[key.toLowerCase()] = JSON.stringify(value);
+    }
   }
   return fields;
 }

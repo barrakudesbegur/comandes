@@ -6,6 +6,7 @@ import * as online from './online.ts';
 import { outboxResult } from './outbox.ts';
 import * as paycomet from './paycomet.ts';
 import * as redsys from './redsys.ts';
+import * as savedCards from './saved-cards.ts';
 import * as stripe from './stripe.ts';
 
 /**
@@ -25,6 +26,8 @@ export const PAYMENT_COMMANDS = {
   'payments.payLinkRedirect': online.payLinkRedirect,
   'payments.requestBizum': bizum.requestBizum,
   'payments.payLinkBizum': bizum.payLinkBizum,
+  'payments.paySavedCard': savedCards.paySavedCard,
+  'payments.forgetSavedCard': savedCards.forgetSavedCard,
   'payments.paycometUpdated': paycomet.paycometUpdated,
   'payments.redsysUpdated': redsys.redsysUpdated,
   'payments.stripeIntentUpdated': stripe.stripeIntentUpdated,
@@ -40,5 +43,6 @@ export const PAYMENT_COMMANDS = {
 export const PAYMENT_QUERIES = {
   'payments.getPayLink': online.getPayLink,
   'payments.redsysTryCurrent': redsys.redsysTryCurrent,
+  'payments.savedCard': savedCards.getSavedCard,
   'payments.listUnmatched': stripe.listUnmatched,
 } satisfies Record<string, AnyQuery>;

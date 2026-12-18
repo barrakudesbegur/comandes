@@ -39,6 +39,7 @@ const createRedirect = os.payments.createRedirect.handler(async ({ context: ctx,
   const { value } = await runInRoom(ctx, eventId, 'payments.createRedirect', {
     orderId,
     ...opt('returnUrl', returnUrl),
+    ...(input.body?.saveCard === true ? { saveCard: true } : {}),
   });
   return value;
 });
@@ -67,6 +68,24 @@ const requestBizum = os.payments.requestBizum.handler(async ({ context: ctx, inp
   const { value } = await runInRoom(ctx, eventId, 'payments.requestBizum', {
     orderId,
     phone,
+    ...opt('returnUrl', returnUrl),
+  });
+  return value;
+});
+
+/** A payment with the card this customer kept (Redsys's pay-by-reference), for their bank's 3-D Secure check. */
+const paySavedCard = os.payments.paySavedCard.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const { returnUrl, browser } = input.body;
+  if (returnUrl !== undefined) checkReturnUrl(ctx, returnUrl);
+  const headers = ctx.request.headers;
+  const { value } = await runInRoom(ctx, eventId, 'payments.paySavedCard', {
+    orderId,
+    browser: {
+      ...browser,
+      acceptHeader: (headers.get('accept') ?? '*/*').slice(0, 2048),
+      userAgent: (headers.get('user-agent') ?? '').slice(0, 2048),
+    },
     ...opt('returnUrl', returnUrl),
   });
   return value;
@@ -174,6 +193,20 @@ const cancelCardIntent = os.payments.cancelCardIntent.handler(async ({ context: 
   return value;
 });
 
+/** The card this customer kept, or `null`. */
+const getSavedCard = os.customers.getSavedCard.handler(async ({ context: ctx, input }) => {
+  const { eventId } = input.params;
+  return queryRoom(ctx.env, eventId, 'payments.savedCard', {}, await roomCaller(ctx, eventId));
+});
+
+/** Forgets it, here and at Redsys. */
+const forgetSavedCard = os.customers.forgetSavedCard.handler(async ({ context: ctx, input }) => {
+  await runInRoom(ctx, input.params.eventId, 'payments.forgetSavedCard', {});
+});
+
+/** Kept cards' customer operations, in the contract's `customers` group. */
+export const SAVED_CARD_PROCEDURES = { getSavedCard, forgetSavedCard };
+
 export const PAYMENT_PROCEDURES = {
   createOnline,
   createRedirect,
@@ -182,6 +215,7 @@ export const PAYMENT_PROCEDURES = {
   createPayLinkRedirect,
   requestBizum,
   requestPayLinkBizum,
+  paySavedCard,
   create,
   cancel,
   refund,

@@ -1,7 +1,14 @@
 import { config } from '../../env.ts';
 import { redsysGateway } from '../../features/payments/gateway.ts';
 import { returnLocation } from '../paycomet/return.ts';
-import { dispatchToRoom, paymentOutcome, SignedFields, verifiedResult } from './notification.ts';
+import {
+  dispatchToRoom,
+  keptCardOf,
+  paymentOutcome,
+  type RedsysResult,
+  SignedFields,
+  verifiedResult,
+} from './notification.ts';
 import { outcomeOf } from './payments.ts';
 import { findRedsysRef, type RedsysRef } from './refs.ts';
 
@@ -26,8 +33,8 @@ function redirect(location: string): Response {
 
 type Final = { readonly response: 'OK' | 'KO' } & Record<string, unknown>;
 
-/** The return's signed fields as a final state, when they're there and Redsys's for this try. */
-async function signedOutcome(env: Env, request: Request, found: RedsysRef): Promise<Final | undefined> {
+/** The return's signed fields, when they're there and Redsys's for this try's payment. */
+async function signedResult(env: Env, request: Request, found: RedsysRef): Promise<RedsysResult | undefined> {
   const redsys = config(env).redsys;
   if (redsys === undefined) return undefined;
   const query = new URL(request.url).searchParams;
@@ -44,6 +51,12 @@ async function signedOutcome(env: Env, request: Request, found: RedsysRef): Prom
     console.warn('A Redsys return whose signed fields aren’t its try’s', { ref: found.ref });
     return undefined;
   }
+  return result;
+}
+
+/** Signed fields as a final state. */
+function signedOutcome(result: RedsysResult | undefined): Final | undefined {
+  if (result === undefined) return undefined;
   const outcome = paymentOutcome(result);
   return outcome['response'] === 'OK' || outcome['response'] === 'KO'
     ? { ...outcome, response: outcome['response'] }
@@ -64,7 +77,10 @@ async function askedOutcome(env: Env, found: RedsysRef): Promise<Final | undefin
 }
 
 async function check(env: Env, request: Request, found: RedsysRef, result: 'ok' | 'ko'): Promise<Final | undefined> {
-  const outcome = (await signedOutcome(env, request, found)) ?? (await askedOutcome(env, found));
+  const signed = await signedResult(env, request, found);
+  const outcome = signedOutcome(signed) ?? (await askedOutcome(env, found));
+  // A card the try asked to keep comes with the signed fields too, as an early copy of the notification's.
+  const card = signed !== undefined && found.card?.kind === 'save' ? keptCardOf(signed) : undefined;
   await dispatchToRoom(env, found, {
     kind: 'returned',
     orderId: found.orderId,
@@ -72,6 +88,7 @@ async function check(env: Env, request: Request, found: RedsysRef, result: 'ok' 
     redsysOrder: found.redsysOrder,
     result,
     ...(outcome === undefined ? {} : { outcome }),
+    ...(card === undefined ? {} : { card }),
   });
   return outcome;
 }

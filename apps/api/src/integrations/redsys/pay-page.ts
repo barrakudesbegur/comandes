@@ -195,6 +195,7 @@ export async function redsysPayPageRoute(env: Env, ref: string): Promise<Respons
     urlKo: `${cfg.publicOrigin}/v1/redsys/return/${ref}/ko`,
     merchantUrl: `${cfg.publicOrigin}/v1/redsys/notifications`,
     ...bizumForm(found),
+    ...(found.card === undefined ? {} : { card: found.card }),
   });
   if (!(await markOpened(env.DB, ref, now.toISOString()))) return redirect(back);
   const heading = found.bizum === undefined ? undefined : 'Obrint Bizum…';

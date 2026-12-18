@@ -6,7 +6,7 @@ import { COLLABORATOR_PROCEDURES } from './collaborators/procedures.ts';
 import { MENU_PROCEDURES } from './menu/procedures.ts';
 import { REPORT_PROCEDURES } from './metrics/procedures.ts';
 import { ORDER_PROCEDURES } from './orders/procedures.ts';
-import { PAYMENT_PROCEDURES } from './payments/procedures.ts';
+import { PAYMENT_PROCEDURES, SAVED_CARD_PROCEDURES } from './payments/procedures.ts';
 import { STATION_PROCEDURES } from './stations/procedures.ts';
 import { STOCK_PROCEDURES } from './stock/procedures.ts';
 import { VENUE_PROCEDURES } from './venue/procedures.ts';
@@ -21,6 +21,7 @@ export const FEATURE_PROCEDURES: Record<string, Record<string, AnyProcedure>> = 
   // W2a
   orders: ORDER_PROCEDURES,
   payments: PAYMENT_PROCEDURES,
+  customers: SAVED_CARD_PROCEDURES,
   cash: CASH_PROCEDURES,
   // W2b
   menu: MENU_PROCEDURES,

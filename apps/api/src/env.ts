@@ -88,6 +88,9 @@ const EnvSchema = z.object({
   // Bizum from comandes' own page (Redsys's «request to pay», docs/plan-bizum-rtp.md): on wherever Redsys is, unless a
   // var says `off`. Then Bizum is only on Redsys's page, as before.
   REDSYS_BIZUM_REQUEST: z.enum(['on', 'off']).default('on'),
+  // Kept cards (Redsys's pay-by-reference, docs/plan.md › 18 Dec · saved cards): off unless a var says `on`, since the
+  // bank switches pay-by-reference on per terminal. Off: customers are never offered to keep a card, nor to pay with one.
+  REDSYS_SAVED_CARDS: z.enum(['on', 'off']).default('off'),
   VAPID_PUBLIC_KEY: optionalSecret,
   VAPID_PRIVATE_KEY: optionalSecret,
   VAPID_SUBJECT: optionalSecret,
@@ -151,8 +154,10 @@ export interface PaycometConfig {
 export interface RedsysHosts {
   /** The page's form (`realizarPago`), which the customer's browser posts to. */
   readonly form: string;
-  /** REST operations (refunds): `trataPeticionREST`. */
+  /** REST operations (refunds, payments with a kept card): `trataPeticionREST`. */
   readonly rest: string;
+  /** REST's first step for a kept card's payment: the card's 3-D Secure version and exemptions (`iniciaPeticionREST`). */
+  readonly restStart: string;
   /** Bizum's request to pay over REST (RTP's own `trataPeticionREST`). */
   readonly rtp: string;
   /** The query service (Consulta SOAP). */
@@ -192,6 +197,11 @@ export interface RedsysConfig {
    * `off`). Off: Bizum is only on Redsys's page.
    */
   readonly bizumRequest: boolean;
+  /**
+   * Kept cards: a customer may keep the card they pay with on Redsys's page and pay later with one tap
+   * (`REDSYS_SAVED_CARDS`, off unless `on`). Needs pay-by-reference switched on by the bank for the terminal.
+   */
+  readonly savedCards: boolean;
   /**
    * Local only (`REDSYS_SECRET_KEY=fake`): a pretend Redsys whose page is `/v1/redsys/fake/realizarPago`, signing with
    * Redsys's public test key. Never on staging or production.
@@ -385,6 +395,7 @@ export const REDSYS_PUBLIC_TEST_KEY = 'sq7HjrUOBfKmC576ILgskD5srU870gJ7';
 export const REDSYS_LIVE_HOSTS: RedsysHosts = {
   form: 'https://sis.redsys.es/sis/realizarPago',
   rest: 'https://sis.redsys.es/sis/rest/trataPeticionREST',
+  restStart: 'https://sis.redsys.es/sis/rest/iniciaPeticionREST',
   rtp: 'https://sis.redsys.es/sis/rest/RTP/trataPeticionREST',
   soap: 'https://sis.redsys.es/apl02/services/SerClsWSConsulta',
 };
@@ -392,6 +403,7 @@ export const REDSYS_LIVE_HOSTS: RedsysHosts = {
 export const REDSYS_TEST_HOSTS: RedsysHosts = {
   form: 'https://sis-t.redsys.es:25443/sis/realizarPago',
   rest: 'https://sis-t.redsys.es:25443/sis/rest/trataPeticionREST',
+  restStart: 'https://sis-t.redsys.es:25443/sis/rest/iniciaPeticionREST',
   rtp: 'https://sis-t.redsys.es:25443/sis/rest/RTP/trataPeticionREST',
   soap: 'https://sis-t.redsys.es:25443/apl02/services/SerClsWSConsulta',
 };
@@ -471,6 +483,7 @@ function redsysConfig(value: z.output<typeof EnvSchema>): RedsysConfig | undefin
     signatureVersion: value.REDSYS_SIGNATURE_VERSION,
     hosts: livemode ? REDSYS_LIVE_HOSTS : REDSYS_TEST_HOSTS,
     bizumRequest: value.REDSYS_BIZUM_REQUEST === 'on',
+    savedCards: value.REDSYS_SAVED_CARDS === 'on',
     fake,
   };
 }

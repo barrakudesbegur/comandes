@@ -360,7 +360,7 @@ stateDiagram-v2
     - an external-terminal payment shows "refund it on the terminal", and the refund is recorded.
 
 ### Paying on the customer's phone (ADR 0015, 0017)
-- **Three providers.** Stripe takes the payment in the app's own page (Stripe.js). Banco Sabadell's two TPV Virtual gateways take it on their own page and send the customer back: Redsys (card and Bizum, plus Apple Pay and Google Pay once the bank switches them on), reached through comandes' own page that posts its signed form; and PAYCOMET (card, Apple Pay, Google Pay, Bizum).
+- **Three providers.** Stripe takes the payment in the app's own page (Stripe.js). Banco Sabadell's two TPV Virtual gateways take it on their own page and send the customer back: Redsys (card and Bizum; the bank offers no Apple Pay or Google Pay, 18 Dec), reached through comandes' own page that posts its signed form; and PAYCOMET (card, Apple Pay, Google Pay, Bizum).
 - **One per event, Redsys by default.** A manager switches the event's `onlinePaymentProvider`, and the next «Pagar ara» uses it, with no reload. Without a choice the event is on Redsys wherever Redsys is set up and its key works, and on Stripe otherwise (`onlineProviderFor`). A choice stays. Only providers set up in the environment can be chosen (`featureDisabled` otherwise).
 - **What clients see.** `PublicEvent.redsys` or `PublicEvent.paycomet` is present while that bank is the event's provider and set up, never both. `stripe` is present whenever Stripe is set up, for clients that stay on it and for the fallback. With `redsys` or `paycomet`, a client pays on that bank's page; with only `stripe`, with Stripe.js; with none, it offers only paying at handover.
 - **The client chooses per order** (`paymentProvider`, default `stripe`), so an API client stays on Stripe until it asks for a bank's page, whatever the event's provider.
@@ -372,6 +372,13 @@ stateDiagram-v2
 - **Each try is a new payment** with a new reference. Neither bank can cancel a try already started, so a new try supersedes the one before, which is cancelled here. A PAYCOMET try for the same amount may be handed out again; a Redsys one never is, since Redsys refuses an order number twice.
 - **Money that arrives is never lost.** A success for a superseded try still counts toward the order. Whatever goes beyond what the order owes goes back through the bank with the reason `overpaid`: the second of two paid tries, or all of a payment made after its order expired or was cancelled (it owes 0 then). That's the same rule as two payments that raced past what was due.
 - **Refunds** of a bank's payments go back through that bank, whole or in part, with the same retries as Stripe's. Neither bank has an idempotency key, so a refund is recorded as being tried before the first call, and the bank is asked before any retry: never refunded twice, never blind. A chargeback reported by PAYCOMET is logged for the managers.
+- **A kept card** (ADR 0020, Redsys only, while the environment's `REDSYS_SAVED_CARDS` is on: `PublicEvent.redsys.savedCards`):
+  - **Keeping it:** a customer paying by card on Redsys's page may ask to keep it (`saveCard`, never ticked to start with). Redsys keeps the card. When that payment succeeds, its notification (or the return's signed fields) brings a reference, the expiry and, when the bank sends them, the brand and last four digits. The room keeps them for that **customer** (`saved_cards`), never for a pay QR.
+  - **Paying with it:** a later payment by that customer at the event is one tap, over Redsys's REST service with the reference and the browser's 3-D Secure data. Up to 30 € it asks for the low-value exemption where the terminal allows it.
+  - **When the bank wants its check:** the customer goes to Redsys's page with the reference, which shows no card form.
+  - **When it's refused:** the bank's page is offered. A card the bank no longer knows, or an expired one, is forgotten.
+  - **Forgetting it:** the customer can forget it at any moment, and it's dropped at Redsys too. Closing the event forgets every card.
+  - **What it costs:** nothing beyond the bank's fees. A payment made with the exemption leaves fraud with us, not with the card's bank.
 
 ### Collaborators' allowances
 - A collaborator's `used` is the units of the give-away lines naming them, on orders placed, ready or handed over, without removed lines. A cancelled order gives them back.
@@ -487,5 +494,6 @@ stateDiagram-v2
   The purchase-price history on products is the first piece.
 - **Invoices:** Verifactu-compliant simplified invoices (ADR 0008).
 - **Bizum in person** (PAYCOMET's request-to-pay), tips, combos, and moving cash between boxes. Bizum on the customer's phone is on the bank's page.
-- **Our own Apple Pay button with PAYCOMET**, on Apple devices, once PAYCOMET confirms its calls (`applepaybuttoninfo`). Redsys inSite and Redsys's per-payment links (PayGold).
+- **Our own Apple Pay and Google Pay buttons**, with a provider that allows them on our page at a low fee (Sabadell doesn't, 18 Dec: docs/plan.md › Later). Redsys inSite and Redsys's per-payment links (PayGold).
+- **Kept cards across events**, which needs customers who are more than one phone at one event.
 - **Recording token swaps at the bar**, by a tap per type or by scanning the token's NFC tag, linked with Fitxes' scan log. The report would then show tokens sold against tokens swapped for each type. For now, tokens are only sold (see Catalog).

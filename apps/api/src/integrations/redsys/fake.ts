@@ -99,6 +99,21 @@ export function fakeRedsysPayments(redsys: RedsysConfig, publicOrigin: string): 
       }
       return Promise.resolve();
     },
+    // A kept card pays at once, but 2,02 € asks for the bank's check and 3,03 € is refused, to try each way locally.
+    cardPayment(input) {
+      if (input.amountCents === 202) return Promise.resolve({ kind: 'confirm', why: 'fake' });
+      if (input.amountCents === 303) return Promise.resolve({ kind: 'refused', code: '0190', forget: false });
+      outcomes.set(input.order, {
+        state: 'succeeded',
+        amountCents: input.amountCents,
+        authCode: 'FAKE02',
+        refundedCents: [],
+      });
+      return Promise.resolve({ kind: 'paid', amountCents: input.amountCents, authCode: 'FAKE02' });
+    },
+    dropCard() {
+      return Promise.resolve();
+    },
     probe() {
       return Promise.resolve('ok');
     },

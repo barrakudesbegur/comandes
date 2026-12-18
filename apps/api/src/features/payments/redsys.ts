@@ -4,12 +4,14 @@ import type { Cents, OrderId, PaymentId } from '@comandes/domain';
 
 import { sha256Hex } from '../../auth/crypto.ts';
 import { ApiProblem } from '../../http/problem.ts';
+import type { CardForm } from '../../integrations/redsys/form.ts';
 import { outcomeOf, type RedsysPayments } from '../../integrations/redsys/payments.ts';
 import { insertRedsysRef, newRedsysOrder, newRedsysRef } from '../../integrations/redsys/refs.ts';
 import { alarmTasks } from '../../room/alarms.ts';
-import { defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
-import { findOrder, type PaymentDoc } from '../orders/store.ts';
+import { type CommandContext, defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
+import { findOrder, type OrderDoc, type PaymentDoc } from '../orders/store.ts';
 import { redsysGateway, redsysWorks, stripeOnlineAvailable } from './gateway.ts';
+import { KeptCard, keepCard } from './kept-cards.ts';
 import {
   applyOutcome,
   applyRefund,
@@ -78,6 +80,8 @@ export async function startRedsysAttempt(
     readonly expiresAt: string;
     /** A Bizum try (migration 0013): Redsys's page on Bizum with the mobile filled in, or a request to pay. */
     readonly bizum?: { readonly kind: 'page' | 'request'; readonly phone?: string };
+    /** A kept card's part (migration 0015): keep the card paid with, or pay with one kept. */
+    readonly card?: CardForm;
   },
 ): Promise<RedsysAttempt> {
   const ref = newRedsysRef();
@@ -98,6 +102,7 @@ export async function startRedsysAttempt(
           bizum: input.bizum.kind,
           ...(input.bizum.kind === 'page' && input.bizum.phone !== undefined ? { bizumPhone: input.bizum.phone } : {}),
         }),
+    ...(input.card === undefined ? {} : { card: input.card }),
   };
   let redsysOrder = newRedsysOrder();
   let url: string;
@@ -153,6 +158,8 @@ export const redsysUpdated = defineCommand({
       ...Outcome.shape,
       /** How it was paid on the page (`Ds_ProcessedPayMethod`). */
       payMethod: z.string().max(10).exactOptional(),
+      /** The card the try asked to keep (`saveCard`), when it was paid. */
+      card: KeptCard.exactOptional(),
     }),
     /** A refund Redsys notified (`Ds_TransactionType` 3, `Ds_Response` 0900). */
     z.object({
@@ -170,6 +177,7 @@ export const redsysUpdated = defineCommand({
       ...RedsysWhere,
       result: z.enum(['ok', 'ko']),
       outcome: Outcome.exactOptional(),
+      card: KeptCard.exactOptional(),
     }),
     /** The alarm asked the query; with its answer when it was final. */
     z.object({ kind: z.literal('polled'), ...RedsysWhere, outcome: Outcome.exactOptional() }),
@@ -190,23 +198,27 @@ export const redsysUpdated = defineCommand({
           paymentId: _paymentId,
           redsysOrder: _order,
           payMethod,
+          card,
           ...outcome
         } = input;
         const extra = payMethod === undefined ? {} : { payMethod };
-        return { changed: applyOutcome(ctx, REDSYS, doc, payment, outcome, extra, 'notification') };
+        const changed = applyOutcome(ctx, REDSYS, doc, payment, outcome, extra, 'notification');
+        keepPaidCard(ctx, doc, payment.id, card);
+        return { changed };
       }
-      case 'returned':
-        return {
-          changed: applyOutcome(
-            ctx,
-            REDSYS,
-            doc,
-            payment,
-            input.outcome,
-            returnedExtra(payment, input.result),
-            'return',
-          ),
-        };
+      case 'returned': {
+        const changed = applyOutcome(
+          ctx,
+          REDSYS,
+          doc,
+          payment,
+          input.outcome,
+          returnedExtra(payment, input.result),
+          'return',
+        );
+        keepPaidCard(ctx, doc, payment.id, input.card);
+        return { changed };
+      }
       case 'polled':
         return {
           changed: applyOutcome(ctx, REDSYS, doc, payment, input.outcome, polledExtra(payment, ctx.nowMs), 'poll'),
@@ -216,6 +228,18 @@ export const redsysUpdated = defineCommand({
     }
   },
 });
+
+/** Keeps the card a paid try asked to keep, for the order's customer. */
+function keepPaidCard(
+  ctx: CommandContext<unknown>,
+  before: OrderDoc,
+  paymentId: PaymentId,
+  card: KeptCard | undefined,
+): void {
+  if (card === undefined || before.customerId === undefined) return;
+  const paid = findOrder(ctx.room, before.id)?.payments.find((candidate) => candidate.id === paymentId);
+  if (paid?.status === 'succeeded') keepCard(ctx, before.customerId, card);
+}
 
 /**
  * Whether a try is still the one to pay: its payment pending, not superseded by a newer try (any provider's), not

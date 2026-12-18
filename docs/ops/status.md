@@ -42,14 +42,14 @@ Production has no open event, everything on main is released, and the rehearsal 
 **The payment tests: one Bizum and one credit card** (the user, 17 Dec night), real money, refunded. Neither has been tried on production. Needed: a phone in Spain with Bizum, a Spanish card, and the user signed in to the member web in Chrome. Claude checks and refunds (each refund with the user's yes); a person pays.
 
 1. **The event:** reopen «Assaig 17 desembre» (its «Tancament» › «Tornar-lo a obrir»). Its customer app is https://comandes.barrakudesbegur.org/assaig-17-des. While it's open, deploys are refused. Its cards read «Ja no es ven», and that's fine here. quina's player isn't linked to it any more, so order from this link. Leave «Quina Musical» alone: its orders and its report start clean on the 27th.
-2. **A card on the bank's page:** an «Aigua» (1,50 €), «Pagar ara», from a Spanish connection. Note whether the page offers Bizum. The order turns «Pagada» with Redsys's «Ref.».
+2. **A card on the bank's page:** an «Aigua» (1,50 €), «Pagar ara», from a Spanish connection. The bank says (18 Dec) it switched on Bizum on its page, with the phone form: check that it shows, still unproven live. The order turns «Pagada» with Redsys's «Ref.».
 3. **A Bizum from our own page:** the same, «Paga amb Bizum», with the phone number typed by its owner. `BIZ00202` means the bank takes no requests to pay: the customer goes to Redsys's page.
 4. **Refund both** from each order's detail, the card one in two parts. If the user can sign in through a Spanish VPN, check them in Canales.
 5. **Close the event,** then `npm run deploy:guard` passes. Write the results in rehearsal.md › Results.
 
 **Left out by the user's choice, so unproven live:** the switch to Stripe and back (the fallback if the bank fails on the night), and pushes on real phones. Offer them if there's time.
 
-**Not bugs:** until the bank confirms the limits are lifted, it refuses a card's or an IP's fourth payment of the day, and foreign cards.
+**Limits:** the bank says (18 Dec) the branch already had them changed as asked: no per-IP limit, at least 20 payments a day per card, foreign cards accepted. Not proven by a payment yet: a card refused on its fourth payment of the day, or a foreign card refused, means they weren't, and goes back to the branch («oficina gestora»).
 
 ## Live
 
@@ -93,15 +93,15 @@ Production has no open event, everything on main is released, and the rehearsal 
 - Nobody is invited to it: only `@barrakudesbegur.org` accounts can work there. Anyone else who helps needs an invitation.
 - quina's session is told before anything changes the event's id, its card entry ids or its table ids: they're on printed QRs.
 
-## Bizum from our own page: on in production (17 Dec); the limits still aren't lifted
+## Bizum from our own page: on in production (17 Dec)
 
 - **On since 14:28 on 17 Dec** (`REDSYS_BIZUM_REQUEST` `on`, API a4927a96, deployed with the guard's override while «Assaig 17 desembre» was open and empty). Every event on Redsys shows «Paga amb Bizum», the pay QR included.
 - **It doesn't depend on the bank's page:** they're two settings of the bank's. «Bizum: Activo» makes the terminal take Bizum, and PAYCOMET's support confirmed it on 17 Dec. «Bizum en pantalla de pago» (Redsys's Bizum guide v2.6, § 2.1) adds Bizum to Redsys's own page, as a button or a phone field; only the bank sets and sees it. Our page asks for Bizum by name (`PAYMETHODS` `z`), so it doesn't need it.
 - **Whether Redsys's page offers Bizum to customers in Spain isn't known.** The card-only captures of 17 Dec were made from the laptop, whose connection left from Cyprus (16 Dec's place isn't noted). On 17 Dec the test terminal's page was card-only from there too, though it offered Bizum on 11 and 14 Dec, so Redsys may hide it from abroad. Our form asks for no method (checked in the POST). To settle it: open it from a Spanish connection before asking the bank for anything.
 - **Checked on the live terminal:** a 1,50 € request to 700 000 000, which is nobody's mobile, came back in 0.6 s as «no Bizum on that number» (`BIZ00009`), not as a refusal by the terminal. **Not checked yet:** a real Bizum payment and its refund, and the customers whose bank takes no requests to pay (`BIZ00202`), who go to Redsys's page straight on Bizum.
 - **If it fails on the night:** `off` and a deploy, or «Pagaments en línia» › «Stripe» with no deploy (runbook.md).
-- **Limits:** not changed. The bank's terminals team asked which filters to change, and the user answered on 17 Dec: no limit per IP, at least 20 payments a day per card, foreign cards accepted. Until they confirm, a card is refused after its third payment of the day.
-- **Asked of PAYCOMET's support by email (the user, 17 Dec, 15:32 in Begur; copy in `temp/sabadell/`), no answer yet:** Bizum on Redsys's page («Bizum en pantalla de pago», the phone form); Apple Pay and Google Pay on the Redsys terminal, both on Redsys's page and as buttons on our own («Integración directa por parte del comercio»); a way to pay without typing the card each time (inSite, «pago por referencia»); and the limits. On 9 Dec support had said Apple Pay and Google Pay aren't available with Sabadell (about Redsys), and the partners team not before Q1 2027 (about PAYCOMET's terminals): two different answers.
+- **Limits:** the user asked on 17 Dec for no limit per IP, at least 20 payments a day per card, and foreign cards accepted. Support answered on 18 Dec that they can't change security filters themselves, but the changes the branch sent them are already made. Unproven until a real payment shows it.
+- **Support's answer (18 Dec):** Bizum on Redsys's page is switched on; no Apple Pay or Google Pay («nuestra entidad no ofrece dichos métodos de pago»), on their page or ours; pay-by-reference (tokenization) can be switched on by the branch, and needs our code: built (kept cards, ADR 0020, above), and asked of the branch by the user's email; the limits as above. **What was asked (the user, 17 Dec, 15:32 in Begur; copy in `temp/sabadell/`):** Bizum on Redsys's page («Bizum en pantalla de pago», the phone form); Apple Pay and Google Pay on the Redsys terminal, both on Redsys's page and as buttons on our own («Integración directa por parte del comercio»); a way to pay without typing the card each time (inSite, «pago por referencia»); and the limits. On 9 Dec support had said Apple Pay and Google Pay aren't available with Sabadell (about Redsys), and the partners team not before Q1 2027 (about PAYCOMET's terminals): two different answers.
 - **If they say yes to the wallet buttons on our page:** Redsys's way needs our own Apple merchant ID and certificates, our domains verified, and Google's approval.
 - **The name:** support says Redsys always shows it in capitals, and set it back to «BARRAKUDES BEGUR».
 

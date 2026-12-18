@@ -197,7 +197,11 @@ export function publicEventView(room: RoomState, config: Config): PublicEventVie
   if (onlinePayments.provider === 'redsys' && redsysAvailable(config)) {
     return {
       ...rest,
-      redsys: { livemode: config.redsys?.livemode ?? false, bizumRequest: config.redsys?.bizumRequest ?? false },
+      redsys: {
+        livemode: config.redsys?.livemode ?? false,
+        bizumRequest: config.redsys?.bizumRequest ?? false,
+        savedCards: config.redsys?.savedCards ?? false,
+      },
     };
   }
   return rest;

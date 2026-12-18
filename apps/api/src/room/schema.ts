@@ -71,6 +71,11 @@ export const MIGRATIONS: readonly (readonly string[])[] = [
     // a keyed hash of the number, never the number, swept 24 hours after (`at`, ms).
     `CREATE TABLE IF NOT EXISTS bizum_requests (id TEXT PRIMARY KEY, at INTEGER NOT NULL, doc TEXT NOT NULL) WITHOUT ROWID`,
   ],
+  [
+    // Kept cards (Redsys's pay-by-reference, docs/plan.md › 18 Dec · saved cards): one row per customer who kept a
+    // card, written when its payment succeeds, deleted when they forget it and all at once when the event closes.
+    `CREATE TABLE IF NOT EXISTS saved_cards (customer_id TEXT PRIMARY KEY, doc TEXT NOT NULL) WITHOUT ROWID`,
+  ],
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

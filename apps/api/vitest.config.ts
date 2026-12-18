@@ -42,6 +42,7 @@ export default defineProject(async () => {
             REDSYS_TERMINAL: '1',
             REDSYS_SECRET_KEY: 'sq7HjrUOBfKmC576ILgskD5srU870gJ7',
             REDSYS_LIVEMODE: 'false',
+            REDSYS_SAVED_CARDS: 'on',
             VAPID_PUBLIC_KEY: 'disabled',
             VAPID_PRIVATE_KEY: 'disabled',
             VAPID_SUBJECT: 'disabled',

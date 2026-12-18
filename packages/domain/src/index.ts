@@ -40,6 +40,7 @@ export * from './permissions.ts';
 export * from './pricing.ts';
 export * from './problems.ts';
 export * from './quina-venue.ts';
+export * from './saved-card.ts';
 export * from './result.ts';
 export * from './stock.ts';
 export * from './stock-items.ts';

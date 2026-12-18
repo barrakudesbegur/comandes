@@ -212,6 +212,12 @@ describe('privacyPolicy', () => {
     expect(text).toContain('Fora del Banc Sabadell, aquests proveïdors');
   });
 
+  it('says what happens to a kept card, and how long its reference stays', () => {
+    const text = textOf(privacyPolicy(seller));
+    expect(text).toContain('La targeta, si demanes que la recordem: la guarda el Banc Sabadell (Redsys).');
+    expect(text).toContain("La referència de la targeta: fins que l'oblidis, caduqui o tanqui l'esdeveniment.");
+  });
+
   it('says what happens to the mobile of a Bizum payment from our page, and how long it’s kept', () => {
     const text = textOf(privacyPolicy(seller));
     expect(text).toContain("El mòbil de Bizum, si pagues amb Bizum aquí: l'enviem al Banc Sabadell (Redsys) i a Bizum");

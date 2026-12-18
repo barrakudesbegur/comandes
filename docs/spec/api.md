@@ -61,10 +61,12 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 | `GET /events/{eventId}/orders/{orderId}` (customer token) | One of this customer's orders. |
 | `POST /events/{eventId}/orders/{orderId}/cancel` (customer token) | Cancels the order. Allowed until it's ready. |
 | `POST /events/{eventId}/orders/{orderId}/online-payment` (customer token, or a pay token) | Creates or reuses a PaymentIntent for what's still owed, and returns its `clientSecret`. The customer app's pay page uses it after a member's pay QR. |
-| `POST /events/{eventId}/orders/{orderId}/payment-redirect` (customer token) | Body `{ returnUrl? }`. A payment on the bank's page for what's still owed (`PaymentRedirect`): another try after `payment=ko`, or paying now an order placed to pay at handover. A new try supersedes the one before; a PAYCOMET try for the same amount is reused, a Redsys one never is. Only while the event has `paycomet` or `redsys`; otherwise `paymentProviderChanged`. In quina's subset. |
+| `POST /events/{eventId}/orders/{orderId}/payment-redirect` (customer token) | Body `{ returnUrl?, saveCard? }`. A payment on the bank's page for what's still owed (`PaymentRedirect`): another try after `payment=ko`, or paying now an order placed to pay at handover. A new try supersedes the one before; a PAYCOMET try for the same amount is reused, a Redsys one never is. Only while the event has `paycomet` or `redsys`; otherwise `paymentProviderChanged`. In quina's subset. |
 | `POST /events/{eventId}/pay/{payToken}/payment-redirect` | The same for a member's pay QR, with no body: the customer always comes back to the customer app's pay page. |
 | `GET /events/{eventId}/stream` | Public SSE stream: the event opening or closing, customer ordering paused or resumed, menu changes (prices, availability, a category's name or icon), the pickup numbers that are ready (for ready boards), and the venue map's new version when it's saved (`venue_map.updated`). |
 | `GET /events/{eventId}/customers/me/stream` (customer token) | SSE stream of this customer's order changes. |
+| `GET` · `DELETE /events/{eventId}/customers/me/saved-card` (customer token) | The card this customer kept (`{ card: SavedCard \| null }`), or forget it (204). ADR 0020; in quina's subset. |
+| `POST /events/{eventId}/orders/{orderId}/saved-card-payment` (customer token) | Pays what's owed with the kept card, in one tap (`SavedCardPayment`: `paid`, `confirm`, `pending` or `refused`). Below, «A kept card». In quina's subset. |
 | `POST /events/{eventId}/customers/me/push-subscriptions` (customer token) | Saves a Web Push subscription. Only for API clients that use comandes' push. The customer app does; the quina player app doesn't. |
 
 ### Paying from the customer's phone
@@ -105,6 +107,17 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
    - `notBizum`: nothing was sent; offer another number or the card.
 3. Each request buzzes somebody's phone, so they're few: 3 per order, 8 per customer an hour, 4 per number in 15 minutes and 15 a day, and a resend for the same order only 20 seconds after the last while it waits (`rateLimited`).
 4. Redsys notifies the result as for its page; the room also asks Redsys's query every few seconds for the first minutes, and fails a request still unanswered after 4½ minutes (a later OK still pays).
+
+**A kept card** (ADR 0020), while the event has `redsys` with `savedCards`: Redsys's pay-by-reference.
+1. **Keeping it:** a card payment on Redsys's page sends `saveCard: true`, on the order (`paymentProvider: 'redsys'`) or on `POST …/payment-redirect`, only when the customer ticked it. Bizum never does.
+2. **Reading it:** `GET …/customers/me/saved-card` answers `{ card: { brand?, last4?, expiry } | null }`. Read it again once that payment is paid: the bank's word comes with it. The reference never leaves comandes.
+3. **Paying with it:** `POST …/orders/{orderId}/saved-card-payment` (`{ browser, returnUrl? }`, an Idempotency-Key). `browser` is the customer's screen, language and time zone, for their bank's 3-D Secure check, and comandes adds the request's `User-Agent` and `Accept`. The answer (`SavedCardPayment`):
+   - `paid`: done.
+   - `confirm`: send the customer to `redirect.url`. Redsys's page with the kept card shows only their bank's check, and they come back with `payment=ok|ko` as from any bank page.
+   - `pending`: Redsys's answer was lost. Wait for the stream; the room asks Redsys's query.
+   - `refused` (`forgotten` when the card was dropped): offer the bank's page.
+   - No card kept: `notFound`. Kept cards off: `featureDisabled`. A second payment for the same order while one is on its way: `conflict`.
+4. **Forgetting it:** `DELETE …/customers/me/saved-card` answers 204, and drops it at Redsys too. Closing the event forgets every card.
 
 **The fallback.** A request for a bank's page after a manager switched to another provider (`reason: 'switched'`), or while that bank can't start a payment (`unavailable`), gets `paymentProviderChanged` (409) and nothing is created. The client pays with Stripe on the spot: it places the order without `paymentProvider`, or calls `…/online-payment` for an order it has. With `switched`, it reads the event again. It's a 409 and not a 503 because the client retries a 503 first, which is too slow at a bar.
 
