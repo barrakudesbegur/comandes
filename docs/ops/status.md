@@ -2,7 +2,17 @@
 
 Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 18 Dec, afternoon, after the ratafia release) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
-## Start here (18 Dec, evening): kept cards, on staging, off in production
+## Start here (18 Dec, night): «Com pagues?» in two steps, released
+
+**Released on 18 Dec, ~17:50 in Begur, the user's ask** relayed by quina, plus their own words in this session (no event open): db291d9. API and customer app on staging (9c4b2aee) and production (782bdb19). No API or wire change, and no phone update (customer app only). Screens: https://claude.ai/artifact/Fy8qejFVKx6RJt4Ht6Qu8B. Decisions: plan.md › 18 Dec (three lines); spec: screens.md › «Com pagues?».
+- **Two steps:** a first order shows the big cards with nothing picked, and the button «Tria com pagues», muted. Once one is picked, the cards shrink to one row of small cards and a plain panel shows what it needs. A later order opens there on the way used last, so a kept card is one line.
+- **The panel** is plain now: no tint, border or notch (the user: "looks like a warning").
+- **Keeping a card stays a box to tick**, now one line. The user asked if it could go: consent is the only lawful ground (EDPB Recommendations 02/2021; Visa's and Mastercard's stored-credential rules).
+- **Bizum** shows its symbol in the text's colour, with its name. **«Datàfon»** is redrawn.
+- **Checked:** the customer app's unit tests, typecheck and lint; all 35 end-to-end tests (17 updated to pick a way first, and a new one for the two steps); light and dark on the mock; the first load is 109.9 KB of 120 KB.
+- **quina** has the design, the words, the consent answer and the two drawings (sent after the release, as nothing changes on the wire). The yellow panel and its own Datàfon drawing are quina's to redraw.
+
+## Before that (18 Dec, evening): kept cards, on staging, off in production
 
 **On staging since 18 Dec, ~17:10 in Begur** (API 015024f4, migration 0015). **On production since ~17:50, switched off** (API 1d2fca26 at 8cd097e, migration 0015 applied, guard passed with no event open; `redsys` there has no `savedCards`, so the customer app shows no «Recorda-la»). **The bank's answer (18 Dec):** no Apple Pay or Google Pay, Bizum switched on on its page, the limits already changed through the branch, and pay-by-reference available once the branch switches it on. The user said to do what they suggest. Built: a customer can keep their card and pay later orders with one tap on our own page (ADR 0020; spec: domain.md › Paying on the customer's phone, api.md › A kept card, screens.md › the cart).
 - **The switch:** `REDSYS_SAVED_CARDS` is `on` locally and on staging and `off` in production (`apps/api/wrangler.jsonc`). Turn it on in production when the branch confirms pay-by-reference on terminal 1: one line and a deploy. Then do one live payment with «Recorda-la», another with the kept card, and refund both.
