@@ -5,6 +5,7 @@ import combinationCombinatRomCocaCola from '../../assets/illustrations/combinati
 import combinationCombinatVodkaFantaLlimona from '../../assets/illustrations/combination-combinat-vodka-fanta-llimona.svg';
 import combinationCombinatVodkaRedBull from '../../assets/illustrations/combination-combinat-vodka-red-bull.svg';
 import combinationCombinatWhiskyCocaCola from '../../assets/illustrations/combination-combinat-whisky-coca-cola.svg';
+import customAmount from '../../assets/illustrations/custom-amount.svg';
 import optionCombinatCocaCola from '../../assets/illustrations/option-combinat-coca-cola.svg';
 import optionCombinatGinebra from '../../assets/illustrations/option-combinat-ginebra.svg';
 import optionCombinatJager from '../../assets/illustrations/option-combinat-jager.svg';
@@ -34,6 +35,7 @@ import productPalitosFuetFormatge from '../../assets/illustrations/product-palit
 import productPatatesXips from '../../assets/illustrations/product-patates-xips.svg';
 import productRefresc from '../../assets/illustrations/product-refresc.svg';
 import productTallDePizza from '../../assets/illustrations/product-tall-de-pizza.svg';
+import productVermut from '../../assets/illustrations/product-vermut.svg';
 import productViBlanc from '../../assets/illustrations/product-vi-blanc.svg';
 import productXarrup from '../../assets/illustrations/product-xarrup.svg';
 import variantBikiniFormatge from '../../assets/illustrations/variant-bikini-formatge.svg';
@@ -60,6 +62,7 @@ export const illustrations = {
   'combination-combinat-vodka-fanta-llimona': combinationCombinatVodkaFantaLlimona,
   'combination-combinat-vodka-red-bull': combinationCombinatVodkaRedBull,
   'combination-combinat-whisky-coca-cola': combinationCombinatWhiskyCocaCola,
+  'custom-amount': customAmount,
   'option-combinat-coca-cola': optionCombinatCocaCola,
   'option-combinat-ginebra': optionCombinatGinebra,
   'option-combinat-jager': optionCombinatJager,
@@ -89,6 +92,7 @@ export const illustrations = {
   'product-patates-xips': productPatatesXips,
   'product-refresc': productRefresc,
   'product-tall-de-pizza': productTallDePizza,
+  'product-vermut': productVermut,
   'product-vi-blanc': productViBlanc,
   'product-xarrup': productXarrup,
   'variant-bikini-formatge': variantBikiniFormatge,
@@ -117,6 +121,7 @@ export const ILLUSTRATION_KEYS: readonly IllustrationKey[] = [
   'combination-combinat-vodka-fanta-llimona',
   'combination-combinat-vodka-red-bull',
   'combination-combinat-whisky-coca-cola',
+  'custom-amount',
   'option-combinat-coca-cola',
   'option-combinat-ginebra',
   'option-combinat-jager',
@@ -146,6 +151,7 @@ export const ILLUSTRATION_KEYS: readonly IllustrationKey[] = [
   'product-patates-xips',
   'product-refresc',
   'product-tall-de-pizza',
+  'product-vermut',
   'product-vi-blanc',
   'product-xarrup',
   'variant-bikini-formatge',

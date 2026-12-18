@@ -55,12 +55,14 @@ Flat colours from this palette only:
 | white | `#ffffff` | glass, ice, eyes |
 | cyan | `#5cc8ff` | generic soft drink, water |
 | light cyan | `#bde6ff` | solid glass (bases, stems), tonic |
-| green | `#23a55a` | alcohol-free band |
+| green | `#23a55a` | alcohol-free band, the custom amount's banknote |
 | purple | `#b57bff` | bowls, props |
 | pink | `#ff4fa3` | shot, ham |
 | brown | `#7a4a2a` | cola drink, nuts |
+| vermut | `#9e3326` | red vermouth: redder than brown, so it never reads as cola |
 | dark | `#2b2540` | zero can, energy-drink can |
 | grey | `#b9b2a3` | silver, placeholder |
+| olive | `#9aad3c` | olives: green reads as a grape or a leaf |
 
 ### Glass
 - Empty glass is white.
@@ -68,7 +70,7 @@ Flat colours from this palette only:
 - Every glass has a front rim line.
 
 ### Never
-- Text, letters or numbers, except inside a brand's mark (below).
+- Text, letters or numbers, except inside a brand's mark (below). The € on the custom amount's banknote is a sign, not text.
 - Gradients, filters, `<style>`, classes, animation, `<image>`, `foreignObject`.
 - A plate or background behind the drawing. The white rim is the only backing.
 
@@ -119,6 +121,7 @@ The prefix of each file name says which catalog level it belongs to:
 | `option-` | one option of a product | `option-combinat-tonica.svg` |
 | `combination-` | a combination | `combination-combinat-gin-tonica.svg` |
 | `placeholder` | the fallback | `placeholder.svg` |
+| `custom-amount` | a custom amount line, not a catalog level | `custom-amount.svg` |
 
 Use lowercase, words separated by `-`, no accents.
 

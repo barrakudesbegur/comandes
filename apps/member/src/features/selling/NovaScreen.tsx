@@ -11,11 +11,12 @@ import { TabletModeBanner } from '@/features/bar/TabletModeBanner';
 import { fade } from '@/motion';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
-import { BackChip, Button, EmptyState, Screen, SuccessCheck, Text, useBottomClearance } from '@/ui';
+import { BackChip, Button, EmptyState, Screen, Sticker, SuccessCheck, Text, useBottomClearance } from '@/ui';
 
 import { useCart } from './cart/cart-store.ts';
 import { quantitiesByEntry } from './cart/cart.ts';
 import { CartBar } from './cart/CartBar.tsx';
+import { OrderChips } from './cart/OrderChips.tsx';
 import { ChargeSheet } from './charge/ChargeSheet.tsx';
 import { newSale, saleOrder, type Sale } from './charge/sale.ts';
 import { INITIAL_CHECKOUT, validateCheckout, type CheckoutState } from './checkout/checkout.ts';
@@ -23,8 +24,11 @@ import { CheckoutView } from './checkout/CheckoutView.tsx';
 import { useCartFollowsMenu, usePricedCart } from './data/hooks.ts';
 import { sellingOrderQuery } from './data/queries.ts';
 import { CustomAmountSheet } from './menu/CustomAmountSheet.tsx';
+import { LayoutToggle } from './menu/LayoutToggle.tsx';
 import { useMenuLayout } from './menu/menu-layout-store.ts';
+import { isBoard } from './menu/menu-layout.ts';
 import { needsChoices } from './menu/menu-view.ts';
+import { MenuBoard } from './menu/MenuBoard.tsx';
 import { MenuGrid } from './menu/MenuGrid.tsx';
 import { quickLine } from './menu/product-pick.ts';
 import { ProductSheet } from './menu/ProductSheet.tsx';
@@ -161,7 +165,31 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
         ) : null
       }
     >
-      {view === 'menu' ? (
+      {view === 'menu' && isBoard(menuLayout) ? (
+        <View style={{ flex: 1 }}>
+          <OrderChips
+            lines={cart.lines}
+            onLess={cart.decrement}
+            trailing={<LayoutToggle value={menuLayout} onChange={setMenuLayout} />}
+          />
+          <MenuBoard
+            eventId={eventId}
+            labels={menuLayout === 'board'}
+            lines={cart.lines}
+            defaultVatRate={priced.pricing.defaultVatRate}
+            onAdd={cart.add}
+            onSheet={(entry) => {
+              setSheetEntry(entry);
+              setSheetOpen(true);
+            }}
+            onCustom={() => {
+              setCustomOpen(true);
+            }}
+            // The cart bar's room is kept from the start, so the tiles don't move when it slides in.
+            bottomInset={clearance + 76}
+          />
+        </View>
+      ) : view === 'menu' ? (
         <MenuGrid
           eventId={eventId}
           layout={menuLayout}
@@ -176,7 +204,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
           footer={
             <Button
               label={s.menu.customAmount}
-              icon="plus"
+              trailing={<Sticker source="custom-amount" size={30} />}
               onPress={() => {
                 setCustomOpen(true);
               }}

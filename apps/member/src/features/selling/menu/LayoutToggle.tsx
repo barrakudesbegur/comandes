@@ -12,16 +12,17 @@ import { Glyph, stateProps, type GlyphName } from '@/ui';
 import { s } from '../strings.ts';
 import type { MenuLayout } from './menu-layout.ts';
 
-const SEGMENT = 44;
+const SEGMENT = 42;
 const INSET = 3;
 
 const SEGMENTS: readonly { readonly value: MenuLayout; readonly glyph: GlyphName; readonly label: string }[] = [
   { value: 'cards', glyph: 'layoutCards', label: s.menu.layoutCards },
+  { value: 'board', glyph: 'layoutBoard', label: s.menu.layoutBoard },
   { value: 'drawings', glyph: 'layoutGrid', label: s.menu.layoutDrawings },
 ];
 
 /**
- * The menu's layout toggle, by the category chips: two icons on a grey track, the picked one on a white thumb that
+ * The menu's layout toggle: three icons on a grey track, the picked one on a white thumb that
  * springs across. A tap on the other plays the selection tick and switches; the app never switches by itself.
  */
 export function LayoutToggle({

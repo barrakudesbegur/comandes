@@ -18,6 +18,9 @@
   "combination-combinat-whisky-coca-cola": {
     "file": "combination-combinat-whisky-coca-cola.svg"
   },
+  "custom-amount": {
+    "file": "custom-amount.svg"
+  },
   "option-combinat-coca-cola": {
     "file": "option-combinat-coca-cola.svg",
     "asset": "/_blob/67255dc112d22348c199fd393c99d653"
@@ -121,6 +124,9 @@
   "product-tall-de-pizza": {
     "file": "product-tall-de-pizza.svg",
     "asset": "/_blob/57f9e2dc11af5756ca20e96a8d4ea043"
+  },
+  "product-vermut": {
+    "file": "product-vermut.svg"
   },
   "product-vi-blanc": {
     "file": "product-vi-blanc.svg",

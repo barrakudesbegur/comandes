@@ -44,12 +44,28 @@ export const s = {
     entryLabel: (name: string, price: string, extra: string) =>
       extra === '' ? `${name}, ${price}` : `${name}, ${price}, ${extra}`,
     added: (name: string) => `Afegit: ${name}`,
-    /** The toggle between the two layouts (menu-layout.ts). */
+    /** The toggle between the three layouts (menu-layout.ts). */
     layout: 'Vista del menú',
     layoutCards: 'Targetes',
+    layoutBoard: 'Tauler',
     layoutDrawings: 'Només dibuixos',
-    /** A drawing tile's spoken count of it in the order. */
+    /** A tile's spoken count of it in the order. */
     inOrder: (n: number) => `${String(n)} a la comanda`,
+  },
+
+  /** «Tauler»: the whole menu on one screen (menu/board.ts). */
+  board: {
+    /** A tile whose tap asks a second pick. */
+    thenStep: (group: string) => `després tria: ${group}`,
+    opensSheet: 'obre la fitxa',
+    /** The order's chips at the top. */
+    order: "La comanda: toca per treure'n un",
+    empty: 'Toca un dibuix per afegir-lo',
+    less: (name: string, n: number) => `${name}, ${String(n)}. Treure'n un`,
+    /** The second step's tray: «Rom amb…». */
+    stepTitle: (name: string) => `${name} amb…`,
+    more: 'Més opcions',
+    added: (name: string) => `Afegit: ${name}`,
   },
 
   /** Shared stock (the Nestea cans): what a toast says when it ran out under the member's fingers. */

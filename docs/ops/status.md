@@ -13,8 +13,8 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 Decisions: plan.md › 18 Dec. Spec: domain.md › Collecting before preparing, screens.md.
 - **Checked on staging** with real requests: a held order, «Falta pagar-la» then paid at handover, the cards and the notes saved and changed on the order's page, and a Bizum request sent from the page of an order already being prepared (test mode can't accept it). Bar, Per portar and the settings were checked on the member app's fakes (web): signing in to staging needs the user. Staging's test orders 9 and 11 were cancelled; order 10 (2,50 €, «Assaig») is left unpaid with a lapsed Bizum try.
-- **quina** has the design, the contract change (`askCashAmount`) and the openapi diff. Its player follows on its side.
-- **All production events** read `payFirst` above 50 € and `askCashAmount: always`: none had stored either, so nothing to migrate. «Quina Musical» keeps those defaults unless the user says otherwise. If quina's player isn't live by the 26th, set «Cobrar abans de preparar» to «Mai» (quina asked).
+- **quina's player has the pay design live** since 18 Dec, 03:46 in Begur (its cloud 08475fac, Mac app 0.1.27, pinned at comandes 21f4993): «Com pagues?» in two groups, the notes picker following `askCashAmount`, paying at handover and from the order's page, holds with the «Pagada» step, Bizum only on a first order. Nothing left on its side for this change.
+- **All production events** read `payFirst` above 50 € and `askCashAmount: always`: none had stored either, so nothing to migrate. «Quina Musical» keeps those defaults unless the user says otherwise. quina's player is live with it (above), so «Cobrar abans de preparar» doesn't need setting to «Mai».
 
 ## Before that (17 Dec, night)
 

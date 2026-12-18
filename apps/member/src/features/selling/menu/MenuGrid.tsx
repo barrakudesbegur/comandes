@@ -1,22 +1,20 @@
 import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { ScrollView, useWindowDimensions, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import type { EventId, MenuEntry, MenuEntryId } from '@comandes/domain';
 
 import { fade, springs } from '@/motion';
-import { PHONE_CONTENT_MAX_WIDTH } from '@/platform/layout';
 import { t } from '@/strings';
-import { Button, Chip, EmptyState, IconButton, SearchCloseButton, SearchField, Skeleton, SkeletonCard } from '@/ui';
+import { Button, Chip, EmptyState, IconButton, SearchCloseButton, SearchField, SkeletonCard } from '@/ui';
 
 import { sellingMenuQuery } from '../data/queries.ts';
 import { s } from '../strings.ts';
 import { LayoutToggle } from './LayoutToggle.tsx';
-import { DEFAULT_MENU_LAYOUT, TILE_GAP, tileColumns, tileSize, type MenuLayout } from './menu-layout.ts';
+import type { MenuLayout } from './menu-layout.ts';
 import { ALL, categoryChips, entryCard, visibleEntries, type CategoryFilter } from './menu-view.ts';
-import { MenuTile } from './MenuTile.tsx';
 import { PRODUCT_CARD_HEIGHT, ProductCard } from './ProductCard.tsx';
 
 export interface MenuGridProps {
@@ -25,9 +23,9 @@ export interface MenuGridProps {
   readonly onPick: (entry: MenuEntry) => void;
   /** A long press: the phone opens the product sheet even for entries with nothing to pick. */
   readonly onLongPick?: (entry: MenuEntry) => void;
-  /** The cards' columns: two on a phone, three on the bar's tablet panel. The drawings fit as many as the width takes. */
+  /** The cards' columns: two on a phone, three on the bar's tablet panel. */
   readonly columns?: number;
-  /** Cards (the default) or the drawings alone (menu-layout.ts). */
+  /** Shown on the toggle: this grid is always the cards (menu-layout.ts); the board is MenuBoard.tsx. */
   readonly layout?: MenuLayout;
   /** Shows the layout toggle by the chips; the screen keeps the choice (menu-layout-store.ts). */
   readonly onLayoutChange?: (layout: MenuLayout) => void;
@@ -59,7 +57,7 @@ export function MenuGrid({
   onPick,
   onLongPick,
   columns = 2,
-  layout = DEFAULT_MENU_LAYOUT,
+  layout = 'cards',
   onLayoutChange,
   search = true,
   chips = true,
@@ -73,14 +71,7 @@ export function MenuGrid({
   const [filter, setFilter] = useState<CategoryFilter>(ALL);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
-  // The grid's own width, for how many drawings fit: first a guess from the window (Nova's column is at most 560 pt),
-  // so the first frame is already right on a phone, then what it measures.
-  const screen = useWindowDimensions();
-  const [width, setWidth] = useState(() => Math.min(screen.width, PHONE_CONTENT_MAX_WIDTH));
-  const drawings = layout === 'drawings';
-  const inner = width - 2 * SIDE;
-  const gridColumns = drawings ? tileColumns(inner) : columns;
-  const tile = tileSize(inner, gridColumns);
+  const gridColumns = columns;
   const swap = useLayoutSwap(layout);
 
   if (menu === undefined) {
@@ -94,16 +85,14 @@ export function MenuGrid({
     }
     return (
       <View
-        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: drawings ? TILE_GAP : GAP, padding: SIDE }}
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP, padding: SIDE }}
         accessibilityLabel={s.menu.loading}
       >
-        {drawings
-          ? Array.from({ length: gridColumns * 2 }, (_, index) => <Skeleton key={index} width={tile} height={tile} />)
-          : [0, 1, 2, 3].map((index) => (
-              <View key={index} style={{ width: `${String(Math.floor(100 / columns) - 3)}%`, flexGrow: 1 }}>
-                <SkeletonCard height={PRODUCT_CARD_HEIGHT} />
-              </View>
-            ))}
+        {[0, 1, 2, 3].map((index) => (
+          <View key={index} style={{ width: `${String(Math.floor(100 / columns) - 3)}%`, flexGrow: 1 }}>
+            <SkeletonCard height={PRODUCT_CARD_HEIGHT} />
+          </View>
+        ))}
       </View>
     );
   }
@@ -111,26 +100,14 @@ export function MenuGrid({
   const categoryList = categoryChips(menu);
   const activeFilter = categoryList.some((chip) => chip.id === filter) ? filter : ALL;
   const entries = visibleEntries(menu, activeFilter, searching ? query : '');
-  const half = (drawings ? TILE_GAP : GAP) / 2;
+  const half = GAP / 2;
   const compact = columns > 2;
 
   const render: ListRenderItem<MenuEntry> = ({ item }) => {
     const count = inCart?.get(item.id) ?? 0;
     const card = entryCard(item, menu.categories, count);
     const long = onLongPick === undefined ? {} : { onLongPress: onLongPick };
-    return drawings ? (
-      <View style={{ padding: half, alignItems: 'center' }}>
-        <MenuTile
-          entry={item}
-          card={card}
-          size={tile}
-          inCart={count}
-          onPress={onPick}
-          {...long}
-          {...(selectedEntryId === undefined ? {} : { selected: item.id === selectedEntryId })}
-        />
-      </View>
-    ) : (
+    return (
       <View style={{ padding: half }}>
         <ProductCard
           entry={item}
@@ -239,12 +216,7 @@ export function MenuGrid({
     );
 
   return (
-    <View
-      style={{ flex: 1 }}
-      onLayout={(event) => {
-        setWidth(event.nativeEvent.layout.width);
-      }}
-    >
+    <View style={{ flex: 1 }}>
       {toolbar}
       <Animated.View style={[{ flex: 1 }, swap]}>
         <FlashList
@@ -254,7 +226,7 @@ export function MenuGrid({
           numColumns={gridColumns}
           renderItem={render}
           keyExtractor={(item) => item.id}
-          extraData={{ inCart, selectedEntryId, compact, tile }}
+          extraData={{ inCart, selectedEntryId, compact }}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             paddingHorizontal: SIDE - half,

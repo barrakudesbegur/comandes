@@ -116,7 +116,7 @@ export function Thumbs({ lines }: { readonly lines: readonly OrderLine[] }): Rea
       {lines.slice(0, 5).map((line) => (
         <Sticker
           key={line.id}
-          source={line.kind === 'menuEntry' ? stickerSource(line.illustration) : undefined}
+          source={line.kind === 'menuEntry' ? stickerSource(line.illustration) : 'custom-amount'}
           size={32}
         />
       ))}
@@ -160,7 +160,7 @@ export function LineRow({ line, tag, showAlcohol = true, divider = true, style }
       ]}
     >
       <Sticker
-        source={line.kind === 'menuEntry' ? stickerSource(line.illustration) : undefined}
+        source={line.kind === 'menuEntry' ? stickerSource(line.illustration) : 'custom-amount'}
         size={40}
         dimmed={removed}
       />

@@ -20,6 +20,7 @@ RED = "#e8363d"; ORANGE = "#ff8200"; GOLD = "#ffc531"; PALE = "#ffe08a"
 SNOW = "#fff6e5"; WHITE = "#ffffff"; CYAN = "#5cc8ff"; LCYAN = "#bde6ff"
 GREEN = "#23a55a"; PURPLE = "#b57bff"; PINK = "#ff4fa3"; BROWN = "#7a4a2a"
 DARK = "#2b2540"; GREY = "#b9b2a3"
+VERMUT = "#9e3326"; OLIVE = "#9aad3c"
 MAIN = 10
 DET = 7
 
@@ -671,6 +672,45 @@ def glass_vi_blanc():
     return pic
 
 
+# ---------------------------------------------------------------- vermouth tumbler
+# Vermut as the bars here pour it: red vermouth over ice in a low tumbler, an orange slice on the rim and a stuffed
+# olive on a pick. Taller and straighter than the xarrup's shot glass, and the olive is what no other drawing has.
+VT_SIL = ("M60 78 C62 120 64 165 66 198 C67 211 92 214 120 214 C148 214 173 211 174 198 "
+          "C176 165 178 120 180 78 C150 73 90 73 60 78 Z")
+VT_BASE = "M65.2 186 C92 193 148 193 174.8 186 L174 198 C173 211 148 214 120 214 C92 214 67 211 66 198 Z"
+VT_DRINK = "M61.4 108 L65.2 186 C92 193 148 193 174.8 186 L178.6 108 C150 116 90 116 61.4 108 Z"
+VT_SURF = "M61.4 108 C90 116 150 116 178.6 108"
+VT_BASELINE = "M65.2 186 C92 193 148 193 174.8 186"
+VT_RIM = "M60.5 82 C90 88.5 150 88.5 179.5 82"
+
+
+def olive_on_pick(pic, p0, p1, at, r):
+    """A cocktail pick from p0 to its knob at p1, a stuffed olive threaded on it `at` (0..1) of the way."""
+    pic.path(wline(p0, p1, bow=0.6), sw=6)
+    ang = math.degrees(math.atan2(p1[1] - p0[1], p1[0] - p0[0]))
+    cx, cy = p0[0] + (p1[0] - p0[0]) * at, p0[1] + (p1[1] - p0[1]) * at
+    pic.path(blob(cx, cy, r, r * 0.75, ang, (0.03, -0.04, 0.05, 0.0)), fill=OLIVE, sw=MAIN)
+    ux, uy = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    pic.path(blob(cx + ux * (r - 7), cy + uy * (r - 7), 7.5, 7, ang), fill=RED, sw=5)
+    pic.path(blob(p1[0], p1[1], 5.5, 5.2, 0), fill=INK, sw=4)
+
+
+def tumbler_vermut():
+    pic = Pic(T(4, 3))
+    pic.shape(VT_SIL, WHITE)
+    pic.shape(VT_BASE, LCYAN)
+    pic.shape(VT_DRINK, VERMUT)
+    pic.path(VT_SURF)
+    pic.path(VT_BASELINE)
+    pic.path(cube(96, 110, 30, -12), fill=WHITE)
+    olive_on_pick(pic, (150, 118), (184, 20), 0.66, 23)
+    pic.path(VT_RIM)
+    pic.path(VT_SIL, sw=MAIN)
+    lime_on_rim(pic, 66, 80, 28, -28, pic.m, rind=ORANGE, flesh=GOLD)
+    eyes(pic, 120, 148)
+    return pic
+
+
 # ---------------------------------------------------------------- shot glass (xarrup)
 # The classic shot glass the user picked on 4 Dec (concept (a), drawn by quina's session): squat and wider than it is
 # tall, with the thick solid base a shot glass is known by; the drink sits in a cavity with a rounded bottom. The
@@ -717,10 +757,10 @@ def bubble_m(pic, cx, cy, r, m):
     pic.path(blob(cx, cy, r, r * 0.95, rot=20), fill=WHITE, sw=4, m=m)
 
 
-def lime_on_rim(pic, cx, cy, r, rot, m):
-    """The lime wedge, sitting astride the rim (its frame mapped through m)."""
+def lime_on_rim(pic, cx, cy, r, rot, m, rind=GREEN, flesh=PALE):
+    """The lime wedge (or another citrus's, by its colours), sitting astride the rim (its frame mapped through m)."""
     sub = Pic(chain(R(rot), T(cx, cy), m))
-    lime_wedge(sub, 0, 0, r, 0)
+    lime_wedge(sub, 0, 0, r, 0, rind, flesh)
     pic.els.extend(sub.els)
     if hasattr(sub, "bbox"):
         if not hasattr(pic, "bbox"):
@@ -807,8 +847,8 @@ def combinat_cola():
     return pic
 
 
-def lime_wedge(pic, cx, cy, r, rot):
-    """A lime wedge seen side on: a half wheel, green rind, pale flesh, three segment lines."""
+def lime_wedge(pic, cx, cy, r, rot, rind=GREEN, flesh=PALE):
+    """A lime wedge seen side on: a half wheel, green rind, pale flesh, three segment lines. Recoloured, an orange's."""
     m = chain(R(rot), T(cx, cy))
     outer = [("M", [(-r, 0)]),
              ("C", [(-r, r * 1.1), (r, r * 1.1), (r, 0)]),
@@ -819,8 +859,8 @@ def lime_wedge(pic, cx, cy, r, rot):
              ("C", [(-r * k, r * 0.78), (r * k, r * 0.78), (r * k, r * 0.04)]),
              ("C", [(r * 0.4, -r * 0.02), (-r * 0.4, -r * 0.02), (-r * k, r * 0.04)]),
              ("Z", [])]
-    pic.path(tp(outer, m), fill=GREEN)
-    pic.shape(tp(inner, m), PALE)
+    pic.path(tp(outer, m), fill=rind)
+    pic.shape(tp(inner, m), flesh)
     for a in (125, 90, 55):
         u = (math.cos(math.radians(a)), math.sin(math.radians(a)))
         p0 = ap(m, (0, r * 0.02))
@@ -1324,6 +1364,62 @@ def accent_star(pic):
     pic.path(wline((95, 75), (113, 75), bow=0.4), sw=5)
 
 
+# ---------------------------------------------------------------- flying bill (custom amount)
+# A custom amount («Import lliure») is money with no product behind it: a banknote flying off on two little wings,
+# like the money-with-wings emoji, with a € medallion beside the eyes. It isn't a catalog level, so its file has no
+# prefix, like the placeholder's.
+def banknote(w, h, amp, r=12.0):
+    """A banknote centred on 0,0, both long edges in the same S-shaped flutter of `amp`, as if flapping."""
+    W, H, a, k = w / 2, h / 2, w / 2 - r, 7.0
+    L = math.hypot(a - 25, amp)
+    ux, uy = (a - 25) / L, -amp / L  # the long edges' direction at the corners, so the corners meet them smoothly
+    p = [("M", [(-a, -H)]),
+         ("C", [(-25, -H - amp), (25, -H + amp), (a, -H)]),
+         ("C", [(a + k * ux, -H + k * uy), (W, -H + r - 5), (W, -H + r)]),
+         ("C", [(W + 2, -H / 3), (W - 2, H / 3), (W, H - r)]),
+         ("C", [(W, H - r + 5), (a + k * ux, H + k * uy), (a, H)]),
+         ("C", [(25, H + amp), (-25, H - amp), (-a, H)]),
+         ("C", [(-a - k * ux, H - k * uy), (-W, H - r + 5), (-W, H - r)]),
+         ("C", [(-W + 2, H / 3), (-W - 2, -H / 3), (-W, -H + r)]),
+         ("C", [(-W, -H + r - 5), (-a - k * ux, -H - k * uy), (-a, -H)]),
+         ("Z", [])]
+    return p
+
+
+# A wing rooted at 0,0 (under the bill's top edge), reaching up and to the left, three feathers along its lower edge.
+WING = ("M10 0 C10 -30 -6 -52 -34 -60 C-50 -64 -60 -54 -54 -44 C-66 -42 -66 -26 -54 -24 "
+        "C-62 -14 -54 0 -40 -4 C-38 6 -22 10 -10 6 C-2 8 10 6 10 0 Z")
+WING_FEATHERS = ("M-54 -44 C-42 -40 -32 -34 -24 -26", "M-54 -24 C-42 -20 -32 -14 -26 -8")
+
+
+def euro(pic, cx, cy, s, m):
+    """The € sign: an open C and its two bars."""
+    pic.path(f"M{cx + 9 * s} {cy - 11 * s} C{cx + 4 * s} {cy - 15 * s} {cx - 7 * s} {cy - 14 * s} {cx - 9 * s} "
+             f"{cy - 4 * s} C{cx - 11 * s} {cy + 6 * s} {cx - 4 * s} {cy + 15 * s} {cx + 9 * s} {cy + 10 * s}",
+             sw=6, m=m)
+    for y in (-4, 4):
+        pic.path(wline((cx - 15 * s, cy + y * s), (cx + s, cy + y * s), bow=0.4), sw=5, m=m)
+
+
+def flying_bill():
+    pic = Pic()
+    w, h = 160, 94
+    mb = chain(R(-12), T(125, 150))
+    for side in (-1, 1):
+        mw = chain(R(22), S(-side, 1), T(side * 32, -h / 2 + 8), mb)
+        pic.path(WING, fill=WHITE, sw=MAIN, m=mw)
+        for d in WING_FEATHERS:
+            pic.path(d, sw=5, m=mw)
+    body = banknote(w, h, 17)
+    pic.shape(body, GREEN, m=mb)
+    pic.path(banknote(w - 26, h - 26, 14.5, r=8), sw=5, m=mb)
+    pic.path(blob(-36, 0, 21, 20, 10), fill=SNOW, sw=6, m=mb)
+    euro(pic, -34, 0, 1.0, mb)
+    pic.path(body, sw=MAIN, m=mb)
+    eyes(pic, *ap(mb, (32, -1)), rot=-12)
+    return pic
+
+
 # ---------------------------------------------------------------- placeholder
 def placeholder():
     pic = Pic()
@@ -1350,6 +1446,7 @@ FILES = {
     "variant-birra-estrella": can_estrella,
     "variant-birra-daura": can_daura,
     "product-vi-blanc": glass_vi_blanc,
+    "product-vermut": tumbler_vermut,
     "product-xarrup": shot("product"),
     "product-combinat": combinat,
     "option-combinat-coca-cola": combinat_cola,
@@ -1386,6 +1483,7 @@ FILES = {
     "variant-pizza-formatges": pizza(top_formatges),
     "product-cartro-normal": card(SNOW, SNOW, accent_note),
     "product-cartro-especial": card(GOLD, PALE, accent_star),
+    "custom-amount": flying_bill,
     "placeholder": placeholder,
 }
 

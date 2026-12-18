@@ -201,7 +201,18 @@ const glyphs = {
     strokeWidth: 2.2,
     shapes: [rect(3, 3.5, 8, 17, 2.5), rect(13, 3.5, 8, 17, 2.5), path('M5.8 16.5h2.4M15.8 16.5h2.4')],
   },
-  /** Nova's menu as drawings alone: a grid of small tiles. */
+  /** Nova's menu as the board: tiles with their names under them. */
+  layoutBoard: {
+    strokeWidth: 2.2,
+    shapes: [
+      rect(3.5, 3.5, 7, 6, 1.8),
+      rect(13.5, 3.5, 7, 6, 1.8),
+      rect(3.5, 13, 7, 6, 1.8),
+      rect(13.5, 13, 7, 6, 1.8),
+      path('M5 11.4h4M15 11.4h4M5 21h4M15 21h4'),
+    ],
+  },
+  /** Nova's menu as the board without names: a grid of small tiles. */
   layoutGrid: {
     strokeWidth: 2,
     shapes: [

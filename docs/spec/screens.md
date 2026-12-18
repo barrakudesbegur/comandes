@@ -67,10 +67,16 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 
 **Nova (new order)**
 - The menu grid by category, with search. Sold-out entries are greyed out and limited ones show how many are left. An entry off sale to customers only is on sale here, with a quiet «Clients: Durant la quina» on its card, tile and sheet. Each card takes its product's own colour, else its category's.
-- Two layouts, picked with a toggle by the category chips («Targetes» and «Només dibuixos», two icons):
-  - the cards: two columns with the drawing, the name and the price;
-  - the drawings alone: small square tiles, 4 to a row on a phone (3 on the narrowest, up to 8 on wide windows). Sold out or unavailable dims the tile with a small «Esgotat» or «No disponible»; a limited one says «Queden N»; a count badge shows how many are in the order. A tap does what a card's does; a long press opens the product sheet, which names it; with a pointer, hovering shows the name. Screen readers hear the name, the price, the state and the count.
-  - The choice is kept on the device (not per member or event), shown from the first frame, and only the member changes it. The bar's «Venda» keeps its cards.
+- Three layouts, picked with a toggle (three icons), kept on the device (not per member or event), shown from the first frame, and changed only by the member. A device that never picked one gets «Tauler».
+  - **«Tauler»** (the board; docs/research/2026-12-18-fast-order-entry.md): the whole menu on one screen, no scrolling, no category chips.
+    - A tile per pick worth a tap: each variant (Refresc → Coca-Cola, «Zero», «Llimona»…), each option of a single required «tria'n 1» group (Xarrup → Ginebra, Rom…), or the entry itself. Tile names drop the words siblings share («Fanta Llimona» → «Llimona»).
+    - One tap adds one, with a count badge on the tile. A second required «tria'n 1» group (Combinat's mixer) is a second step: the tile has faint stripes, and a tap opens a tray with the step's choices, always in the same order. A pick the board can't hold (a «tria'n 2», a third group) is one striped tile that opens the product sheet. Optional groups are left out: a long press on any tile opens the product sheet for extras and a note, as does «Més opcions» in the tray.
+    - Places never move while the menu doesn't: the menu's order, a family kept on one row (one wider than a row wraps), a category starting a new row, sold-out and unavailable tiles greyed in place. «Import lliure» takes the end of the last row.
+    - 5 columns on a phone (≈ 69 pt tiles); the tiles grow to fill the height and never go under 58 pt: below that the board scrolls, keeping the places.
+    - The order shows as chips in a row at the top (each line's drawing and «×2»): a tap takes one away. The row scrolls sideways and never wraps, so the board doesn't move.
+  - **«Només dibuixos»**: the same board without the names, every tile in the same place.
+  - **«Targetes»**: two columns of cards by category, with the chips and the search, as before.
+- **The bar's «Venda»** has the same toggle. On the tablet the board has more columns (about 80 pt each), names and prices, and a family with a second step is a table: its tiles down the side, the step's choices across, one tap per drink, in the tray's order, with the catalog's combinations drawn in their cells.
 - Tapping an entry opens a **product sheet**: variant, option groups (with min/max checks), quantity, and a note if allowed.
 - A "Import lliure" (custom amount) button: a keypad plus a description.
 - A cart bar along the bottom shows the total.

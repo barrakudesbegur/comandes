@@ -37,6 +37,10 @@ import { saleHandoff, saleOrder } from '@/features/selling/charge/sale';
 import { MAX_PLACE } from '@/features/selling/checkout/checkout';
 import { VenueMapView } from '@/features/selling/checkout/TablePicker';
 import { sellingTablesQuery, venueMapQuery } from '@/features/selling/data/queries';
+import { LayoutToggle } from '@/features/selling/menu/LayoutToggle';
+import { isBoard } from '@/features/selling/menu/menu-layout';
+import { useMenuLayout } from '@/features/selling/menu/menu-layout-store';
+import { MenuBoard } from '@/features/selling/menu/MenuBoard';
 import { fade, listItem, useFlash, usePop } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
@@ -100,6 +104,7 @@ export function SalePanel({
   const priced = usePricedCart(eventId, cart.lines);
   useCartFollowsMenu(cart, priced.pricing);
   const [picking, setPicking] = useState<MenuEntry | undefined>(undefined);
+  const [menuLayout, setMenuLayout] = useMenuLayout();
   const [split, setSplit] = useState<SaleSplit>(NEW_SPLIT);
   const [step, setStep] = useState<Step>('menu');
   const [then, setThen] = useState<Then>(undefined);
@@ -222,6 +227,7 @@ export function SalePanel({
                 {step === 'menu' ? tb.sale.title : allLater ? tb.sale.whereAll : tb.sale.where}
               </Text>
             </View>
+            {step === 'menu' && !narrow ? <LayoutToggle value={menuLayout} onChange={setMenuLayout} /> : null}
             <Chip label={t.common.close} glyph="close" onPress={onClose} />
           </View>
           {step === 'where' ? (
@@ -237,15 +243,28 @@ export function SalePanel({
           ) : null}
           {/* Kept mounted under the map, so the menu is where it was on the way back. */}
           <View style={step === 'menu' ? { flex: 1 } : { display: 'none' }}>
-            <MenuGrid
-              eventId={eventId}
-              columns={narrow ? 2 : 3}
-              search={false}
-              onPick={pick}
-              inCart={inCart}
-              {...(picking === undefined ? {} : { selectedEntryId: picking.id })}
-              bottomInset={24}
-            />
+            {isBoard(menuLayout) ? (
+              <MenuBoard
+                eventId={eventId}
+                labels={menuLayout === 'board'}
+                wide={!narrow}
+                lines={cart.lines}
+                defaultVatRate={priced.pricing.defaultVatRate}
+                onAdd={cart.add}
+                onSheet={setPicking}
+                bottomInset={8}
+              />
+            ) : (
+              <MenuGrid
+                eventId={eventId}
+                columns={narrow ? 2 : 3}
+                search={false}
+                onPick={pick}
+                inCart={inCart}
+                {...(picking === undefined ? {} : { selectedEntryId: picking.id })}
+                bottomInset={24}
+              />
+            )}
           </View>
         </View>
 
@@ -603,7 +622,7 @@ function SaleLine({
           flash,
         ]}
       />
-      <Sticker source={line.kind === 'menuEntry' ? line.illustration : undefined} size={34} />
+      <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'custom-amount'} size={34} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text variant="bodyStrong" size={16} numberOfLines={1}>
           {cartLineTitle(line)}

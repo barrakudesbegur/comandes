@@ -411,7 +411,7 @@ function TrayRow({
       >
         {on ? <Glyph name="check" color={colors.onPrimary} size={18} /> : null}
       </Animated.View>
-      <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'placeholder'} size={32} />
+      <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'custom-amount'} size={32} />
       <Text variant="bodyStrong" style={{ flex: 1 }} numberOfLines={1}>
         {label}
       </Text>
@@ -476,7 +476,7 @@ function LineRow({
         accessibilityState={{ expanded: editing }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
-          <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'placeholder'} size={40} />
+          <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'custom-amount'} size={40} />
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
             <Text variant="name" size={16} numberOfLines={1}>
               {title}
