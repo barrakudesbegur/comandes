@@ -4,7 +4,7 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 
 ## Start here (18 Dec, night, later): «Com pagues?», second round, released
 
-**Released on 18 Dec, ~18:20 in Begur, the user's notes on the first round** (no event open): c10bae0. API and customer app on staging (026a7830) and production (05667754). No wire change, no phone update. Screens: https://claude.ai/artifact/Fy8qejFVKx6RJt4Ht6Qu8B. Decisions: plan.md › 18 Dec (five lines starting ««Com pagues?», second round»).
+**Released on 18 Dec, ~18:20 in Begur, the user's notes on the first round** (no event open): c10bae0, then the user's details at ~18:45 (585b144: a phone icon in Bizum's field, symmetric notes, coins as they read). API and customer app on staging (cb3d41ba) and production (b897152e). No wire change, no phone update. Screens: https://claude.ai/artifact/Fy8qejFVKx6RJt4Ht6Qu8B. Decisions: plan.md › 18 Dec (five lines starting ««Com pagues?», second round»).
 - **One card with tabs:** the ways to pay are a tab row on the same card as what the picked one needs, and the highlight slides. The cart starts on Bizum again, so the big cards show only on an order's page that never said how.
 - **A kept card** is two rows: its brand's picture (Simple Icons 16.41.0, pinned), «···4242», «Caduca 12/29» and a bin; or «Una altra targeta». The button reads «Demanar i pagar 2,50 €».
 - **Notes and coins** are drawn in their colours, with no tiles. New theme tokens: `--note-5` to `--on-coin`, and `--card-face`.
