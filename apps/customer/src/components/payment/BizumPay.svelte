@@ -209,25 +209,30 @@
   {#if editing || saved === undefined}
     <label class="lbl" in:fade={{ duration: reduced ? 0 : 160 }}>
       <span>El teu mòbil</span>
-      <input
-        class="field phone"
-        type="tel"
-        inputmode="tel"
-        autocomplete="tel"
-        enterkeyhint={bare ? 'done' : 'send'}
-        placeholder="600 00 00 00"
-        maxlength="20"
-        aria-invalid={message !== undefined}
-        aria-describedby={message === undefined ? undefined : `${id}-message`}
-        bind:this={input}
-        bind:value={typed}
-        onblur={() => {
-          typed = shownPhone(typed);
-        }}
-      />
+      <!-- A phone at the field's start says what goes in it, as quina's player does (the user, 18 Dec). -->
+      <span class="with-icon">
+        <span class="field-icon" aria-hidden="true"><Icon name="phone" size={22} stroke={2.2} /></span>
+        <input
+          class="field phone"
+          type="tel"
+          inputmode="tel"
+          autocomplete="tel"
+          enterkeyhint={bare ? 'done' : 'send'}
+          placeholder="600 00 00 00"
+          maxlength="20"
+          aria-invalid={message !== undefined}
+          aria-describedby={message === undefined ? undefined : `${id}-message`}
+          bind:this={input}
+          bind:value={typed}
+          onblur={() => {
+            typed = shownPhone(typed);
+          }}
+        />
+      </span>
     </label>
   {:else}
     <div class="saved" in:fade={{ duration: reduced ? 0 : 160 }}>
+      <span class="field-icon" aria-hidden="true"><Icon name="phone" size={22} stroke={2.2} /></span>
       <span class="number disp">{formatBizumPhone(saved)}</span>
       <button type="button" class="chip chip-soft" onclick={() => void change()}>
         Canviar<span class="visually-hidden"> el número</span>
@@ -300,7 +305,28 @@
     color: var(--primary);
   }
 
+  .with-icon {
+    position: relative;
+    display: block;
+  }
+
+  .field-icon {
+    display: flex;
+    flex: none;
+    align-items: center;
+    color: var(--text-2);
+  }
+
+  .with-icon .field-icon {
+    position: absolute;
+    top: 50%;
+    left: 14px;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+
   .phone {
+    padding-left: 46px;
     font-size: 1.25rem;
     letter-spacing: 0.02em;
   }
@@ -310,13 +336,14 @@
     align-items: center;
     gap: 6px;
     min-height: 52px;
-    padding: 0 0 0 16px;
+    padding: 0 0 0 14px;
     border-radius: var(--radius-field);
     background: var(--surface-2);
   }
 
   .number {
     flex: 1;
+    margin-left: 4px;
     font-size: 1.25rem;
     font-weight: 800;
     letter-spacing: 0.02em;

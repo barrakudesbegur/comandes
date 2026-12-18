@@ -63,7 +63,9 @@
         {#if kind === 'note'}
           <span class="disp">{String(value / 100)}</span><span class="cur">€</span>
         {:else}
-          <span>{pieceLabel(value)}</span>
+          <!-- As the coin says it: «2» over «€», and «50» over «cent», never «0,50». -->
+          <span class="num disp">{String(value >= 100 ? value / 100 : value)}</span>
+          <span class="unit">{value >= 100 ? '€' : 'cent'}</span>
         {/if}
       </span>
     </button>
@@ -185,47 +187,46 @@
     outline-offset: 2px;
   }
 
-  /* A note: its colour, a frame inside its edge, a round window, and its value. */
+  /* A note: its colour, a bar down each side, and its value in the middle (the user, 18 Dec: symmetric). */
   .note .art {
+    justify-content: center;
     width: 100%;
     max-width: 88px;
     aspect-ratio: 2 / 1;
     gap: 1px;
-    padding-left: 9px;
     border-radius: 6px;
     background: var(--ink);
     color: var(--on-note);
   }
 
-  .note .art::before {
-    content: '';
-    position: absolute;
-    inset: 3px;
-    border: 1.5px solid color-mix(in srgb, var(--on-note) 35%, transparent);
-    border-radius: 4px;
-  }
-
+  .note .art::before,
   .note .art::after {
     content: '';
     position: absolute;
-    top: 50%;
-    right: 9%;
-    width: 30%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--on-note) 24%, transparent);
-    transform: translateY(-50%);
+    top: 4px;
+    bottom: 4px;
+    width: 11%;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--on-note) 28%, transparent);
+  }
+
+  .note .art::before {
+    left: 5px;
+  }
+
+  .note .art::after {
+    right: 5px;
   }
 
   .note .disp {
     position: relative;
-    font-size: 1.25rem;
+    font-size: 1.375rem;
     line-height: 1;
   }
 
   .cur {
     position: relative;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
   }
 
   .v500 {
@@ -246,16 +247,25 @@
 
   /* A coin: round, gold and silver as each euro coin is, its value in dark ink. */
   .coin .art {
+    flex-direction: column;
     justify-content: center;
-    width: 48px;
-    height: 48px;
+    width: 52px;
+    height: 52px;
     border-radius: 50%;
     box-shadow:
       var(--shadow-sm),
       inset 0 -2px 0 color-mix(in srgb, var(--on-coin) 18%, transparent);
     color: var(--on-coin);
-    font-size: 0.75rem;
-    white-space: nowrap;
+    line-height: 1;
+  }
+
+  .num {
+    font-size: 1.375rem;
+  }
+
+  .unit {
+    font-size: 0.6875rem;
+    font-weight: 800;
   }
 
   .v200 {
