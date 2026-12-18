@@ -1,8 +1,15 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 18 Dec, afternoon, after the ratafia release) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 18 Dec, night, after the cart's small print) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
-## Start here (18 Dec, night, later): «Com pagues?», second round, released
+## Start here (18 Dec, night, latest): the cart's small print and American Express, released
+
+**Released on 18 Dec, ~19:35 in Begur, two notes from the user** relayed by quina (no event open): 67fe448. API and customer app on staging (ffeeaa28) and production (870b5a39). No wire change, no phone update. Decisions: plan.md › 18 Dec (the last two lines).
+- **The cart's small print** (no right of withdrawal, «Ven: …», the two links) is the last thing before the button. The total stays under the order lines; the second total over the small print is gone, and the button still says the amount. The member's pay QR keeps its total line, as its VAT shows nowhere else.
+- **American Express's kept card** fills its little face with its blue: the mark is a square box, so it used to leave a light bar on each side. The white behind the letters stops short of the box's edges, or it drew a seam.
+- **Checked:** customer unit tests (298), all 35 end-to-end tests, light and dark on the mock with an Amex card; first load 110.1 KB of 120 KB.
+
+## Before that (18 Dec, night, later): «Com pagues?», second round, released
 
 **Released on 18 Dec, ~18:20 in Begur, the user's notes on the first round** (no event open): c10bae0, then the user's details at ~18:45 (585b144: a phone icon in Bizum's field, symmetric notes, coins as they read). API and customer app on staging (cb3d41ba) and production (b897152e). No wire change, no phone update. Screens: https://claude.ai/artifact/Fy8qejFVKx6RJt4Ht6Qu8B. Decisions: plan.md › 18 Dec (five lines starting ««Com pagues?», second round»).
 - **One card with tabs:** the ways to pay are a tab row on the same card as what the picked one needs, and the highlight slides. The cart starts on Bizum again, so the big cards show only on an order's page that never said how.
