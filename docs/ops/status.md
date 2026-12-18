@@ -5,7 +5,7 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 ## Start here (18 Dec, later): «Tauler», released
 
 **Released on 18 Dec, ~06:20 in Begur, the user's ask** (no event open): dcbf3b6. Member web on staging (c0720a7d) and production (43feeffd); phones' update on `preview` and `production` (iOS d3e9522c, Android 2e40c40e). No API change. Nova and the bar's «Venda» have «Tauler», the whole menu on one screen (spec: screens.md › Nova; decisions: plan.md › 18 Dec · board; research and the mockups canvas: docs/research/2026-12-18-fast-order-entry.md). It's the default for a device that never picked a layout; one that picked «Targetes» keeps it. «Import lliure» has a flying-bill sticker everywhere it shows.
-- **Checked** on the member app's fakes (web): the phone board, the Combinat tray, the chips, the badges, the bar's table. Not on a real phone yet: worth a look on a phone at the venue before doors open (8 rows of ≈ 58 pt tiles on the Quina's menu is at the one-handed limit).
+- **Checked** on the member app's fakes (web): the phone board, the Combinat tray, the chips, the badges, the bar's table. The user looked at it on a real phone after the release (18 Dec) and was happy with it.
 - **Not done** (plan.md): press-and-slide for the second step; a «Nom curt» catalog field (short names are worked out instead). A vermouth sticker (`product-vermut`) is bundled but on no menu.
 
 ## Before that (18 Dec): collect before preparing, released
