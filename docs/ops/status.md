@@ -1,12 +1,23 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 18 Dec, after the release) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 18 Dec, afternoon, after the ratafia release) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
-## Start here (18 Dec, later): «Tauler», released
+## Start here (18 Dec, afternoon): ratafia, vermut and members only, released
+
+**Released on 18 Dec, ~16:30 in Begur, the user's ask** relaying the members who run the bar (no event open): e7d768c. API with migration 0014 on staging (57a07ade) and production (b8847a65); member web on staging (7620a0ff) and production (8804bd5a); phones' update on `preview` (iOS 305a1271, Android e94a7f42) and `production` (iOS 8c07a3eb, Android 1f846d1c). Decisions: ADR 0019, plan.md › 18 Dec · menu; spec: domain.md › Catalog › Members only, screens.md › Nova and Admin.
+- **Ratafia** three ways, from `src/seed/quina.ts`: a spirit, so «Ratafia» in Combinat › Alcohol (+0) and Xarrup › Què? (+0); and its own entry «Ratafia», 3,00 €, after Xarrup. Three new stickers: `product-ratafia` (a small liqueur glass with a green walnut), `option-combinat-ratafia` (its bottle), `option-xarrup-ratafia` (the shot with a sprig), in a new palette colour, `ratafia` #6b2a12.
+- **Vermut**, 3,00 €, **members only**: the bar and the tables sell it; customers and quina's player never see it.
+- **Members only is general** (ADR 0019): `customerVisible: false` on a product (as before, the event's per entry) and now on a variant or an option (the catalog's, flowing to the menus). Customer reads and the public stream leave it out (`customerMenuEntry`); customer orders naming it fail (`unknownVariant` / `unknownOption`, an entry `unavailable`). The member app marks it: a crossed-out eye on board tiles and choices, «Només membres» on cards and sheets, and a crossed-out-eye switch on each variant and option row in «Administració» › «Catàleg».
+- **Live data.** Staging: both open events have it (seed rerun), checked on the customer menu: Ratafia in all three places with its stickers served, no Vermut; D1 has Vermut members only. **Production: not loaded yet.** It needs `node apps/api/scripts/production-data.ts` with the user's Access sign-in (it prints a link; pick the @barrakudesbegur.org account). Production's prices all match quina.ts today, so the run changes nothing else. Until then «Quina Musical» (draft, the only event still to come) has neither ratafia nor vermut.
+- **Checked:** domain, API (Workers pool) and member tests; the customer app on a local API (Ratafia with its sticker, no Vermut); the member app's fakes on web, light and dark (board, Combinat tray and sheet, catalog editor, «Menú»).
+- **quina** has the wire shape (before deploying) and the openapi diff (66357bc..e7d768c). Nothing required of it: its player reads the customer view.
+- The root `npm run lint` runs out of memory while a worktree sits under `.claude/worktrees/` (it lints that copy too); `eslint . --ignore-pattern '.claude/**'` passes. Production deploys used `--allow-dirty` only because of that untracked folder.
+
+## Before that (18 Dec, later): «Tauler», released
 
 **Released on 18 Dec, ~06:20 in Begur, the user's ask** (no event open): dcbf3b6. Member web on staging (c0720a7d) and production (43feeffd); phones' update on `preview` and `production` (iOS d3e9522c, Android 2e40c40e). No API change. Nova and the bar's «Venda» have «Tauler», the whole menu on one screen (spec: screens.md › Nova; decisions: plan.md › 18 Dec · board; research and the mockups canvas: docs/research/2026-12-18-fast-order-entry.md). It's the default for a device that never picked a layout; one that picked «Targetes» keeps it. «Import lliure» has a flying-bill sticker everywhere it shows.
 - **Checked** on the member app's fakes (web): the phone board, the Combinat tray, the chips, the badges, the bar's table. The user looked at it on a real phone after the release (18 Dec) and was happy with it.
-- **Not done** (plan.md): press-and-slide for the second step; a «Nom curt» catalog field (short names are worked out instead). A vermouth sticker (`product-vermut`) is bundled but on no menu.
+- **Not done** (plan.md): press-and-slide for the second step; a «Nom curt» catalog field (short names are worked out instead).
 
 ## Before that (18 Dec): collect before preparing, released
 
