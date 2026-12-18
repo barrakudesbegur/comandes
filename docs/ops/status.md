@@ -12,7 +12,6 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 - **The customer app's cart now loads apart**, like the order page, fetched 600 ms after the first page: kept cards took the first load over its 120 KB (121.6 KB); now 109.8 KB.
 - **quina** has the wire shape (sent before any deploy) and, after staging, the list of what the openapi adds (all additive).
 
-## Start here (18 Dec, later): «Tauler», released
 ## Before that (18 Dec, afternoon): ratafia, vermut and members only, released
 
 **Released on 18 Dec, ~16:30 in Begur, the user's ask** relaying the members who run the bar (no event open): e7d768c. API with migration 0014 on staging (57a07ade) and production (b8847a65); member web on staging (7620a0ff) and production (8804bd5a); phones' update on `preview` (iOS 305a1271, Android e94a7f42) and `production` (iOS 8c07a3eb, Android 1f846d1c). Decisions: ADR 0019, plan.md › 18 Dec · menu; spec: domain.md › Catalog › Members only, screens.md › Nova and Admin.
