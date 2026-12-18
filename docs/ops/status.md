@@ -2,7 +2,18 @@
 
 Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 18 Dec, afternoon, after the ratafia release) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
-## Start here (18 Dec, night): «Com pagues?» in two steps, released
+## Start here (18 Dec, night, later): «Com pagues?», second round, released
+
+**Released on 18 Dec, ~18:20 in Begur, the user's notes on the first round** (no event open): c10bae0. API and customer app on staging (026a7830) and production (05667754). No wire change, no phone update. Screens: https://claude.ai/artifact/Fy8qejFVKx6RJt4Ht6Qu8B. Decisions: plan.md › 18 Dec (five lines starting ««Com pagues?», second round»).
+- **One card with tabs:** the ways to pay are a tab row on the same card as what the picked one needs, and the highlight slides. The cart starts on Bizum again, so the big cards show only on an order's page that never said how.
+- **A kept card** is two rows: its brand's picture (Simple Icons 16.41.0, pinned), «···4242», «Caduca 12/29» and a bin; or «Una altra targeta». The button reads «Demanar i pagar 2,50 €».
+- **Notes and coins** are drawn in their colours, with no tiles. New theme tokens: `--note-5` to `--on-coin`, and `--card-face`.
+- **Bizum's number** is kept until the event ends (12 h at most), with no notice line. The field shows «600 00 00 00» as an example. The privacy notice was updated to match.
+- **The total** sits on one line, with the small print in 13 px and no box.
+- **Checked:** customer unit tests (294), theme and domain checks, the member app's typecheck, all 35 end-to-end tests, light and dark on the mock; first load 110.1 KB of 120 KB.
+- **quina** has the second round: the design, the words, the colours, and the Efectiu and Datàfon paths.
+
+## Before that (18 Dec, night): «Com pagues?» in two steps, released
 
 **Released on 18 Dec, ~17:50 in Begur, the user's ask** relayed by quina, plus their own words in this session (no event open): db291d9. API and customer app on staging (9c4b2aee) and production (782bdb19). No API or wire change, and no phone update (customer app only). Screens: https://claude.ai/artifact/Fy8qejFVKx6RJt4Ht6Qu8B. Decisions: plan.md › 18 Dec (three lines); spec: screens.md › «Com pagues?».
 - **Two steps:** a first order shows the big cards with nothing picked, and the button «Tria com pagues», muted. Once one is picked, the cards shrink to one row of small cards and a plain panel shows what it needs. A later order opens there on the way used last, so a kept card is one line.
