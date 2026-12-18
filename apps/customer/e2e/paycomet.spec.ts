@@ -26,6 +26,7 @@ async function cartWithPaycomet(page: Page): Promise<void> {
   await page.getByRole('link', { name: /Veure la cistella/u }).click();
   await page.getByText('Recollir a la barra').click();
   // The switch reaches the app through `event.updated`: the methods follow.
+  await page.getByRole('radio', { name: 'Targeta' }).check();
   await expect(page.getByText('Targeta o Bizum, a la pàgina segura del banc.', { exact: true })).toBeVisible();
 }
 

@@ -609,6 +609,17 @@ textarea.field {
   html[data-nav='back']::view-transition-new(root) {
     animation-name: vt-in-back;
   }
+
+  /* «Com pagues?»'s cards shrinking to their small row (PayMethodCards.svelte): only they move, the page doesn't. */
+  html[data-vt='pay']::view-transition-old(root),
+  html[data-vt='pay']::view-transition-new(root) {
+    animation: none;
+  }
+
+  html[data-vt='pay']::view-transition-group(*) {
+    animation-duration: 260ms;
+    animation-timing-function: var(--ease-spring);
+  }
 }
 
 @keyframes vt-out {

@@ -14,10 +14,13 @@
   import Icon from '../Icon.svelte';
 
   /**
-   * The kept card, under «Targeta» on Redsys's events that keep cards (lib/saved-card.ts). With one kept: its line,
-   * «Oblida-la», and «Una altra targeta» for the bank's page instead. With none: «Recorda-la per a la propera», never
-   * ticked to start with, for this payment only. The pay button is the parent's: SavedCardPay with `useKept`, else
-   * RedirectPay with `save`. Reads the card again each time it shows.
+   * The kept card, on «Targeta»'s panel on Redsys's events that keep cards (lib/saved-card.ts). With one kept: its one
+   * line, «Oblida-la», and «Una altra targeta» for the bank's page instead. With none: «Recorda-la per a la propera»,
+   * one line, never ticked to start with, for this payment only. A box to tick, and not keeping every card: consent is
+   * the only lawful ground to keep a card for later purchases (EDPB Recommendations 02/2021), and Visa's and
+   * Mastercard's rules for stored cards ask the cardholder's express consent too (plan.md › 18 Dec · paying in two
+   * steps). The pay button is the parent's: SavedCardPay with `useKept`, else RedirectPay with `save`. Reads the card
+   * again each time it shows.
    */
   interface Props {
     /** As `savedCards.card()` has it: `undefined` while it's read. */
@@ -92,7 +95,6 @@
     <input
       type="checkbox"
       aria-labelledby="{id}-save"
-      aria-describedby="{id}-why"
       bind:this={checkbox}
       bind:checked={save}
       onchange={() => {
@@ -100,10 +102,7 @@
       }}
     />
     <span class="box" aria-hidden="true"><Icon name="check" size={16} stroke={3.2} /></span>
-    <span class="stack">
-      <span class="save-label" id="{id}-save">Recorda-la per a la propera</span>
-      <span class="sub" id="{id}-why">La guarda el banc, no nosaltres.</span>
-    </span>
+    <span class="save-label" id="{id}-save">Recorda-la per a la propera</span>
   </label>
 {/if}
 
@@ -115,16 +114,13 @@
     gap: 2px;
   }
 
+  /* One line on the panel, flat: the panel is its card. */
   .kept {
     display: flex;
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 64px;
-    padding: 8px 6px 8px 12px;
-    border-radius: var(--radius-field);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
+    min-height: 52px;
   }
 
   .kept-icon {
@@ -167,8 +163,11 @@
     text-decoration: underline;
   }
 
+  /* Its 44 px target reaches into the panel's padding below, so the panel's edges look even. */
   .switch {
-    padding: 0 4px;
+    margin-bottom: -10px;
+    padding: 0 2px;
+    font-size: 0.875rem;
   }
 
   /* «Recorda-la»: a box of the theme's, the native checkbox under it for keyboards and screen readers. */
@@ -178,7 +177,7 @@
     align-items: center;
     gap: 12px;
     min-height: var(--touch-target);
-    padding: 4px 2px;
+    padding: 0 2px;
     color: var(--text);
     cursor: pointer;
   }

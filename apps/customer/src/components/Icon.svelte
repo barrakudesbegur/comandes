@@ -38,11 +38,14 @@
       'M12 15a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
       'M5.5 10v5M18.5 10v5',
     ],
-    /** A card terminal, its screen and keys: «Datàfon». */
+    /**
+     * A card terminal, its screen and one row of keys: «Datàfon». Drawn for the pay cards' 2.2 stroke, with two units of
+     * clear space between its parts (the user, 18 Dec: the one before was crammed).
+     */
     terminal: [
-      'M8 2.5h8A1.5 1.5 0 0 1 17.5 4v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5z',
-      'M9 5.5h6v4H9z',
-      'M9.5 13h.01M12 13h.01M14.5 13h.01M9.5 16h.01M12 16h.01M14.5 16h.01M10 19h4',
+      'M7.2 2h9.6A3.2 3.2 0 0 1 20 5.2v13.6a3.2 3.2 0 0 1-3.2 3.2H7.2A3.2 3.2 0 0 1 4 18.8V5.2A3.2 3.2 0 0 1 7.2 2z',
+      'M9.1 5.9h5.8a1.2 1.2 0 0 1 1.2 1.2v3.3a1.2 1.2 0 0 1-1.2 1.2H9.1a1.2 1.2 0 0 1-1.2-1.2V7.1a1.2 1.2 0 0 1 1.2-1.2z',
+      'M8 16.8h.01M12 16.8h.01M16 16.8h.01',
     ],
     phone: [
       'M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3z',

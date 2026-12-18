@@ -53,6 +53,13 @@
       // Offline: the page itself asks again, and says so if it can't.
       loadCartPage().catch(() => undefined);
       loadOrderPage().catch(() => undefined);
+      // The card this phone kept here, read before the cart opens: «Com pagues?» starts on its line, with no jump.
+      const event = session.event;
+      if (event?.redsys?.savedCards === true) {
+        import('./lib/saved-card.svelte.ts')
+          .then(async ({ savedCards }) => savedCards.refresh(event.id, customer.token))
+          .catch(() => undefined);
+      }
     }, ORDER_PAGE_AFTER_MS);
     return () => {
       clearTimeout(timer);

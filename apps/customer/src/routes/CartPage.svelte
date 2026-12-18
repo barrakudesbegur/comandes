@@ -110,7 +110,10 @@
   );
   let place = $state(draft?.place ?? '');
   let name = $state(draft?.name ?? readItem('name') ?? '');
-  /** The way to pay they picked here; Bizum to start with, where it's offered (the user, 18 Dec). */
+  /**
+   * The way to pay they picked here, or the one this phone used last. None on a first order: «Com pagues?» starts on its
+   * big cards, and the button asks them to pick (the user, 18 Dec: two steps).
+   */
   let choice = $state<PayMethod | undefined>(draft?.choice ?? lastMethod());
   /** «Amb què pagaràs?», with «Efectiu»: what they'll hand over, in all. */
   let cashCents = $state<number | undefined>(draft?.cashCents);
@@ -176,6 +179,8 @@
   /** Bizum from our own page while Redsys takes requests to pay (docs/plan-bizum-rtp.md). */
   const methods = $derived(payMethods(provider, bizumHere(event, fellBack)));
   const method = $derived(pickMethod(methods, choice));
+  /** A way to pay is picked: the cards are small, and the panel and the button follow it. */
+  const decided = $derived(choice !== undefined);
   const payment = $derived<'payNow' | 'atHandover'>(isLater(method) ? 'atHandover' : 'payNow');
   /** A member brings it: a delivery, or a pickup that says where they'll be (the floor is told so). */
   const comesToYou = $derived(
@@ -184,7 +189,7 @@
   const pickedNote = $derived(methodNote(method, provider, comesToYou));
   /** The card on Redsys's events that keep cards (lib/saved-card.ts): the one kept before, or keeping this one. */
   const savedHere = $derived(provider === 'redsys' && savedCardsHere(event, fellBack));
-  const cardHere = $derived(savedHere && (method === 'card' || method === 'phone'));
+  const cardHere = $derived(decided && savedHere && (method === 'card' || method === 'phone'));
   const kept = $derived(savedHere ? savedCards.card(event?.id, customer.token) : undefined);
   let useKept = $state(true);
   /** «Recorda-la per a la propera»: for this payment only, so never kept with the form across an update. */
@@ -617,6 +622,13 @@
   }
 
   /** Why the order can't go yet, said when its button is tapped. */
+  /** No way to pay picked yet: the button takes them to the cards. */
+  function pickFirst(): void {
+    haptics.warning();
+    announce('Tria com pagues');
+    document.querySelector<HTMLInputElement>('input[name="pay"]')?.focus();
+  }
+
   function blocked(): void {
     haptics.warning();
     // A line that sold out (or changed) since it was added: it has to go first.
@@ -670,6 +682,10 @@
     if (busy) return;
     if (!canOrder) {
       blocked();
+      return;
+    }
+    if (!decided) {
+      pickFirst();
       return;
     }
     if (payment === 'payNow') {
@@ -732,6 +748,7 @@
   const orderLabel = $derived.by(() => {
     if (!session.orderingOpen) return 'Ara no es pot demanar';
     if (busy) return 'Enviant…';
+    if (!decided) return 'Tria com pagues';
     const ordering = `Demanar i pagar ${eur(priced.totalCents)}`;
     switch (method) {
       case 'bizum':
@@ -937,7 +954,7 @@
       <h2 class="h" id="pay-title">Com pagues?</h2>
       <PayMethodCards
         {methods}
-        picked={method}
+        picked={decided ? method : undefined}
         name="pay"
         labelledby="pay-title"
         describedby={pickedNote === '' || keptCard !== undefined ? undefined : 'pay-note'}
@@ -989,7 +1006,7 @@
     </section>
 
     <!-- After the list, not inside it: a whole card form would push «Pagar quan m'ho portin» out of sight. -->
-    {#if method === 'phone' && provider === 'stripe' && event?.stripe !== undefined}
+    {#if decided && method === 'phone' && provider === 'stripe' && event?.stripe !== undefined}
       <div class="stripe" transition:slide={{ duration: reduced ? 0 : 220 }}>
         {#if fellBack}
           <p class="fallback" tabindex="-1" bind:this={fallbackNote} in:fade={{ duration: reduced ? 0 : 180 }}>
@@ -1038,7 +1055,7 @@
         onblocked={blocked}
         onbusy={setBusy}
       />
-    {:else if (method === 'card' || method === 'phone') && isBankProvider(provider)}
+    {:else if decided && (method === 'card' || method === 'phone') && isBankProvider(provider)}
       <RedirectPay
         bind:button={orderButton}
         bank={provider}
@@ -1054,7 +1071,7 @@
       <button
         type="button"
         class="btn btn-primary order"
-        aria-disabled={!canOrder || busy}
+        aria-disabled={!canOrder || busy || !decided}
         bind:this={orderButton}
         onclick={() => void order()}
       >

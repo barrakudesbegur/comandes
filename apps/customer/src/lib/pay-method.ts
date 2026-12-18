@@ -5,8 +5,8 @@ import { readItem, writeItem } from './storage.ts';
 
 /**
  * «Com pagues?» in the cart, and for an order left unpaid (the user, 18 Dec): picture cards side by side, Bizum first,
- * the way this phone used last picked to start with (Bizum on a first order), and one button whose words follow the
- * choice. The cards come in two groups, paid now and
+ * the way this phone used last picked to start with (none on a first order: two steps, PayMethodCards.svelte), and one
+ * button whose words follow the choice. The cards come in two groups, paid now and
  * paid when they get it (`whenLabel`), so «Targeta» and «Datàfon» can't be taken for each other (iFood does the same).
  * - `bizum`: from our own page, while Redsys takes requests to pay (docs/plan-bizum-rtp.md);
  * - `card`: the bank's page, next to it;
@@ -44,7 +44,7 @@ const KEY = 'payMethod';
 
 /**
  * The way this phone paid or said it would last: in the cart, on an order's page, or paying it there. The next order
- * starts on it (the user, 18 Dec: Bizum only for a first order).
+ * starts on it, on the second step of «Com pagues?»; a first order has none (the user, 18 Dec).
  */
 export function lastMethod(): PayMethod | undefined {
   const stored = readItem(KEY);
@@ -68,7 +68,7 @@ export function whenLabel(later: boolean, comesToYou: boolean): string {
 }
 
 /**
- * The line in the picked card's panel, past what its group says already: where the card is paid, or who has the
+ * The line on the picked card's panel, past what its group says already: where the card is paid, or who has the
  * terminal. None for Bizum (its phone field) or cash (the notes and coins). `comesToYou`: a member brings it (a
  * delivery, or a pickup that says where); else they get it at the bar.
  */

@@ -23,8 +23,11 @@ async function cartToTable(page: Page, beers: number): Promise<void> {
   for (let count = 1; count < beers; count += 1) await sheet.getByRole('button', { name: 'Més' }).click();
   await sheet.getByRole('button', { name: /^Afegir/u }).click();
   await page.getByRole('link', { name: /Veure la cistella/u }).click();
-  // The switch reaches the app through `event.updated`, up to 2 s on: the methods follow, live.
-  await expect(page.getByRole('radio', { name: /^Bizum/u })).toBeChecked();
+  // The switch reaches the app through `event.updated`, up to 2 s on: the methods follow, live. A first order on this
+  // phone has none picked: «Com pagues?» starts on its big cards.
+  const bizum = page.getByRole('radio', { name: 'Bizum' });
+  await expect(bizum).toBeAttached();
+  await expect(bizum).not.toBeChecked();
 }
 
 async function orders(page: Page): Promise<number> {
@@ -146,8 +149,26 @@ test('back in the cart from the bank’s page, paying later is for the same orde
   await expect.poll(() => orders(page)).toBe(1);
 });
 
+test('picks how to pay first, then what it needs shows under the small cards', async ({ page }) => {
+  await cartToTable(page, 2);
+  const button = page.getByRole('button', { name: 'Tria com pagues' });
+  await expect(button).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByText('Ara, amb el mòbil', { exact: true })).toBeVisible();
+  // Muted, not disabled: it takes them to the cards. Pressed from the keyboard, as Playwright won't click a button
+  // that's aria-disabled (and a forced click can land beside it while the page settles).
+  await button.press('Enter');
+  await expect(page.getByRole('radio', { name: 'Bizum' })).toBeFocused();
+  await page.getByRole('radio', { name: 'Bizum' }).check();
+  await expect(page.getByLabel('El teu mòbil')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Demanar i pagar 5,00.* amb Bizum$/u })).toBeVisible();
+  await page.getByRole('radio', { name: 'Datàfon' }).check();
+  await expect(page.getByText('Et portem el datàfon.')).toBeVisible();
+  await expect(page.getByLabel('El teu mòbil')).toHaveCount(0);
+});
+
 test('a number with no Bizum says so, and the card is one tap away', async ({ page }) => {
   await cartToTable(page, 2);
+  await page.getByRole('radio', { name: 'Bizum' }).check();
   await page.getByLabel('El teu mòbil').fill('600 00 00 99');
   await page.getByRole('button', { name: /amb Bizum$/u }).click();
   await expect(page.getByText(/Aquest número no té Bizum/u)).toBeVisible();
@@ -160,6 +181,7 @@ test('a number with no Bizum says so, and the card is one tap away', async ({ pa
 
 test('keeps the number they were typing while they look at another way', async ({ page }) => {
   await cartToTable(page, 2);
+  await page.getByRole('radio', { name: 'Bizum' }).check();
   await page.getByLabel('El teu mòbil').fill('600 00 00 01');
   await page.getByRole('radio', { name: 'Efectiu' }).check();
   await page.getByRole('radio', { name: 'Bizum' }).check();

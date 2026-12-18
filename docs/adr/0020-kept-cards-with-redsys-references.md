@@ -23,6 +23,7 @@ No 3DS Method iframe on our page either. Without it `threeDSCompInd` is `N`, whi
 - **`DIRECTPAYMENT` (no authentication):** Redsys says one-click payments are customer-initiated and need strong authentication (REST manual p.38). Sis-t refuses them with `0195` («Emisor exige autenticación»).
 - **Redsys inSite** (card fields in our page): every payment still types the card.
 - **Wallet buttons on our page:** not offered by this bank (18 Dec). For next year: docs/plan.md › Later.
+- **Keeping every card, with no box to tick** (the user asked, 18 Dec): consent is the only lawful ground to keep a card for later purchases (EDPB Recommendations 02/2021), it can't be presumed from a payment or given by a ticked box (CJEU, Planet49), and Visa's and Mastercard's stored-credential rules ask the cardholder's express consent before the first storage. So the box stays, as light as it gets: one line on «Targeta»'s panel.
 
 ## Consequences
 

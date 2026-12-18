@@ -69,6 +69,7 @@ test('orders from the table, pays at handover, and follows it live to the table'
 test('pays now on the phone and celebrates', async ({ page }) => {
   await fillCart(page);
   await page.getByText('Recollir a la barra').click();
+  await page.getByRole('radio', { name: 'Targeta' }).check();
   await page.getByRole('button', { name: /Apple Pay · 10,00/u }).click();
   await expect(page.getByText('Pagada!', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/comanda\/ord_/u);
@@ -90,6 +91,7 @@ test('cancels an order before it is ready', async ({ page }) => {
 
 test('while the bar is full, the menu shows but nothing can be ordered', async ({ page }) => {
   await fillCart(page);
+  await page.getByRole('radio', { name: 'Efectiu' }).check();
   await mock(page, 'setPaused', true);
   // The banner on the page: screen readers' announcer (outside <main>) says the same words a moment later.
   await expect(page.getByRole('main').getByText('La barra està plena, torna-ho a provar en uns minuts')).toBeVisible();
