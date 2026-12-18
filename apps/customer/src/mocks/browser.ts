@@ -3,7 +3,7 @@ import { mount } from 'svelte';
 
 import { deploy, handlers, mockBuild } from './handlers.ts';
 import MockPaycometPage from './MockPaycometPage.svelte';
-import { MockServer } from './server.ts';
+import { MockServer, type SavedCardOutcome } from './server.ts';
 
 const PAYCOMET_PAGE = /^\/__mock\/paycomet\/pagar\/([A-Za-z0-9]{1,20})$/u;
 
@@ -63,6 +63,10 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
       /** A manager switches online payments to Redsys or back (ADR 0017); `silent` sends no `event.updated`. */
       setRedsys: (on: boolean, silent?: boolean) => {
         server.setRedsys(on, { silent: silent === true });
+      },
+      /** What the kept card's next payment does: `setSavedCardOutcome('confirm')` (`paid` to start with). */
+      setSavedCardOutcome: (outcome: SavedCardOutcome) => {
+        server.setSavedCardOutcome(outcome);
       },
       /** The bank can't start payments: «Pagar» gets `paymentProviderChanged` (`unavailable`). */
       setPaycometDown: (down: boolean) => {

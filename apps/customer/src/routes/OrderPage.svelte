@@ -78,6 +78,8 @@
   import { isStandalone, pushSupport, subscribeToPush } from '../lib/push.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
+  import { savedCards } from '../lib/saved-card.svelte.ts';
+  import { savedCardsHere } from '../lib/saved-card.ts';
   import { readItem, writeItem } from '../lib/storage.ts';
   import { announce, toast } from '../lib/toasts.svelte.ts';
   import { holdUpdatesWhile } from '../lib/updater.ts';
@@ -187,6 +189,11 @@
       if (state === 'paid') {
         forgetReturn(orderId);
         record = undefined;
+        // A card kept with this payment («Recorda-la»): the bank's word came with it, so the next order shows it.
+        const eventId = session.event?.id;
+        if (eventId !== undefined && savedCardsHere(session.event, false)) {
+          void savedCards.refresh(eventId, customer.token);
+        }
         // Paid in the cart with Stripe's form: celebrated as this page opened, before the stream said so.
         if (paidNow) return;
         paidNow = true;
@@ -323,7 +330,7 @@
     }
   }
 
-  /** Stripe's form took it: the page celebrates, then «Confirmant el pagament…» until the stream says so. */
+  /** Stripe's form, or the kept card, took it: the page celebrates, then «Confirmant el pagament…» until the stream says so. */
   function stripePaid(): void {
     now = Date.now();
     record = { outcome: 'ok', at: now };
@@ -331,6 +338,12 @@
     paidNow = true;
     celebrating = true;
     haptics.success();
+  }
+  /** The kept card's payment is on its way (Redsys didn't answer in time): «Confirmant el pagament…» until it lands. */
+  function cardPending(): void {
+    now = Date.now();
+    record = { outcome: 'ok', at: now };
+    rememberReturn(orderId, record);
   }
   /** A Bizum request went out: what the bank's page said before is history. */
   function bizumSent(): void {
@@ -514,6 +527,7 @@
         only={method === 'bizum' ? 'bizum' : method === 'card' ? 'card' : undefined}
         label={back === 'failed' || bizum === 'lapsed' ? 'Tornar-ho a provar' : undefined}
         onpaid={stripePaid}
+        onpending={cardPending}
         onsent={bizumSent}
         onbusy={(value: boolean) => (paying = value)}
       />

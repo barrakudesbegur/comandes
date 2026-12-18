@@ -8,6 +8,7 @@ import {
   OrderCreated as OrderCreatedSchema,
   OrderId as OrderIdSchema,
   PaymentId as PaymentIdSchema,
+  SavedCard as SavedCardSchema,
   StockItemId as StockItemIdSchema,
   Tables as TablesSchema,
 } from '@comandes/contract';
@@ -57,6 +58,8 @@ import type {
   PayLink,
   PaymentRedirect,
   PublicEvent,
+  SavedCard,
+  SavedCardPayment,
   PublicStreamEvent,
   Tables,
 } from '../lib/api/index.ts';
@@ -81,6 +84,10 @@ import { EVENT_ID, EVENT_SLUG, icon, mockEvent, mockId, mockMenu, mockStockItems
  *
  * `?mock=bizum` is Redsys with Bizum from our own page: a request is accepted a few seconds later (or on
  * `paycometNotify()`), and a mobile ending in 99 has no Bizum.
+ *
+ * Redsys keeps cards (`redsys.savedCards`): a try on its page with `saveCard` that's paid keeps a pretend Visa ···4242
+ * for the customer, and the kept card then pays as `__mock.setSavedCardOutcome()` says (`paid` to start with;
+ * `confirm` goes to the pretend page, `pending` lands a few seconds later, `refused` and `forgotten` fail).
  *
  * Orders paid at handover follow the event's `payFirst` (ADR 0018; `__mock.setPayFirst('always')`): one on hold waits
  * until the mock's member collects it, on a timer or with `__mock.collect(orderId)`, or it's paid here.
@@ -131,6 +138,8 @@ export interface PaycometAttempt {
   /** A pay QR's: it comes back to the pay page. */
   readonly payToken?: string;
   readonly amountCents: number;
+  /** Redsys keeps the card it's paid with (`saveCard`). */
+  readonly saveCard?: boolean;
   /** What the customer tapped, or `superseded` by a newer try. */
   outcome?: 'ok' | 'ko' | 'superseded';
   /** When «Pagar»'s notification lands (ms). */
@@ -142,6 +151,15 @@ export interface PaycometAttempt {
 const NOTIFY_DELAY_MS = 2500;
 /** How long the pretend customer takes to accept a Bizum request. */
 const BIZUM_ACCEPT_MS = 7000;
+/** How long a kept card's payment Redsys didn't answer in time takes to land. */
+const SAVED_CARD_PENDING_MS = 6000;
+
+/** What the kept card's next payment does (`__mock.setSavedCardOutcome()`): `forgotten` is refused, and the card goes. */
+export const SAVED_CARD_OUTCOMES = ['paid', 'confirm', 'pending', 'refused', 'forgotten'] as const;
+export type SavedCardOutcome = (typeof SAVED_CARD_OUTCOMES)[number];
+
+/** The card Redsys's pretend page keeps. */
+const MOCK_SAVED_CARD: SavedCard = { brand: 'visa', last4: '4242', expiry: '2029-12' };
 
 interface State {
   seq: number;
@@ -168,12 +186,15 @@ interface State {
   /** PAYCOMET can't start payments: asking for it gets `paymentProviderChanged` with `unavailable`. */
   paycometDown: boolean;
   attempts: PaycometAttempt[];
+  /** The cards customers kept, by customer. */
+  savedCards: Record<string, SavedCard>;
+  savedCardOutcome: SavedCardOutcome;
 }
 
 /** The mock event, with `redsys` or `paycomet` while it's on (never both, as the API). */
 function withBank(event: PublicEvent, paycomet: boolean, redsys: boolean, bizum: boolean): PublicEvent {
   const { paycomet: _was, redsys: _wasRedsys, ...rest } = event;
-  if (redsys) return { ...rest, redsys: { livemode: false, bizumRequest: bizum } };
+  if (redsys) return { ...rest, redsys: { livemode: false, bizumRequest: bizum, savedCards: true } };
   return paycomet ? { ...rest, paycomet: { livemode: false } } : rest;
 }
 
@@ -200,6 +221,8 @@ function freshState(): State {
     bizum: false,
     paycometDown: false,
     attempts: [],
+    savedCards: {},
+    savedCardOutcome: 'paid',
   };
 }
 
@@ -238,12 +261,15 @@ const SavedState = z.object({
       paymentId: PaymentIdSchema,
       orderId: OrderIdSchema,
       payToken: z.string().exactOptional(),
+      saveCard: z.boolean().exactOptional(),
       amountCents: z.int().min(1),
       outcome: z.enum(['ok', 'ko', 'superseded']).exactOptional(),
       notifyAt: z.number().exactOptional(),
       notified: z.boolean().exactOptional(),
     }),
   ),
+  savedCards: z.record(z.string(), SavedCardSchema).default({}),
+  savedCardOutcome: z.enum(SAVED_CARD_OUTCOMES).default('paid'),
 });
 
 function load(): State {
@@ -683,7 +709,17 @@ export class MockServer {
 
     let paying: Pick<OrderCreated, 'payment' | 'redirect'> = {};
     if (ref !== undefined && bank !== undefined) {
-      paying = { redirect: this.#attempt({ ref, provider: bank, paymentId, orderId, amountCents: total }) };
+      const saveCard = bank === 'redsys' && body.saveCard === true;
+      paying = {
+        redirect: this.#attempt({
+          ref,
+          provider: bank,
+          paymentId,
+          orderId,
+          amountCents: total,
+          ...(saveCard ? { saveCard } : {}),
+        }),
+      };
     } else if (payNow) {
       paying = {
         payment: { paymentId, clientSecret: `pi_mock_${orderId}_secret_mock`, amountCents: total, currency: 'eur' },
@@ -992,13 +1028,71 @@ export class MockServer {
     };
   }
 
-  /** `POST …/orders/{orderId}/payment-redirect`: another try for the customer's order. */
-  paymentRedirect(orderId: string, customerId: string): PaymentRedirect | Problem {
+  /** `POST …/orders/{orderId}/payment-redirect`: another try for the customer's order, keeping its card with `saveCard`. */
+  paymentRedirect(orderId: string, customerId: string, saveCard = false): PaymentRedirect | Problem {
     const refused = this.#bankRefusal();
     if (refused !== undefined) return refused;
     const order = this.order(orderId);
     if (order?.customerId !== customerId) return { code: 'notFound' };
-    return this.#redirectFor(order);
+    return this.#redirectFor(order, undefined, saveCard);
+  }
+
+  // Kept cards (Redsys's pay-by-reference) ---------------------------------------------------------------------------
+
+  /** `GET …/customers/me/saved-card`. */
+  savedCard(customerId: string): SavedCard | null {
+    return this.state.savedCards[customerId] ?? null;
+  }
+
+  /** `DELETE …/customers/me/saved-card`. */
+  forgetSavedCard(customerId: string): void {
+    this.state.savedCards = Object.fromEntries(
+      Object.entries(this.state.savedCards).filter(([owner]) => owner !== customerId),
+    );
+    this.#save();
+  }
+
+  /** What the kept card's next payments do (`__mock.setSavedCardOutcome('confirm')`). */
+  setSavedCardOutcome(outcome: SavedCardOutcome): void {
+    this.state.savedCardOutcome = outcome;
+    this.#save();
+  }
+
+  /** `POST …/saved-card-payment`: the kept card pays what the order owes, as `setSavedCardOutcome` says. */
+  paySavedCard(orderId: string, customerId: string): SavedCardPayment | Problem {
+    const refused = this.#bankRefusal('redsys');
+    if (refused !== undefined) return refused;
+    const order = this.order(orderId);
+    if (order?.customerId !== customerId || this.state.savedCards[customerId] === undefined) {
+      return { code: 'notFound' };
+    }
+    const redirect = this.#redirectFor(order);
+    if (!('url' in redirect)) return redirect;
+    const attempt = this.state.attempts.find((candidate) => candidate.paymentId === redirect.paymentId);
+    if (attempt === undefined) return { code: 'notFound' };
+    const payment = { paymentId: redirect.paymentId, amountCents: redirect.amountCents, currency: redirect.currency };
+    const outcome = this.state.savedCardOutcome;
+    switch (outcome) {
+      case 'paid':
+        attempt.outcome = 'ok';
+        this.#paycometNotify(attempt);
+        return { outcome: 'paid', ...payment };
+      case 'confirm':
+        // The pretend page is Redsys's, with no card to type: only «Pagar» or «Fallar».
+        return { outcome: 'confirm', redirect };
+      case 'pending':
+        attempt.outcome = 'ok';
+        attempt.notifyAt = Date.now() + SAVED_CARD_PENDING_MS;
+        this.#save();
+        if (!this.manual) this.#scheduleNotify(attempt);
+        return { outcome: 'pending', ...payment };
+      case 'refused':
+      case 'forgotten':
+        attempt.outcome = 'ko';
+        this.#paycometNotify(attempt);
+        if (outcome === 'forgotten') this.forgetSavedCard(customerId);
+        return { outcome: 'refused', forgotten: outcome === 'forgotten' };
+    }
   }
 
   /** `POST …/bizum-request`: a request in the customer's bank app, accepted a few seconds on. */
@@ -1052,7 +1146,7 @@ export class MockServer {
   }
 
   /** A try for what the order owes. One still open on the page is superseded: PAYCOMET can't cancel it. */
-  #redirectFor(order: Order, payToken?: string): PaymentRedirect | Problem {
+  #redirectFor(order: Order, payToken?: string, saveCard = false): PaymentRedirect | Problem {
     const owes = order.money.balanceCents > 0;
     if (!(order.status === 'awaitingPayment' || ((order.status === 'placed' || order.status === 'ready') && owes))) {
       return { code: 'invalidTransition', orderId: order.id, orderStatus: order.status, command: 'payment.redirect' };
@@ -1092,6 +1186,7 @@ export class MockServer {
       orderId: order.id,
       amountCents: amount,
       ...(payToken === undefined ? {} : { payToken }),
+      ...(saveCard && bank === 'redsys' ? { saveCard } : {}),
     });
   }
 
@@ -1175,6 +1270,11 @@ export class MockServer {
         'order.payment_updated',
       );
       return;
+    }
+    // «Recorda-la»: Redsys keeps the card it was paid with, and says so with the payment.
+    if (attempt.saveCard === true && order.customerId !== undefined) {
+      this.state.savedCards = { ...this.state.savedCards, [order.customerId]: MOCK_SAVED_CARD };
+      this.#save();
     }
     const succeededAt = now();
     const paidCents = cents(Math.min(order.money.dueCents, order.money.paidCents + payment.amountCents));

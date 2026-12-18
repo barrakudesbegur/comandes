@@ -15,9 +15,13 @@ import {
   PayAtHandoverInput,
   PayLink,
   PaymentRedirect,
+  PaymentRedirectInput,
   PROBLEMS,
   PublicEvent,
   PushSubscriptionInput,
+  SavedCardPayment,
+  SavedCardPaymentInput,
+  SavedCardState,
   Tables,
   UpcomingEvents,
 } from '@comandes/contract';
@@ -247,9 +251,42 @@ export function handlers(server: MockServer) {
       await network();
       if (request.headers.get('Idempotency-Key') === null) return problem({ code: 'idempotencyKeyMissing' });
       const customer = server.customerByToken(bearer(request));
-      if (customer === undefined) return problem({ code: 'notFound' });
-      const result = server.paymentRedirect(String(params['orderId']), customer.id);
+      // The body is optional: `saveCard` only when they ticked «Recorda-la».
+      const text = await request.text();
+      const body = PaymentRedirectInput.safeParse(text === '' ? {} : JSON.parse(text));
+      if (customer === undefined || !body.success) return problem({ code: 'notFound' });
+      const result = server.paymentRedirect(String(params['orderId']), customer.id, body.data.saveCard === true);
       return 'url' in result ? checked(PaymentRedirect, result) : problem(result);
+    }),
+    http.post(`${BASE}/events/:eventId/orders/:orderId/saved-card-payment`, async ({ request, params }) => {
+      await network();
+      // The bank's own moment, with its 3-D Secure check.
+      await delay(900);
+      if (request.headers.get('Idempotency-Key') === null) return problem({ code: 'idempotencyKeyMissing' });
+      const customer = server.customerByToken(bearer(request));
+      const body = SavedCardPaymentInput.safeParse(await request.json());
+      if (!body.success) {
+        return problem({
+          code: 'validation',
+          issues: body.error.issues.map((issue) => ({ path: issue.path.map(String), message: issue.message })),
+        });
+      }
+      if (customer === undefined) return problem({ code: 'notFound' });
+      const result = server.paySavedCard(String(params['orderId']), customer.id);
+      return 'outcome' in result ? checked(SavedCardPayment, result) : problem(result);
+    }),
+    http.get(`${BASE}/events/:eventId/customers/me/saved-card`, async ({ request }) => {
+      await network();
+      const customer = server.customerByToken(bearer(request));
+      if (customer === undefined) return problem({ code: 'notFound' });
+      return checked(SavedCardState, { card: server.savedCard(customer.id) });
+    }),
+    http.delete(`${BASE}/events/:eventId/customers/me/saved-card`, async ({ request }) => {
+      await network();
+      const customer = server.customerByToken(bearer(request));
+      if (customer === undefined) return problem({ code: 'notFound' });
+      server.forgetSavedCard(customer.id);
+      return new HttpResponse(null, { status: 204 });
     }),
     http.get(`${BASE}/events/:eventId/pay/:payToken`, async ({ params }) => {
       await network();

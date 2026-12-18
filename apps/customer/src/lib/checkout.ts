@@ -17,6 +17,11 @@ export interface Checkout {
   readonly key: string;
   /** Once placed. */
   readonly orderId?: string;
+  /**
+   * It was placed asking to keep the card (`saveCard`): a placing sent again with its key must say the same, or the API
+   * refuses the key.
+   */
+  readonly saveCard?: boolean;
 }
 
 const Stored = z.object({
@@ -26,6 +31,7 @@ const Stored = z.object({
     .string()
     .regex(/^ord_[0-9a-z]+$/u)
     .exactOptional(),
+  saveCard: z.boolean().exactOptional(),
   at: z.number(),
 });
 

@@ -12,6 +12,8 @@ import {
   PublicEvent,
   PublicStreamEvent,
   PushSubscription,
+  SavedCardPayment,
+  SavedCardState,
   Tables,
   UpcomingEvents,
 } from '@comandes/contract';
@@ -24,6 +26,7 @@ import type {
   OrderCreateInput,
   PublicStreamEvent as PublicStreamEventType,
   PushSubscriptionInput,
+  SavedCardPaymentInput,
 } from './types.ts';
 
 /**
@@ -92,11 +95,37 @@ export const api = {
 
   /**
    * Another try on the bank's page for the order (ADR 0015, 0017): after `payment=ko`, or on a second «Pagar». No
-   * `returnUrl`: comandes' own app comes back to its order page. A new idempotency key per try.
+   * `returnUrl`: comandes' own app comes back to its order page. A new idempotency key per try. `saveCard`: they ticked
+   * «Recorda-la» (Redsys only).
    */
-  paymentRedirect: (eventId: string, orderId: string, idempotencyKey: string, token: string) =>
+  paymentRedirect: (eventId: string, orderId: string, idempotencyKey: string, token: string, saveCard = false) =>
     request(PaymentRedirect, `/events/${enc(eventId)}/orders/${enc(orderId)}/payment-redirect`, {
       method: 'POST',
+      ...(saveCard ? { body: { saveCard: true } } : {}),
+      idempotencyKey,
+      token,
+    }),
+
+  /** The card this customer kept at the event (Redsys's pay-by-reference), or `null`. */
+  savedCard: (eventId: string, token: string) =>
+    request(SavedCardState, `/events/${enc(eventId)}/customers/me/saved-card`, { token }),
+  /** «Oblida-la»: here and at Redsys. Harmless when there's none. */
+  forgetSavedCard: (eventId: string, token: string) =>
+    request(undefined, `/events/${enc(eventId)}/customers/me/saved-card`, { method: 'DELETE', token }),
+  /**
+   * Pays what the order owes with the kept card, from this browser (its details go to the bank's 3-D Secure check).
+   * No `returnUrl`: if the bank wants them to confirm, Redsys's page comes back to the order page.
+   */
+  paySavedCard: (
+    eventId: string,
+    orderId: string,
+    body: SavedCardPaymentInput,
+    idempotencyKey: string,
+    token: string,
+  ) =>
+    request(SavedCardPayment, `/events/${enc(eventId)}/orders/${enc(orderId)}/saved-card-payment`, {
+      method: 'POST',
+      body,
       idempotencyKey,
       token,
     }),

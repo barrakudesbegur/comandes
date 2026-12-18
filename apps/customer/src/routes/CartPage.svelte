@@ -42,10 +42,19 @@
   import Payer from '../components/payment/Payer.svelte';
   import PayMethodCards from '../components/payment/PayMethodCards.svelte';
   import RedirectPay from '../components/payment/RedirectPay.svelte';
+  import SavedCardChoice from '../components/payment/SavedCardChoice.svelte';
+  import SavedCardPay from '../components/payment/SavedCardPay.svelte';
   import SaleTerms from '../components/SaleTerms.svelte';
   import Sticker from '../components/Sticker.svelte';
   import TableSheet from '../components/TableSheet.svelte';
-  import { api, ApiProblem, newIdempotencyKey, type Order, type OrderCreateInput } from '../lib/api/index.ts';
+  import {
+    api,
+    ApiProblem,
+    newIdempotencyKey,
+    type Order,
+    type OrderCreated,
+    type OrderCreateInput,
+  } from '../lib/api/index.ts';
   import { lineProblemText } from '../lib/availability.ts';
   import {
     BANKS,
@@ -77,6 +86,8 @@
   import { openUnpaidBalances, pickExtras } from '../lib/orders.ts';
   import { router } from '../lib/router.svelte.ts';
   import { paths } from '../lib/routes.ts';
+  import { keptCardFailed, savedCards } from '../lib/saved-card.svelte.ts';
+  import { type SavedCardNext, savedCardNext, savedCardRefusal, savedCardsHere } from '../lib/saved-card.ts';
   import { readItem, writeItem } from '../lib/storage.ts';
   import { announce, toast } from '../lib/toasts.svelte.ts';
   import { holdUpdatesWhile, keepForUpdate, takeKept } from '../lib/updater.ts';
@@ -171,6 +182,17 @@
     handover === 'delivery' || (destination === 'table' ? session.tableId !== undefined : place.trim() !== ''),
   );
   const pickedNote = $derived(methodNote(method, provider, comesToYou));
+  /** The card on Redsys's events that keep cards (lib/saved-card.ts): the one kept before, or keeping this one. */
+  const savedHere = $derived(provider === 'redsys' && savedCardsHere(event, fellBack));
+  const cardHere = $derived(savedHere && (method === 'card' || method === 'phone'));
+  const kept = $derived(savedHere ? savedCards.card(event?.id, customer.token) : undefined);
+  let useKept = $state(true);
+  /** «Recorda-la per a la propera»: for this payment only, so never kept with the form across an update. */
+  let saveCard = $state(false);
+  /** Paying with the kept card, in one tap: its button instead of the bank's page. */
+  const keptCard = $derived(cardHere && useKept && kept !== undefined && kept !== null ? kept : undefined);
+  /** The bank's page is to keep the card it's paid with. */
+  const savesCard = $derived(cardHere && kept === null && saveCard);
   /** Paid later, and collected before it's prepared (ADR 0018): said before they order. */
   const firstNote = $derived(
     event === undefined
@@ -218,9 +240,9 @@
    * `paymentProvider`, so the two providers never share a key, and it's kept on the phone (lib/checkout.ts): the
    * customer leaves for the bank's page and may come back here.
    */
-  let pending: { signature: string; key: string; orderId?: string; clientSecret?: string } | undefined = readCheckout(
-    session.slug ?? '',
-  );
+  let pending:
+    { signature: string; key: string; orderId?: string; clientSecret?: string; saveCard?: boolean } | undefined =
+    readCheckout(session.slug ?? '');
 
   /**
    * No update reload in place while paying, nor after a declined card: Stripe's order and its PaymentIntent are only
@@ -231,9 +253,20 @@
   keepForUpdate('cart', () => ({ handover, destination, place, name, choice, cashCents, fellBack }));
 
   /** The pending order on a bank's page, also on the phone. */
-  function keepRedirect(value: { signature: string; key: string; orderId?: string } | undefined): void {
+  function keepRedirect(
+    value: { signature: string; key: string; orderId?: string; saveCard?: boolean } | undefined,
+  ): void {
     pending = value;
     writeCheckout(slug, value);
+  }
+
+  /**
+   * The order input for a placing with `key`, asking to keep the card with `save`. The signature leaves `saveCard` out,
+   * so ticking it never makes a new order; a key sent before says what it said then, or the API would refuse the key.
+   */
+  function placing(input: OrderCreateInput, key: string, save: boolean): OrderCreateInput {
+    const saveIt = pending?.key === key ? pending.saveCard === true : save;
+    return saveIt ? { ...input, saveCard: true } : input;
   }
 
   function remember(): void {
@@ -357,6 +390,8 @@
     remember();
     const input: OrderCreateInput = { ...body('payNow'), paymentProvider: bank };
     const signature = JSON.stringify(input);
+    // «Recorda-la»: Redsys's page keeps the card it's paid with.
+    const save = bank === 'redsys' && savesCard;
     let step: CheckoutStep<Order>;
     try {
       step = nextCheckoutStep(pending, signature, await previousOrder(), newIdempotencyKey);
@@ -372,7 +407,7 @@
     const token = customer.token;
     if (step.kind === 'retry' && token !== undefined) {
       try {
-        return (await api.paymentRedirect(current.id, step.order.id, newIdempotencyKey(), token)).url;
+        return (await api.paymentRedirect(current.id, step.order.id, newIdempotencyKey(), token, save)).url;
       } catch (error) {
         const next = afterRefusedRetry(error);
         if (next === 'paid') alreadyPaid(step.order.id);
@@ -382,7 +417,7 @@
       }
     }
     if (step.kind === 'place' && step.cancel !== undefined) void customer.cancel(step.cancel).catch(() => undefined);
-    return placeRedirect(input, signature, step.kind === 'place' ? step.key : newIdempotencyKey());
+    return placeRedirect(input, signature, step.kind === 'place' ? step.key : newIdempotencyKey(), save);
   }
 
   /**
@@ -395,51 +430,17 @@
     const current = session.event;
     if (!canOrder || current === undefined || !bizumHere(current, fellBack) || provider !== 'redsys') return undefined;
     remember();
-    const input: OrderCreateInput = { ...body('payNow'), paymentProvider: 'redsys' };
-    const signature = JSON.stringify(input);
-    let step: CheckoutStep<Order>;
-    try {
-      step = nextCheckoutStep(pending, signature, await previousOrder(), newIdempotencyKey);
-    } catch (error) {
-      placeFailed(error);
-      return undefined;
-    }
-    if (step.kind === 'paid') {
-      alreadyPaid(step.order.id);
-      return undefined;
-    }
-    let orderId: string;
-    if (step.kind === 'retry') {
-      orderId = step.order.id;
-    } else {
-      if (step.cancel !== undefined) void customer.cancel(step.cancel).catch(() => undefined);
-      keepRedirect({ signature, key: step.key });
-      try {
-        const created = await customer.place(input, step.key);
-        if (created === 'queued') return undefined;
-        keepRedirect({ signature, key: step.key, orderId: created.order.id });
-        orderId = created.order.id;
-      } catch (error) {
-        redirectFailed(error);
-        return undefined;
-      }
-    }
+    const placed = await redsysOrder();
     const token = customer.token;
-    if (token === undefined) return undefined;
+    if (placed === undefined || token === undefined) return undefined;
+    const { orderId } = placed;
     let next: BizumNext;
     try {
       next = bizumNext(await api.bizumRequest(current.id, orderId, phone, newIdempotencyKey(), token));
     } catch (error) {
       const refusal = bizumRefusal(error);
       if (refusal !== undefined) return refusal;
-      const after = step.kind === 'retry' ? afterRefusedRetry(error) : 'stop';
-      if (after === 'paid') alreadyPaid(orderId);
-      // Expired or cancelled just now: once more, on a new order.
-      else if (after === 'place' && again) {
-        keepRedirect(undefined);
-        return startBizum(phone, false);
-      } else redirectFailed(error);
-      return undefined;
+      return againAfter(error, placed, again) ? startBizum(phone, false) : undefined;
     }
     // In the bank's app now: the order's page waits for the approval, and the cart empties once it's paid. The stream
     // carries the order once it's paid, not the request itself: the page starts from the order as it is now.
@@ -457,21 +458,143 @@
     return next;
   }
 
-  async function placeRedirect(input: OrderCreateInput, signature: string, key: string): Promise<string | undefined> {
-    keepRedirect({ signature, key });
+  /**
+   * «Demanar i pagar … amb ···1234» (lib/saved-card.ts): places the order on Redsys as Bizum does (or takes the one
+   * this cart placed before, still waiting), then pays it with the kept card. Paid: the order's page. On its way
+   * (Redsys didn't answer in time): the order's page waits for it, and nothing charges again. The bank wants them to
+   * confirm: Redsys's page, and back as from any bank's page. Refused: the bank's page is the way now, for the same
+   * order.
+   */
+  async function startSavedCard(again = true): Promise<string | undefined> {
+    const current = session.event;
+    if (!canOrder || current === undefined || keptCard === undefined) return undefined;
+    remember();
+    const placed = await redsysOrder();
+    const token = customer.token;
+    if (placed === undefined || token === undefined) return undefined;
+    let next: SavedCardNext;
     try {
-      const created = await customer.place(input, key);
-      if (created === 'queued') return undefined;
-      keepRedirect({ signature, key, orderId: created.order.id });
-      if (created.redirect !== undefined) return created.redirect.url;
-      // An API that answered with Stripe's payment instead: not this app's contract.
-      haptics.error();
-      toast(errorMessage(undefined, undefined, 'payment'), 'error');
+      next = savedCardNext(await savedCards.pay(current.id, placed.orderId, token));
+    } catch (error) {
+      const refusal = savedCardRefusal(error);
+      if (refusal !== undefined) {
+        cardFailed(refusal, current.id, token);
+        return undefined;
+      }
+      return againAfter(error, placed, again) ? startSavedCard(false) : undefined;
+    }
+    switch (next.kind) {
+      case 'leave':
+        return next.url;
+      case 'paid':
+        // Until the stream says so too, its page says «Confirmant el pagament…», never «Falta pagar-la».
+        rememberReturn(placed.orderId, { outcome: 'ok', at: Date.now() });
+        alreadyPaid(placed.orderId);
+        return undefined;
+      case 'wait':
+        rememberReturn(placed.orderId, { outcome: 'ok', at: Date.now() });
+        router.navigate(paths.order(slug, placed.orderId), { replace: true });
+        return undefined;
+      case 'refused':
+      case 'gone':
+        cardFailed(next, current.id, token);
+        return undefined;
+    }
+  }
+
+  /** The kept card couldn't pay: the bank's page, with its button focused, for the same order. */
+  function cardFailed(
+    next: Extract<SavedCardNext, { kind: 'refused' | 'gone' }>,
+    eventId: string,
+    token: string,
+  ): void {
+    keptCardFailed(next, eventId, token);
+    useKept = false;
+    focusBank = true;
+  }
+
+  /** The bank's button takes the focus once the page wakes up from paying (it's inert meanwhile). */
+  let focusBank = $state(false);
+  $effect(() => {
+    if (!focusBank || busy || orderButton === undefined) return;
+    orderButton.focus();
+    focusBank = false;
+  });
+
+  /**
+   * The cart's order on Redsys, for Bizum from our own page or the kept card: the one this cart placed before and still
+   * waiting (`retried`), or a new one, placed as «Pagar» on the bank's page does (the bank's page it comes with is left
+   * unused: the payment that follows supersedes it). `undefined`: nothing to pay, and it said why (paid meanwhile, or
+   * it failed).
+   */
+  async function redsysOrder(): Promise<{ readonly orderId: string; readonly retried: boolean } | undefined> {
+    const input: OrderCreateInput = { ...body('payNow'), paymentProvider: 'redsys' };
+    const signature = JSON.stringify(input);
+    let step: CheckoutStep<Order>;
+    try {
+      step = nextCheckoutStep(pending, signature, await previousOrder(), newIdempotencyKey);
+    } catch (error) {
+      placeFailed(error);
       return undefined;
+    }
+    if (step.kind === 'paid') {
+      alreadyPaid(step.order.id);
+      return undefined;
+    }
+    if (step.kind === 'retry') return { orderId: step.order.id, retried: true };
+    if (step.cancel !== undefined) void customer.cancel(step.cancel).catch(() => undefined);
+    const created = await placeForBank(input, signature, step.key, false);
+    return created === undefined ? undefined : { orderId: created.order.id, retried: false };
+  }
+
+  /**
+   * A payment on the cart's Redsys order refused: `true` to start once more on a new order (it expired or was cancelled
+   * just now, and this is the first time); otherwise the paid order shows, or it says why.
+   */
+  function againAfter(error: unknown, placed: { readonly orderId: string; readonly retried: boolean }, again: boolean) {
+    const after = placed.retried ? afterRefusedRetry(error) : 'stop';
+    if (after === 'paid') alreadyPaid(placed.orderId);
+    else if (after === 'place' && again) {
+      keepRedirect(undefined);
+      return true;
+    } else redirectFailed(error);
+    return false;
+  }
+
+  /** Places the cart's order to pay on a bank, kept on the phone as it goes. `undefined`: it said why. */
+  async function placeForBank(
+    input: OrderCreateInput,
+    signature: string,
+    key: string,
+    save: boolean,
+  ): Promise<OrderCreated | undefined> {
+    const placed = placing(input, key, save);
+    const saved = placed.saveCard === true ? { saveCard: true } : {};
+    keepRedirect({ signature, key, ...saved });
+    try {
+      const created = await customer.place(placed, key);
+      if (created === 'queued') return undefined;
+      keepRedirect({ signature, key, orderId: created.order.id, ...saved });
+      return created;
     } catch (error) {
       redirectFailed(error);
       return undefined;
     }
+  }
+
+  async function placeRedirect(
+    input: OrderCreateInput,
+    signature: string,
+    key: string,
+    save: boolean,
+  ): Promise<string | undefined> {
+    const created = await placeForBank(input, signature, key, save);
+    if (created === undefined) return undefined;
+    if (created.redirect !== undefined) return created.redirect.url;
+    // An API that answered with Stripe's payment instead: not this app's contract.
+    haptics.error();
+    toast(errorMessage(undefined, undefined, 'payment'), 'error');
+    return undefined;
   }
 
   function redirectFailed(error: unknown): void {
@@ -817,7 +940,7 @@
         picked={method}
         name="pay"
         labelledby="pay-title"
-        describedby={pickedNote === '' ? undefined : 'pay-note'}
+        describedby={pickedNote === '' || keptCard !== undefined ? undefined : 'pay-note'}
         {comesToYou}
         onpick={(way: PayMethod) => {
           choice = way;
@@ -839,10 +962,13 @@
               void tick().then(() => orderButton?.focus());
             }}
           />
-        {:else if pickedNote !== ''}
+        {:else if pickedNote !== '' && keptCard === undefined}
           {#key method}
             <p class="pay-note" id="pay-note" in:fade={{ duration: reduced ? 0 : 160 }}>{pickedNote}</p>
           {/key}
+        {/if}
+        {#if cardHere}
+          <SavedCardChoice card={kept} bind:useKept bind:save={saveCard} />
         {/if}
         {#if isLater(method) && firstNote !== undefined}
           <p class="first-note" transition:slide={{ duration: reduced ? 0 : 200 }}>{firstNote}</p>
@@ -900,7 +1026,19 @@
       <SaleTerms {event} totalCents={priced.totalCents} {vatCents} />
     {/if}
 
-    {#if (method === 'card' || method === 'phone') && isBankProvider(provider)}
+    {#if keptCard !== undefined}
+      <SavedCardPay
+        bind:button={orderButton}
+        card={keptCard}
+        amountCents={priced.totalCents}
+        lead="Demanar i pagar {eur(priced.totalCents)}"
+        label={session.orderingOpen ? undefined : 'Ara no es pot demanar'}
+        disabled={!canOrder}
+        start={() => startSavedCard()}
+        onblocked={blocked}
+        onbusy={setBusy}
+      />
+    {:else if (method === 'card' || method === 'phone') && isBankProvider(provider)}
       <RedirectPay
         bind:button={orderButton}
         bank={provider}

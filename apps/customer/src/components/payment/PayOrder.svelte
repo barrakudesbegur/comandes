@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade } from 'svelte/transition';
 
   import { api, newIdempotencyKey, type Order } from '../../lib/api/index.ts';
-  import { isBankProvider, onlineProvider, providerFallback } from '../../lib/bank-page.ts';
+  import { type BankProvider, isBankProvider, onlineProvider, providerFallback } from '../../lib/bank-page.ts';
   import { type BizumNext, bizumHere, bizumNext, bizumRefusal } from '../../lib/bizum.ts';
   import { customer } from '../../lib/customer.svelte.ts';
   import { errorMessage } from '../../lib/errors.ts';
@@ -11,33 +12,40 @@
   import { haptics } from '../../lib/feedback.ts';
   import { eur } from '../../lib/format.ts';
   import { rememberMethod } from '../../lib/pay-method.ts';
+  import { keptCardFailed, savedCards } from '../../lib/saved-card.svelte.ts';
+  import { type SavedCardNext, savedCardNext, savedCardRefusal, savedCardsHere } from '../../lib/saved-card.ts';
   import { announce, toast } from '../../lib/toasts.svelte.ts';
   import Icon from '../Icon.svelte';
   import BizumPay from './BizumPay.svelte';
   import Payer from './Payer.svelte';
   import RedirectPay from './RedirectPay.svelte';
+  import SavedCardChoice from './SavedCardChoice.svelte';
+  import SavedCardPay from './SavedCardPay.svelte';
 
   /**
    * Every way to pay an order already placed, for what it still owes: another try after one that didn't go, one left
    * half-way, or paying now an order that was to be paid later. Bizum from our own page and the card under it, the
    * bank's page, or Stripe's form here, whichever the event has now; each try is a new one (a new key), and the API
-   * supersedes the one before.
+   * supersedes the one before. On Redsys's events that keep cards, the card kept before pays in one tap
+   * (SavedCardChoice, SavedCardPay), and the bank's page offers to keep the next one.
    */
   interface Props {
     order: Order;
     /** «Pagar 12,50 € amb Bizum» unless said («Tornar-ho a provar», «Tornar a enviar»). */
     label?: string | undefined;
-    /** Stripe's form took the payment; the order's stream says the rest. */
+    /** Stripe's form, or the kept card, took the payment; the order's stream says the rest. */
     onpaid: () => void;
+    /** The kept card's payment is on its way (Redsys didn't answer in time): wait for the stream, never pay again. */
+    onpending?: () => void;
     /** A Bizum request went out: the order has to be read again (its stream doesn't carry it). */
     onsent: () => void;
-    /** While Stripe's form is paying. */
+    /** While Stripe's form, or the kept card, is paying. */
     onbusy: (busy: boolean) => void;
     /** Only one way, the one picked on the cards: Bizum's number, or the card (the bank's page, or Stripe's form). */
     only?: 'bizum' | 'card' | undefined;
   }
 
-  const { order, label, onpaid, onsent, onbusy, only }: Props = $props();
+  const { order, label, onpaid, onpending, onsent, onbusy, only }: Props = $props();
   const reduced = $derived(prefersReducedMotion.current);
   const amountCents = $derived(order.money.balanceCents);
 
@@ -45,6 +53,14 @@
   let fellBack = $state(false);
   const provider = $derived(onlineProvider(session.event, fellBack));
   const bizumFirst = $derived(provider === 'redsys' && bizumHere(session.event, fellBack));
+  /** The kept card, on Redsys's events that keep cards. */
+  const savedHere = $derived(provider === 'redsys' && savedCardsHere(session.event, fellBack));
+  const kept = $derived(savedHere ? savedCards.card(session.event?.id, customer.token) : undefined);
+  let useKept = $state(true);
+  /** «Recorda-la per a la propera», for the bank's page: only while no card is kept. */
+  let save = $state(false);
+  const keptCard = $derived(kept !== undefined && kept !== null && useKept ? kept : undefined);
+  let bankButton: HTMLButtonElement | undefined = $state();
 
   /** `paymentProviderChanged`: nothing was created, so this order pays with Stripe's form, here. */
   function failed(error: unknown): void {
@@ -87,13 +103,57 @@
     const who = credentials();
     if (who === undefined) return undefined;
     try {
-      const { url } = await api.paymentRedirect(who.eventId, order.id, newIdempotencyKey(), who.token);
+      const saveCard = savedHere && kept === null && save;
+      const { url } = await api.paymentRedirect(who.eventId, order.id, newIdempotencyKey(), who.token, saveCard);
       rememberMethod(bizumFirst ? 'card' : 'phone');
       return url;
     } catch (error) {
       failed(error);
       return undefined;
     }
+  }
+
+  /**
+   * «Pagar … amb ···1234»: paid (the page celebrates), on its way (the page waits), Redsys's page for the bank's check,
+   * or refused, and then the bank's page is the way.
+   */
+  async function startSavedCard(): Promise<string | undefined> {
+    const who = credentials();
+    if (who === undefined) return undefined;
+    let next: SavedCardNext;
+    try {
+      next = savedCardNext(await savedCards.pay(who.eventId, order.id, who.token));
+    } catch (error) {
+      const refusal = savedCardRefusal(error);
+      if (refusal === undefined) failed(error);
+      else cardFailed(refusal, who);
+      return undefined;
+    }
+    if (next.kind !== 'refused' && next.kind !== 'gone') rememberMethod(bizumFirst ? 'card' : 'phone');
+    switch (next.kind) {
+      case 'leave':
+        return next.url;
+      case 'paid':
+        onpaid();
+        return undefined;
+      case 'wait':
+        onpending?.();
+        return undefined;
+      case 'refused':
+      case 'gone':
+        cardFailed(next, who);
+        return undefined;
+    }
+  }
+
+  /** The kept card couldn't pay: the bank's page instead, and the card gone from the page if it's gone. */
+  function cardFailed(
+    next: Extract<SavedCardNext, { kind: 'refused' | 'gone' }>,
+    who: { readonly eventId: string; readonly token: string },
+  ): void {
+    keptCardFailed(next, who.eventId, who.token);
+    useKept = false;
+    void tick().then(() => bankButton?.focus());
   }
 
   let payer: { pay: () => Promise<void> } | undefined = $state();
@@ -116,17 +176,23 @@
   }
 </script>
 
+<!-- The bank's page, or the card kept before where the event keeps them. -->
+{#snippet bankPage(bank: BankProvider, bankLabel: string | undefined, how: string | undefined)}
+  {#if savedHere}
+    <SavedCardChoice card={kept} bind:useKept bind:save />
+  {/if}
+  {#if keptCard !== undefined}
+    <SavedCardPay card={keptCard} {amountCents} start={startSavedCard} {onbusy} />
+  {:else}
+    <RedirectPay {bank} {amountCents} label={bankLabel} {how} start={startRedirect} bind:button={bankButton} />
+  {/if}
+{/snippet}
+
 <div class="ways">
   {#if bizumFirst && only === 'bizum'}
     <BizumPay {amountCents} {label} titled={false} start={startBizum} />
   {:else if bizumFirst && only === 'card'}
-    <RedirectPay
-      bank="redsys"
-      label="Pagar {eur(amountCents)} amb targeta"
-      how=""
-      {amountCents}
-      start={startRedirect}
-    />
+    {@render bankPage('redsys', `Pagar ${eur(amountCents)} amb targeta`, '')}
   {:else if bizumFirst}
     <BizumPay {amountCents} {label} start={startBizum} />
     <RedirectPay
@@ -138,7 +204,7 @@
       start={startRedirect}
     />
   {:else if isBankProvider(provider)}
-    <RedirectPay bank={provider} {amountCents} {label} start={startRedirect} />
+    {@render bankPage(provider, label, undefined)}
   {:else if provider === 'stripe' && session.event?.stripe !== undefined}
     {#if fellBack}
       <p class="fallback" in:fade={{ duration: reduced ? 0 : 180 }}>
