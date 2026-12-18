@@ -1,18 +1,20 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 18 Dec) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 18 Dec, after the release) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
 
-## Start here (18 Dec): collect before preparing, on staging, waiting for quina
+## Start here (18 Dec): collect before preparing, released
 
-**Built and on staging only (b7981dc and after), not on production.** The user's ask of 17 Dec: customers may order anything unpaid; large ones are collected before they're prepared (ADR 0018). With it:
+**Released to production on 18 Dec, ~03:00, with the user's okay** (no event open): commits b7981dc to 21f4993. API a1a85c8a, member web 80da44c9, `update:production` iOS 1b8bba77 and Android 0a4982de. Staging has the same: API 655490fb, member web d7ac6a73. The user's ask of 17 Dec: customers may order anything unpaid; large ones are collected before they're prepared (ADR 0018). With it:
 - «Pagar quan me la portin» on an order left unpaid on the bank's page (quina relayed it);
-- «Com pagaràs?» (card, or cash with which note) on the order's page, and one flat list of ways to pay in the cart;
+- «Com pagues?»: picture cards in two groups, «Ara, amb el mòbil» (Bizum, Targeta) and «Quan te la portem» (Efectiu, Datàfon). The last way this phone used is picked first, Bizum on a first order. With cash, «Amb què pagaràs?» counts notes and coins, optional. The order's page has the same cards, changeable until it's paid, and pays with Bizum or the card there too;
+- «Amb què pagaran en efectiu?» in «Eines de responsable» (`askCashAmount`): in the cart and on the order's page, only on the order's page, or never;
+- `payFirst` defaults to above 50 €; the customer's «Pagada» step;
 - the bar's «Venda» with «Ara» / «Després» per line and the table map; until now «Ara» counted a pizza as handed over.
 
 Decisions: plan.md › 18 Dec. Spec: domain.md › Collecting before preparing, screens.md.
-- **Checked on staging** with real requests: a 32,50 € order paid later went on hold, «Com pagaràs?» saved; a Redsys try left unpaid became «Falta pagar-la», then paid at handover with the same order. Bar, Per portar and the setting were checked on the member app's fakes (web), not on staging: signing in there needs the user.
-- **Production waits for quina:** they pinned b7981dc and build their player against it; their go-ahead comes before our production API, then their cloud and player. The user sees quina's screens first. Then: `npm run deploy:production`, `deploy:member-web:production`, `update:production` (no event open).
-- **«Quina Musical»** keeps the default, «A partir de 50 €», unless the user says otherwise. If quina's player isn't live by the 26th, set it to «Mai» (quina asked).
+- **Checked on staging** with real requests: a held order, «Falta pagar-la» then paid at handover, the cards and the notes saved and changed on the order's page, and a Bizum request sent from the page of an order already being prepared (test mode can't accept it). Bar, Per portar and the settings were checked on the member app's fakes (web): signing in to staging needs the user. Staging's test orders 9 and 11 were cancelled; order 10 (2,50 €, «Assaig») is left unpaid with a lapsed Bizum try.
+- **quina** has the design, the contract change (`askCashAmount`) and the openapi diff. Its player follows on its side.
+- **All production events** read `payFirst` above 50 € and `askCashAmount: always`: none had stored either, so nothing to migrate. «Quina Musical» keeps those defaults unless the user says otherwise. If quina's player isn't live by the 26th, set «Cobrar abans de preparar» to «Mai» (quina asked).
 
 ## Before that (17 Dec, night)
 
