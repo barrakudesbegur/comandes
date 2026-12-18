@@ -1116,41 +1116,34 @@
           "language": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 35,
-            "description": "`navigator.language`.",
-            "examples": ["ca-ES"]
+            "maxLength": 35
           },
           "colorDepth": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 64,
-            "description": "`screen.colorDepth`."
+            "maximum": 64
           },
           "screenWidth": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100000,
-            "description": "`screen.width`."
+            "maximum": 100000
           },
           "screenHeight": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100000,
-            "description": "`screen.height`."
+            "maximum": 100000
           },
           "timeZoneOffset": {
             "type": "integer",
             "minimum": -840,
-            "maximum": 840,
-            "description": "`new Date().getTimezoneOffset()`: minutes, −60 in Begur in winter."
+            "maximum": 840
           },
           "javaEnabled": {
-            "type": "boolean",
-            "description": "Always false in today’s browsers. Default false."
+            "type": "boolean"
           }
         },
         "required": ["language", "colorDepth", "screenWidth", "screenHeight", "timeZoneOffset"],
-        "description": "What the customer’s browser says about itself, for their bank’s 3-D Secure check (EMV 3-D Secure 2). comandes adds the request’s `User-Agent` and `Accept`, so call from the customer’s own browser."
+        "description": "For the bank’s 3-D Secure check: `navigator.language`, `screen.colorDepth`, `screen.width`, `screen.height`, `new Date().getTimezoneOffset()`."
       },
       "Cancellation": {
         "type": "object",
@@ -5751,7 +5744,7 @@
           },
           "saveCard": {
             "type": "boolean",
-            "description": "With Redsys, while the event’s `redsys.savedCards` is true: the customer chose to keep the card they’re about to pay with on Redsys’s page, for their later payments at this event (`POST …/saved-card-payment`). Only when they ticked it themselves: never ticked to start with. Ignored otherwise. Redsys keeps the card; comandes keeps only Redsys’s reference to it, and what `SavedCard` shows."
+            "description": "Keep the card paid with on Redsys’s page (`redsys.savedCards`). Only when the customer ticked it."
           }
         },
         "required": ["lines", "handover"],
@@ -6956,7 +6949,7 @@
           },
           "saveCard": {
             "type": "boolean",
-            "description": "With Redsys, while the event’s `redsys.savedCards` is true: the customer chose to keep the card they’re about to pay with on Redsys’s page, for their later payments at this event (`POST …/saved-card-payment`). Only when they ticked it themselves: never ticked to start with. Ignored otherwise. Redsys keeps the card; comandes keeps only Redsys’s reference to it, and what `SavedCard` shows."
+            "description": "Keep the card paid with on Redsys’s page (`redsys.savedCards`). Only when the customer ticked it."
           }
         }
       },
@@ -8264,7 +8257,7 @@
           },
           "savedCards": {
             "type": "boolean",
-            "description": "Whether a customer can keep their card for later payments at this event (Redsys’s pay-by-reference): offer «Recorda la targeta» next to a card payment on Redsys’s page (`saveCard`), then «Paga amb la targeta ···1234» (`POST …/saved-card-payment`). False or absent: offer neither; a card kept before is still shown, and can be forgotten."
+            "description": "Whether customers may keep their card here: `saveCard`, then `POST …/saved-card-payment`."
           }
         },
         "required": ["livemode"],
@@ -8818,23 +8811,21 @@
         "properties": {
           "brand": {
             "enum": ["visa", "mastercard", "amex", "diners", "jcb", "unionpay"],
-            "type": "string",
-            "description": "When the bank says, and it’s one of these."
+            "type": "string"
           },
           "last4": {
             "type": "string",
-            "pattern": "^\\d{4}$",
-            "description": "The card’s last four digits, when the bank sends them: «···1234»."
+            "pattern": "^\\d{4}$"
           },
           "expiry": {
             "type": "string",
             "pattern": "^\\d{4}-(?:0[1-9]|1[0-2])$",
-            "description": "The card’s last month, `YYYY-MM`. After it the card is forgotten.",
+            "description": "Its last month.",
             "examples": ["2029-12"]
           }
         },
         "required": ["expiry"],
-        "description": "A card the customer kept at this event, as Redsys describes it. Its number never reaches comandes or your app."
+        "description": "A card kept at this event, as the bank describes it. Its number never reaches comandes."
       },
       "SavedCardPayment": {
         "oneOf": [
@@ -8864,8 +8855,7 @@
                 "const": "confirm"
               },
               "redirect": {
-                "$ref": "#/components/schemas/PaymentRedirect",
-                "description": "Redsys’s page with the kept card: no card to type, only their bank’s check. Send the customer there as for any `PaymentRedirect`."
+                "$ref": "#/components/schemas/PaymentRedirect"
               }
             },
             "required": ["outcome", "redirect"]
@@ -8896,8 +8886,7 @@
                 "const": "refused"
               },
               "forgotten": {
-                "type": "boolean",
-                "description": "The card is forgotten too: expired, or the bank no longer knows it."
+                "type": "boolean"
               }
             },
             "required": ["outcome", "forgotten"]
@@ -8906,7 +8895,7 @@
         "discriminator": {
           "propertyName": "outcome"
         },
-        "description": "What became of a payment with the kept card, for what the order still owes. One tap, on your own page, unless the bank wants the customer to confirm.\n\n- `paid`: done. The order’s stream says so too (`paymentState` `paid`).\n- `confirm`: the customer’s bank wants them to confirm it (3-D Secure): send them to `redirect.url`; they come back to `returnUrl` with `payment=ok` or `payment=ko`, as from the bank’s page.\n- `pending`: Redsys didn’t answer in time. It may still be paid: wait for the order’s stream, as after a Bizum request’s `sent`. Don’t charge again meanwhile.\n- `refused`: the bank refused the card. Offer the bank’s page (`POST …/payment-redirect`), or another way."
+        "description": "What became of a payment with the kept card: see `POST …/saved-card-payment`."
       },
       "SavedCardPaymentInput": {
         "type": "object",
@@ -8918,7 +8907,8 @@
             "type": "string",
             "maxLength": 2000,
             "format": "uri",
-            "description": "Where the customer comes back to after confirming with their bank (`confirm`), as `ReturnUrl`."
+            "description": "Where the bank’s page (PAYCOMET or Redsys) sends the customer back, in your own app: on one of your API client’s `allowedOrigins`, or it’s refused with `validation`. comandes adds `payment=ok` or `payment=ko` and `orderId` to its query. Left out, the customer lands on the order in comandes’ customer app, so a client with its own app always sends it.",
+            "examples": ["https://quina.barrakudesbegur.org/comanda"]
           }
         },
         "required": ["browser"]
@@ -8934,8 +8924,7 @@
               {
                 "type": "null"
               }
-            ],
-            "description": "None kept: `null`."
+            ]
           }
         },
         "required": ["card"]
@@ -19676,7 +19665,7 @@
       "get": {
         "operationId": "getSavedCard",
         "summary": "Get the kept card",
-        "description": "The card this customer kept at this event (`saveCard` on a payment on Redsys’s page), as Redsys describes it, or `null`. Read it again after such a payment succeeds: the bank’s word comes with it.\n\n**Auth:** a client key and a customer token.",
+        "description": "The card this customer kept at this event (`saveCard` on a payment on Redsys’s page, only when the customer ticked it), as Redsys describes it, or `null`. Read it again after such a payment succeeds: the bank’s word comes with it. `brand` and `last4` are there when the bank sends them; after `expiry` (its last month) the card is forgotten. Redsys keeps the card; comandes keeps only Redsys’s reference to it.\n\n**Auth:** a client key and a customer token.",
         "tags": ["Customers"],
         "parameters": [
           {
@@ -25485,7 +25474,7 @@
       "post": {
         "operationId": "paySavedCard",
         "summary": "Pay with the kept card",
-        "description": "Pays what the order still owes with the card this customer kept (`GET …/customers/me/saved-card`), through Redsys’s pay-by-reference over REST, with the customer’s bank’s 3-D Secure check (and the low-value exemption where the bank allows it). Only while the event has `redsys` with `savedCards`; otherwise `paymentProviderChanged` or `featureDisabled`. No card kept: `notFound`. Call it from the customer’s own browser when they tap «Paga amb la targeta ···1234»: the answer (`SavedCardPayment`) says whether it’s paid or where to go. Any other try is superseded, as with `POST …/payment-redirect`.\n\n**Auth:** a client key and a customer token.",
+        "description": "Pays what the order still owes with the card this customer kept (`GET …/customers/me/saved-card`), through Redsys’s pay-by-reference over REST, with the customer’s bank’s 3-D Secure check (and the low-value exemption where the bank allows it). Only while the event has `redsys` with `savedCards`; otherwise `paymentProviderChanged` or `featureDisabled`. No card kept: `notFound`. Call it from the customer’s own browser when they tap «Paga amb la targeta ···1234»: comandes adds its `User-Agent` and `Accept` to `browser` for the bank’s 3-D Secure check. Any other try is superseded, as with `POST …/payment-redirect`. The answer (`SavedCardPayment`):\n\n- `paid`: done. The order’s stream says so too (`paymentState` `paid`).\n- `confirm`: the bank wants the customer to confirm it (3-D Secure). Send them to `redirect.url`, Redsys’s page with the kept card (no card to type, only the bank’s check); they come back to `returnUrl` with `payment=ok` or `payment=ko`, as from the bank’s page.\n- `pending`: Redsys didn’t answer in time. It may still be paid: wait for the order’s stream, as after a Bizum request’s `sent`, and don’t charge again meanwhile.\n- `refused`: the bank refused the card; with `forgotten`, the card is forgotten too (expired, or unknown to the bank). Offer the bank’s page (`POST …/payment-redirect`).\n\n**Auth:** a client key and a customer token.",
         "tags": ["Payments"],
         "parameters": [
           {

@@ -285,11 +285,7 @@ export const BizumRequest = component(
 
 /** Asking to keep the card a payment on Redsys's page is made with (pay-by-reference). */
 export const SaveCard = z.boolean().meta({
-  description:
-    'With Redsys, while the event’s `redsys.savedCards` is true: the customer chose to keep the card they’re about to ' +
-    'pay with on Redsys’s page, for their later payments at this event (`POST …/saved-card-payment`). Only when ' +
-    'they ticked it themselves: never ticked to start with. Ignored otherwise. Redsys keeps the card; comandes keeps ' +
-    'only Redsys’s reference to it, and what `SavedCard` shows.',
+  description: 'Keep the card paid with on Redsys’s page (`redsys.savedCards`). Only when the customer ticked it.',
 });
 
 export const PaymentRedirectInput = component(
@@ -301,54 +297,36 @@ export const PaymentRedirectInput = component(
 export const SavedCard = component(
   'SavedCard',
   z.object({
-    brand: z.enum(CARD_BRANDS).exactOptional().meta({ description: 'When the bank says, and it’s one of these.' }),
+    brand: z.enum(CARD_BRANDS).exactOptional(),
     last4: z
       .string()
       .regex(/^\d{4}$/u)
-      .exactOptional()
-      .meta({ description: 'The card’s last four digits, when the bank sends them: «···1234».' }),
+      .exactOptional(),
     expiry: z
       .string()
       .regex(/^\d{4}-(?:0[1-9]|1[0-2])$/u)
-      .meta({
-        description: 'The card’s last month, `YYYY-MM`. After it the card is forgotten.',
-        examples: ['2029-12'],
-      }),
+      .meta({ description: 'Its last month.', examples: ['2029-12'] }),
   }),
-  {
-    description:
-      'A card the customer kept at this event, as Redsys describes it. Its number never reaches comandes or your app.',
-  },
+  { description: 'A card kept at this event, as the bank describes it. Its number never reaches comandes.' },
 );
 
-export const SavedCardState = component(
-  'SavedCardState',
-  z.object({ card: SavedCard.nullable().meta({ description: 'None kept: `null`.' }) }),
-);
+export const SavedCardState = component('SavedCardState', z.object({ card: SavedCard.nullable() }));
 
 export const BrowserInfo = component(
   'BrowserInfo',
   z.object({
-    language: z
-      .string()
-      .min(1)
-      .max(35)
-      .meta({ description: '`navigator.language`.', examples: ['ca-ES'] }),
-    colorDepth: z.int().min(1).max(64).meta({ description: '`screen.colorDepth`.' }),
-    screenWidth: z.int().min(1).max(100_000).meta({ description: '`screen.width`.' }),
-    screenHeight: z.int().min(1).max(100_000).meta({ description: '`screen.height`.' }),
-    timeZoneOffset: z
-      .int()
-      .min(-840)
-      .max(840)
-      .meta({ description: '`new Date().getTimezoneOffset()`: minutes, −60 in Begur in winter.' }),
-    javaEnabled: z.boolean().exactOptional().meta({ description: 'Always false in today’s browsers. Default false.' }),
+    language: z.string().min(1).max(35),
+    colorDepth: z.int().min(1).max(64),
+    screenWidth: z.int().min(1).max(100_000),
+    screenHeight: z.int().min(1).max(100_000),
+    timeZoneOffset: z.int().min(-840).max(840),
+    javaEnabled: z.boolean().exactOptional(),
   }),
   {
     strategy: 'input',
     description:
-      'What the customer’s browser says about itself, for their bank’s 3-D Secure check (EMV 3-D Secure 2). comandes ' +
-      'adds the request’s `User-Agent` and `Accept`, so call from the customer’s own browser.',
+      'For the bank’s 3-D Secure check: `navigator.language`, `screen.colorDepth`, `screen.width`, ' +
+      '`screen.height`, `new Date().getTimezoneOffset()`.',
   },
 );
 
@@ -356,9 +334,7 @@ export const SavedCardPaymentInput = component(
   'SavedCardPaymentInput',
   z.object({
     browser: BrowserInfo,
-    returnUrl: ReturnUrl.exactOptional().meta({
-      description: 'Where the customer comes back to after confirming with their bank (`confirm`), as `ReturnUrl`.',
-    }),
+    returnUrl: ReturnUrl.exactOptional(),
   }),
   { strategy: 'input' },
 );
@@ -369,11 +345,7 @@ export const SavedCardPayment = component(
     z.object({ outcome: z.literal('paid'), paymentId: PaymentId, amountCents: PositiveCents, currency: Currency }),
     z.object({
       outcome: z.literal('confirm'),
-      redirect: PaymentRedirect.meta({
-        description:
-          'Redsys’s page with the kept card: no card to type, only their bank’s check. Send the customer there as ' +
-          'for any `PaymentRedirect`.',
-      }),
+      redirect: PaymentRedirect,
     }),
     z.object({
       outcome: z.literal('pending'),
@@ -383,24 +355,10 @@ export const SavedCardPayment = component(
     }),
     z.object({
       outcome: z.literal('refused'),
-      forgotten: z.boolean().meta({
-        description: 'The card is forgotten too: expired, or the bank no longer knows it.',
-      }),
+      forgotten: z.boolean(),
     }),
   ]),
-  {
-    description: [
-      'What became of a payment with the kept card, for what the order still owes. One tap, on your own page, unless ' +
-        'the bank wants the customer to confirm.',
-      '',
-      '- `paid`: done. The order’s stream says so too (`paymentState` `paid`).',
-      '- `confirm`: the customer’s bank wants them to confirm it (3-D Secure): send them to `redirect.url`; they come ' +
-        'back to `returnUrl` with `payment=ok` or `payment=ko`, as from the bank’s page.',
-      '- `pending`: Redsys didn’t answer in time. It may still be paid: wait for the order’s stream, as after a ' +
-        'Bizum request’s `sent`. Don’t charge again meanwhile.',
-      '- `refused`: the bank refused the card. Offer the bank’s page (`POST …/payment-redirect`), or another way.',
-    ].join('\n'),
-  },
+  { description: 'What became of a payment with the kept card: see `POST …/saved-card-payment`.' },
 );
 
 export const CashPaymentInput = z.object({

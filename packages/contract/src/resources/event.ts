@@ -177,16 +177,9 @@ export const RedsysPublic = component(
           '`POST …/orders/{orderId}/bizum-request` sends a payment request to their bank’s app, where they approve it ' +
           '(Redsys’s Bizum «request to pay»). False or absent: Bizum is only on Redsys’s page.',
       }),
-    savedCards: z
-      .boolean()
-      .exactOptional()
-      .meta({
-        description:
-          'Whether a customer can keep their card for later payments at this event (Redsys’s pay-by-reference): ' +
-          'offer «Recorda la targeta» next to a card payment on Redsys’s page (`saveCard`), then «Paga amb la ' +
-          'targeta ···1234» (`POST …/saved-card-payment`). False or absent: offer neither; a card kept before is ' +
-          'still shown, and can be forgotten.',
-      }),
+    savedCards: z.boolean().exactOptional().meta({
+      description: 'Whether customers may keep their card here: `saveCard`, then `POST …/saved-card-payment`.',
+    }),
   }),
   {
     description:

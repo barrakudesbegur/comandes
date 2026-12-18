@@ -444,8 +444,17 @@ export const paySavedCard = operation({
     'Redsys’s pay-by-reference over REST, with the customer’s bank’s 3-D Secure check (and the low-value exemption ' +
     'where the bank allows it). Only while the event has `redsys` with `savedCards`; otherwise ' +
     '`paymentProviderChanged` or `featureDisabled`. No card kept: `notFound`. Call it from the customer’s own browser ' +
-    'when they tap «Paga amb la targeta ···1234»: the answer (`SavedCardPayment`) says whether it’s paid or where to ' +
-    'go. Any other try is superseded, as with `POST …/payment-redirect`.',
+    'when they tap «Paga amb la targeta ···1234»: comandes adds its `User-Agent` and `Accept` to `browser` for the ' +
+    'bank’s 3-D Secure check. Any other try is superseded, as with `POST …/payment-redirect`. The answer ' +
+    '(`SavedCardPayment`):\n\n' +
+    '- `paid`: done. The order’s stream says so too (`paymentState` `paid`).\n' +
+    '- `confirm`: the bank wants the customer to confirm it (3-D Secure). Send them to `redirect.url`, Redsys’s page ' +
+    'with the kept card (no card to type, only the bank’s check); they come back to `returnUrl` with `payment=ok` or ' +
+    '`payment=ko`, as from the bank’s page.\n' +
+    '- `pending`: Redsys didn’t answer in time. It may still be paid: wait for the order’s stream, as after a Bizum ' +
+    'request’s `sent`, and don’t charge again meanwhile.\n' +
+    '- `refused`: the bank refused the card; with `forgotten`, the card is forgotten too (expired, or unknown to ' +
+    'the bank). Offer the bank’s page (`POST …/payment-redirect`).',
   tag: 'Payments',
   auth: ['customer'],
   quina: true,
@@ -460,8 +469,10 @@ export const getSavedCard = operation({
   operationId: 'getSavedCard',
   summary: 'Get the kept card',
   description:
-    'The card this customer kept at this event (`saveCard` on a payment on Redsys’s page), as Redsys describes it, ' +
-    'or `null`. Read it again after such a payment succeeds: the bank’s word comes with it.',
+    'The card this customer kept at this event (`saveCard` on a payment on Redsys’s page, only when the customer ' +
+    'ticked it), as Redsys describes it, or `null`. Read it again after such a payment succeeds: the bank’s word ' +
+    'comes with it. `brand` and `last4` are there when the bank sends them; after `expiry` (its last month) the ' +
+    'card is forgotten. Redsys keeps the card; comandes keeps only Redsys’s reference to it.',
   tag: 'Customers',
   auth: ['customer'],
   quina: true,

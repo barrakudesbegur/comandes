@@ -12,7 +12,6 @@
   import { router } from './lib/router.svelte.ts';
   import { SITE_PAGE_TITLES } from './lib/routes.ts';
   import { announce } from './lib/toasts.svelte.ts';
-  import CartPage from './routes/CartPage.svelte';
   import EventGate from './routes/EventGate.svelte';
   import Home from './routes/Home.svelte';
   import MenuPage from './routes/MenuPage.svelte';
@@ -20,14 +19,20 @@
   import Root from './routes/Root.svelte';
 
   /**
-   * The order page loads apart, to keep the first load small (scripts/size.ts), but it's on the order path: it's fetched
-   * as soon as the first page has settled, so it's there before anyone orders, and then shows at once.
+   * The cart and the order page load apart, to keep the first load small (scripts/size.ts), but they're on the order
+   * path: they're fetched as soon as the first page has settled, so they're there before anyone orders, and then show
+   * at once.
    */
   const ORDER_PAGE_AFTER_MS = 600;
   let orderPage: Component<{ orderId: string }> | undefined = $state.raw();
   async function loadOrderPage(): Promise<Component<{ orderId: string }>> {
     orderPage ??= (await import('./routes/OrderPage.svelte')).default;
     return orderPage;
+  }
+  let cartPage: Component | undefined = $state.raw();
+  async function loadCartPage(): Promise<Component> {
+    cartPage ??= (await import('./routes/CartPage.svelte')).default;
+    return cartPage;
   }
 
   const route = $derived(router.route);
@@ -46,6 +51,7 @@
     if (slug === undefined || session.status !== 'ready') return;
     const timer = setTimeout(() => {
       // Offline: the page itself asks again, and says so if it can't.
+      loadCartPage().catch(() => undefined);
       loadOrderPage().catch(() => undefined);
     }, ORDER_PAGE_AFTER_MS);
     return () => {
@@ -178,7 +184,12 @@
     {:else if route.name === 'menu'}
       <MenuPage />
     {:else if route.name === 'cart'}
-      <CartPage />
+      {#await cartPage ?? loadCartPage() then CartPage}
+        <CartPage />
+        <PageShown />
+      {:catch}
+        {@render failed()}
+      {/await}
     {:else if route.name === 'order'}
       {#await orderPage ?? loadOrderPage() then OrderPage}
         <OrderPage orderId={route.orderId} />
