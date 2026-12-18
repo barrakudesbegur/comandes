@@ -5,7 +5,7 @@ import { Category, MenuEntry, StockItem, VenueMap } from '@comandes/contract';
 import { defineCommand, defineQuery } from '../framework.ts';
 import { docColumn } from '../sql.ts';
 import { StoredCollaborator, StoredStation } from '../state.ts';
-import { entryView, eventView, menuView } from '../views.ts';
+import { entryView, eventView, menuView, publicEntryMessage, publicPart } from '../views.ts';
 
 /**
  * An event's template: its stations, the menu (categories, entries and the stock items they're linked to) and the
@@ -70,7 +70,7 @@ export const importTemplate = defineCommand({
       ctx.emit({
         type: 'menu.entry_created',
         members: { type: 'menu.entry_updated', entry: view },
-        ...(entry.customerVisible ? { public: { type: 'menu.entry_updated', entry: view } } : {}),
+        ...publicPart(publicEntryMessage(view)),
         webhook: { type: 'menu.entry_updated', data: { entry: view } },
         audit: { action: 'menu.edit', target: { kind: 'menuEntry', id: entry.id } },
       });

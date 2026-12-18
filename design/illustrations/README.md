@@ -62,7 +62,8 @@ Flat colours from this palette only:
 | vermut | `#9e3326` | red vermouth: redder than brown, so it never reads as cola |
 | dark | `#2b2540` | zero can, energy-drink can |
 | grey | `#b9b2a3` | silver, placeholder |
-| olive | `#9aad3c` | olives: green reads as a grape or a leaf |
+| olive | `#9aad3c` | olives, green walnuts: green reads as a grape or a leaf |
+| ratafia | `#6b2a12` | ratafia: a deep mahogany, darker and redder than brown, so it never reads as cola or rum |
 
 ### Glass
 - Empty glass is white.

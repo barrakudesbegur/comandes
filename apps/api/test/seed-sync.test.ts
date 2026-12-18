@@ -37,6 +37,7 @@ function saved(body: ReturnType<typeof productBody>['body'], id = 'prd_1'): Save
     ...(body.description === undefined ? {} : { description: body.description }),
     categoryId: body.categoryId,
     alcohol: body.alcohol,
+    ...(body.customerVisible === undefined ? {} : { customerVisible: body.customerVisible }),
     ...(body.illustrationKey === undefined ? {} : { illustration: url(body.illustrationKey) }),
     ...(body.lineName === undefined ? {} : { lineName: body.lineName }),
     ...(body.tone === undefined ? {} : { tone: body.tone }),
@@ -46,6 +47,7 @@ function saved(body: ReturnType<typeof productBody>['body'], id = 'prd_1'): Save
       defaultPriceCents: variant.defaultPriceCents,
       ...(variant.illustrationKey === undefined ? {} : { illustration: url(variant.illustrationKey) }),
       ...(variant.lineName === undefined ? {} : { lineName: variant.lineName }),
+      ...(variant.customerVisible === undefined ? {} : { customerVisible: variant.customerVisible }),
     })),
     optionGroups: body.optionGroups.map((group) => ({
       id: idOf(group.id, 'grp'),
@@ -58,6 +60,7 @@ function saved(body: ReturnType<typeof productBody>['body'], id = 'prd_1'): Save
         defaultPriceDeltaCents: option.defaultPriceDeltaCents,
         ...(option.illustrationKey === undefined ? {} : { illustration: url(option.illustrationKey) }),
         ...(option.lineName === undefined ? {} : { lineName: option.lineName }),
+        ...(option.customerVisible === undefined ? {} : { customerVisible: option.customerVisible }),
       })),
     })),
     combinations: body.combinations.map((combination) => ({
@@ -226,6 +229,7 @@ describe('the catalog sync', () => {
       'Combinats de vodka',
       'Combinats de Jäger',
       'Combinats de whisky',
+      'Combinats de ratafia',
     ]);
     expect(seedProduct('xarrup').groups?.[0]?.options[3]?.lineName).toEqual({
       one: 'Xarrup de Jäger',
@@ -242,9 +246,38 @@ describe('the catalog sync', () => {
     expect(unnamed).toEqual([]);
   });
 
+  it('saves members only on a product and on an option, and a change to it is one (ADR 0019)', () => {
+    const vermut = seedProduct('vermut');
+    const first = saved(productBody(vermut, 'cat_1', undefined).body);
+    const body = productBody(vermut, 'cat_1', first).body;
+    expect(body.customerVisible).toBe(false);
+    expect(sameProduct(body, saved(body))).toBe(true);
+    const { customerVisible: _hidden, ...shown } = body;
+    expect(sameProduct(body, saved(shown))).toBe(false);
+
+    const combinat = seedProduct('combinat');
+    const ratafiaHidden: SeedProduct = {
+      ...combinat,
+      groups: (combinat.groups ?? []).map((group) => ({
+        ...group,
+        options: group.options.map((option) =>
+          option.key === 'ratafia' ? { ...option, customerVisible: false } : option,
+        ),
+      })),
+    };
+    const before = saved(productBody(combinat, 'cat_1', undefined).body);
+    const hiding = productBody(ratafiaHidden, 'cat_1', before).body;
+    expect(hiding.optionGroups[0]?.options.find((option) => option.name === 'Ratafia')?.customerVisible).toBe(false);
+    expect(sameProduct(hiding, before)).toBe(false);
+    const after = saved(hiding);
+    const place = { stationId: 'sta_barra', categoryId: 'cat_1', sortOrder: 3 };
+    expect(entryChange(entryOf(before, place), after, place)).toEqual({ kind: 'replace' });
+    expect(entryChange(entryOf(after, place), after, place)).toEqual({ kind: 'none' });
+  });
+
   it('builds Combinat’s «Alcohol» and Xarrup’s «Què?» from the same spirits', () => {
     const names = (key: string) => seedProduct(key).groups?.[0]?.options.map((option) => option.name);
-    expect(names('combinat')).toEqual(['Ginebra', 'Rom', 'Vodka', 'Jäger', 'Whisky']);
+    expect(names('combinat')).toEqual(['Ginebra', 'Rom', 'Vodka', 'Jäger', 'Whisky', 'Ratafia']);
     expect(names('xarrup')).toEqual(names('combinat'));
   });
 
@@ -317,8 +350,10 @@ describe('the catalog sync', () => {
       ['Clara', 'beer'],
       ['Birra', 'beer'],
       ['Vi blanc', 'beer'],
+      ['Vermut', 'beer'],
       ['Combinat', 'mix'],
       ['Xarrup', 'mix'],
+      ['Ratafia', 'mix'],
     ]);
     expect(PRODUCTS.filter((product) => product.category !== 'begudes').every((p) => p.tone === undefined)).toBe(true);
   });

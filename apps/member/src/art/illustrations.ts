@@ -10,6 +10,7 @@ import optionCombinatCocaCola from '../../assets/illustrations/option-combinat-c
 import optionCombinatGinebra from '../../assets/illustrations/option-combinat-ginebra.svg';
 import optionCombinatJager from '../../assets/illustrations/option-combinat-jager.svg';
 import optionCombinatLlimona from '../../assets/illustrations/option-combinat-llimona.svg';
+import optionCombinatRatafia from '../../assets/illustrations/option-combinat-ratafia.svg';
 import optionCombinatRedBull from '../../assets/illustrations/option-combinat-red-bull.svg';
 import optionCombinatRom from '../../assets/illustrations/option-combinat-rom.svg';
 import optionCombinatTonica from '../../assets/illustrations/option-combinat-tonica.svg';
@@ -17,6 +18,7 @@ import optionCombinatVodka from '../../assets/illustrations/option-combinat-vodk
 import optionCombinatWhisky from '../../assets/illustrations/option-combinat-whisky.svg';
 import optionXarrupGinebra from '../../assets/illustrations/option-xarrup-ginebra.svg';
 import optionXarrupJager from '../../assets/illustrations/option-xarrup-jager.svg';
+import optionXarrupRatafia from '../../assets/illustrations/option-xarrup-ratafia.svg';
 import optionXarrupRom from '../../assets/illustrations/option-xarrup-rom.svg';
 import optionXarrupVodka from '../../assets/illustrations/option-xarrup-vodka.svg';
 import optionXarrupWhisky from '../../assets/illustrations/option-xarrup-whisky.svg';
@@ -33,6 +35,7 @@ import productFreeDamm from '../../assets/illustrations/product-free-damm.svg';
 import productFruitsSecs from '../../assets/illustrations/product-fruits-secs.svg';
 import productPalitosFuetFormatge from '../../assets/illustrations/product-palitos-fuet-formatge.svg';
 import productPatatesXips from '../../assets/illustrations/product-patates-xips.svg';
+import productRatafia from '../../assets/illustrations/product-ratafia.svg';
 import productRefresc from '../../assets/illustrations/product-refresc.svg';
 import productTallDePizza from '../../assets/illustrations/product-tall-de-pizza.svg';
 import productVermut from '../../assets/illustrations/product-vermut.svg';
@@ -67,6 +70,7 @@ export const illustrations = {
   'option-combinat-ginebra': optionCombinatGinebra,
   'option-combinat-jager': optionCombinatJager,
   'option-combinat-llimona': optionCombinatLlimona,
+  'option-combinat-ratafia': optionCombinatRatafia,
   'option-combinat-red-bull': optionCombinatRedBull,
   'option-combinat-rom': optionCombinatRom,
   'option-combinat-tonica': optionCombinatTonica,
@@ -74,6 +78,7 @@ export const illustrations = {
   'option-combinat-whisky': optionCombinatWhisky,
   'option-xarrup-ginebra': optionXarrupGinebra,
   'option-xarrup-jager': optionXarrupJager,
+  'option-xarrup-ratafia': optionXarrupRatafia,
   'option-xarrup-rom': optionXarrupRom,
   'option-xarrup-vodka': optionXarrupVodka,
   'option-xarrup-whisky': optionXarrupWhisky,
@@ -90,6 +95,7 @@ export const illustrations = {
   'product-fruits-secs': productFruitsSecs,
   'product-palitos-fuet-formatge': productPalitosFuetFormatge,
   'product-patates-xips': productPatatesXips,
+  'product-ratafia': productRatafia,
   'product-refresc': productRefresc,
   'product-tall-de-pizza': productTallDePizza,
   'product-vermut': productVermut,
@@ -126,6 +132,7 @@ export const ILLUSTRATION_KEYS: readonly IllustrationKey[] = [
   'option-combinat-ginebra',
   'option-combinat-jager',
   'option-combinat-llimona',
+  'option-combinat-ratafia',
   'option-combinat-red-bull',
   'option-combinat-rom',
   'option-combinat-tonica',
@@ -133,6 +140,7 @@ export const ILLUSTRATION_KEYS: readonly IllustrationKey[] = [
   'option-combinat-whisky',
   'option-xarrup-ginebra',
   'option-xarrup-jager',
+  'option-xarrup-ratafia',
   'option-xarrup-rom',
   'option-xarrup-vodka',
   'option-xarrup-whisky',
@@ -149,6 +157,7 @@ export const ILLUSTRATION_KEYS: readonly IllustrationKey[] = [
   'product-fruits-secs',
   'product-palitos-fuet-formatge',
   'product-patates-xips',
+  'product-ratafia',
   'product-refresc',
   'product-tall-de-pizza',
   'product-vermut',

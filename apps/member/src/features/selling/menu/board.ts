@@ -3,6 +3,7 @@ import {
   cents,
   formatEur,
   hasPickOnSale,
+  isCustomerVisible,
   isOnSale,
   resolveIllustration,
   type Illustration,
@@ -10,6 +11,7 @@ import {
   type MenuEntryId,
   type MenuOption,
   type MenuOptionGroup,
+  type MenuVariant,
   type OptionId,
   type VariantId,
 } from '@comandes/domain';
@@ -30,6 +32,8 @@ import { ALL, entryTone, visibleEntries, type MenuData } from './menu-view.ts';
  *   (Combinat: the spirit, then the mixer).
  * - Anything else that must be picked (a «tria'n 2», a third group, too many tiles) is one tile that opens the sheet.
  * - Optional groups are left out: a tap adds without them, and a long press opens the sheet for extras and a note.
+ * - What customers never see (ADR 0019) wears the «Només membres» mark: the entry, the tile's variant or the option it
+ *   fixes, and in the second step, the choice's own option.
  */
 
 /** A family wider than this is one tile that opens the sheet instead: the board stays a board. */
@@ -67,6 +71,8 @@ export interface BoardTile {
   readonly priceText: string;
   /** «Queden N»: the entry is limited, or this variant's stock item is low. */
   readonly left?: number;
+  /** Customers never see it (ADR 0019): the entry, the variant or the option it fixes is members only. */
+  readonly membersOnly: boolean;
 }
 
 export interface BoardFamily {
@@ -126,6 +132,19 @@ function limitOf(entry: MenuEntry): number | undefined {
   return entry.availability.kind === 'limited' ? entry.availability.remaining : undefined;
 }
 
+/** Members only (ADR 0019): the entry, or the variant or the option a tile fixes. Customers never see it. */
+export function hiddenFromCustomers(
+  entry: Pick<MenuEntry, 'customerVisible'>,
+  variant?: Pick<MenuVariant, 'customerVisible'>,
+  option?: Pick<MenuOption, 'customerVisible'>,
+): boolean {
+  return (
+    !entry.customerVisible ||
+    (variant !== undefined && !isCustomerVisible(variant)) ||
+    (option !== undefined && !isCustomerVisible(option))
+  );
+}
+
 function minimum(...counts: readonly (number | undefined)[]): number | undefined {
   const known = counts.filter((count) => count !== undefined);
   return known.length === 0 ? undefined : Math.min(...known);
@@ -166,6 +185,7 @@ export function entryTiles(entry: MenuEntry, tone: CardTone): readonly BoardTile
         state: whole,
         priceText: formatEur(price),
         ...(limit === undefined ? {} : { left: limit }),
+        membersOnly: hiddenFromCustomers(entry),
       },
     ];
   }
@@ -190,6 +210,7 @@ export function entryTiles(entry: MenuEntry, tone: CardTone): readonly BoardTile
         state: whole === 'onSale' && (variant.soldOut === true || left === 0) ? 'soldOut' : whole,
         priceText: formatEur(variant.priceCents),
         ...(left === undefined ? {} : { left }),
+        membersOnly: hiddenFromCustomers(entry, variant),
       };
     });
   }
@@ -212,6 +233,7 @@ export function entryTiles(entry: MenuEntry, tone: CardTone): readonly BoardTile
         state: whole === 'onSale' && (option.soldOut || left === 0) ? 'soldOut' : whole,
         priceText: formatEur(cents(first.priceCents + option.priceDeltaCents)),
         ...(left === undefined ? {} : { left }),
+        membersOnly: hiddenFromCustomers(entry, first, option),
       };
     });
   }
@@ -231,6 +253,7 @@ export function entryTiles(entry: MenuEntry, tone: CardTone): readonly BoardTile
       state: whole === 'onSale' && left === 0 ? 'soldOut' : whole,
       priceText: formatEur(first.priceCents),
       ...(left === undefined ? {} : { left }),
+      membersOnly: hiddenFromCustomers(entry, first),
     },
   ];
 }
@@ -267,6 +290,8 @@ export interface StepChoice {
   readonly soldOut: boolean;
   /** «+1,00 €» when it costs more. */
   readonly extra?: string;
+  /** The option is members only (ADR 0019). The tile already says so for its entry and its own picks. */
+  readonly membersOnly: boolean;
 }
 
 export function stepChoices(tile: BoardTile): readonly StepChoice[] {
@@ -286,6 +311,7 @@ export function stepChoices(tile: BoardTile): readonly StepChoice[] {
       combination,
       soldOut: option.soldOut,
       ...(option.priceDeltaCents > 0 ? { extra: `+${formatEur(option.priceDeltaCents)}` } : {}),
+      membersOnly: !isCustomerVisible(option),
     };
   });
 }
@@ -330,6 +356,7 @@ export function tileLabel(tile: BoardTile, count: number): string {
   if (tile.kind === 'step' && tile.step !== undefined) parts.push(s.board.thenStep(tile.step.name));
   if (tile.kind === 'sheet') parts.push(s.board.opensSheet);
   if (tile.entry.alcohol) parts.push(s.menu.adultA11y);
+  if (tile.membersOnly) parts.push(s.menu.membersOnlyA11y);
   if (count > 0) parts.push(s.menu.inOrder(count));
   return parts.join(', ');
 }

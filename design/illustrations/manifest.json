@@ -35,6 +35,9 @@
     "file": "option-combinat-llimona.svg",
     "asset": "/_blob/9aabfa1d15ee769442aa8f08b6f8d1a6"
   },
+  "option-combinat-ratafia": {
+    "file": "option-combinat-ratafia.svg"
+  },
   "option-combinat-red-bull": {
     "file": "option-combinat-red-bull.svg",
     "asset": "/_blob/e06edea7b64a0f5d1e3b15fa2c04124f"
@@ -57,6 +60,9 @@
   },
   "option-xarrup-jager": {
     "file": "option-xarrup-jager.svg"
+  },
+  "option-xarrup-ratafia": {
+    "file": "option-xarrup-ratafia.svg"
   },
   "option-xarrup-rom": {
     "file": "option-xarrup-rom.svg"
@@ -116,6 +122,9 @@
   "product-patates-xips": {
     "file": "product-patates-xips.svg",
     "asset": "/_blob/064e61e5854f3612e2533fb48be12430"
+  },
+  "product-ratafia": {
+    "file": "product-ratafia.svg"
   },
   "product-refresc": {
     "file": "product-refresc.svg",

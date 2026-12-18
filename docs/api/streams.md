@@ -92,7 +92,7 @@ The public stream needs no credential, so `EventSource` can open it directly, fr
 |---|---|---|
 | `snapshot` | `event`, `readyBoard`, `venueMapVersion` | The event's state, the ready board and the venue map's version now. |
 | `event.updated` | `event` | Opened, closed or reopened, or customer ordering paused or resumed. Also when a manager changes the event's settings, such as who takes payments on customers' phones (ADR 0015): `event` doesn't say what changed, so read `GET /events/{eventId}` again for `paycomet` and `stripe`. |
-| `menu.entry_updated` | `entry` | A menu entry as it is now: prices, availability, sold-out options. Entries hidden from customers are never sent. |
+| `menu.entry_updated` | `entry` | A menu entry as it is now: prices, availability, sold-out options. Entries hidden from customers are never sent, and members-only variants and options are left out of those that are (ADR 0019). |
 | `menu.entry_removed` | `menuEntryId` | Taken off the menu. |
 | `menu.category_updated` | `category` | A category the menu holds, as it is now: its name, order, tone or icon changed in the catalog. Replace yours by id; ignore an id you don't hold. Categories with no entry customers see are never sent. |
 | `ready_board.updated` | `readyBoard`, `change` | A pickup number is `preparing` (placed, or «ready» undone), became `ready` (chime and highlight it), or is `gone` (collected, cancelled, or brought to the customer instead). |

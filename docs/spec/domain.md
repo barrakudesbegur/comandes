@@ -51,11 +51,14 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 - **Product:**
   - `name`, `description`, `categoryId`, `illustration`, `lineName`
   - `tone` (optional): its card's own colour family, when not its category's, so Birra keeps beer's butter and Combinat mix's lilac inside «Begudes». Apps colour a card with the entry's `tone`, else its category's. On screen in the editor: «Color», with «Com la categoria» for none.
-  - `alcohol` (boolean), `defaultVatRate` (default 10%), `customerVisible` (default)
+  - `alcohol` (boolean), `defaultVatRate` (default 10%), `customerVisible` (the default for its new menu entries; `false`: members only, below)
   - `archived`
   - purchase-price history: `amount`, `from`, `setBy`. The current purchase price is the latest entry.
 - **Variant:** `name` and `defaultPrice`, at least one per product, and an optional `lineName`. A product with only one variant doesn't show it.
 - **Option group:** `name`, `min`, `max` (null means unlimited), plus its **options**, each with a `name`, a `defaultPriceDelta` and an optional `lineName`.
+- **Members only** (ADR 0019): a product, a variant or an option with `customerVisible: false` is sold by members and never seen or ordered by customers, such as the Quina's «Vermut». A product's flag is its entries' default, and each entry keeps its own (the event's). A variant's or an option's is the catalog's, set in the catalog editor, and flows to the menus; it's sent only when `false`.
+  - What customers read (the menu, the public stream) is `customerMenuEntry` in `packages/domain`: no members-only variant or option, and no combination or suggestion naming one. An entry left unable to make a pick (no variant, or a group with fewer options than its `min`) is left out whole, as a members-only entry is.
+  - A customer's order naming one fails as if it didn't exist: `unknownVariant` or `unknownOption`; a members-only entry, `unavailable`. Members order all of it, marked «Només membres» (a crossed-out eye on tiles and chips).
 - The catalog holds the default prices. The prices actually charged come from each event's menu entries.
 - **Illustrations** (SVG, PNG or WebP, stored in R2). Each level can carry its own:
   - the product;
@@ -119,7 +122,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
   - The room counts the picks in memory and works the suggestions out when the menu is read. Nothing is stored for them, and a change to them alone is never streamed or sent as a webhook. Orders never refer to them.
 - What an outside app may change (quina's cloud: the price and availability of the card entries) is set by that client's scopes.
 - **What flows from the catalog.** The catalog owns what a product *is*, and the event owns what it does with it. Saving a product brings its entry at every event that isn't closed in line, keeping the entry's id. Each entry that changes goes out as `menu.entry_updated`. The same product saved again changes nothing.
-  - **Flows:** the name, description, illustration, line name and tone. Each variant's and option's name, illustration and line name, by id. Each option group's name and its `min` and `max`. The combinations, with their ids, order, illustrations and line names, less any that name a variant or option the entry hasn't got. Suggestions follow from them.
+  - **Flows:** the name, description, illustration, line name and tone. Each variant's and option's name, illustration, line name and members-only flag, by id. Each option group's name and its `min` and `max`. The combinations, with their ids, order, illustrations and line names, less any that name a variant or option the entry hasn't got. Suggestions follow from them.
   - **Stays the event's:** prices, availability, sold-out options, stock links, station, category, sort order, `customerVisible`, `vatRate`, `alcohol`, `allowNotes` and the price label.
   - **At a draft event** the structure follows fully, since nobody can order yet. New variants and options join at the catalog's default prices, removed ones leave, and the order is the catalog's.
   - **At an open event**, where a cart may hold any pick, only what can't break a pick already made follows. New variants and options join at the catalog's default prices, and a new option group joins only if its `min` is 0. A group's `min` and `max` follow only to loosen. A removed variant, option or group, a new group that needs a pick, and a tightened group wait until the entry is added again. Until then they stay on sale as they were, and a manager sells them out if needed.

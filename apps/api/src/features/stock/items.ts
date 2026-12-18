@@ -19,7 +19,7 @@ import { newId } from '../../auth/crypto.ts';
 import { ApiProblem, validationProblem } from '../../http/problem.ts';
 import { type CommandContext, defineCommand, defineQuery } from '../../room/framework.ts';
 import type { MenuEntryDoc, RoomState, StockItemDoc } from '../../room/state.ts';
-import { entryView } from '../../room/views.ts';
+import { entryView, publicEntryMessage, publicPart } from '../../room/views.ts';
 import { emitEntry, stockLinkMap } from '../menu/entries.ts';
 
 /**
@@ -96,7 +96,7 @@ export function writeStockItems(
     ctx.emit({
       type: 'menu.entry_updated',
       members: { type: 'menu.entry_updated', entry: view },
-      ...(entry.customerVisible ? { public: { type: 'menu.entry_updated', entry: view } } : {}),
+      ...publicPart(publicEntryMessage(view)),
       webhook: { type: 'menu.entry_updated', data: { entry: view } },
     });
   }

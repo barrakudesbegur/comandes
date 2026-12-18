@@ -223,6 +223,9 @@ export const a = {
     removeGroup: 'Treure la pregunta',
     addOption: 'Afegir una opció',
     removeOption: "Treure l'opció",
+    /** A variant's or an option's toggle (ADR 0019), as the product's «Visible per als clients» says it. */
+    membersOnlyOf: (name: string) => (name.trim() === '' ? 'Només membres' : `Només membres: ${name.trim()}`),
+    membersOnlyHint: 'Els clients no la veuen: només la venen els membres',
     combinations: 'Combinacions amb dibuix propi',
     combinationsLead: 'Per exemple, Gintònic: dibuix i nom propis quan es trien junts. Surt als suggeriments.',
     addCombination: 'Afegir una combinació',

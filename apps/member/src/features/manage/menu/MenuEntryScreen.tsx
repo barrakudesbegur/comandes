@@ -7,6 +7,7 @@ import Animated from 'react-native-reanimated';
 import {
   cents,
   formatEur,
+  isCustomerVisible,
   isOffSaleToCustomersOnly,
   vatRate,
   type Cents,
@@ -32,6 +33,7 @@ import {
   entrySticker,
   Glyph,
   IconButton,
+  MembersOnlyPill,
   Screen,
   SegmentedControl,
   Skeleton,
@@ -294,6 +296,7 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
                 label={multi ? variant.name : m.menu.price}
                 price={formatEur(variant.priceCents)}
                 sticker={variant.illustration}
+                membersOnly={entry.customerVisible && !isCustomerVisible(variant)}
                 accessibilityLabel={m.menu.changePriceOf(multi ? variant.name : entry.name)}
                 onChange={() => {
                   setEdit({
@@ -321,6 +324,7 @@ function EntryEditor({ eventId, entry }: { readonly eventId: EventId; readonly e
                   label={option.name}
                   price={`${option.priceDeltaCents >= 0 ? '+' : ''}${formatEur(option.priceDeltaCents)}`}
                   sticker={option.illustration}
+                  membersOnly={entry.customerVisible && !isCustomerVisible(option)}
                   accessibilityLabel={m.menu.changeDeltaOf(option.name)}
                   onChange={() => {
                     setEdit({
@@ -752,25 +756,32 @@ function PriceRow({
   label,
   price,
   sticker,
+  membersOnly = false,
   accessibilityLabel,
   onChange,
 }: {
   readonly label: string;
   readonly price: string;
   readonly sticker: { readonly url: string } | undefined;
+  /** Customers never see it (ADR 0019): «Només membres» under the row. Set in the catalog. */
+  readonly membersOnly?: boolean;
   readonly accessibilityLabel: string;
   readonly onChange: () => void;
 }): ReactNode {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, paddingVertical: 8 }}>
-      {sticker === undefined ? null : <Sticker source={sticker} size={42} />}
-      <Text variant="bodyStrong" style={{ flex: 1 }}>
-        {label}
-      </Text>
-      <Text variant="amount" size={21}>
-        {price}
-      </Text>
-      <Chip variant="soft" label={m.menu.change} accessibilityLabel={accessibilityLabel} onPress={onChange} />
+    <View style={{ minHeight: 60, paddingVertical: 8, gap: 2 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        {sticker === undefined ? null : <Sticker source={sticker} size={42} />}
+        <Text variant="bodyStrong" style={{ flex: 1 }}>
+          {label}
+        </Text>
+        <Text variant="amount" size={21}>
+          {price}
+        </Text>
+        <Chip variant="soft" label={m.menu.change} accessibilityLabel={accessibilityLabel} onPress={onChange} />
+      </View>
+      {/* Its own line, under the name: the price and «Canviar» leave the name little room. */}
+      {membersOnly ? <MembersOnlyPill style={{ marginLeft: sticker === undefined ? 0 : 52 }} /> : null}
     </View>
   );
 }

@@ -25,7 +25,7 @@ import { type CommandContext, defineCommand, defineQuery } from '../../room/fram
 import { entryFromProduct } from '../../room/menu-entries.ts';
 import { docColumn } from '../../room/sql.ts';
 import type { CategoryDoc, MenuEntryDoc } from '../../room/state.ts';
-import { entryView, menuView } from '../../room/views.ts';
+import { entryView, menuView, publicEntryMessage } from '../../room/views.ts';
 import './suggestions.ts';
 
 /**
@@ -293,11 +293,7 @@ export function emitEntry(
 ): number {
   // Sent with its suggestions as they are now, so a client that swaps in the entry keeps its chips.
   const view = entryView(ctx.room, entry);
-  const publicMessage = entry.customerVisible
-    ? { type: 'menu.entry_updated', entry: view }
-    : before?.customerVisible === true
-      ? { type: 'menu.entry_removed', menuEntryId: entry.id }
-      : undefined;
+  const publicMessage = publicEntryMessage(view, before);
   return ctx.emit({
     type,
     members: { type: 'menu.entry_updated', entry: view },

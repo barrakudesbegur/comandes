@@ -115,7 +115,7 @@ describe('the product sheet', () => {
     const swapped = toggleOption(combinat, initialPick(combinat), group.id, tonica.id);
     expect(swapped).toMatchObject({ kind: 'changed', pick: { optionIds: [tonica.id] } });
 
-    const vermut = entry(menu, 'Copa de vermut');
+    const vermut = entry(menu, 'Vermut');
     const extres = vermut.optionGroups[0];
     const [olives, sifo, patates] = extres?.options ?? [];
     if (extres === undefined || olives === undefined || sifo === undefined || patates === undefined) {

@@ -3,7 +3,7 @@ import { type MenuEntryId, restoreStock, type StockChange, type StockRequest } f
 import { stockAudit } from '../../integrations/push/stock.ts';
 import type { CommandContext } from '../../room/framework.ts';
 import type { MenuEntryDoc } from '../../room/state.ts';
-import { entryView } from '../../room/views.ts';
+import { entryView, publicEntryMessage, publicPart } from '../../room/views.ts';
 import { giveBackStockItems } from '../stock/items.ts';
 
 /**
@@ -29,7 +29,7 @@ function setAvailability(
   ctx.emit({
     type: 'menu.entry_updated',
     members: { type: 'menu.entry_updated', entry: view },
-    ...(updated.customerVisible ? { public: { type: 'menu.entry_updated', entry: view } } : {}),
+    ...publicPart(publicEntryMessage(view)),
     webhook: { type: 'menu.entry_updated', data: { entry: view } },
     audit: stockAudit(menuEntryId, entry.availability, availability),
   });

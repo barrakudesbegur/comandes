@@ -1330,6 +1330,10 @@
           },
           "lineName": {
             "$ref": "#/components/schemas/LineName"
+          },
+          "customerVisible": {
+            "type": "boolean",
+            "description": "`false`: members only (ADR 0019). Members see and sell it; customers never read it, and an order of theirs that names it fails with `unknownVariant` or `unknownOption`. Absent: customers see it."
           }
         },
         "required": ["id", "name", "defaultPriceDeltaCents"]
@@ -1380,6 +1384,10 @@
           },
           "lineName": {
             "$ref": "#/components/schemas/LineName"
+          },
+          "customerVisible": {
+            "type": "boolean",
+            "description": "`false`: members only (ADR 0019). Members see and sell it; customers never read it, and an order of theirs that names it fails with `unknownVariant` or `unknownOption`. Absent: customers see it."
           }
         },
         "required": ["id", "name", "defaultPriceCents"]
@@ -4448,7 +4456,8 @@
             "type": "boolean"
           },
           "customerVisible": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "`false`: members only (ADR 0019): the event’s own setting, from the product’s default. Customer reads leave the entry out, and their orders of it fail with `unavailable`."
           },
           "sortOrder": {
             "type": "integer",
@@ -4851,6 +4860,10 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "description": "How many more can be ordered, from its stock item: sent only once 5 or fewer are left, to show «Queden N». 0 comes with `soldOut`."
+          },
+          "customerVisible": {
+            "type": "boolean",
+            "description": "`false`: members only (ADR 0019). Members see and sell it; customers never read it, and an order of theirs that names it fails with `unknownVariant` or `unknownOption`. Absent: customers see it."
           }
         },
         "required": ["id", "name", "priceDeltaCents", "soldOut"]
@@ -5071,6 +5084,10 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "description": "How many more can be ordered, from its stock item: sent only once 5 or fewer are left, to show «Queden N». 0 comes with `soldOut`."
+          },
+          "customerVisible": {
+            "type": "boolean",
+            "description": "`false`: members only (ADR 0019). Members see and sell it; customers never read it, and an order of theirs that names it fails with `unknownVariant` or `unknownOption`. Absent: customers see it."
           }
         },
         "required": ["id", "name", "priceCents"],
@@ -7505,7 +7522,7 @@
           },
           "customerVisible": {
             "type": "boolean",
-            "description": "Default true."
+            "description": "Default true. `false`: members only (ADR 0019), the default for its new menu entries."
           },
           "allowNotes": {
             "type": "boolean",
@@ -7546,6 +7563,10 @@
                 },
                 "lineName": {
                   "$ref": "#/components/schemas/LineName"
+                },
+                "customerVisible": {
+                  "type": "boolean",
+                  "description": "Default true. `false`: members only (ADR 0019); it flows to every menu that isn’t closed."
                 }
               },
               "required": ["name", "defaultPriceCents"]
@@ -7598,6 +7619,10 @@
                       },
                       "lineName": {
                         "$ref": "#/components/schemas/LineName"
+                      },
+                      "customerVisible": {
+                        "type": "boolean",
+                        "description": "Default true. `false`: members only (ADR 0019); it flows to every menu that isn’t closed."
                       }
                     },
                     "required": ["name", "defaultPriceDeltaCents"]

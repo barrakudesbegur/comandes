@@ -72,6 +72,10 @@ _Avoid_: Option, size, format
 A choice offered with a product, such as "Amb què?" for a combinat, with a minimum and maximum number of picks. Each pick may change the price.
 _Avoid_: Modifier, extra, add-on
 
+**Members only**:
+A product, a variant or an option that members sell and customers never see or order, such as the vermouth at the Quina Musical. Set with `customerVisible: false` (ADR 0019).
+_Avoid_: Hidden, staff only, POS only, internal
+
 **Illustration**:
 The drawing that shows a product in the apps. A variant, an option or a specific combination of them can have its own, and the most specific one that matches what was picked is shown.
 _Avoid_: Photo, image, picture, icon
@@ -244,6 +248,7 @@ The terms above are English, for code and docs. The apps speak Catalan, and each
 | Product | producte | Also the member UI's word for a menu entry. |
 | Variant | variant (the pick asks "Quin?") | |
 | Option group | opcions (the pick asks, for example, "Amb què?") | |
+| Members only | «Només membres» (the badge; a crossed-out eye where there's no room) | A product's switch reads «Visible per als clients», off; a variant's or option's is the crossed-out eye. Lists say «Amagat als clients». |
 | Illustration | dibuix | |
 | Line name | nom a la comanda | The editor's label, with its singular and plural side by side. On orders it's simply the line: «2 Estrelles». |
 | Station | estació (the bar: "barra") | |

@@ -301,6 +301,7 @@ describe('the seed', () => {
       'Combinat de vodka',
       'Combinat de Jäger',
       'Combinat de whisky',
+      'Combinat de ratafia',
     ]);
     expect((await productNamed('Barreja de fruits secs')).id).toBe(nuts.id);
     expect((await productNamed('Tall de pizza')).archived).toBe(true);
@@ -466,6 +467,7 @@ describe('the seed', () => {
       ['Vi blanc', 'beer'],
       ['Combinat', 'mix'],
       ['Xarrup', 'mix'],
+      ['Ratafia', 'mix'],
     ]);
     // The entries kept their ids.
     const after = await room(eventId);

@@ -12,6 +12,7 @@ import type {
 } from '@comandes/contract';
 import {
   type CustomerId,
+  customerMenuEntry,
   defaultTableLinkTemplate,
   onlineProviderFor,
   UNPAID_ORDER_CEILING,
@@ -94,12 +95,36 @@ function byOrderThenName(
   return a.sortOrder === b.sortOrder ? a.name.localeCompare(b.name, 'ca') : a.sortOrder - b.sortOrder;
 }
 
-/** Categories and entries in display order. Customers see only what's visible to them, and only used categories. */
+/**
+ * The public stream's message for an entry as it is now (ADR 0019): the entry as customers see it (less what's members
+ * only), or its removal when they could see it `before` and now can't. Nothing when they never could.
+ */
+export function publicEntryMessage(
+  view: MenuEntryDoc,
+  before?: MenuEntryDoc,
+):
+  | { readonly type: 'menu.entry_updated'; readonly entry: MenuEntryDoc }
+  | { readonly type: 'menu.entry_removed'; readonly menuEntryId: MenuEntryDoc['id'] }
+  | undefined {
+  const shown = customerMenuEntry(view);
+  if (shown !== undefined) return { type: 'menu.entry_updated', entry: shown };
+  return before !== undefined && customerMenuEntry(before) !== undefined
+    ? { type: 'menu.entry_removed', menuEntryId: view.id }
+    : undefined;
+}
+
+/** `public` for an emit, when there's a message for customers. */
+export function publicPart<M>(message: M | undefined): { readonly public?: M } {
+  return message === undefined ? {} : { public: message };
+}
+
+/**
+ * Categories and entries in display order. Customers see only what's theirs (ADR 0019: no members-only entry,
+ * variant or option), and only the categories in use.
+ */
 export function menuView(room: RoomState, audience: 'customer' | 'member'): MenuView {
-  const entries = [...room.entries().values()]
-    .filter((entry) => audience === 'member' || entry.customerVisible)
-    .sort(byOrderThenName)
-    .map((entry) => entryView(room, entry));
+  const shown = [...room.entries().values()].sort(byOrderThenName).map((entry) => entryView(room, entry));
+  const entries = audience === 'member' ? shown : shown.flatMap((entry) => customerMenuEntry(entry) ?? []);
   const used = new Set(entries.map((entry) => entry.categoryId));
   const categories = [...room.categories().values()].filter((category) => used.has(category.id)).sort(byOrderThenName);
   return { categories, entries, ...(room.lastSeq > 0 ? { seq: room.lastSeq } : {}) };

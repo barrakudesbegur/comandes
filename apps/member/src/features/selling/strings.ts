@@ -11,7 +11,7 @@ import {
   type GiveAwayRecipient,
 } from '@comandes/domain';
 
-import { onlyRemaining, remaining } from '@/strings';
+import { onlyRemaining, remaining, t } from '@/strings';
 
 import { TAP_TO_PAY_IPHONE } from './tap-to-pay/naming.ts';
 
@@ -34,6 +34,9 @@ export const s = {
     choose: 'tria',
     /** The no-under-18 sign for screen readers, as the customer app says it. */
     adultA11y: "amb alcohol, només per a majors d'edat",
+    /** Members only (ADR 0019): customers never see it. The card's sticker, and what screen readers hear. */
+    membersOnly: t.common.membersOnly,
+    membersOnlyA11y: 'només membres',
     customAmount: 'Import lliure',
     noResults: 'Res amb aquest nom',
     noResultsDetail: 'Prova amb una altra paraula o mira a «Tot».',

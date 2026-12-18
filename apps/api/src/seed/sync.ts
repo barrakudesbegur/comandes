@@ -38,8 +38,13 @@ interface Toned {
   readonly tone?: string;
 }
 
+/** Members only (ADR 0019) when `false`. */
+interface Hideable {
+  readonly customerVisible?: boolean;
+}
+
 /** A catalog product, as D1 or `GET /products` gives it, as far as the sync reads it. */
-export interface SavedProduct extends Named, Toned {
+export interface SavedProduct extends Named, Toned, Hideable {
   readonly id: string;
   readonly name: string;
   readonly description?: string;
@@ -51,7 +56,8 @@ export interface SavedProduct extends Named, Toned {
     readonly id: string;
     readonly name: string;
     readonly defaultPriceCents: number;
-  } & Named)[];
+  } & Named &
+    Hideable)[];
   readonly optionGroups: readonly {
     readonly id: string;
     readonly name: string;
@@ -61,7 +67,8 @@ export interface SavedProduct extends Named, Toned {
       readonly id: string;
       readonly name: string;
       readonly defaultPriceDeltaCents: number;
-    } & Named)[];
+    } & Named &
+      Hideable)[];
   }[];
   readonly combinations: readonly SavedCombination[];
 }
@@ -94,7 +101,8 @@ export interface SavedEntry extends Named, Toned {
     readonly name: string;
     readonly priceCents: number;
   } & Named &
-    StockLinked)[];
+    StockLinked &
+    Hideable)[];
   readonly optionGroups: readonly {
     readonly id: string;
     readonly name: string;
@@ -105,7 +113,8 @@ export interface SavedEntry extends Named, Toned {
       readonly name: string;
       readonly priceDeltaCents: number;
     } & Named &
-      StockLinked)[];
+      StockLinked &
+      Hideable)[];
   }[];
   readonly combinations: readonly SavedCombination[];
 }
@@ -116,6 +125,8 @@ export interface ProductBody {
   readonly description?: string;
   readonly categoryId: string;
   readonly alcohol: boolean;
+  /** Sent only as `false` (ADR 0019): left out, the API makes it visible. */
+  readonly customerVisible?: false;
   readonly illustrationKey?: string;
   readonly lineName?: SavedLineName;
   readonly tone?: SeedProduct['tone'];
@@ -126,6 +137,7 @@ export interface ProductBody {
     readonly defaultPriceCents: number;
     readonly illustrationKey?: string;
     readonly lineName?: SavedLineName;
+    readonly customerVisible?: false;
   }[];
   readonly optionGroups: readonly {
     readonly id?: string;
@@ -138,6 +150,7 @@ export interface ProductBody {
       readonly defaultPriceDeltaCents: number;
       readonly illustrationKey?: string;
       readonly lineName?: SavedLineName;
+      readonly customerVisible?: false;
     }[];
   }[];
   readonly combinations: readonly {
@@ -229,6 +242,16 @@ function nameShape(lineName: SavedLineName | undefined) {
   return lineName === undefined ? undefined : { one: lineName.one, other: lineName.other };
 }
 
+/** Members only to compare (ADR 0019): `false`, or undefined for visible, whether it says `true` or nothing. */
+function hiddenShape(item: Hideable): false | undefined {
+  return item.customerVisible === false ? false : undefined;
+}
+
+/** `customerVisible: false` for a members-only seed item, nothing otherwise. */
+function hidden(item: { readonly customerVisible?: false }): { readonly customerVisible?: false } {
+  return item.customerVisible === false ? { customerVisible: false } : {};
+}
+
 /**
  * The whole product as quina.ts wants it, keeping the ids `saved` has for the same variants, groups and options.
  * `mint` gives new ones an id up front (the seed, which writes D1 itself); without it they go without one, the API makes
@@ -255,7 +278,7 @@ export function productBody(
     const found = saved?.variants.find((candidate) => isNamed(variant, candidate.name)) ?? only;
     return withLineName(
       withKey(
-        { ...id('variant', found), name: variant.name, defaultPriceCents: product.priceCents },
+        { ...id('variant', found), name: variant.name, defaultPriceCents: product.priceCents, ...hidden(variant) },
         drawing(variant.illustration, found),
       ),
       variant.lineName,
@@ -272,7 +295,12 @@ export function productBody(
         const found = savedGroup?.options.find((candidate) => isNamed(option, candidate.name));
         return withLineName(
           withKey(
-            { ...id('option', found), name: option.name, defaultPriceDeltaCents: option.deltaCents },
+            {
+              ...id('option', found),
+              name: option.name,
+              defaultPriceDeltaCents: option.deltaCents,
+              ...hidden(option),
+            },
             drawing(option.illustration, found),
           ),
           option.lineName,
@@ -327,6 +355,7 @@ export function productBody(
     ...(product.description === undefined ? {} : { description: product.description }),
     categoryId,
     alcohol: product.alcohol ?? false,
+    ...hidden(product),
     ...(productKey === undefined ? {} : { illustrationKey: productKey }),
     ...(product.lineName === undefined ? {} : { lineName: product.lineName }),
     ...(product.tone === undefined ? {} : { tone: product.tone }),
@@ -354,6 +383,7 @@ function savedShape(saved: SavedProduct, sortOrder: boolean) {
     description: saved.description,
     categoryId: saved.categoryId,
     alcohol: saved.alcohol,
+    hidden: hiddenShape(saved),
     illustration: keyOf(saved.illustration),
     lineName: nameShape(saved.lineName),
     tone: saved.tone,
@@ -364,6 +394,7 @@ function savedShape(saved: SavedProduct, sortOrder: boolean) {
       price: variant.defaultPriceCents,
       illustration: keyOf(variant.illustration),
       lineName: nameShape(variant.lineName),
+      hidden: hiddenShape(variant),
     })),
     optionGroups: saved.optionGroups.map((group) => ({
       id: group.id,
@@ -376,6 +407,7 @@ function savedShape(saved: SavedProduct, sortOrder: boolean) {
         delta: option.defaultPriceDeltaCents,
         illustration: keyOf(option.illustration),
         lineName: nameShape(option.lineName),
+        hidden: hiddenShape(option),
       })),
     })),
     combinations: saved.combinations.map(combinationShape),
@@ -388,6 +420,7 @@ function bodyShape(body: ProductBody) {
     description: body.description,
     categoryId: body.categoryId,
     alcohol: body.alcohol,
+    hidden: hiddenShape(body),
     illustration: body.illustrationKey,
     lineName: nameShape(body.lineName),
     tone: body.tone,
@@ -398,6 +431,7 @@ function bodyShape(body: ProductBody) {
       price: variant.defaultPriceCents,
       illustration: variant.illustrationKey,
       lineName: nameShape(variant.lineName),
+      hidden: hiddenShape(variant),
     })),
     optionGroups: body.optionGroups.map((group) => ({
       id: group.id,
@@ -410,6 +444,7 @@ function bodyShape(body: ProductBody) {
         delta: option.defaultPriceDeltaCents,
         illustration: option.illustrationKey,
         lineName: nameShape(option.lineName),
+        hidden: hiddenShape(option),
       })),
     })),
     combinations: body.combinations.map((combination) => ({
@@ -439,6 +474,7 @@ function structureOf(item: SavedEntry | SavedProduct) {
       name: variant.name,
       illustration: keyOf(variant.illustration),
       lineName: nameShape(variant.lineName),
+      hidden: hiddenShape(variant),
     })),
     optionGroups: item.optionGroups.map((group) => ({
       id: group.id,
@@ -450,6 +486,7 @@ function structureOf(item: SavedEntry | SavedProduct) {
         name: option.name,
         illustration: keyOf(option.illustration),
         lineName: nameShape(option.lineName),
+        hidden: hiddenShape(option),
       })),
     })),
     combinations: item.combinations.map(combinationShape),

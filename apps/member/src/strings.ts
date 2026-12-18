@@ -73,6 +73,8 @@ export const t = {
     no: 'No',
     more: 'Més',
     less: 'Menys',
+    /** What customers never see: a product, a variant or an option only members sell (ADR 0019). */
+    membersOnly: 'Només membres',
   },
 
   connection: {

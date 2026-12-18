@@ -20,7 +20,7 @@ RED = "#e8363d"; ORANGE = "#ff8200"; GOLD = "#ffc531"; PALE = "#ffe08a"
 SNOW = "#fff6e5"; WHITE = "#ffffff"; CYAN = "#5cc8ff"; LCYAN = "#bde6ff"
 GREEN = "#23a55a"; PURPLE = "#b57bff"; PINK = "#ff4fa3"; BROWN = "#7a4a2a"
 DARK = "#2b2540"; GREY = "#b9b2a3"
-VERMUT = "#9e3326"; OLIVE = "#9aad3c"
+VERMUT = "#9e3326"; OLIVE = "#9aad3c"; RATAFIA = "#6b2a12"
 MAIN = 10
 DET = 7
 
@@ -711,6 +711,59 @@ def tumbler_vermut():
     return pic
 
 
+# ---------------------------------------------------------------- ratafia
+# Ratafia, the Catalan liqueur of green walnuts and herbs: a deep amber-mahogany (RATAFIA, between the cola's dull brown
+# and the vermut's red), and the green walnut it is steeped from, with its leaf, as the detail no other drink has.
+def green_walnut(pic, cx, cy, r, rot=0.0, m=None):
+    """A green walnut: a round olive-green husk, speckled pale, with its stalk and one leaf."""
+    place = chain(R(rot), T(cx, cy))
+    if m is not None:
+        place = chain(place, m)
+    leaf(pic, r * 0.55, -r * 1.55, r * 0.8, -40, m=place)
+    pic.path(wline((0, -r * 0.9), (r * 0.25, -r * 1.35), bow=0.8), sw=6, m=place)
+    pic.path(blob(0, 0, r, r * 0.92, 8, (0.03, -0.02, 0.04, 0.0)), fill=OLIVE, sw=MAIN, m=place)
+    for (x, y) in ((-0.42, -0.2), (0.12, 0.34), (0.36, -0.3)):
+        pic.shape(blob(x * r, y * r, r * 0.11, r * 0.1, 20), PALE, m=place)
+
+
+def sprig(pic, base, tip, size, m=I):
+    """A herb sprig standing in a drink: a stem from `base` to `tip`, a leaf at the tip and one on each side."""
+    pic.path(wline(base, tip, bow=3), sw=6, m=m)
+    ang = math.degrees(math.atan2(tip[1] - base[1], tip[0] - base[0]))
+    ux, uy = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    for at, side in ((0.55, -1), (0.72, 1)):
+        x, y = base[0] + (tip[0] - base[0]) * at, base[1] + (tip[1] - base[1]) * at
+        a = ang + side * 55
+        leaf(pic, x + math.cos(math.radians(a)) * size * 0.9, y + math.sin(math.radians(a)) * size * 0.9,
+             size, a, m=m)
+    leaf(pic, tip[0] + ux * size * 0.9, tip[1] + uy * size * 0.9, size, ang, m=m)
+
+
+RG_BOWL = ("M80 46 C72 70 62 92 64 114 C66 136 90 152 120 152 C150 152 174 136 176 114 "
+           "C178 92 168 70 160 46 C134 41 106 41 80 46 Z")
+RG_DRINK = ("M68.5 80 C65.1 91.5 63 102.8 64 114 C66 136 90 152 120 152 C150 152 174 136 176 114 "
+            "C177 102.8 174.9 91.5 171.5 80 C150 88 90 88 68.5 80 Z")
+RG_SURF = "M68.5 80 C90 88 150 88 171.5 80"
+RG_RIM = "M80.5 48.5 C106 55 134 55 159.5 48.5"
+
+
+def glass_ratafia():
+    """The standalone ratafia: a small liqueur glass, round in the bowl and short in the stem, a walnut at its foot."""
+    pic = Pic(T(-12, 0))
+    pic.path("M112 146 C114 160 111 176 112.5 194 L127.5 194 C129 176 126 160 128 146 Z", fill=LCYAN, sw=MAIN)
+    pic.path("M76 203 C76 195 98 191 120 191 C142 191 164 195 164 203 C164 212 142 215 120 215 "
+             "C98 215 76 212 76 203 Z", fill=LCYAN, sw=MAIN)
+    pic.shape(RG_BOWL, WHITE)
+    pic.shape(RG_DRINK, RATAFIA)
+    pic.path(RG_SURF)
+    pic.path(RG_RIM)
+    pic.path("M76 112 C77 124 83 134 92 140", sw=6, color=WHITE)
+    pic.path(RG_BOWL, sw=MAIN)
+    eyes(pic, 120, 114)
+    green_walnut(pic, 186, 188, 24, -8)
+    return pic
+
+
 # ---------------------------------------------------------------- shot glass (xarrup)
 # The classic shot glass the user picked on 4 Dec (concept (a), drawn by quina's session): squat and wider than it is
 # tall, with the thick solid base a shot glass is known by; the drink sits in a cavity with a rounded bottom. The
@@ -718,6 +771,7 @@ def tumbler_vermut():
 #   ginebra: pale cyan with a lemon-peel twist (the gin tonic's peel)   rom: brown with a lime wedge on the rim
 #   vodka: white, the glass frosted                                     whisky: amber with an ice cube
 #   jager: near-black, in Jäger's green glass (the Jägerbomb's shot)
+#   ratafia: mahogany with a herb sprig standing in it
 XARRUP_SPIRITS = {
     "product": dict(liquid=PINK),
     "ginebra": dict(liquid=LCYAN, peel=True, bubbles=True),
@@ -725,6 +779,7 @@ XARRUP_SPIRITS = {
     "rom": dict(liquid=BROWN, lime=True),
     "vodka": dict(liquid=WHITE, frost=True),
     "whisky": dict(liquid=ORANGE, ice=True),
+    "ratafia": dict(liquid=RATAFIA, sprig=True),
 }
 
 CL_SIL = ("M40 64 C46 110 52 150 58 188 C60 204 90 210 120 210 C150 210 180 204 182 188 "
@@ -793,6 +848,8 @@ def classic_shot(pic, spirit, m=I, lime_at=(186, 58, 18)):
         peel(pic, ((168, 132), (174, 100), (188, 64), (204, 48)), m)
     if sp.get("lime"):
         lime_on_rim(pic, lime_at[0], lime_at[1], 30, lime_at[2], m)
+    if sp.get("sprig"):
+        sprig(pic, (84, 122), (72, 64), 19, m)
     eyes(pic, 120, 130)
 
 
@@ -1003,6 +1060,18 @@ def bottle_whisky():
     cap = ("M96 62 C104 54 136 54 144 62 C147 70 146 78 140 82 C130 86 110 86 100 82 C94 78 93 70 96 62 Z")
     label = rpoly([(78, 140), (162, 140), (162, 198), (78, 198)], r=8, bow=1.2)
     bottle(pic, body, ORANGE, cap, BROWN, label, PALE, eye_at=(120, 168))
+    return pic
+
+
+def bottle_ratafia():
+    """Ratafia: a round-bellied bottle as the farmhouses keep it, mahogany, corked, a green walnut at its foot."""
+    pic = Pic(T(-12, 0))
+    body = ("M108 50 C108 62 108 76 106 88 C84 96 60 120 60 154 C60 184 64 206 76 212 C90 218 150 218 164 212 "
+            "C176 206 180 184 180 154 C180 120 156 96 134 88 C132 76 132 62 132 50 Z")
+    cork = "M105 26 C112 23 128 23 135 26 C136 34 136 44 135 52 C128 54 112 54 105 52 C104 44 104 34 105 26 Z"
+    label = blob(120, 166, 40, 28, 0, (0.02, -0.03, 0.03, 0.01))
+    bottle(pic, body, RATAFIA, cork, PALE, label, SNOW, eye_at=(120, 166))
+    green_walnut(pic, 186, 192, 24, -8)
     return pic
 
 
@@ -1447,6 +1516,7 @@ FILES = {
     "variant-birra-daura": can_daura,
     "product-vi-blanc": glass_vi_blanc,
     "product-vermut": tumbler_vermut,
+    "product-ratafia": glass_ratafia,
     "product-xarrup": shot("product"),
     "product-combinat": combinat,
     "option-combinat-coca-cola": combinat_cola,
@@ -1464,11 +1534,13 @@ FILES = {
     "option-combinat-vodka": bottle_vodka,
     "option-combinat-jager": bottle_jager,
     "option-combinat-whisky": bottle_whisky,
+    "option-combinat-ratafia": bottle_ratafia,
     "option-xarrup-ginebra": shot("ginebra"),
     "option-xarrup-rom": shot("rom"),
     "option-xarrup-vodka": shot("vodka"),
     "option-xarrup-jager": shot("jager"),
     "option-xarrup-whisky": shot("whisky"),
+    "option-xarrup-ratafia": shot("ratafia"),
     "product-patates-xips": bag_patates,
     "variant-patates-xips-ruedas": bag_ruedas,
     "product-fruits-secs": bowl_fruits_secs,

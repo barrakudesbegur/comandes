@@ -5,6 +5,7 @@ import {
   cents,
   formatEur,
   hasPickOnSale,
+  isCustomerVisible,
   isId,
   vatRate,
   withStockAvailability,
@@ -45,8 +46,8 @@ export function priceSetByApi(history: readonly PriceChange[] | undefined): bool
 }
 
 /**
- * The stickers on an entry's card: availability, what's left, sold-out options, hidden. Alcohol wears the no-under-18
- * sign instead, drawn ahead of them (AgeSign).
+ * The stickers on an entry's card: availability, what's left, sold-out options, hidden, and its variants and options
+ * only members sell. Alcohol wears the no-under-18 sign instead, drawn ahead of them (AgeSign).
  */
 export function entryStickers(entry: MenuEntry): Sticker[] {
   const list: Sticker[] = [];
@@ -84,6 +85,14 @@ export function entryStickers(entry: MenuEntry): Sticker[] {
     for (const variant of variantsOut) list.push({ label: m.menu.optionOut(variant.name), ink: 'info' });
   }
   if (!entry.customerVisible) list.push({ label: m.menu.hidden, ink: 'info' });
+  else {
+    // Members only (ADR 0019), set in the catalog: the variants and options customers never see. A hidden entry
+    // already says it for all of them.
+    const shown = entry.variants.length > 1 ? entry.variants : [];
+    for (const item of [...shown, ...entry.optionGroups.flatMap((group) => group.options)]) {
+      if (!isCustomerVisible(item)) list.push({ label: m.menu.membersOnlyOf(item.name), ink: 'info' });
+    }
+  }
   return list;
 }
 

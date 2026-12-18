@@ -43,6 +43,7 @@ export function entryFromProduct(product: ProductView, options: EntryOptions): M
       priceCents: options.variantPrices?.get(variant.id) ?? variant.defaultPriceCents,
       ...(variant.illustration === undefined ? {} : { illustration: variant.illustration }),
       ...(variant.lineName === undefined ? {} : { lineName: variant.lineName }),
+      ...(variant.customerVisible === false ? { customerVisible: false } : {}),
     })),
     optionGroups: product.optionGroups.map((group) => ({
       id: group.id,
@@ -56,6 +57,7 @@ export function entryFromProduct(product: ProductView, options: EntryOptions): M
         soldOut: false,
         ...(option.illustration === undefined ? {} : { illustration: option.illustration }),
         ...(option.lineName === undefined ? {} : { lineName: option.lineName }),
+        ...(option.customerVisible === false ? { customerVisible: false } : {}),
       })),
     })),
     combinations: product.combinations.map((combination) => ({

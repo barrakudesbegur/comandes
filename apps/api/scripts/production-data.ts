@@ -147,6 +147,8 @@ const Product = z.looseObject({
   categoryId: z.string(),
   alcohol: z.boolean(),
   archived: z.boolean(),
+  // Members only (ADR 0019): `false` on the product, a variant or an option.
+  customerVisible: z.boolean().exactOptional(),
   illustration: Illustration.exactOptional(),
   tone: Tone.exactOptional(),
   variants: z.array(
@@ -155,6 +157,7 @@ const Product = z.looseObject({
       name: z.string(),
       defaultPriceCents: z.number(),
       illustration: Illustration.exactOptional(),
+      customerVisible: z.boolean().exactOptional(),
     }),
   ),
   optionGroups: z.array(
@@ -169,6 +172,7 @@ const Product = z.looseObject({
           name: z.string(),
           defaultPriceDeltaCents: z.number(),
           illustration: Illustration.exactOptional(),
+          customerVisible: z.boolean().exactOptional(),
         }),
       ),
     }),
@@ -205,6 +209,7 @@ const MenuEntry = z.looseObject({
       priceCents: z.number(),
       illustration: Illustration.exactOptional(),
       stockLink: StockLink.exactOptional(),
+      customerVisible: z.boolean().exactOptional(),
     }),
   ),
   optionGroups: z.array(
@@ -220,6 +225,7 @@ const MenuEntry = z.looseObject({
           priceDeltaCents: z.number(),
           illustration: Illustration.exactOptional(),
           stockLink: StockLink.exactOptional(),
+          customerVisible: z.boolean().exactOptional(),
         }),
       ),
     }),

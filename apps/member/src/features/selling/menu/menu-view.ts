@@ -18,7 +18,7 @@ import { s } from '../strings.ts';
 /**
  * What the menu grid shows (screens.md › Nova, Main mockup › MENU): the category chips with «Tot», the search, and
  * each entry's card: its tone, price, and the stickers on it (alcohol's no-under-18 sign, «Queden 8», «tria»,
- * «Esgotat»). Pure, so it's unit tested; MenuGrid.tsx draws it.
+ * «Esgotat», «Només membres»). Pure, so it's unit tested; MenuGrid.tsx draws it.
  */
 
 export interface MenuCategory {
@@ -213,11 +213,17 @@ export function entryCard(entry: MenuEntry, categories: readonly MenuCategory[],
   }
   const choices = needsChoices(entry);
   if (choices && state === 'onSale') tags.push({ label: s.menu.choose, ink: 'info', tilt: 'right' });
+  // Members only (ADR 0019): customers never see it. Its variants and options say so in the sheet.
+  const membersOnly = !entry.customerVisible;
+  if (membersOnly) {
+    tags.push({ label: s.menu.membersOnly, ink: 'info', tilt: tags.length % 2 === 0 ? 'left' : 'right' });
+  }
   const extra = [
     state === 'soldOut' ? s.menu.soldOut : state === 'unavailable' ? s.menu.unavailable : undefined,
     left !== undefined && state === 'onSale' ? s.menu.left(left) : undefined,
     state === 'onSale' ? note : undefined,
     entry.alcohol ? s.menu.adultA11y : undefined,
+    membersOnly ? s.menu.membersOnlyA11y : undefined,
   ]
     .filter((part) => part !== undefined)
     .join(', ');

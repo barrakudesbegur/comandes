@@ -12,7 +12,19 @@ import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
 import { cardColor, useTheme } from '@/theme';
 import type { CardTone } from '@/theme/category';
-import { Badge, Button, EmptyState, Glyph, PressableScale, Sheet, Skeleton, Sticker, Text, toast } from '@/ui';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Glyph,
+  MembersOnlyMark,
+  PressableScale,
+  Sheet,
+  Skeleton,
+  Sticker,
+  Text,
+  toast,
+} from '@/ui';
 
 import type { CartLine, MenuCartLine } from '../cart/cart.ts';
 import { sellingMenuQuery } from '../data/queries.ts';
@@ -269,6 +281,9 @@ function Stripes({ radius }: { readonly radius: number }): ReactNode {
 
 const RADIUS = 16;
 
+/** Where a tile's «Només membres» mark sits: overhanging the top-left corner, as the count does the top-right. */
+const MARK_CORNER = { position: 'absolute', top: -5, left: -4 } as const;
+
 function Tile({
   tile,
   width,
@@ -351,7 +366,8 @@ function Tile({
           aria-hidden
           style={{
             position: 'absolute',
-            left: 3,
+            // Past the members-only mark, when the tile has one.
+            left: !off && tile.membersOnly ? 18 : 3,
             right: 3,
             ...(off ? { bottom: 3 } : { top: -5 }),
             alignItems: off ? 'center' : 'flex-start',
@@ -378,6 +394,7 @@ function Tile({
           </View>
         </View>
       )}
+      {tile.membersOnly ? <MembersOnlyMark style={MARK_CORNER} /> : null}
       {/* Keyed by the tile, so a tile that shows another pick after a menu change doesn't bump. */}
       <Badge key={tile.key} count={count} style={{ position: 'absolute', top: -5, right: -4 }} />
     </PressableScale>
@@ -530,6 +547,7 @@ function ChoiceTile({
         `${tile.label} + ${choice.option.name}`,
         choice.extra,
         off ? s.menu.soldOut : undefined,
+        choice.membersOnly ? s.menu.membersOnlyA11y : undefined,
         count > 0 ? s.menu.inOrder(count) : undefined,
       ]
         .filter((part) => part !== undefined)
@@ -565,6 +583,8 @@ function ChoiceTile({
           {choice.extra}
         </Text>
       )}
+      {/* The tablet's table marks the column's head instead of every cell. */}
+      {choice.membersOnly && !compact ? <MembersOnlyMark style={MARK_CORNER} /> : null}
       <Badge count={count} style={{ position: 'absolute', top: -5, right: -4 }} />
     </PressableScale>
   );
@@ -614,7 +634,10 @@ function BoardTable({
         </View>
         {header.map((choice) => (
           <View key={choice.option.id} aria-hidden style={{ flex: 1, alignItems: 'center', gap: 2 }}>
-            <Sticker source={choice.option.illustration} size={28} />
+            <View>
+              <Sticker source={choice.option.illustration} size={28} />
+              {choice.membersOnly ? <MembersOnlyMark style={{ position: 'absolute', top: -6, left: -12 }} /> : null}
+            </View>
             {labels ? (
               <Text variant="caption" tone="secondary" numberOfLines={1} maxFontSizeMultiplier={1.2}>
                 {choice.label}
@@ -626,7 +649,10 @@ function BoardTable({
       {tiles.map((tile) => (
         <View key={tile.key} style={{ flexDirection: 'row', gap: 5, height: TABLE_ROW }}>
           <View aria-hidden style={{ width: side, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Sticker source={tile.illustration} size={34} dimmed={tile.state !== 'onSale'} />
+            <View>
+              <Sticker source={tile.illustration} size={34} dimmed={tile.state !== 'onSale'} />
+              {tile.membersOnly ? <MembersOnlyMark style={{ position: 'absolute', top: -4, left: -6 }} /> : null}
+            </View>
             {labels ? (
               <Text variant="h" size={14} numberOfLines={1} style={{ flexShrink: 1 }}>
                 {tile.label}

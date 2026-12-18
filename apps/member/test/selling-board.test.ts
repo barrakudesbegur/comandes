@@ -98,7 +98,7 @@ describe('an entry’s tiles', () => {
 
   it('a variant per tile and a second step for the required group', () => {
     const combinat = tilesOf('Combinat');
-    expect(combinat.map((tile) => tile.label)).toEqual(['Gin', 'Rom', 'Vodka', 'Whisky']);
+    expect(combinat.map((tile) => tile.label)).toEqual(['Gin', 'Rom', 'Vodka', 'Whisky', 'Ratafia']);
     expect(combinat.every((tile) => tile.kind === 'step' && tile.step?.name === 'Amb què?')).toBe(true);
     const first = combinat[0];
     if (first === undefined) throw new Error('No tile');
@@ -113,7 +113,7 @@ describe('an entry’s tiles', () => {
   });
 
   it('an optional group doesn’t make a step: the tap adds without it', () => {
-    const [vermut] = tilesOf('Copa de vermut');
+    const [vermut] = tilesOf('Vermut');
     expect(vermut?.kind).toBe('add');
   });
 

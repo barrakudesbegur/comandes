@@ -48,6 +48,8 @@ export interface MenuVariant {
   readonly soldOut?: boolean;
   /** Shown only: how many more can be ordered, once `LOW_STOCK_THRESHOLD` or fewer are left («Queden N»). */
   readonly remaining?: number;
+  /** Copied from the catalog. `false`: members only (ADR 0019), left out of what customers read. Absent: visible. */
+  readonly customerVisible?: boolean;
 }
 
 export interface MenuOption {
@@ -65,6 +67,8 @@ export interface MenuOption {
   readonly stockLink?: StockLink;
   /** Shown only: how many more can be ordered, once `LOW_STOCK_THRESHOLD` or fewer are left («Queden N»). */
   readonly remaining?: number;
+  /** Copied from the catalog. `false`: members only (ADR 0019), left out of what customers read. Absent: visible. */
+  readonly customerVisible?: boolean;
 }
 
 /** A choice offered with a product, with a minimum and maximum number of picks. No `max` means no limit. */
@@ -100,6 +104,7 @@ export interface MenuEntry {
   readonly alcohol: boolean;
   readonly vatRate: VatRate;
   readonly allowNotes: boolean;
+  /** `false`: members only (ADR 0019): customers never read it and can't order it. The event's own setting. */
   readonly customerVisible: boolean;
   readonly sortOrder: number;
   readonly availability: Availability;
@@ -183,4 +188,52 @@ export function fromPriceCents(entry: Pick<MenuEntry, 'variants' | 'optionGroups
     for (const delta of deltas.slice(0, group.min)) total += delta;
   }
   return cents(total);
+}
+
+/** Whether customers may see and order it (ADR 0019): only `customerVisible: false` hides, so absent means yes. */
+export function isCustomerVisible(item: { readonly customerVisible?: boolean }): boolean {
+  return item.customerVisible !== false;
+}
+
+/** What `customerMenuEntry` looks at. Generic, so the API can pass its stored entries. */
+export interface CustomerFilterableEntry {
+  readonly customerVisible: boolean;
+  readonly variants: readonly { readonly id: VariantId; readonly customerVisible?: boolean }[];
+  readonly optionGroups: readonly {
+    readonly min: number;
+    readonly options: readonly { readonly id: OptionId; readonly customerVisible?: boolean }[];
+  }[];
+  readonly combinations: readonly { readonly variantId?: VariantId; readonly optionIds: readonly OptionId[] }[];
+  readonly suggestions?: readonly { readonly variantId?: VariantId; readonly optionIds: readonly OptionId[] }[];
+}
+
+/**
+ * A menu entry as customers see it (ADR 0019): without its members-only variants and options, and without the
+ * combinations and suggestions that name one. Undefined, so left out, when the entry is members only, or when what's
+ * left can't make a pick: no variant, or a group with fewer options than its minimum.
+ */
+export function customerMenuEntry<E extends CustomerFilterableEntry>(entry: E): E | undefined {
+  if (!entry.customerVisible) return undefined;
+  const hidden =
+    entry.variants.some((variant) => !isCustomerVisible(variant)) ||
+    entry.optionGroups.some((group) => group.options.some((option) => !isCustomerVisible(option)));
+  if (!hidden) return entry;
+  const variants = entry.variants.filter(isCustomerVisible);
+  const optionGroups = entry.optionGroups.map((group) => ({
+    ...group,
+    options: group.options.filter(isCustomerVisible),
+  }));
+  if (variants.length === 0 || optionGroups.some((group) => group.options.length < group.min)) return undefined;
+  const variantIds = new Set(variants.map((variant) => variant.id));
+  const optionIds = new Set(optionGroups.flatMap((group) => group.options.map((option) => option.id)));
+  const shown = (pick: { readonly variantId?: VariantId; readonly optionIds: readonly OptionId[] }): boolean =>
+    (pick.variantId === undefined || variantIds.has(pick.variantId)) && pick.optionIds.every((id) => optionIds.has(id));
+  const { suggestions } = entry;
+  return {
+    ...entry,
+    variants,
+    optionGroups,
+    combinations: entry.combinations.filter(shown),
+    ...(suggestions === undefined ? {} : { suggestions: suggestions.filter(shown) }),
+  };
 }

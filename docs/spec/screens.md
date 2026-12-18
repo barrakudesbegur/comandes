@@ -66,7 +66,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - Android's predictive back (the preview of the screen below while swiping) is off for now (plan.md › Decisions log, 3 Dec): the native stack has no predictive animation yet, and with it on, back skipped the app's own handling.
 
 **Nova (new order)**
-- The menu grid by category, with search. Sold-out entries are greyed out and limited ones show how many are left. An entry off sale to customers only is on sale here, with a quiet «Clients: Durant la quina» on its card, tile and sheet. Each card takes its product's own colour, else its category's.
+- The menu grid by category, with search. Sold-out entries are greyed out and limited ones show how many are left. An entry off sale to customers only is on sale here, with a quiet «Clients: Durant la quina» on its card, tile and sheet. Whatever is members only (an entry, a variant or an option, ADR 0019) is sold here like the rest, marked: a crossed-out eye on the tile's top-left corner and on a tray's or sheet's choice, a «Només membres» sticker on its card and pill in its sheet. «Menú» lists say «Amagat als clients» for an entry and «Només membres: Red Bull» for an option. Each card takes its product's own colour, else its category's.
 - Three layouts, picked with a toggle (three icons), kept on the device (not per member or event), shown from the first frame, and changed only by the member. A device that never picked one gets «Tauler».
   - **«Tauler»** (the board; docs/research/2026-12-18-fast-order-entry.md): the whole menu on one screen, no scrolling, no category chips.
     - A tile per pick worth a tap: each variant (Refresc → Coca-Cola, «Zero», «Llimona»…), each option of a single required «tria'n 1» group (Xarrup → Ginebra, Rom…), or the entry itself. Tile names drop the words siblings share («Fanta Llimona» → «Llimona»).
@@ -282,7 +282,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 ## Admin (member app, or the web build on a laptop)
 - **Members:** the list, disabling a member, making a member an admin. «Afegir un membre» searches first: picking someone already there shows them; a new @barrakudesbegur.org address goes on to the form.
 - **Invitations:** invite to any event, or permanently. «A qui?» is the member picker, inline.
-- **Catalog:** categories, products, variants, option groups and options, purchase-price history, archiving. A product's «Color» is «Com la categoria» or one of the five tones, as swatches.
+- **Catalog:** categories, products, variants, option groups and options, purchase-price history, archiving. A product's «Color» is «Com la categoria» or one of the five tones, as swatches. «Visible per als clients» on the product (its new entries' default), and a crossed-out-eye switch on each variant and option row for members only (ADR 0019), which flows to the menus. A single variant has none: the product's switch covers it.
 - **Illustrations,** in the catalog: one for the product, each variant and each option, plus a list of combination illustrations ("Gin + Tònica"). A preview shows which one each pick would show.
 - **Events:** create one, copy from another, set the venue address.
 - **API clients:** keys, allowed origins, scopes, webhook endpoints with a "Send test" button, and recent deliveries.

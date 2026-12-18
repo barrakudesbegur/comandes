@@ -117,6 +117,15 @@ const glyphs = {
     shapes: [path('M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15L6 16z'), path('M10 20.5a2 2 0 0 0 4 0')],
   },
   lock: { strokeWidth: 2.4, shapes: [rect(5, 11, 14, 10, 2), path('M8 11V8a4 4 0 0 1 8 0v3')] },
+  /** Hidden from customers: members only (ADR 0019). An eye, struck through. */
+  eyeOff: {
+    strokeWidth: 2.4,
+    shapes: [
+      path('M2.5 12C4.6 7.9 8 5.8 12 5.8s7.4 2.1 9.5 6.2c-2.1 4.1-5.5 6.2-9.5 6.2S4.6 16.1 2.5 12z'),
+      circle(12, 12, 2.8),
+      path('M4 4l16 16'),
+    ],
+  },
   undo: { strokeWidth: 2.6, shapes: [path('M9 14L4 9l5-5'), path('M4 9h10a6 6 0 0 1 0 12h-3')] },
   redo: { strokeWidth: 2.6, shapes: [path('M15 14l5-5-5-5'), path('M20 9H10a6 6 0 0 0 0 12h3')] },
   idCard: {

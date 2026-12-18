@@ -28,6 +28,8 @@ export interface CatalogVariant {
   readonly illustration?: Illustration;
   /** What one of it is called on orders, when it names the pick (line-name.ts): «Estrella» / «Estrelles». */
   readonly lineName?: LineName;
+  /** `false`: members only, hidden from customers (ADR 0019). Absent: customers see it. Flows to the menus. */
+  readonly customerVisible?: boolean;
 }
 
 export interface CatalogOption {
@@ -37,6 +39,8 @@ export interface CatalogOption {
   readonly illustration?: Illustration;
   /** What one of a pick with it is called on orders (line-name.ts): «Combinat de rom» / «Combinats de rom». */
   readonly lineName?: LineName;
+  /** `false`: members only, hidden from customers (ADR 0019). Absent: customers see it. Flows to the menus. */
+  readonly customerVisible?: boolean;
 }
 
 export interface CatalogOptionGroup {
@@ -74,6 +78,7 @@ export interface Product {
   readonly categoryId: CategoryId;
   readonly alcohol: boolean;
   readonly defaultVatRate: VatRate;
+  /** `false`: members only (ADR 0019). The default for its new menu entries, which then keep their own. */
   readonly customerVisible: boolean;
   readonly allowNotes: boolean;
   readonly archived: boolean;

@@ -34,7 +34,7 @@ import {
 import { WebhookEventType } from '../realtime/webhooks.ts';
 import { component } from '../registry.ts';
 import { Identification } from './member.ts';
-import { CategoryTone, Illustration, LineName } from './menu.ts';
+import { CategoryTone, customerVisibleField, Illustration, LineName } from './menu.ts';
 
 // Catalog --------------------------------------------------------------------------------------------------------
 
@@ -68,6 +68,7 @@ export const CatalogVariant = component(
     defaultPriceCents: NonNegativeCents,
     illustration: Illustration.exactOptional(),
     lineName: LineName.exactOptional(),
+    customerVisible: customerVisibleField,
   }),
 );
 
@@ -79,6 +80,7 @@ export const CatalogOption = component(
     defaultPriceDeltaCents: Cents,
     illustration: Illustration.exactOptional(),
     lineName: LineName.exactOptional(),
+    customerVisible: customerVisibleField,
   }),
 );
 
@@ -139,6 +141,12 @@ export const Product = component(
   { description: 'A product of the catalog, with its default prices. Archived, never deleted.' },
 );
 
+/** A variant's or an option's members-only flag, as saved (ADR 0019). */
+const membersOnlyInput = z
+  .boolean()
+  .exactOptional()
+  .meta({ description: 'Default true. `false`: members only (ADR 0019); it flows to every menu that isn’t closed.' });
+
 export const ProductInput = component(
   'ProductInput',
   z.object({
@@ -147,7 +155,10 @@ export const ProductInput = component(
     categoryId: CategoryId,
     alcohol: z.boolean(),
     defaultVatRate: VatRate.exactOptional().meta({ description: 'Default 10.' }),
-    customerVisible: z.boolean().exactOptional().meta({ description: 'Default true.' }),
+    customerVisible: z
+      .boolean()
+      .exactOptional()
+      .meta({ description: 'Default true. `false`: members only (ADR 0019), the default for its new menu entries.' }),
     allowNotes: z.boolean().exactOptional().meta({ description: 'Default false.' }),
     illustrationKey: IllustrationKey.exactOptional(),
     lineName: LineName.exactOptional().meta({
@@ -164,6 +175,7 @@ export const ProductInput = component(
           defaultPriceCents: NonNegativeCents,
           illustrationKey: IllustrationKey.exactOptional(),
           lineName: LineName.exactOptional(),
+          customerVisible: membersOnlyInput,
         }),
       )
       .min(1)
@@ -183,6 +195,7 @@ export const ProductInput = component(
                 defaultPriceDeltaCents: Cents,
                 illustrationKey: IllustrationKey.exactOptional(),
                 lineName: LineName.exactOptional(),
+                customerVisible: membersOnlyInput,
               }),
             )
             .min(1)

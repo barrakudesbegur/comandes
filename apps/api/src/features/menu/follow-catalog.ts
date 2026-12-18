@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { Category, MenuEntry } from '@comandes/contract';
-import type { EventStatus, MenuEntryId } from '@comandes/domain';
+import { customerMenuEntry, type EventStatus, type MenuEntryId } from '@comandes/domain';
 
 import { type CommandContext, defineCommand } from '../../room/framework.ts';
 import type { CategoryDoc, MenuEntryDoc } from '../../room/state.ts';
@@ -12,8 +12,8 @@ import { CatalogProduct, emitEntry } from './entries.ts';
  * product *is*; each event owns what it does with it. Saving a product (`PUT /products/{id}`, the seed) sends it to
  * every event that isn't closed, and this command brings that product's entry in line, keeping its id.
  *
- * - **Flows**: the name, description, drawing, line name and tone (its card's colour); each variant's and option's name, drawing and line name
- *   (by id); each option group's name and its picks' minimum and maximum; the combinations (ids, order, drawings,
+ * - **Flows**: the name, description, drawing, line name and tone (its card's colour); each variant's and option's name,
+ *   drawing, line name and members-only flag (by id, ADR 0019); each option group's name and its picks' minimum and maximum; the combinations (ids, order, drawings,
  *   line names), less any that name a variant or option the entry hasn't got. Suggestions follow from the
  *   combinations when the menu is read.
  * - **Never touched** (the event's): prices, availability, sold-out options, stock links, station, category, order,
@@ -77,12 +77,24 @@ function withLooks<T extends Looks>(item: T, from: Looks) {
   };
 }
 
+/**
+ * A variant or an option with the catalog's looks and members-only flag (ADR 0019: theirs is the catalog's, unlike the
+ * entry's own `customerVisible`, which the event keeps).
+ */
+function withItemLooks<T extends Looks & { readonly customerVisible?: boolean }>(
+  item: T,
+  from: Looks & { readonly customerVisible?: boolean },
+) {
+  const { customerVisible: _customerVisible, ...rest } = withLooks(item, from);
+  return { ...rest, ...(from.customerVisible === false ? { customerVisible: false } : {}) };
+}
+
 function newVariant(variant: Product['variants'][number]) {
-  return withLooks({ id: variant.id, name: variant.name, priceCents: variant.defaultPriceCents }, variant);
+  return withItemLooks({ id: variant.id, name: variant.name, priceCents: variant.defaultPriceCents }, variant);
 }
 
 function newOption(option: Product['optionGroups'][number]['options'][number]) {
-  return withLooks(
+  return withItemLooks(
     { id: option.id, name: option.name, priceDeltaCents: option.defaultPriceDeltaCents, soldOut: false },
     option,
   );
@@ -118,7 +130,7 @@ export function followProduct(entry: MenuEntryDoc, product: Product, reach: Reac
   const variants = [
     ...product.variants.map((variant) => {
       const own = ownVariants.get(variant.id);
-      return own === undefined ? newVariant(variant) : withLooks(own, variant);
+      return own === undefined ? newVariant(variant) : withItemLooks(own, variant);
     }),
     ...(reach === 'safe' ? entry.variants.filter((variant) => !inCatalog.variants.has(variant.id)) : []),
   ];
@@ -141,7 +153,7 @@ export function followProduct(entry: MenuEntryDoc, product: Product, reach: Reac
     const options = [
       ...group.options.map((option) => {
         const ownOption = ownOptions.get(option.id);
-        return ownOption === undefined ? newOption(option) : withLooks(ownOption, option);
+        return ownOption === undefined ? newOption(option) : withItemLooks(ownOption, option);
       }),
       ...leftOver(own),
     ];
@@ -221,7 +233,7 @@ function followCategory(ctx: CommandContext<unknown>, before: CategoryDoc, categ
   const shown = changed.filter((field) => field !== 'icon');
   const message = { type: 'menu.category_updated', category };
   const seen = [...ctx.room.entries().values()].some(
-    (entry) => entry.customerVisible && entry.categoryId === category.id,
+    (entry) => entry.categoryId === category.id && customerMenuEntry(entry) !== undefined,
   );
   ctx.emit({
     type: 'menu.category_updated',

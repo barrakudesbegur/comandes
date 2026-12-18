@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated
 import {
   DEFAULT_VAT_RATE,
   formatEur,
+  isCustomerVisible,
   pickKey,
   showsVariants,
   type EventId,
@@ -15,7 +16,19 @@ import {
 import { usePop, useShake } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useTheme } from '@/theme';
-import { Button, Chip, PriceLabelPill, Sheet, Stepper, Sticker, stickerSource, Text, TextField } from '@/ui';
+import {
+  Button,
+  Chip,
+  MembersOnlyMark,
+  MembersOnlyPill,
+  PriceLabelPill,
+  Sheet,
+  Stepper,
+  Sticker,
+  stickerSource,
+  Text,
+  TextField,
+} from '@/ui';
 
 import type { CartLine } from '../cart/cart.ts';
 import { useSheetEntry } from '../data/hooks.ts';
@@ -36,6 +49,9 @@ import {
   variantOnSale,
   type ProductPick,
 } from './product-pick.ts';
+
+/** A chip's «Només membres» mark: on its top-left corner, as on the board's tiles. */
+const CHIP_MARK = { position: 'absolute', top: -5, left: -4 } as const;
 
 // A pick that changes the illustration crossfades the two stickers, stacked in one box: opacity only, no scale, so
 // nothing jumps. With reduced motion they swap at once.
@@ -157,6 +173,11 @@ export function PickerBody({
   // Off sale to customers only: members still sell it, and the sheet says why customers can't.
   const note = customersNote(entry);
   const popFor = (id: string): number => (popped.ids.has(id) ? popped.token : 0);
+  // Members only (ADR 0019): the whole entry says it once; otherwise each hidden variant and option wears the mark.
+  const hidden = (item: { readonly customerVisible?: boolean }): boolean =>
+    entry.customerVisible && !isCustomerVisible(item);
+  const spoken = (label: string, item: { readonly customerVisible?: boolean }): string =>
+    hidden(item) ? `${label}, ${s.menu.membersOnlyA11y}` : label;
   return (
     <>
       <View style={{ width: ART, height: ART, alignSelf: 'center', marginTop: -10, marginBottom: -4 }}>
@@ -177,6 +198,7 @@ export function PickerBody({
       {entry.priceLabel === undefined ? null : (
         <PriceLabelPill label={entry.priceLabel} style={{ alignSelf: 'center' }} />
       )}
+      {entry.customerVisible ? null : <MembersOnlyPill style={{ alignSelf: 'center' }} />}
       {note === undefined ? null : (
         <Text variant="sub" align="center">
           {note}
@@ -221,11 +243,13 @@ export function PickerBody({
                 : variant.remaining === undefined
                   ? ''
                   : ` · ${s.menu.left(variant.remaining)}`;
+              const label = `${variant.name}${out ? '' : price}${stock}`;
               return (
                 <Pop key={variant.id} token={popFor(variant.id)}>
                   <Chip
                     variant="soft"
-                    label={`${variant.name}${out ? '' : price}${stock}`}
+                    label={label}
+                    accessibilityLabel={spoken(label, variant)}
                     selected={variant.id === pick.variantId}
                     disabled={out && variant.id !== pick.variantId}
                     onPress={() => {
@@ -236,6 +260,7 @@ export function PickerBody({
                       onChange(pickVariant(pick, variant.id));
                     }}
                   />
+                  {hidden(variant) ? <MembersOnlyMark style={CHIP_MARK} /> : null}
                 </Pop>
               );
             })}
@@ -262,6 +287,7 @@ export function PickerBody({
                   <Chip
                     variant="soft"
                     label={label}
+                    accessibilityLabel={spoken(label, option)}
                     selected={picked.has(option.id)}
                     disabled={option.soldOut && !picked.has(option.id)}
                     onPress={() => {
@@ -275,6 +301,7 @@ export function PickerBody({
                       shake.shake();
                     }}
                   />
+                  {hidden(option) ? <MembersOnlyMark style={CHIP_MARK} /> : null}
                 </Pop>
               );
             })}

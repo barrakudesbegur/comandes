@@ -17,7 +17,8 @@ import { Text } from './Text.tsx';
  * - `Pill`: a status, in the theme's status pairs (`ok`, `warn`, `bad`, `info`), on any surface;
  * - `Tag`: a sticker on a product card ("Queden 8", "tria"): light in both themes, slightly tilted (alcohol's
  *   no-under-18 sign is `AgeSign`);
- * - `Badge`: a count on a tab or a list (`--count`), which bumps when it goes up.
+ * - `Badge`: a count on a tab or a list (`--count`), which bumps when it goes up;
+ * - `MembersOnlyPill` and `MembersOnlyMark`: «Només membres» (ADR 0019), in words or as a struck eye.
  */
 export type PillTone =
   'neutral' | 'info' | 'ok' | 'warn' | 'bad' | 'okStrong' | 'count' | 'surface' | 'pickup' | 'table' | 'place' | 'now';
@@ -207,6 +208,58 @@ export function Tag({
       <Text variant="label" size={11} color={off ? theme.colors.bg : inks[ink]} numberOfLines={1}>
         {label}
       </Text>
+    </View>
+  );
+}
+
+/**
+ * «Només membres» (ADR 0019): customers never see it, members sell it. The text form, on a surface: the sheet, a
+ * manager's price rows, the catalog editor.
+ */
+export function MembersOnlyPill({ style }: { readonly style?: StyleProp<ViewStyle> }): ReactNode {
+  return <Pill label={t.common.membersOnly} tone="info" glyph="eyeOff" {...(style === undefined ? {} : { style })} />;
+}
+
+export const MEMBERS_ONLY_MARK = 20;
+
+/**
+ * «Només membres» where there's no room for words: a struck eye in a small grape disc, ringed like the count badge,
+ * on the corner of a board tile, a tray choice or a chip. Solid, so it shows on every tile colour (lilac is `infoBg`).
+ * The control it sits on says it to screen readers, so it's hidden unless given a `label` (then it's a labelled image
+ * of its own).
+ */
+export function MembersOnlyMark({
+  label,
+  style,
+}: {
+  readonly label?: string;
+  readonly style?: StyleProp<ViewStyle>;
+}): ReactNode {
+  const { colors } = useTheme();
+  const spoken =
+    label === undefined
+      ? { 'aria-hidden': true as const }
+      : Platform.OS === 'web'
+        ? { role: 'img' as const, accessibilityLabel: label }
+        : { accessible: true, accessibilityLabel: label };
+  return (
+    <View
+      {...spoken}
+      style={[
+        {
+          width: MEMBERS_ONLY_MARK,
+          height: MEMBERS_ONLY_MARK,
+          borderRadius: MEMBERS_ONLY_MARK / 2,
+          borderWidth: 2,
+          borderColor: colors.surface,
+          backgroundColor: colors.primary,
+          alignItems: 'center',
+          justifyContent: 'center',
+        },
+        style,
+      ]}
+    >
+      <Glyph name="eyeOff" color={colors.onPrimary} size={12} strokeWidth={2.6} />
     </View>
   );
 }

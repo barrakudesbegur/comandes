@@ -2,6 +2,7 @@ import { getRandomBytes } from 'expo-crypto';
 
 import {
   createIdFactory,
+  isCustomerVisible,
   resolveIllustration,
   type CategoryId,
   type CategoryTone,
@@ -47,6 +48,8 @@ export interface VariantDraft {
   readonly art: ArtDraft;
   /** «Bikini de pernil»: names the pick instead of the product. Empty: none. */
   readonly lineName: LineNameDraft;
+  /** Customers never see it (ADR 0019): saved as `customerVisible: false`. */
+  readonly membersOnly: boolean;
 }
 
 export interface OptionDraft {
@@ -57,6 +60,8 @@ export interface OptionDraft {
   readonly art: ArtDraft;
   /** «Combinat de rom»: names the pick instead of the variant and the product. Empty: none. */
   readonly lineName: LineNameDraft;
+  /** Customers never see it (ADR 0019): saved as `customerVisible: false`. */
+  readonly membersOnly: boolean;
 }
 
 export interface GroupDraft {
@@ -103,11 +108,19 @@ function artOf(illustration: { readonly url: string } | undefined): ArtDraft {
 }
 
 export function newVariant(name = ''): VariantDraft {
-  return { id: newId('variant'), saved: false, name, price: '', art: {}, lineName: NO_LINE_NAME };
+  return { id: newId('variant'), saved: false, name, price: '', art: {}, lineName: NO_LINE_NAME, membersOnly: false };
 }
 
 export function newOption(): OptionDraft {
-  return { id: newId('option'), saved: false, name: '', delta: '0', art: {}, lineName: NO_LINE_NAME };
+  return {
+    id: newId('option'),
+    saved: false,
+    name: '',
+    delta: '0',
+    art: {},
+    lineName: NO_LINE_NAME,
+    membersOnly: false,
+  };
 }
 
 export function newGroup(): GroupDraft {
@@ -161,6 +174,7 @@ export function draftOf(product: Product | undefined, categoryId?: CategoryId): 
       price: moneyText(variant.defaultPriceCents),
       art: artOf(variant.illustration),
       lineName: lineNameDraftOf(variant.lineName),
+      membersOnly: !isCustomerVisible(variant),
     })),
     groups: product.optionGroups.map((group) => ({
       id: group.id,
@@ -175,6 +189,7 @@ export function draftOf(product: Product | undefined, categoryId?: CategoryId): 
         delta: moneyText(option.defaultPriceDeltaCents),
         art: artOf(option.illustration),
         lineName: lineNameDraftOf(option.lineName),
+        membersOnly: !isCustomerVisible(option),
       })),
     })),
     combos: product.combinations.map((combination) => ({
@@ -221,6 +236,9 @@ export function toInput(
     needBoth: messages.lineNameNeedsBoth,
     tooLong: messages.lineNameTooLong,
   };
+  /** Members only (ADR 0019) is sent as `customerVisible: false`; a row customers see leaves the key out. */
+  const visibilityOf = (row: { readonly membersOnly: boolean }): { readonly customerVisible?: false } =>
+    row.membersOnly ? { customerVisible: false } : {};
   /** The `lineName` key to spread into a row: left out when it has none (saving removes it). */
   const lineNameOf = (name: LineNameDraft, id?: string): { readonly lineName?: { one: string; other: string } } => {
     const read = readLineName(name);
@@ -245,6 +263,7 @@ export function toInput(
       defaultPriceCents: price ?? 0,
       ...(variant.art.key === undefined ? {} : { illustrationKey: variant.art.key }),
       ...lineNameOf(variant.lineName, variant.id),
+      ...visibilityOf(variant),
     };
   });
   const optionGroups = draft.groups.map((group) => {
@@ -274,6 +293,7 @@ export function toInput(
           defaultPriceDeltaCents: delta ?? 0,
           ...(option.art.key === undefined ? {} : { illustrationKey: option.art.key }),
           ...lineNameOf(option.lineName, option.id),
+          ...visibilityOf(option),
         };
       }),
     };

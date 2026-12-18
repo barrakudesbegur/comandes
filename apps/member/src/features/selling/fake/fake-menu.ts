@@ -68,6 +68,8 @@ interface EntrySpec {
   readonly alcohol?: boolean;
   readonly art?: string;
   readonly description?: string;
+  /** Customers never see it (ADR 0019): members only. */
+  readonly membersOnly?: boolean;
   readonly variants?: readonly {
     readonly name: string;
     /** The variant's own line name, singular and plural: «Coca-Cola» / «Coca-Coles». */
@@ -76,6 +78,7 @@ interface EntrySpec {
     readonly price?: number;
     /** The shared stock item it takes from (`FAKE_STOCK`). */
     readonly stock?: FakeStockKey;
+    readonly membersOnly?: boolean;
   }[];
   readonly group?: {
     readonly name: string;
@@ -87,6 +90,7 @@ interface EntrySpec {
       readonly art?: string;
       readonly soldOut?: boolean;
       readonly stock?: FakeStockKey;
+      readonly membersOnly?: boolean;
     }[];
   };
   readonly combinations?: readonly {
@@ -199,6 +203,7 @@ const ENTRIES: readonly EntrySpec[] = [
   { name: 'Free Damm', plural: 'Free Damms', category: 'cerveses', price: 250, art: 'product-free-damm' },
   { name: 'Vi blanc', plural: 'Vins blancs', category: 'cerveses', price: 300, alcohol: true, art: 'product-vi-blanc' },
   { name: 'Vi negre', plural: 'Vins negres', category: 'cerveses', price: 300, alcohol: true, art: 'product-vi-blanc' },
+  { name: 'Ratafia', plural: 'Ratafies', category: 'cerveses', price: 300, alcohol: true, art: 'product-ratafia' },
   {
     name: 'Gerra de cervesa',
     category: 'cerveses',
@@ -228,6 +233,7 @@ const ENTRIES: readonly EntrySpec[] = [
       { name: 'Rom', lineName: ['Combinat de rom', 'Combinats de rom'] },
       { name: 'Vodka', lineName: ['Combinat de vodka', 'Combinats de vodka'] },
       { name: 'Whisky', lineName: ['Combinat de whisky', 'Combinats de whisky'] },
+      { name: 'Ratafia', lineName: ['Combinat de ratafia', 'Combinats de ratafia'], art: 'option-combinat-ratafia' },
     ],
     group: {
       name: 'Amb què?',
@@ -237,7 +243,8 @@ const ENTRIES: readonly EntrySpec[] = [
         { name: 'Coca-Cola', delta: 0, art: 'option-combinat-coca-cola', stock: 'cocaCola' },
         { name: 'Tònica', delta: 0, art: 'option-combinat-tonica' },
         { name: 'Llimona', delta: 0, art: 'option-combinat-llimona' },
-        { name: 'Red Bull', delta: 100, art: 'option-combinat-red-bull' },
+        // Members only (ADR 0019): the bar sells it, customers never see it.
+        { name: 'Red Bull', delta: 100, art: 'option-combinat-red-bull', membersOnly: true },
       ],
     },
     combinations: [
@@ -263,11 +270,15 @@ const ENTRIES: readonly EntrySpec[] = [
     art: 'product-combinat',
     variants: [{ name: 'Gin premium' }, { name: 'Rom premium' }],
   },
+  // Members only (ADR 0019): the bar and the members at the tables sell it; customers never see it.
   {
-    name: 'Copa de vermut',
+    name: 'Vermut',
+    plural: 'Vermuts',
     category: 'combinats',
-    price: 350,
+    price: 300,
     alcohol: true,
+    art: 'product-vermut',
+    membersOnly: true,
     group: {
       name: 'Extres',
       min: 0,
@@ -279,12 +290,31 @@ const ENTRIES: readonly EntrySpec[] = [
       ],
     },
   },
-  { name: 'Xarrup', plural: 'Xarrups', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
+  {
+    name: 'Xarrup',
+    plural: 'Xarrups',
+    category: 'xarrups',
+    price: 200,
+    alcohol: true,
+    art: 'product-xarrup',
+    group: {
+      name: 'Què?',
+      min: 1,
+      max: 1,
+      options: [
+        { name: 'Ginebra', delta: 0, art: 'option-xarrup-ginebra' },
+        { name: 'Rom', delta: 0, art: 'option-xarrup-rom' },
+        { name: 'Vodka', delta: 0, art: 'option-xarrup-vodka' },
+        { name: 'Whisky', delta: 0, art: 'option-xarrup-whisky' },
+        { name: 'Jäger', delta: 0, art: 'option-xarrup-jager' },
+        { name: 'Ratafia', delta: 0, art: 'option-xarrup-ratafia' },
+      ],
+    },
+  },
   { name: 'Xarrup de préssec', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
   { name: 'Xarrup de poma', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
   { name: 'Xarrup de llimona', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
   { name: 'Xarrup de maduixa', category: 'xarrups', price: 200, alcohol: true, art: 'product-xarrup' },
-  { name: 'Ratafia', plural: 'Ratafies', category: 'xarrups', price: 250, alcohol: true },
   { name: 'Patates xips', category: 'menjar', price: 150, art: 'product-patates-xips' },
   { name: 'Fruits secs', category: 'menjar', price: 100, art: 'product-fruits-secs' },
   {
@@ -421,6 +451,7 @@ function build(): Menu {
       ...(variant.lineName === undefined ? {} : { lineName: { one: variant.lineName[0], other: variant.lineName[1] } }),
       ...(variant.art === undefined ? {} : { illustration: art(variant.art) }),
       ...stockLinkOf('stock' in variant ? variant.stock : undefined),
+      ...('membersOnly' in variant && variant.membersOnly ? { customerVisible: false } : {}),
     }));
     const group = spec.group;
     const optionGroups: MenuEntry['optionGroups'] =
@@ -439,6 +470,7 @@ function build(): Menu {
                 soldOut: option.soldOut === true,
                 ...(option.art === undefined ? {} : { illustration: art(option.art) }),
                 ...stockLinkOf(option.stock),
+                ...(option.membersOnly === true ? { customerVisible: false } : {}),
               })),
             },
           ];
@@ -471,7 +503,7 @@ function build(): Menu {
       alcohol: spec.alcohol === true,
       vatRate: DEFAULT_VAT_RATE,
       allowNotes: spec.allowNotes === true,
-      customerVisible: true,
+      customerVisible: spec.membersOnly !== true,
       sortOrder: index,
       availability: spec.availability ?? { kind: 'available' },
       variants,

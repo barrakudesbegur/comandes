@@ -5,7 +5,7 @@
  */
 import { cents, formatEur, type Cents, type PaymentProvider } from '@comandes/domain';
 
-import { remaining, remainingVerb } from '@/strings';
+import { remaining, remainingVerb, t } from '@/strings';
 
 import { cashStrings } from './cash/strings.ts';
 import { closeStrings } from './close/strings.ts';
@@ -209,6 +209,8 @@ export const m = {
     left: remaining,
     hidden: 'Amagat als clients',
     optionOut: (name: string) => `Esgotat: ${name}`,
+    /** A variant or an option customers never see (ADR 0019): «Només membres: Red Bull». */
+    membersOnlyOf: (name: string) => `${t.common.membersOnly}: ${name}`,
     quinaPrice: 'Preu de la Quina',
     manualPrice: 'Preu posat a mà',
     entryAria: (name: string, price: string, state: string) => `${name}, ${price}, ${state}`,

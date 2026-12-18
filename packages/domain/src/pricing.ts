@@ -12,7 +12,14 @@ import type {
 } from './ids.ts';
 import { resolveIllustration } from './illustration.ts';
 import { type LineName, resolveLineName } from './line-name.ts';
-import { availabilityFor, type Illustration, isOnSale, type MenuEntry, showsVariants } from './menu.ts';
+import {
+  availabilityFor,
+  type Illustration,
+  isCustomerVisible,
+  isOnSale,
+  type MenuEntry,
+  showsVariants,
+} from './menu.ts';
 import { type Cents, cents, multiplyCents, sumCents } from './money.ts';
 import type { DomainProblem, PriceChangedLine } from './problems.ts';
 import { err, ok, type Result } from './result.ts';
@@ -180,8 +187,13 @@ export function priceMenuEntryLine(
     return err({ code: 'soldOut', menuEntryId, remaining: 0, requested: input.quantity });
   }
 
+  // Members-only variants and options (ADR 0019) don't exist for customers: they never read them.
+  const shownTo = (item: { readonly customerVisible?: boolean }): boolean =>
+    context.channel !== 'customer' || isCustomerVisible(item);
   const variant = entry.variants.find((candidate) => candidate.id === input.variantId);
-  if (variant === undefined) return err(selectionProblem('unknownVariant', lineIndex, { menuEntryId }));
+  if (variant === undefined || !shownTo(variant)) {
+    return err(selectionProblem('unknownVariant', lineIndex, { menuEntryId }));
+  }
   // A shown entry says so; a stored one's stock items are counted with the whole order (`priceOrder`).
   if (variant.soldOut === true) {
     return err({
@@ -194,7 +206,9 @@ export function priceMenuEntryLine(
     });
   }
 
-  const known = new Set(entry.optionGroups.flatMap((group) => group.options.map((option) => option.id)));
+  const known = new Set(
+    entry.optionGroups.flatMap((group) => group.options.filter(shownTo).map((option) => option.id)),
+  );
   const seen = new Set<OptionId>();
   for (const optionId of input.optionIds) {
     if (!known.has(optionId)) return err(selectionProblem('unknownOption', lineIndex, { menuEntryId }));

@@ -37,12 +37,17 @@ export interface SeedLineName {
   readonly other: string;
 }
 
-export interface SeedVariant extends Named {
+/** Members only (ADR 0019): customers never see or order it; members still sell it. Left out: customers see it. */
+interface Hideable {
+  readonly customerVisible?: false;
+}
+
+export interface SeedVariant extends Named, Hideable {
   readonly illustration?: string;
   readonly lineName?: SeedLineName;
 }
 
-export interface SeedOption extends Named {
+export interface SeedOption extends Named, Hideable {
   readonly deltaCents: number;
   readonly illustration?: string;
   readonly lineName?: SeedLineName;
@@ -62,7 +67,7 @@ export interface SeedCombination {
   readonly illustration: string;
 }
 
-export interface SeedProduct extends Named {
+export interface SeedProduct extends Named, Hideable {
   readonly description?: string;
   readonly category: string;
   readonly priceCents: number;
@@ -143,6 +148,14 @@ export const SPIRITS: readonly Spirit[] = [
     inName: 'whisky',
     bottle: 'option-combinat-whisky.svg',
     shot: 'option-xarrup-whisky.svg',
+  },
+  // The members who run the bar, 18 Dec 2026: ratafia in a Combinat and as a Xarrup, and on its own (below).
+  {
+    key: 'ratafia',
+    name: 'Ratafia',
+    inName: 'ratafia',
+    bottle: 'option-combinat-ratafia.svg',
+    shot: 'option-xarrup-ratafia.svg',
   },
 ];
 
@@ -276,6 +289,19 @@ export const PRODUCTS: readonly SeedProduct[] = [
     illustration: 'product-vi-blanc.svg',
     lineName: { one: 'Vi blanc', other: 'Vins blancs' },
   },
+  // The members who run the bar, 18 Dec 2026: members only (ADR 0019), so the bar and the tables sell it and customers
+  // never see it.
+  {
+    key: 'vermut',
+    name: 'Vermut',
+    category: 'begudes',
+    priceCents: 300,
+    alcohol: true,
+    tone: 'beer',
+    customerVisible: false,
+    illustration: 'product-vermut.svg',
+    lineName: { one: 'Vermut', other: 'Vermuts' },
+  },
   {
     key: 'combinat',
     name: 'Combinat',
@@ -373,6 +399,17 @@ export const PRODUCTS: readonly SeedProduct[] = [
     groups: [
       { key: 'que', name: 'Què?', min: 1, max: 1, options: spirits('shot', { one: 'Xarrup', other: 'Xarrups' }) },
     ],
+  },
+  // The members who run the bar, 18 Dec 2026: ratafia on its own, after the spirits it's also one of.
+  {
+    key: 'ratafia',
+    name: 'Ratafia',
+    category: 'begudes',
+    priceCents: 300,
+    alcohol: true,
+    tone: 'mix',
+    illustration: 'product-ratafia.svg',
+    lineName: { one: 'Ratafia', other: 'Ratafies' },
   },
   // Menjar.
   {

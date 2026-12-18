@@ -148,6 +148,19 @@ const remaining = z
       'are left, to show «Queden N». 0 comes with `soldOut`.',
   });
 
+/**
+ * A variant's or an option's members-only flag (ADR 0019). Stored and sent only as `false`; a customer read leaves such
+ * a variant or option out, so only member reads carry it.
+ */
+export const customerVisibleField = z
+  .boolean()
+  .exactOptional()
+  .meta({
+    description:
+      '`false`: members only (ADR 0019). Members see and sell it; customers never read it, and an order of theirs ' +
+      'that names it fails with `unknownVariant` or `unknownOption`. Absent: customers see it.',
+  });
+
 export const MenuVariant = component(
   'MenuVariant',
   z.object({
@@ -166,6 +179,7 @@ export const MenuVariant = component(
           'with `soldOut`. Absent: on sale.',
       }),
     remaining,
+    customerVisible: customerVisibleField,
   }),
   { description: 'One priced form of the product. A product with a single variant doesn’t show it.' },
 );
@@ -191,6 +205,7 @@ export const MenuOption = component(
     lineName: LineName.exactOptional(),
     stockLink: StockLink.exactOptional(),
     remaining,
+    customerVisible: customerVisibleField,
   }),
 );
 
@@ -270,7 +285,11 @@ export const MenuEntry = component(
     alcohol: z.boolean().meta({ description: 'Show the 18+ notice; the member app asks for ID at handover.' }),
     vatRate: VatRate,
     allowNotes: z.boolean(),
-    customerVisible: z.boolean(),
+    customerVisible: z.boolean().meta({
+      description:
+        '`false`: members only (ADR 0019): the event’s own setting, from the product’s default. Customer reads leave ' +
+        'the entry out, and their orders of it fail with `unavailable`.',
+    }),
     sortOrder: z.int(),
     availability: Availability,
     variants: z.array(MenuVariant).min(1),

@@ -167,6 +167,11 @@ function withLineName<T extends object>(value: T, lineName: LineName | undefined
   return lineName === undefined ? value : { ...value, lineName };
 }
 
+/** A variant or an option carries `customerVisible` only when it's members only (ADR 0019). */
+function withVisibility<T extends object>(value: T, customerVisible: boolean): T & { customerVisible?: false } {
+  return customerVisible ? value : { ...value, customerVisible: false };
+}
+
 const ProductRow = z.object({
   id: ProductIdSchema,
   name: z.string(),
@@ -193,6 +198,7 @@ const VariantRow = z.object({
   sort_order: z.int(),
   illustration_key: nullableText,
   line_name: lineNameColumn,
+  customer_visible: bool,
   archived: bool,
 });
 
@@ -214,6 +220,7 @@ const OptionRow = z.object({
   sort_order: z.int(),
   illustration_key: nullableText,
   line_name: lineNameColumn,
+  customer_visible: bool,
   archived: bool,
 });
 
@@ -261,6 +268,8 @@ export interface ProductView {
     readonly defaultPriceCents: number;
     readonly illustration?: Illustration;
     readonly lineName?: LineName;
+    /** `false`: members only (ADR 0019); the catalog sends it only then. */
+    readonly customerVisible?: boolean;
   }[];
   readonly optionGroups: {
     readonly id: OptionGroupId;
@@ -273,6 +282,8 @@ export interface ProductView {
       readonly defaultPriceDeltaCents: number;
       readonly illustration?: Illustration;
       readonly lineName?: LineName;
+      /** `false`: members only (ADR 0019); the catalog sends it only then. */
+      readonly customerVisible?: boolean;
     }[];
   }[];
   readonly combinations: {
@@ -358,13 +369,16 @@ async function loadProducts(
       variants: variants
         .filter((variant) => variant.product_id === row.id)
         .map((variant) =>
-          withLineName(
-            withIllustration(
-              { id: variant.id, name: variant.name, defaultPriceCents: variant.default_price_cents },
-              origin,
-              variant.illustration_key,
+          withVisibility(
+            withLineName(
+              withIllustration(
+                { id: variant.id, name: variant.name, defaultPriceCents: variant.default_price_cents },
+                origin,
+                variant.illustration_key,
+              ),
+              variant.line_name,
             ),
-            variant.line_name,
+            variant.customer_visible,
           ),
         ),
       optionGroups: groups
@@ -377,13 +391,16 @@ async function loadProducts(
           options: options
             .filter((option) => option.group_id === group.id)
             .map((option) =>
-              withLineName(
-                withIllustration(
-                  { id: option.id, name: option.name, defaultPriceDeltaCents: option.default_price_delta_cents },
-                  origin,
-                  option.illustration_key,
+              withVisibility(
+                withLineName(
+                  withIllustration(
+                    { id: option.id, name: option.name, defaultPriceDeltaCents: option.default_price_delta_cents },
+                    origin,
+                    option.illustration_key,
+                  ),
+                  option.line_name,
                 ),
-                option.line_name,
+                option.customer_visible,
               ),
             ),
         })),
@@ -472,6 +489,8 @@ export interface ProductInput {
     readonly defaultPriceCents: number;
     readonly illustrationKey?: string;
     readonly lineName?: LineName;
+    /** Default true. */
+    readonly customerVisible?: boolean;
   }[];
   readonly optionGroups: {
     readonly id?: OptionGroupId;
@@ -484,6 +503,8 @@ export interface ProductInput {
       readonly defaultPriceDeltaCents: number;
       readonly illustrationKey?: string;
       readonly lineName?: LineName;
+      /** Default true. */
+      readonly customerVisible?: boolean;
     }[];
   }[];
   readonly combinations: readonly {
@@ -545,11 +566,12 @@ export async function saveProduct(
     statements.push(
       statement(
         db,
-        `INSERT INTO variants (id, product_id, name, default_price_cents, sort_order, illustration_key, line_name, archived)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+        `INSERT INTO variants (id, product_id, name, default_price_cents, sort_order, illustration_key, line_name,
+           customer_visible, archived)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, default_price_cents = excluded.default_price_cents,
            sort_order = excluded.sort_order, illustration_key = excluded.illustration_key,
-           line_name = excluded.line_name, archived = 0`,
+           line_name = excluded.line_name, customer_visible = excluded.customer_visible, archived = 0`,
         [
           variantId,
           id,
@@ -558,6 +580,7 @@ export async function saveProduct(
           index,
           orNull(variant.illustrationKey),
           lineNameValue(variant.lineName),
+          toBool(variant.customerVisible ?? true),
         ],
       ),
     );
@@ -583,11 +606,13 @@ export async function saveProduct(
       statements.push(
         statement(
           db,
-          `INSERT INTO options (id, group_id, name, default_price_delta_cents, sort_order, illustration_key, line_name, archived)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+          `INSERT INTO options (id, group_id, name, default_price_delta_cents, sort_order, illustration_key, line_name,
+             customer_visible, archived)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
            ON CONFLICT (id) DO UPDATE SET group_id = excluded.group_id, name = excluded.name,
              default_price_delta_cents = excluded.default_price_delta_cents, sort_order = excluded.sort_order,
-             illustration_key = excluded.illustration_key, line_name = excluded.line_name, archived = 0`,
+             illustration_key = excluded.illustration_key, line_name = excluded.line_name,
+             customer_visible = excluded.customer_visible, archived = 0`,
           [
             optionId,
             groupId,
@@ -596,6 +621,7 @@ export async function saveProduct(
             optionIndex,
             orNull(option.illustrationKey),
             lineNameValue(option.lineName),
+            toBool(option.customerVisible ?? true),
           ],
         ),
       );

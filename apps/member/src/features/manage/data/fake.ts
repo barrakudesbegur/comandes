@@ -194,10 +194,13 @@ interface SeedProduct {
   readonly category: string;
   readonly price: number;
   readonly alcohol?: boolean;
+  /** Customers never see it (ADR 0019): members only. */
+  readonly membersOnly?: boolean;
   readonly variants?: readonly (readonly [string, string | undefined])[];
   readonly group?: {
     readonly name: string;
-    readonly options: readonly (readonly [string, number, string | undefined])[];
+    /** Name, price change, drawing, and whether it's members only (ADR 0019). */
+    readonly options: readonly (readonly [string, number, string | undefined, 'membersOnly'?])[];
   };
   readonly combo?: { readonly variant: string; readonly option: string; readonly art: string };
   readonly menu: boolean;
@@ -226,6 +229,9 @@ const CATALOG: readonly SeedProduct[] = [
   { key: 'clara', name: 'Clara', category: 'cerveses', price: 200, alcohol: true, menu: true },
   { key: 'free-damm', name: 'Free Damm', category: 'cerveses', price: 250, menu: true },
   { key: 'vi-blanc', name: 'Vi blanc', category: 'cerveses', price: 300, alcohol: true, menu: true },
+  { key: 'ratafia', name: 'Ratafia', category: 'cerveses', price: 300, alcohol: true, menu: true },
+  // Members only (ADR 0019): the bar and the members at the tables sell it; customers never see it.
+  { key: 'vermut', name: 'Vermut', category: 'cerveses', price: 300, alcohol: true, membersOnly: true, menu: true },
   {
     key: 'combinat',
     name: 'Combinat',
@@ -239,6 +245,7 @@ const CATALOG: readonly SeedProduct[] = [
       ['Rom', undefined],
       ['Vodka', undefined],
       ['Whisky', undefined],
+      ['Ratafia', 'option-combinat-ratafia'],
     ],
     group: {
       name: 'Amb què?',
@@ -246,7 +253,7 @@ const CATALOG: readonly SeedProduct[] = [
         ['Coca-Cola', 0, 'option-combinat-coca-cola'],
         ['Tònica', 0, 'option-combinat-tonica'],
         ['Llimona', 0, 'option-combinat-llimona'],
-        ['Red Bull', 100, 'option-combinat-red-bull'],
+        ['Red Bull', 100, 'option-combinat-red-bull', 'membersOnly'],
       ],
     },
     combo: { variant: 'Gin', option: 'Tònica', art: 'combination-combinat-gin-tonica' },
@@ -282,6 +289,8 @@ const STARTER_ART = new Set([
   'clara',
   'free-damm',
   'vi-blanc',
+  'ratafia',
+  'vermut',
   'combinat',
   'xarrup',
   'patates-xips',
@@ -351,11 +360,12 @@ function seed(): FakeState {
               name: item.group.name,
               min: 1,
               max: 1,
-              options: item.group.options.map(([name, delta, key]) => ({
+              options: item.group.options.map(([name, delta, key, only]) => ({
                 id: newId('option'),
                 name,
                 defaultPriceDeltaCents: cents(delta),
                 ...(key === undefined ? {} : { illustration: art(key) }),
+                ...(only === undefined ? {} : { customerVisible: false }),
               })),
             },
           ];
@@ -391,7 +401,7 @@ function seed(): FakeState {
       categoryId: categoryIds.get(item.category) ?? notFound(),
       alcohol: item.alcohol === true,
       defaultVatRate: vatRate(10),
-      customerVisible: true,
+      customerVisible: item.membersOnly !== true,
       allowNotes: item.key === 'combinat',
       archived: false,
       variants,
@@ -935,6 +945,46 @@ function linkAfter(
   return { stockItemId: row.stockItemId, quantity: row.quantity ?? 1 };
 }
 
+/** Members only (ADR 0019) is stored and sent only as `customerVisible: false`. */
+function membersOnlyOf(item: { readonly customerVisible?: boolean | undefined }): { customerVisible?: false } {
+  return item.customerVisible === false ? { customerVisible: false } : {};
+}
+
+/**
+ * Saving a product flows its variants' and options' members-only marks to every menu that isn't closed (ADR 0019),
+ * as the API does.
+ */
+function flowMembersOnly(product: Product): void {
+  const variants = new Map(product.variants.map((variant) => [variant.id, variant]));
+  const options = new Map(product.optionGroups.flatMap((group) => group.options).map((option) => [option.id, option]));
+  type StoredVariant = MenuEntry['variants'][number];
+  type StoredOption = MenuEntry['optionGroups'][number]['options'][number];
+  // The product's mark replaces the menu's; an item the product no longer has keeps its own.
+  const markVariant = ({ customerVisible, ...rest }: StoredVariant): StoredVariant => ({
+    ...rest,
+    ...membersOnlyOf(variants.get(rest.id) ?? { customerVisible }),
+  });
+  const markOption = ({ customerVisible, ...rest }: StoredOption): StoredOption => ({
+    ...rest,
+    ...membersOnlyOf(options.get(rest.id) ?? { customerVisible }),
+  });
+  for (const target of state().rooms.values()) {
+    if (target.event.status === 'closed') continue;
+    target.entries = target.entries.map((entry) =>
+      entry.productId === product.id
+        ? {
+            ...entry,
+            variants: entry.variants.map(markVariant),
+            optionGroups: entry.optionGroups.map((group) => ({
+              ...group,
+              options: group.options.map(markOption),
+            })),
+          }
+        : entry,
+    );
+  }
+}
+
 function entryFromProduct(
   product: Product,
   categoryId: CategoryId,
@@ -961,6 +1011,7 @@ function entryFromProduct(
       ...(variant.lineName === undefined ? {} : { lineName: variant.lineName }),
       priceCents: variant.defaultPriceCents,
       ...(variant.illustration === undefined ? {} : { illustration: variant.illustration }),
+      ...membersOnlyOf(variant),
     })),
     optionGroups: product.optionGroups.map((group) => ({
       id: group.id,
@@ -974,6 +1025,7 @@ function entryFromProduct(
         priceDeltaCents: option.defaultPriceDeltaCents,
         soldOut: false,
         ...(option.illustration === undefined ? {} : { illustration: option.illustration }),
+        ...membersOnlyOf(option),
       })),
     })),
     combinations: product.combinations,
@@ -1318,6 +1370,7 @@ function productFrom(input: ProductInput, previous: Product | undefined): Produc
     ...(variant.lineName === undefined ? {} : { lineName: variant.lineName }),
     defaultPriceCents: cents(variant.defaultPriceCents),
     ...keyArt(variant.illustrationKey),
+    ...membersOnlyOf(variant),
   }));
   const optionGroups = input.optionGroups.map((group) => ({
     id: group.id !== undefined && isId('optionGroup', group.id) ? group.id : newId('optionGroup'),
@@ -1330,6 +1383,7 @@ function productFrom(input: ProductInput, previous: Product | undefined): Produc
       ...(option.lineName === undefined ? {} : { lineName: option.lineName }),
       defaultPriceDeltaCents: cents(option.defaultPriceDeltaCents),
       ...keyArt(option.illustrationKey),
+      ...membersOnlyOf(option),
     })),
   }));
   const categoryId = isId('category', input.categoryId) ? input.categoryId : notFound();
@@ -2200,7 +2254,9 @@ export const fakeBackend: Backend = {
     replaceProduct: async ({ params, body }) => {
       await wait();
       const previous = find(state().products, params.productId);
-      return replace(state().products, productFrom(body, previous));
+      const saved = replace(state().products, productFrom(body, previous));
+      flowMembersOnly(saved);
+      return saved;
     },
     updateProduct: async ({ params, body }) => {
       await wait();
