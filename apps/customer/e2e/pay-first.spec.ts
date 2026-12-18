@@ -24,10 +24,8 @@ async function cartToTable(page: Page, beers: number): Promise<void> {
   await sheet.getByRole('button', { name: /^Afegir/u }).click();
   await page.getByRole('link', { name: /Veure la cistella/u }).click();
   // The switch reaches the app through `event.updated`, up to 2 s on: the methods follow, live. A first order on this
-  // phone has none picked: «Com pagues?» starts on its big cards.
-  const bizum = page.getByRole('radio', { name: 'Bizum' });
-  await expect(bizum).toBeAttached();
-  await expect(bizum).not.toBeChecked();
+  // phone starts on Bizum, the preferred way.
+  await expect(page.getByRole('radio', { name: 'Bizum' })).toBeChecked();
 }
 
 async function orders(page: Page): Promise<number> {
@@ -149,17 +147,12 @@ test('back in the cart from the bank’s page, paying later is for the same orde
   await expect.poll(() => orders(page)).toBe(1);
 });
 
-test('picks how to pay first, then what it needs shows under the small cards', async ({ page }) => {
+test('starts on Bizum, and shows what each way needs under its tabs', async ({ page }) => {
   await cartToTable(page, 2);
-  const button = page.getByRole('button', { name: 'Tria com pagues' });
-  await expect(button).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.getByText('Ara, amb el mòbil', { exact: true })).toBeVisible();
-  // Muted, not disabled: it takes them to the cards. Pressed from the keyboard, as Playwright won't click a button
-  // that's aria-disabled (and a forced click can land beside it while the page settles).
-  await button.press('Enter');
-  await expect(page.getByRole('radio', { name: 'Bizum' })).toBeFocused();
-  await page.getByRole('radio', { name: 'Bizum' }).check();
-  await expect(page.getByLabel('El teu mòbil')).toBeVisible();
+  const field = page.getByLabel('El teu mòbil');
+  await expect(field).toBeVisible();
+  // An example in the number's own format; the label stays above it.
+  await expect(field).toHaveAttribute('placeholder', '600 00 00 00');
   await expect(page.getByRole('button', { name: /^Demanar i pagar 5,00.* amb Bizum$/u })).toBeVisible();
   await page.getByRole('radio', { name: 'Datàfon' }).check();
   await expect(page.getByText('Et portem el datàfon.')).toBeVisible();

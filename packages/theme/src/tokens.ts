@@ -79,6 +79,23 @@ export interface Colors {
    * so this red is the same in both: 6.5:1 on light's `tagBg`, 5.9:1 on dark's.
    */
   readonly ageSign: string;
+  /**
+   * «Amb què pagaràs?»'s notes, in their own colours (the ECB's: grey, red, blue, orange), the same in both themes,
+   * drawn as plain shapes that can't pass for a real note (Decision ECB/2013/10). `onNote` is the value on them, large
+   * and bold: 3:1 or more on each.
+   */
+  readonly note5: string;
+  readonly note10: string;
+  readonly note20: string;
+  readonly note50: string;
+  readonly onNote: string;
+  /** Its coins: the gold of the 50 cents and of each euro's ring or centre, the silver of the other part. */
+  readonly coinGold: string;
+  readonly coinSilver: string;
+  /** The value on a coin: dark ink on gold or silver in both themes. */
+  readonly onCoin: string;
+  /** A kept card's little picture: a light card face in both themes, so the brand's own colours read on it. */
+  readonly cardFace: string;
 }
 
 export type ColorName = keyof Colors;
@@ -142,6 +159,15 @@ export const light: Theme = {
     catOff: '#ecebef',
     tagBg: '#ffffff',
     ageSign: '#b3261e',
+    note5: '#6e7681',
+    note10: '#c8424f',
+    note20: '#2e66b8',
+    note50: '#d2691a',
+    onNote: '#ffffff',
+    coinGold: '#e0b64a',
+    coinSilver: '#c9ccd3',
+    onCoin: '#3b2d0b',
+    cardFace: '#ffffff',
   },
   shadows: {
     card: { x: 0, y: 6, blur: 18, color: { r: 91, g: 63, b: 214, a: 0.12 } },
@@ -190,6 +216,15 @@ export const dark: Theme = {
     catOff: '#26242e',
     tagBg: '#f6f0ff',
     ageSign: '#b3261e',
+    note5: '#6e7681',
+    note10: '#c8424f',
+    note20: '#2e66b8',
+    note50: '#d2691a',
+    onNote: '#ffffff',
+    coinGold: '#e0b64a',
+    coinSilver: '#c9ccd3',
+    onCoin: '#3b2d0b',
+    cardFace: '#f4f2f8',
   },
   shadows: {
     card: { x: 0, y: 6, blur: 18, color: { r: 0, g: 0, b: 0, a: 0.45 } },

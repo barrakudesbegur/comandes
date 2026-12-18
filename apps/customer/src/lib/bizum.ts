@@ -20,24 +20,38 @@ export function bizumHere(event: Pick<PublicEvent, 'redsys'> | undefined, fellBa
 // The number on the phone ------------------------------------------------------------------------------------------
 
 /**
- * How long the phone keeps the number: the night, so the next round is one tap. Said next to the field («El
- * recordarem unes hores en aquest mòbil»), with «Oblida'l» to drop it: a preference the customer sets, kept a few
- * hours (Article 29 Working Party, Opinion 04/2012, and the AEPD's guide on cookies), never sent anywhere but to pay.
+ * The longest the phone keeps the number: the night, so the next round is one tap. It's what they typed, kept to pay
+ * again, so it needs no consent and no notice for a few hours (Article 29 Working Party, Opinion 04/2012: user-input
+ * data, persistent for a few hours; the privacy notice says it), with a bin to drop it, and it's never sent
+ * anywhere but to pay.
  */
 export const REMEMBER_MS = 12 * 60 * 60_000;
 
 const KEY = 'bizumPhone';
-const Stored = z.object({ phone: z.string(), at: z.number() });
+const Stored = z.object({ phone: z.string(), at: z.number(), until: z.number().optional() });
+
+/**
+ * Until when a number typed now is kept: the event's end when that comes sooner than `REMEMBER_MS` (the user, 18 Dec:
+ * during the event), else `REMEMBER_MS` on.
+ */
+export function rememberUntil(nowMs: number, endsAt: string | undefined): number {
+  const cap = nowMs + REMEMBER_MS;
+  const end = endsAt === undefined ? Number.NaN : Date.parse(endsAt);
+  return Number.isFinite(end) && end > nowMs && end < cap ? end : cap;
+}
 
 /** The number kept on this phone (E.164), while it's fresh. */
 export function rememberedPhone(nowMs = Date.now()): string | undefined {
   const parsed = Stored.safeParse(readJson(KEY));
-  if (!parsed.success || nowMs - parsed.data.at > REMEMBER_MS || nowMs < parsed.data.at) return undefined;
-  return bizumPhone(parsed.data.phone);
+  if (!parsed.success) return undefined;
+  const { phone, at, until = at + REMEMBER_MS } = parsed.data;
+  if (nowMs > Math.min(until, at + REMEMBER_MS) || nowMs < at) return undefined;
+  return bizumPhone(phone);
 }
 
-export function rememberPhone(phone: string, nowMs = Date.now()): void {
-  writeJson(KEY, { phone, at: nowMs });
+/** Keeps it until the event ends, or `REMEMBER_MS` at most (`rememberUntil`). */
+export function rememberPhone(phone: string, endsAt: string | undefined, nowMs = Date.now()): void {
+  writeJson(KEY, { phone, at: nowMs, until: rememberUntil(nowMs, endsAt) });
 }
 
 export function forgetPhone(): void {

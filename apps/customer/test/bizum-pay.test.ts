@@ -28,7 +28,9 @@ describe('BizumPay', () => {
     const field = screen.getByLabelText('El teu mòbil');
     expect(field.getAttribute('type')).toBe('tel');
     expect(field.getAttribute('autocomplete')).toBe('tel');
-    expect(screen.getByText('El recordarem unes hores en aquest mòbil.')).toBeTruthy();
+    // An example in the field's own format, as the label stays above it; no notice about keeping it (lib/bizum.ts).
+    expect(field.getAttribute('placeholder')).toBe('600 00 00 00');
+    expect(screen.queryByText(/recordarem/u)).toBeNull();
     await fireEvent.input(field, { target: { value: '600 00 00 01' } });
     await fireEvent.click(screen.getByRole('button', { name: /Pagar 12,50\s€ amb Bizum/u }));
     await vi.waitFor(() => {
@@ -60,7 +62,7 @@ describe('BizumPay', () => {
   });
 
   it('pays in one tap with the number it kept, which can be changed or forgotten', async () => {
-    rememberPhone('+34700000000');
+    rememberPhone('+34700000000', undefined);
     const start = vi.fn((_phone: string) => Promise.resolve<BizumNext>({ kind: 'wait' }));
     render(BizumPay, { amountCents: 300, start });
     expect(screen.queryByLabelText('El teu mòbil')).toBeNull();
@@ -71,8 +73,11 @@ describe('BizumPay', () => {
     });
     await fireEvent.click(screen.getByRole('button', { name: /Canviar/u }));
     expect(screen.getByLabelText('El teu mòbil')).toBeTruthy();
-    await fireEvent.click(screen.getByRole('button', { name: "Oblida'l" }));
+    cleanup();
+    render(BizumPay, { amountCents: 300, start });
+    await fireEvent.click(screen.getByRole('button', { name: 'Oblida el número' }));
     expect(rememberedPhone()).toBeUndefined();
+    expect(screen.getByLabelText('El teu mòbil')).toBeTruthy();
   });
 
   it('goes to Redsys’s page in the same tab when Bizum sends it there', async () => {

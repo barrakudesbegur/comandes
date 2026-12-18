@@ -7,6 +7,9 @@
    * What consumer law asks to show before paying: who sells (from the API, never written here: name, NIF, address and
    * phone, as Redsys asks a merchant's site to show during payment), the total with VAT, that there's no right of
    * withdrawal, and the privacy notice.
+   *
+   * The total leads, the rest is small print under it (the user, 18 Dec: the old box took a lot of room for little): one
+   * line with the total and its VAT, two short lines of small print, and the two links.
    */
   interface Props {
     event: PublicEvent;
@@ -19,53 +22,94 @@
 </script>
 
 <section class="terms" aria-label="Abans de pagar">
-  <span class="total"><span>Total amb IVA</span><span class="disp">{eur(totalCents)}</span></span>
-  {#if vatCents > 0}<span class="sub">Inclou {eur(vatCents)} d'IVA.</span>{/if}
-  {#if seller !== undefined}
-    <span class="sub">
-      Ven: {seller.name} · NIF {seller.taxId} · {seller.address}{seller.phone === undefined ? '' : ` · ${seller.phone}`}
+  <p class="total">
+    <span class="label">
+      Total <span class="vat">{vatCents > 0 ? `IVA inclòs, ${eur(vatCents)}` : 'IVA inclòs'}</span>
     </span>
-  {/if}
-  <span class="sub">{event.notices.noWithdrawal}</span>
-  <span class="links">
+    <span class="amount disp">{eur(totalCents)}</span>
+  </p>
+  <p class="small">
+    {event.notices.noWithdrawal}
+    {#if seller !== undefined}
+      <span class="seller">
+        Ven: {seller.name} · NIF {seller.taxId} · {seller.address}{seller.phone === undefined
+          ? ''
+          : ` · ${seller.phone}`}
+      </span>
+    {/if}
+  </p>
+  <p class="links">
     <a href={seller?.privacyUrl ?? paths.legal(event.slug, 'privadesa')}>Política de privadesa</a>
     <a href={paths.legal(event.slug, 'qui-ven')}>Qui ven</a>
-  </span>
+  </p>
 </section>
 
 <style>
   .terms {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 14px 16px 4px;
-    border: 2px dashed var(--line);
-    border-radius: var(--radius-tile);
+    gap: 4px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+
+  .terms p {
+    margin: 0;
   }
 
   .total {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 10px;
-    font-size: 1rem;
+    gap: 12px;
+  }
+
+  .label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    font-size: 1.0625rem;
     font-weight: 800;
   }
 
-  .total .disp {
-    font-size: 1.125rem;
+  .vat {
+    color: var(--text-2);
+    font-size: 0.8125rem;
+    font-weight: 700;
+  }
+
+  .amount {
+    font-size: 1.5rem;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  /* The small print: one block, quiet, but still 13 px and 4.5:1. */
+  .small {
+    color: var(--text-2);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+
+  .seller {
+    display: block;
+    margin-top: 2px;
   }
 
   .links {
     display: flex;
     flex-wrap: wrap;
     gap: 0 16px;
+    margin-top: -4px;
   }
 
   .links a {
     display: flex;
     align-items: center;
     min-height: var(--touch-target);
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
+    font-weight: 700;
   }
 </style>

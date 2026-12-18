@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
-  import { fade, slide } from 'svelte/transition';
+  import { fade } from 'svelte/transition';
 
   import type { SavedCard } from '../../lib/api/index.ts';
   import { customer } from '../../lib/customer.svelte.ts';
@@ -9,13 +9,15 @@
   import { session } from '../../lib/event.svelte.ts';
   import { haptics } from '../../lib/feedback.ts';
   import { savedCards } from '../../lib/saved-card.svelte.ts';
-  import { cardTitle } from '../../lib/saved-card.ts';
+  import { expiryShown, keptTitle } from '../../lib/saved-card.ts';
   import { announce, toast } from '../../lib/toasts.svelte.ts';
   import Icon from '../Icon.svelte';
+  import CardArt from './CardArt.svelte';
 
   /**
-   * The kept card, on «Targeta»'s panel on Redsys's events that keep cards (lib/saved-card.ts). With one kept: its one
-   * line, «Oblida-la», and «Una altra targeta» for the bank's page instead. With none: «Recorda-la per a la propera»,
+   * The kept card, on «Targeta»'s panel on Redsys's events that keep cards (lib/saved-card.ts). With one kept, two rows
+   * to choose from: the card (its brand's picture, «···4242», «Caduca 12/29», and a bin that forgets it), or «Una altra
+   * targeta» on the bank's page (the user, 18 Dec: the link alone looked unfinished). With none: «Recorda-la per a la propera»,
    * one line, never ticked to start with, for this payment only. A box to tick, and not keeping every card: consent is
    * the only lawful ground to keep a card for later purchases (EDPB Recommendations 02/2021), and Visa's and
    * Mastercard's rules for stored cards ask the cardholder's express consent too (plan.md › 18 Dec · paying in two
@@ -34,7 +36,7 @@
   let { card, useKept = $bindable(true), save = $bindable(false) }: Props = $props();
   const id = $props.id();
   const reduced = $derived(prefersReducedMotion.current);
-  const title = $derived(card === undefined || card === null ? undefined : cardTitle(card));
+  const title = $derived(card === undefined || card === null ? undefined : keptTitle(card));
   let checkbox: HTMLInputElement | undefined = $state();
 
   const eventId = $derived(session.event?.id);
@@ -63,33 +65,51 @@
 </script>
 
 {#if card !== undefined && card !== null && title !== undefined}
-  <div class="kept-card">
-    {#if useKept}
-      <div class="kept" transition:slide={{ duration: reduced ? 0 : 200 }}>
-        <span class="kept-icon" aria-hidden="true"><Icon name="card" size={22} stroke={2.4} /></span>
+  <!-- Two rows to choose from: the kept card, or another on the bank's page. -->
+  <fieldset class="cards" in:fade={{ duration: reduced ? 0 : 160 }}>
+    <legend class="visually-hidden">Quina targeta?</legend>
+    <div class="row" class:on={useKept}>
+      <label class="option">
+        <input
+          type="radio"
+          name="{id}-card"
+          checked={useKept}
+          onchange={() => {
+            haptics.tick();
+            useKept = true;
+          }}
+        />
+        <span class="dot" aria-hidden="true"></span>
+        <CardArt brand={card.brand} />
         <span class="stack">
-          <span class="kept-name disp">
+          <span class="name disp">
             <span aria-hidden="true">{title.shown}</span><span class="visually-hidden">{title.spoken}</span>
           </span>
-          <span class="sub">La guarda el banc</span>
+          <span class="sub">Caduca {expiryShown(card.expiry)}</span>
         </span>
-        <button type="button" class="link" onclick={() => void forget()}>
-          Oblida-la<span class="visually-hidden">: {title.spoken}</span>
-        </button>
-      </div>
-    {/if}
-    <!-- One button for both ways, so the focus stays on it when it switches. -->
-    <button
-      type="button"
-      class="link switch"
-      onclick={() => {
-        haptics.tick();
-        useKept = !useKept;
-      }}
-    >
-      {useKept ? 'Una altra targeta' : 'Usa la targeta guardada'}
-    </button>
-  </div>
+      </label>
+      <button type="button" class="forget" aria-label="Oblida la targeta: {title.spoken}" onclick={() => void forget()}>
+        <Icon name="trash" size={20} stroke={2.2} />
+      </button>
+    </div>
+    <label class="row option" class:on={!useKept}>
+      <input
+        type="radio"
+        name="{id}-card"
+        checked={!useKept}
+        onchange={() => {
+          haptics.tick();
+          useKept = false;
+        }}
+      />
+      <span class="dot" aria-hidden="true"></span>
+      <span class="blank" aria-hidden="true"><Icon name="card" size={20} stroke={2.2} /></span>
+      <span class="stack">
+        <span class="name">Una altra targeta</span>
+        <span class="sub">A la pàgina segura del banc</span>
+      </span>
+    </label>
+  </fieldset>
 {:else if card === null}
   <label class="save" in:fade={{ duration: reduced ? 0 : 160 }}>
     <input
@@ -107,67 +127,117 @@
 {/if}
 
 <style>
-  .kept-card {
+  /* The two rows, on the panel: a hairline between them, the picked one's dot filled. */
+  .cards {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
+    margin: -6px 0;
+    padding: 0;
+    border: 0;
   }
 
-  /* One line on the panel, flat: the panel is its card. */
-  .kept {
+  .row {
     display: flex;
     align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 52px;
+    min-height: 60px;
   }
 
-  .kept-icon {
+  .row + .row {
+    border-top: 1px solid var(--line);
+  }
+
+  .option {
+    position: relative;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 60px;
+    cursor: pointer;
+  }
+
+  .option input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .dot {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--text-3);
+    border-radius: 50%;
+    transition:
+      border-color 0.15s,
+      border-width 0.2s var(--ease-spring);
+  }
+
+  .on .dot {
+    border-width: 7px;
+    border-color: var(--primary);
+  }
+
+  .option:has(input:focus-visible) .dot {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+
+  /* Another card: a card's outline where the kept one has its picture. */
+  .blank {
     display: flex;
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    background: var(--primary-soft);
-    color: var(--primary);
+    width: 46px;
+    height: 30px;
+    border: 1.5px dashed var(--text-3);
+    border-radius: 5px;
+    color: var(--text-2);
   }
 
   .stack {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
     min-width: 0;
   }
 
-  .kept-name {
-    font-size: 1.0625rem;
+  .name {
     font-weight: 800;
+  }
+
+  .name.disp {
+    font-size: 1.0625rem;
     letter-spacing: 0.02em;
   }
 
-  .link {
-    flex: none;
-    min-width: var(--touch-target);
-    min-height: var(--touch-target);
-    padding: 0 8px;
-    border: 0;
-    background: none;
-    color: var(--primary);
-    font: inherit;
-    font-size: 0.9375rem;
-    font-weight: 800;
-    text-decoration: underline;
+  .stack .sub {
+    font-size: 0.8125rem;
   }
 
-  /* Its 44 px target reaches into the panel's padding below, so the panel's edges look even. */
-  .switch {
-    margin-bottom: -10px;
-    padding: 0 2px;
-    font-size: 0.875rem;
+  .forget {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    margin-right: -10px;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--text-2);
+  }
+
+  .forget:active {
+    background: var(--surface-2);
   }
 
   /* «Recorda-la»: a box of the theme's, the native checkbox under it for keyboards and screen readers. */

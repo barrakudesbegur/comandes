@@ -48,6 +48,21 @@ export function cardTitle(card: Pick<SavedCard, 'brand' | 'last4'>): CardWords {
   return { shown: `${name ?? 'Targeta'} ···${card.last4}`, spoken: `${name ?? 'Targeta'} acabada en ${card.last4}` };
 }
 
+/**
+ * The kept card's row, next to its brand's picture: «···1234», so the brand isn't said twice, else the brand, else
+ * «Targeta guardada». A screen reader hears the whole of it, «Visa acabada en 1234».
+ */
+export function keptTitle(card: Pick<SavedCard, 'brand' | 'last4'>): CardWords {
+  const title = cardTitle(card);
+  return card.last4 === undefined ? title : { shown: `···${card.last4}`, spoken: title.spoken };
+}
+
+/** Its last month as the card shows it: `2029-12` is «12/29». */
+export function expiryShown(expiry: string): string {
+  const [year = '', month = ''] = expiry.split('-');
+  return `${month}/${year.slice(-2)}`;
+}
+
 /** What `browserInfo` reads: the browser's own objects, or a test's. */
 export interface BrowserEnv {
   readonly navigator: Pick<Navigator, 'language'>;

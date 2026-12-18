@@ -9,8 +9,8 @@
 
 <script lang="ts">
   /**
-   * Bizum's mark, in one ink: the text's colour on either theme, as Bizum's own brand centre shows it (black on light,
-   * white on photos; the teal is its ground, not its mark). `symbol`: the isotype alone, the size of an icon, for a
+   * Bizum's mark, in one ink, `currentColor`: the pay cards draw it in their icons' colour (the user, 18 Dec), as Bizum's
+   * own brand centre draws it in one ink (black on light, white on photos; the teal is its ground, not its mark). `symbol`: the isotype alone, the size of an icon, for a
    * card that writes «Bizum» under it (Bizum Rules 3.3.1: small sizes show the symbol only). Decorative: what it's on
    * carries the name.
    */
@@ -23,19 +23,6 @@
   const width = $derived(symbol ? 38.1 : 168.2);
 </script>
 
-<svg
-  class="bizum-mark"
-  viewBox="0 0 {width} 50"
-  {height}
-  width={(height * width) / 50}
-  aria-hidden="true"
-  focusable="false"
->
+<svg viewBox="0 0 {width} 50" {height} width={(height * width) / 50} aria-hidden="true" focusable="false">
   <path fill="currentColor" d={symbol ? SYMBOL : `${SYMBOL} ${WORD}`} />
 </svg>
-
-<style>
-  .bizum-mark {
-    color: var(--text);
-  }
-</style>

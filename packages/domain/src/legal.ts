@@ -207,7 +207,7 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
       [
         strong('El mòbil de Bizum'),
         span(
-          ", si pagues amb Bizum aquí: l'enviem al Banc Sabadell (Redsys) i a Bizum perquè el teu banc et demani el pagament a la seva app. Nosaltres no el guardem: només, xifrat, mentre es fa el pagament, i una empremta, 24 hores, per evitar abusos. El teu mòbil el recorda unes hores per a la propera comanda; «Oblida'l» l'esborra.",
+          ", si pagues amb Bizum aquí: l'enviem al Banc Sabadell (Redsys) i a Bizum perquè el teu banc et demani el pagament a la seva app. Nosaltres no el guardem: només, xifrat, mentre es fa el pagament, i una empremta, 24 hores, per evitar abusos. El teu mòbil el recorda fins que s'acaba l'esdeveniment, 12 hores com a molt, per a la propera comanda; la paperera del costat l'esborra.",
         ),
       ],
       [

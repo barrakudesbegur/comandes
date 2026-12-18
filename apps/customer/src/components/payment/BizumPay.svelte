@@ -20,6 +20,7 @@
     rememberPhone,
     shownPhone,
   } from '../../lib/bizum.ts';
+  import { session } from '../../lib/event.svelte.ts';
   import { haptics } from '../../lib/feedback.ts';
   import { eur } from '../../lib/format.ts';
   import { announce } from '../../lib/toasts.svelte.ts';
@@ -27,8 +28,8 @@
 
   /**
    * Bizum from our own page (docs/plan-bizum-rtp.md), the first way to pay on Redsys's events: the customer's mobile
-   * and one button. The number is kept on the phone for the night, so the next round is one tap; «Canviar» and
-   * «Oblida'l» are right there. `start` does the API's part (places the order, or takes the one waiting, and sends the
+   * and one button. The number is kept on the phone until the event ends, the night at most, so the next round is one
+   * tap; «Canviar» and a bin that forgets it are right there. No notice about it (lib/bizum.ts › `REMEMBER_MS`). `start` does the API's part (places the order, or takes the one waiting, and sends the
    * request) and says what's next: wait (the parent shows the waiting), Redsys's page (this goes there), or something
    * to say here (no Bizum on that number, too many tries).
    *
@@ -140,7 +141,7 @@
     }
     // Kept for the night once Bizum has seen it: the next round is one tap.
     if (next.kind === 'wait' || next.kind === 'leave') {
-      rememberPhone(phone);
+      rememberPhone(phone, session.event?.endsAt);
       saved = phone;
       typed = formatBizumPhone(phone);
       editing = false;
@@ -214,9 +215,10 @@
         inputmode="tel"
         autocomplete="tel"
         enterkeyhint={bare ? 'done' : 'send'}
+        placeholder="600 00 00 00"
         maxlength="20"
         aria-invalid={message !== undefined}
-        aria-describedby="{id}-note{message === undefined ? '' : ` ${id}-message`}"
+        aria-describedby={message === undefined ? undefined : `${id}-message`}
         bind:this={input}
         bind:value={typed}
         onblur={() => {
@@ -229,6 +231,9 @@
       <span class="number disp">{formatBizumPhone(saved)}</span>
       <button type="button" class="chip chip-soft" onclick={() => void change()}>
         Canviar<span class="visually-hidden"> el número</span>
+      </button>
+      <button type="button" class="forget" aria-label="Oblida el número" onclick={forget}>
+        <Icon name="trash" size={20} stroke={2.2} />
       </button>
     </div>
   {/if}
@@ -255,14 +260,6 @@
     </button>
     <p class="sub how" id="{id}-how">T'arribarà un avís a l'app del teu banc.</p>
   {/if}
-  <p class="sub note" class:bare id="{id}-note">
-    {#if saved === undefined}
-      El recordarem unes hores en aquest mòbil.
-    {:else}
-      Recordat unes hores en aquest mòbil.
-      <button type="button" class="link" onclick={forget}>Oblida'l</button>
-    {/if}
-  </p>
 </form>
 
 <!-- Said by the announcer: an overlay added with its text isn't read reliably. -->
@@ -311,15 +308,15 @@
   .saved {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    gap: 6px;
     min-height: 52px;
-    padding: 0 6px 0 16px;
+    padding: 0 0 0 16px;
     border-radius: var(--radius-field);
     background: var(--surface-2);
   }
 
   .number {
+    flex: 1;
     font-size: 1.25rem;
     font-weight: 800;
     letter-spacing: 0.02em;
@@ -346,35 +343,29 @@
     font-size: 1.125rem;
   }
 
-  .how,
-  .note {
+  .how {
     margin: 0;
     padding: 0 8px;
+    font-size: 0.8125rem;
     text-align: center;
     text-wrap: balance;
   }
 
-  .how {
-    font-size: 0.8125rem;
-  }
-
-  .note {
-    font-size: 0.75rem;
-  }
-
-  .note.bare {
-    text-align: left;
-  }
-
-  .link {
-    min-height: var(--touch-target);
-    padding: 0 6px;
+  .forget {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
     border: 0;
+    border-radius: 50%;
     background: none;
-    color: var(--primary);
-    font: inherit;
-    font-weight: 800;
-    text-decoration: underline;
+    color: var(--text-2);
+  }
+
+  .forget:active {
+    background: var(--surface);
   }
 
   .leaving {

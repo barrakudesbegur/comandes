@@ -34,6 +34,10 @@
   /* badges ("stickers") on cards */
   --tag-bg: #ffffff;
   --age-sign: #b3261e;      /* ring and stroke of the no-under-18 sign; 6.5:1 on the tag */
+  /* «Amb què pagaràs?»: the notes in the ECB's colours (value in --on-note), the coins' gold and silver */
+  --note-5: #6e7681;  --note-10: #c8424f;  --note-20: #2e66b8;  --note-50: #d2691a;  --on-note: #ffffff;
+  --coin-gold: #e0b64a;  --coin-silver: #c9ccd3;  --on-coin: #3b2d0b;
+  --card-face: #ffffff;     /* a kept card's little picture */
   /* depth */
   --shadow: 0 6px 18px rgb(91 63 214 / .12);
   --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
@@ -73,6 +77,10 @@
   --cat-off: #26242e;
   --tag-bg: #f6f0ff;        /* badges stay light, like stickers */
   --age-sign: #b3261e;      /* the sign stays light too; 5.9:1 on the tag */
+  /* «Amb què pagaràs?»: the notes in the ECB's colours (value in --on-note), the coins' gold and silver */
+  --note-5: #6e7681;  --note-10: #c8424f;  --note-20: #2e66b8;  --note-50: #d2691a;  --on-note: #ffffff;
+  --coin-gold: #e0b64a;  --coin-silver: #c9ccd3;  --on-coin: #3b2d0b;
+  --card-face: #f4f2f8;     /* light in dark too, so the brand's colours read */
   --shadow: 0 6px 18px rgb(0 0 0 / .45);
   --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
   --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));

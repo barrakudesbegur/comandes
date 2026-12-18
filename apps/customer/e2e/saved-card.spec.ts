@@ -29,7 +29,7 @@ async function cartWithCard(page: Page): Promise<void> {
   await page.getByText('Recollir a la barra').click();
   // Bizum from our page reaches the app through `event.updated`: the cards follow, live.
   await expect(page.getByRole('radio', { name: /^Bizum/u })).toBeAttached();
-  await page.getByRole('radio', { name: 'Targeta' }).check();
+  await page.getByRole('radio', { name: 'Targeta', exact: true }).check();
 }
 
 /** Pays the cart on the bank's page with «Recorda-la» ticked, and lands it: a Visa ···4242 is kept. */
@@ -67,15 +67,15 @@ test('pays an order left unpaid with the kept card, from its page', async ({ pag
   await page.getByRole('link', { name: 'Inici' }).click();
   await cartWithCard(page);
   // Another card this time, on the bank's page, and it fails there.
-  await page.getByRole('button', { name: 'Una altra targeta' }).click();
-  await expect(page.getByRole('button', { name: 'Usa la targeta guardada' })).toBeFocused();
+  await page.getByRole('radio', { name: /^Una altra targeta/u }).check();
+  await expect(page.getByRole('radio', { name: /Visa acabada en 4242/u })).not.toBeChecked();
   await page.getByRole('button', { name: /^Demanar i pagar 2,50.* amb targeta$/u }).click();
   await page.getByRole('button', { name: 'Fallar' }).click();
   await expect(page).toHaveURL(/\/comanda\/ord_[0-9a-z]+$/u);
   await expect(page.getByText("No s'ha pogut pagar", { exact: true })).toBeVisible();
 
   // The card, with the kept one on it.
-  await page.getByRole('radio', { name: 'Targeta' }).check();
+  await page.getByRole('radio', { name: 'Targeta', exact: true }).check();
   await page.getByRole('button', { name: /^Pagar 2,50.* amb la targeta acabada en 4242$/u }).click();
   await expect(page.getByText('Pagada!', { exact: true })).toBeVisible();
 });
@@ -121,11 +121,11 @@ test('falls back to the bank’s page when the card is refused, and drops a card
   const bank = page.getByRole('button', { name: /^Demanar i pagar 2,50.* amb targeta$/u });
   await expect(bank).toBeFocused();
   // Still kept: one tap away.
-  await page.getByRole('button', { name: 'Usa la targeta guardada' }).click();
+  await page.getByRole('radio', { name: /Visa acabada en 4242/u }).check();
   await mock(page, 'setSavedCardOutcome', 'forgotten');
   await keptButton(page).click();
   await expect(page.getByText('La targeta no ha funcionat')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Usa la targeta guardada' })).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: /Visa acabada en 4242/u })).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: 'Recorda-la per a la propera' })).toBeVisible();
 
   // The same order, paid on the bank's page.
@@ -133,11 +133,11 @@ test('falls back to the bank’s page when the card is refused, and drops a card
   await expect(page).toHaveURL(/\/__mock\/paycomet\/pagar\//u);
 });
 
-test('forgets the card on «Oblida-la»', async ({ page }) => {
+test('forgets the card with its bin', async ({ page }) => {
   await keepCard(page);
   await page.getByRole('link', { name: 'Inici' }).click();
   await cartWithCard(page);
-  await page.getByRole('button', { name: /^Oblida-la/u }).click();
+  await page.getByRole('button', { name: /^Oblida la targeta: Visa acabada en 4242/u }).click();
 
   const remember = page.getByRole('checkbox', { name: 'Recorda-la per a la propera' });
   await expect(remember).toBeFocused();

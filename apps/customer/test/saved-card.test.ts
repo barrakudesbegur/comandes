@@ -10,6 +10,8 @@ import {
   browserInfo,
   cardTitle,
   cardWords,
+  expiryShown,
+  keptTitle,
   savedCardMessage,
   savedCardNext,
   savedCardRefusal,
@@ -64,6 +66,17 @@ describe('a kept card’s words', () => {
     expect(cardTitle({ last4: '4242' }).shown).toBe('Targeta ···4242');
     expect(cardTitle({ brand: 'jcb' }).shown).toBe('JCB');
     expect(cardTitle({}).shown).toBe('Targeta guardada');
+  });
+
+  it('on its row, next to its brand’s picture: the digits alone, the brand spoken', () => {
+    expect(keptTitle({ brand: 'visa', last4: '4242' })).toEqual({ shown: '···4242', spoken: 'Visa acabada en 4242' });
+    expect(keptTitle({ brand: 'jcb' })).toEqual({ shown: 'JCB', spoken: 'JCB' });
+    expect(keptTitle({}).shown).toBe('Targeta guardada');
+  });
+
+  it('its last month as the card shows it', () => {
+    expect(expiryShown('2029-12')).toBe('12/29');
+    expect(expiryShown('2031-03')).toBe('03/31');
   });
 });
 
@@ -151,10 +164,10 @@ describe('the cart’s checkout', () => {
 describe('SavedCardPay', () => {
   const card = { brand: 'visa', last4: '4242', expiry: '2029-12' } as const;
 
-  it('reads «amb ···4242» and says it as the card ending in 4242', () => {
+  it('shows only the amount, and says the card ending in 4242 to screen readers', () => {
     render(SavedCardPay, { card, amountCents: 300, start: () => Promise.resolve(undefined) });
     const button = screen.getByRole('button', { name: /Pagar 3,00\s€ amb la targeta acabada en 4242/u });
-    expect(button.textContent).toContain('···4242');
+    expect(button.textContent).not.toContain('···4242');
   });
 
   it('goes to Redsys’s page only when the bank wants them to confirm', async () => {

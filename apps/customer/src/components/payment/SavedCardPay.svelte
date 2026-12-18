@@ -19,7 +19,7 @@
   interface Props {
     card: SavedCard;
     amountCents: number;
-    /** What comes before «amb ···1234»: «Pagar 3,00 €» unless said («Demanar i pagar 3,00 €»). */
+    /** What it says: «Pagar 3,00 €» unless said («Demanar i pagar 3,00 €»); screen readers hear the card after it. */
     lead?: string | undefined;
     /** The whole label instead («Ara no es pot demanar»). */
     label?: string | undefined;
@@ -107,10 +107,8 @@
   {:else if label !== undefined}
     {label}
   {:else}
-    <span>
-      {lead ?? `Pagar ${eur(amountCents)}`} amb
-      <span aria-hidden="true">{words.shown}</span><span class="visually-hidden">{words.spoken}</span>
-    </span>
+    <!-- The card is on the row picked above it: the button says only the amount (the user, 18 Dec: too much text). -->
+    <span>{lead ?? `Pagar ${eur(amountCents)}`}<span class="visually-hidden"> amb {words.spoken}</span></span>
   {/if}
 </button>
 

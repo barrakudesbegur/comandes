@@ -26,14 +26,15 @@
    * that say when it's paid (now on the phone, or when they get it), so the card online and the terminal can't be
    * mixed up. Once one is picked the cards shrink to one row of small ones, still there to switch with a tap, and what
    * the picked one needs shows under them on a plain panel: Bizum's number, the card kept before or the box to keep
-   * it, the notes and coins. A later order starts there, on the way this phone used last, with what it kept.
+   * it, the notes and coins. The cart always starts there (on the way this phone used last, Bizum on a first order); the
+   * first step shows only where nothing is known, such as the page of an order that never said how it'd be paid.
    *
    * The same native radios in both steps, so screen readers and keyboards meet one radio group, and the focus stays on
    * the card it was on while the cards shrink. `describedby` points at the line that says what the picked one means.
    */
   interface Props {
     methods: readonly PayMethod[];
-    /** None picked yet: the first step, the big cards. */
+    /** None picked yet (an order that never said how): the first step, the big cards. */
     picked: PayMethod | undefined;
     name: string;
     labelledby: string;
@@ -63,18 +64,19 @@
   };
 
   /**
-   * While the cards shrink: each has a view-transition name only then, so they move to their small places, and a
-   * page change never takes them for its own.
+   * What a pick moves, for a view transition: the big cards to their small places (`cards`), or the picked one's
+   * highlight to the new one (`thumb`, each card's face drawn above it). The names are on only then, so a page change
+   * never takes them for its own.
    */
-  let morphing = $state(false);
+  let morph = $state<'cards' | 'thumb'>();
 
   function choose(method: PayMethod): void {
     haptics.tick();
-    if (chosen || reduced || typeof document.startViewTransition !== 'function') {
+    if (reduced || typeof document.startViewTransition !== 'function') {
       onpick(method);
       return;
     }
-    morphing = true;
+    morph = chosen ? 'thumb' : 'cards';
     flushSync();
     const root = document.documentElement;
     root.dataset['vt'] = 'pay';
@@ -83,7 +85,7 @@
       flushSync();
     });
     void transition.finished.finally(() => {
-      morphing = false;
+      morph = undefined;
       delete root.dataset['vt'];
     });
   }
@@ -97,7 +99,7 @@
         <p class="when" id="{id}-{String(group.later)}">{whenLabel(group.later, comesToYou)}</p>
         <div class="cards">
           {#each group.methods as method (method)}
-            <label class="pay-card" style:view-transition-name={morphing ? `pay-${id}-${method}` : undefined}>
+            <label class="pay-card" style:view-transition-name={morph === 'cards' ? `pay-${id}-${method}` : undefined}>
               <input
                 type="radio"
                 {name}
@@ -108,14 +110,23 @@
                   choose(method);
                 }}
               />
-              <span class="picture" aria-hidden="true">
-                {#if method === 'bizum'}
-                  <BizumMark symbol height={chosen ? 22 : 28} />
-                {:else}
-                  <Icon name={ICONS[method]} size={chosen ? 24 : 30} stroke={2.2} />
-                {/if}
+              {#if method === picked}
+                <span class="thumb" style:view-transition-name={morph === 'thumb' ? `pay-${id}-thumb` : undefined}
+                ></span>
+              {/if}
+              <span
+                class="face"
+                style:view-transition-name={morph === 'thumb' ? `pay-${id}-face-${method}` : undefined}
+              >
+                <span class="picture" aria-hidden="true">
+                  {#if method === 'bizum'}
+                    <BizumMark symbol height={chosen ? 20 : 28} />
+                  {:else}
+                    <Icon name={ICONS[method]} size={chosen ? 22 : 30} stroke={2.2} />
+                  {/if}
+                </span>
+                <span class="name">{METHOD_NAMES[method]}</span>
               </span>
-              <span class="name">{METHOD_NAMES[method]}</span>
             </label>
           {/each}
         </div>
@@ -163,13 +174,12 @@
     gap: 10px;
   }
 
+  /* The first step: big picture cards. */
   .pay-card {
     position: relative;
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 8px;
     min-height: 92px;
     padding: 14px 8px 12px;
     border-radius: var(--radius-tile);
@@ -192,10 +202,6 @@
     box-shadow: inset 0 0 0 2px var(--primary);
   }
 
-  .pay-card:has(input:checked) .picture {
-    animation: picked 0.26s var(--ease-spring);
-  }
-
   .pay-card:has(input:focus-visible) {
     outline: 3px solid var(--focus);
     outline-offset: 3px;
@@ -204,9 +210,19 @@
   .pay-card input {
     position: absolute;
     inset: 0;
+    z-index: 2;
     margin: 0;
     opacity: 0;
     cursor: pointer;
+  }
+
+  .face {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
   }
 
   .picture {
@@ -225,15 +241,36 @@
     text-align: center;
   }
 
-  /* The second step: one row of small cards, the two groups side by side, their labels for screen readers only. */
+  .thumb {
+    display: none;
+  }
+
+  /*
+   * The second step (the user, 18 Dec): one card, the ways to pay as a row of tabs on top, now and later split by a
+   * hairline, the picked one on a soft highlight that slides to the next; what it needs under them, on the same card.
+   */
+  .chosen {
+    gap: 0;
+    padding: 4px;
+    border-radius: var(--radius-tile);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
   .chosen .groups {
     flex-direction: row;
-    gap: 10px;
+    gap: 0;
   }
 
   .chosen .group {
     flex: 1;
     min-width: 0;
+  }
+
+  .chosen .group + .group {
+    margin-left: 4px;
+    padding-left: 4px;
+    border-left: 1px solid var(--line);
   }
 
   .chosen .when {
@@ -246,17 +283,42 @@
   }
 
   .chosen .cards {
-    gap: 6px;
+    gap: 4px;
   }
 
-  .chosen .pay-card {
-    gap: 4px;
-    min-height: var(--touch-target);
-    padding: 8px 4px 7px;
+  .chosen .pay-card,
+  .chosen .pay-card:has(input:checked) {
+    min-height: 52px;
+    padding: 6px 2px 5px;
+    border-radius: calc(var(--radius-tile) - 4px);
+    background: none;
+    box-shadow: none;
+    color: var(--text-2);
+  }
+
+  .chosen .pay-card:has(input:checked) {
+    color: var(--primary);
+  }
+
+  .chosen .pay-card:has(input:focus-visible) {
+    outline-offset: -3px;
+  }
+
+  .chosen .thumb {
+    position: absolute;
+    inset: 0;
+    display: block;
+    border-radius: inherit;
+    background: var(--primary-soft);
+  }
+
+  .chosen .face {
+    gap: 3px;
   }
 
   .chosen .picture {
-    height: 24px;
+    height: 22px;
+    color: inherit;
   }
 
   .chosen .name {
@@ -268,36 +330,32 @@
     .chosen .groups {
       flex-direction: column;
     }
+
+    .chosen .group + .group {
+      margin: 4px 0 0;
+      padding: 4px 0 0;
+      border-top: 1px solid var(--line);
+      border-left: 0;
+    }
   }
 
-  /* What the picked one needs: a plain panel, nothing to make it look like a warning. */
+  /* What the picked one needs, on the same card under the tabs. */
   .panel {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 14px 14px 16px;
-    border-radius: var(--radius-tile);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
+    margin-top: 4px;
+    padding: 12px 10px 12px;
+    border-top: 1px solid var(--line);
   }
 
   .panel:not(:has(*)) {
     display: none;
   }
 
-  @keyframes picked {
-    40% {
-      transform: scale(1.14);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .pay-card {
       transition: none;
-    }
-
-    .pay-card:has(input:checked) .picture {
-      animation: none;
     }
   }
 </style>

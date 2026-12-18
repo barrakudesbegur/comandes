@@ -32,11 +32,21 @@
       'M9.4 4v16M14.6 4v16M4 9.4h16M4 14.6h16',
     ],
     expand: ['M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'],
-    /** A banknote: «Efectiu». */
+    /**
+     * Two notes, one behind the other, and the front one's circle: «Efectiu». Two units of clear space between parts
+     * at the pay cards' 2.2 stroke (the user, 18 Dec).
+     */
     banknote: [
-      'M3.5 7h17A1.5 1.5 0 0 1 22 8.5v8a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 16.5v-8A1.5 1.5 0 0 1 3.5 7z',
-      'M12 15a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
-      'M5.5 10v5M18.5 10v5',
+      'M6 4h13.5A2.5 2.5 0 0 1 22 6.5V15',
+      'M4.5 8h11A2.5 2.5 0 0 1 18 10.5v7a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 2 17.5v-7A2.5 2.5 0 0 1 4.5 8z',
+      'M10 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    ],
+    /** A bin: forgets what the phone kept (a card, a number). */
+    trash: [
+      'M4.5 7h15',
+      'M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2',
+      'M6.5 7l.9 12.1a1 1 0 0 0 1 .9h7.2a1 1 0 0 0 1-.9L17.5 7',
+      'M10 11v5M14 11v5',
     ],
     /**
      * A card terminal, its screen and one row of keys: «Datàfon». Drawn for the pay cards' 2.2 stroke, with two units of

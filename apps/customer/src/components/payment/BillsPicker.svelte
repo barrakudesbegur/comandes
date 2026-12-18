@@ -9,8 +9,9 @@
   import { haptics } from '../../lib/feedback.ts';
 
   /**
-   * «Amb què pagaràs?» (the user, 18 Dec): the notes and coins they'll hand over, as tiles. A tap adds one, with its
-   * count on the tile, and «−» takes one off; «Ho tinc just» says the exact amount. Optional: nothing is picked to
+   * «Amb què pagaràs?» (the user, 18 Dec): the notes and coins they'll hand over, drawn in their own colours (the
+   * ECB's for the notes, gold and silver for the coins) with no tile around them. A tap adds one, with its count on a
+   * badge, and «−» takes one off; «Ho tinc just» says the exact amount. Optional: nothing is picked to
    * start with. Each change sends only the total (`onchange`, undefined for none), since the member brings the change.
    */
   interface Props {
@@ -45,30 +46,37 @@
   }
 </script>
 
-{#snippet tile(piece: Cents, kind: 'note' | 'coin')}
-  {@const count = exact ? 0 : (bills[piece] ?? 0)}
-  <div class="tile {kind}" class:on={count > 0}>
+{#snippet piece(value: Cents, kind: 'note' | 'coin')}
+  {@const count = exact ? 0 : (bills[value] ?? 0)}
+  <div class="piece {kind}" class:on={count > 0}>
     <button
       type="button"
       class="add"
-      aria-label="{pieceLabel(piece)}, {count === 0 ? 'cap' : String(count)}. Afegir-ne un"
+      aria-label="{pieceLabel(value)}, {count === 0 ? 'cap' : String(count)}. Afegir-ne un"
       aria-disabled={count >= MAX_OF_ONE}
       onclick={() => {
-        if (count < MAX_OF_ONE) change(piece, 1);
+        if (count < MAX_OF_ONE) change(value, 1);
       }}
     >
-      <span class="value disp">{pieceLabel(piece)}</span>
-      {#if count > 0}
-        <span class="count" aria-hidden="true" in:scale={{ duration: reduced ? 0 : 200, start: 0.5 }}>×{count}</span>
-      {/if}
+      <!-- A plain drawing in the piece's own colours, never a picture of a real note (Decision ECB/2013/10). -->
+      <span class="art v{String(value)}" aria-hidden="true">
+        {#if kind === 'note'}
+          <span class="disp">{String(value / 100)}</span><span class="cur">€</span>
+        {:else}
+          <span>{pieceLabel(value)}</span>
+        {/if}
+      </span>
     </button>
     {#if count > 0}
+      {#key count}
+        <span class="count" aria-hidden="true" in:scale={{ duration: reduced ? 0 : 200, start: 0.5 }}>×{count}</span>
+      {/key}
       <button
         type="button"
         class="less"
-        aria-label="Treure'n un de {pieceLabel(piece)}"
+        aria-label="Treure'n un de {pieceLabel(value)}"
         onclick={() => {
-          change(piece, -1);
+          change(value, -1);
         }}
         in:scale={{ duration: reduced ? 0 : 200, start: 0.5 }}
       >
@@ -81,14 +89,14 @@
 <div class="bills" role="group" aria-labelledby="{id}-title {id}-tag">
   <p class="title"><span id="{id}-title">Amb què pagaràs?</span> <span class="tag" id="{id}-tag">Opcional</span></p>
   <div class="row notes">
-    {#each NOTES as piece (piece)}{@render tile(piece, 'note')}{/each}
+    {#each NOTES as value (value)}{@render piece(value, 'note')}{/each}
   </div>
   <div class="row coins">
-    {#each COINS as piece (piece)}{@render tile(piece, 'coin')}{/each}
+    {#each COINS as value (value)}{@render piece(value, 'coin')}{/each}
     <button type="button" class="just" class:on={exact} aria-pressed={exact} onclick={justRight}>Ho tinc just</button>
   </div>
   <!-- Before a tap, why it's asked: so whoever brings it has the change. -->
-  <p class="note" aria-live="polite" class:why={note === ''} class:short={note.startsWith('Falten')}>
+  <p class="line" aria-live="polite" class:why={note === ''} class:short={note.startsWith('Falten')}>
     {note === '' ? 'Així et portem el canvi.' : note}
   </p>
 </div>
@@ -97,7 +105,7 @@
   .bills {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
   }
 
   .title {
@@ -112,7 +120,7 @@
   .tag {
     padding: 2px 9px;
     border-radius: var(--radius-pill);
-    background: var(--surface);
+    background: var(--surface-2);
     color: var(--text-2);
     font-size: 0.75rem;
     font-weight: 800;
@@ -121,61 +129,170 @@
   .row {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
+    gap: 10px;
+    align-items: center;
   }
 
-  .tile {
+  /* Room for the coins' badges, which sit above their top edge. */
+  .coins {
+    margin-top: 8px;
+  }
+
+  .piece {
     position: relative;
+    display: flex;
+    justify-content: center;
   }
 
+  /* The drawing is the button: no tile around it (the user, 18 Dec). */
   .add {
     display: flex;
-    flex-direction: column;
-    align-items: center;
     justify-content: center;
-    gap: 0;
     width: 100%;
-    min-height: 52px;
+    min-height: var(--touch-target);
+    padding: 0;
     border: 0;
-    border-radius: var(--radius-field);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
-    color: var(--text);
-    transition:
-      background 0.15s,
-      transform 0.2s var(--ease-spring);
-  }
-
-  .coin .add {
-    border-radius: 999px;
+    background: none;
+    color: inherit;
+    transition: transform 0.2s var(--ease-spring);
   }
 
   .add:active {
-    transform: scale(0.95);
+    transform: scale(0.93);
   }
 
-  .on .add {
-    box-shadow:
-      inset 0 0 0 2px var(--primary),
-      var(--shadow-sm);
+  .add:focus-visible {
+    outline: none;
   }
 
-  .value {
-    font-size: 1.0625rem;
+  .add:focus-visible .art {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+
+  .art {
+    position: relative;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
     font-weight: 800;
+    transition: outline-color 0.15s;
+  }
+
+  .on .art {
+    outline: 2.5px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  /* A note: its colour, a frame inside its edge, a round window, and its value. */
+  .note .art {
+    width: 100%;
+    max-width: 88px;
+    aspect-ratio: 2 / 1;
+    gap: 1px;
+    padding-left: 9px;
+    border-radius: 6px;
+    background: var(--ink);
+    color: var(--on-note);
+  }
+
+  .note .art::before {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border: 1.5px solid color-mix(in srgb, var(--on-note) 35%, transparent);
+    border-radius: 4px;
+  }
+
+  .note .art::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 9%;
+    width: 30%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--on-note) 24%, transparent);
+    transform: translateY(-50%);
+  }
+
+  .note .disp {
+    position: relative;
+    font-size: 1.25rem;
+    line-height: 1;
+  }
+
+  .cur {
+    position: relative;
+    font-size: 0.8125rem;
+  }
+
+  .v500 {
+    --ink: var(--note-5);
+  }
+
+  .v1000 {
+    --ink: var(--note-10);
+  }
+
+  .v2000 {
+    --ink: var(--note-20);
+  }
+
+  .v5000 {
+    --ink: var(--note-50);
+  }
+
+  /* A coin: round, gold and silver as each euro coin is, its value in dark ink. */
+  .coin .art {
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    box-shadow:
+      var(--shadow-sm),
+      inset 0 -2px 0 color-mix(in srgb, var(--on-coin) 18%, transparent);
+    color: var(--on-coin);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .v200 {
+    background: radial-gradient(circle, var(--coin-gold) 0 55%, var(--coin-silver) 57% 100%);
+  }
+
+  .v100 {
+    background: radial-gradient(circle, var(--coin-silver) 0 55%, var(--coin-gold) 57% 100%);
+  }
+
+  .v50 {
+    background: radial-gradient(
+      circle,
+      var(--coin-gold) 0 78%,
+      color-mix(in srgb, var(--coin-gold) 80%, var(--on-coin)) 80% 84%,
+      var(--coin-gold) 86% 100%
+    );
   }
 
   .count {
-    color: var(--primary);
-    font-size: 0.8125rem;
+    position: absolute;
+    top: -9px;
+    right: -4px;
+    padding: 2px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--primary);
+    color: var(--on-primary);
+    font-size: 0.75rem;
     font-weight: 800;
-    line-height: 1;
+    line-height: 1.2;
+    pointer-events: none;
   }
 
   .less {
     position: absolute;
-    top: -9px;
-    right: -7px;
+    top: -10px;
+    left: -4px;
     width: 26px;
     height: 26px;
     border: 0;
@@ -196,12 +313,11 @@
   }
 
   .just {
-    min-height: 52px;
-    padding: 0 6px;
+    min-height: var(--touch-target);
+    padding: 0 8px;
     border: 0;
-    border-radius: var(--radius-field);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
     color: var(--primary);
     font-size: 0.8125rem;
     font-weight: 800;
@@ -213,23 +329,24 @@
     color: var(--on-primary);
   }
 
-  .note {
+  .line {
     min-height: 1.4em;
     margin: 0;
     font-weight: 800;
   }
 
-  .note.why {
+  .line.why {
     color: var(--text-2);
     font-weight: 700;
   }
 
-  .note.short {
+  .line.short {
     color: var(--warn-text);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .add {
+    .add,
+    .art {
       transition: none;
     }
   }

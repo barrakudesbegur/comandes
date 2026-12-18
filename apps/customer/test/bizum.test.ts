@@ -16,6 +16,7 @@ import {
   REMEMBER_MS,
   rememberedPhone,
   rememberPhone,
+  rememberUntil,
   secondsLeft,
   shownPhone,
   viewWithBizum,
@@ -66,12 +67,28 @@ describe('when Bizum comes first', () => {
 
 describe('the number on the phone', () => {
   it('keeps it for the night, then forgets it', () => {
-    rememberPhone('+34600000001', AT);
+    rememberPhone('+34600000001', undefined, AT);
     expect(rememberedPhone(AT + 60_000)).toBe('+34600000001');
     expect(rememberedPhone(AT + REMEMBER_MS + 1)).toBeUndefined();
     expect(rememberedPhone(AT - 60_000)).toBeUndefined();
     forgetPhone();
     expect(rememberedPhone(AT)).toBeUndefined();
+  });
+
+  it('keeps it until the event ends when that comes sooner, never longer than the night', () => {
+    const in3h = new Date(AT + 3 * 60 * 60_000).toISOString();
+    rememberPhone('+34600000001', in3h, AT);
+    expect(rememberedPhone(AT + 3 * 60 * 60_000 - 1)).toBe('+34600000001');
+    expect(rememberedPhone(AT + 3 * 60 * 60_000 + 1)).toBeUndefined();
+    expect(rememberUntil(AT, new Date(AT + 2 * REMEMBER_MS).toISOString())).toBe(AT + REMEMBER_MS);
+    // Running late past its end: the night, as without one.
+    expect(rememberUntil(AT, new Date(AT - 60_000).toISOString())).toBe(AT + REMEMBER_MS);
+    // A stored end further than the night is still capped.
+    localStorage.setItem(
+      'comandes:bizumPhone',
+      JSON.stringify({ phone: '+34600000001', at: AT, until: AT + 2 * REMEMBER_MS }),
+    );
+    expect(rememberedPhone(AT + REMEMBER_MS + 1)).toBeUndefined();
   });
 
   it('ignores whatever else storage holds', () => {
