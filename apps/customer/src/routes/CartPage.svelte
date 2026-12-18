@@ -1028,8 +1028,9 @@
       </div>
     {/if}
 
+    <!-- The small print only, the last thing before the button: the total is under the lines, and the button says it. -->
     {#if event !== undefined}
-      <SaleTerms {event} totalCents={priced.totalCents} {vatCents} />
+      <SaleTerms {event} />
     {/if}
 
     {#if keptCard !== undefined}

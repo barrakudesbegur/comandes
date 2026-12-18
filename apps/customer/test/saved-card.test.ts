@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { siAmericanexpress } from 'simple-icons';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cents } from '@comandes/domain';
 
+import CardArt from '../src/components/payment/CardArt.svelte';
 import SavedCardPay from '../src/components/payment/SavedCardPay.svelte';
 import { ApiProblem } from '../src/lib/api/index.ts';
 import { readCheckout, writeCheckout } from '../src/lib/checkout.ts';
@@ -224,5 +226,23 @@ describe('SavedCardPay', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Ara no es pot demanar' }));
     expect(onblocked).toHaveBeenCalledOnce();
     expect(start).not.toHaveBeenCalled();
+  });
+});
+
+describe('the kept card’s little face', () => {
+  it('is American Express’s blue, its box as tall as the face, so no light bars show round it', () => {
+    const { container } = render(CardArt, { brand: 'amex' });
+    const face = container.querySelector('.art');
+
+    expect(face?.getAttribute('style')).toContain(`background-color: #${siAmericanexpress.hex}`);
+    expect(container.querySelector('svg')?.getAttribute('height')).toBe('30');
+    // The white behind the letters.
+    expect(container.querySelector('svg rect')).not.toBeNull();
+  });
+
+  it('stays light for the other brands', () => {
+    const { container } = render(CardArt, { brand: 'visa' });
+
+    expect(container.querySelector('.art')?.getAttribute('style') ?? '').not.toContain('background');
   });
 });

@@ -10,24 +10,29 @@
    *
    * The total leads, the rest is small print under it (the user, 18 Dec: the old box took a lot of room for little): one
    * line with the total and its VAT, two short lines of small print, and the two links.
+   *
+   * The cart leaves the total out (the user, 18 Dec, on quina's cart: «the total can stay on top»): it's under the order
+   * lines already, and the button says it again, so only the small print stays here, the last thing before the button.
    */
   interface Props {
     event: PublicEvent;
-    totalCents: number;
-    vatCents: number;
+    /** The total line; left out where the page shows it already. */
+    total?: { cents: number; vatCents: number };
   }
 
-  const { event, totalCents, vatCents }: Props = $props();
+  const { event, total }: Props = $props();
   const seller = $derived(event.seller);
 </script>
 
-<section class="terms" aria-label="Abans de pagar">
-  <p class="total">
-    <span class="label">
-      Total <span class="vat">{vatCents > 0 ? `IVA inclòs, ${eur(vatCents)}` : 'IVA inclòs'}</span>
-    </span>
-    <span class="amount disp">{eur(totalCents)}</span>
-  </p>
+<section class="terms" class:ruled={total !== undefined} aria-label="Abans de pagar">
+  {#if total !== undefined}
+    <p class="total">
+      <span class="label">
+        Total <span class="vat">{total.vatCents > 0 ? `IVA inclòs, ${eur(total.vatCents)}` : 'IVA inclòs'}</span>
+      </span>
+      <span class="amount disp">{eur(total.cents)}</span>
+    </p>
+  {/if}
   <p class="small">
     {event.notices.noWithdrawal}
     {#if seller !== undefined}
@@ -49,6 +54,9 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+
+  .ruled {
     padding-top: 12px;
     border-top: 1px solid var(--line);
   }

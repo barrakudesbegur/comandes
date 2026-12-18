@@ -392,7 +392,7 @@
       {#if back === 'failed' || bizum === 'failed' || bizum === 'lapsed'}
         <p class="card note failed" in:fade={{ duration: reduced ? 0 : 180 }}>No s'ha pogut pagar.</p>
       {/if}
-      <SaleTerms {event} totalCents={link.balanceCents} {vatCents} />
+      <SaleTerms {event} total={{ cents: link.balanceCents, vatCents }} />
       {#if bizumFirst}
         <section class="card bizum-first" aria-label="Pagar">
           <BizumPay
@@ -441,7 +441,7 @@
         onBusy={(value: boolean) => (busy = value)}
         sellerName={event.seller?.name ?? event.name}
       />
-      <SaleTerms {event} totalCents={link.balanceCents} {vatCents} />
+      <SaleTerms {event} total={{ cents: link.balanceCents, vatCents }} />
       <button type="button" class="btn btn-primary order" aria-disabled={busy} onclick={() => void payer?.pay()}>
         {busy ? 'Pagant…' : `Pagar ${eur(link.balanceCents)}`}
       </button>

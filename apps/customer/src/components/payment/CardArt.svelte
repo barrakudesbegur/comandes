@@ -5,12 +5,11 @@
 
   /**
    * The brands' own marks (Simple Icons, CC0), in their own colours: a payment brand's mark keeps them, and Visa's rules
-   * for kept cards ask for its mark or its name next to the last digits. Mastercard's is its two circles, drawn below.
-   * UnionPay has none there: its card shows the plain face.
+   * for kept cards ask for its mark or its name next to the last digits. Mastercard's is its two circles, and American
+   * Express's fills the face, both drawn below. UnionPay has none there: its card shows the plain face.
    */
   const MARKS: Readonly<Partial<Record<CardBrand, SimpleIcon>>> = {
     visa: siVisa,
-    amex: siAmericanexpress,
     diners: siDinersclub,
     jcb: siJcb,
   };
@@ -30,12 +29,26 @@
   const mark = $derived(brand === undefined ? undefined : MARKS[brand]);
 </script>
 
-<span class="art" aria-hidden="true">
+<span
+  class="art"
+  class:amex={brand === 'amex'}
+  style:background-color={brand === 'amex' ? `#${siAmericanexpress.hex}` : undefined}
+  aria-hidden="true"
+>
   {#if brand === 'mastercard'}
     <svg viewBox="0 0 32 20" width="30" height="19" focusable="false">
       <circle cx="12" cy="10" r="7" fill="#eb001b" />
       <circle cx="20" cy="10" r="7" fill="#f79e1b" />
       <path d="M16 4.255a7 7 0 0 1 0 11.49a7 7 0 0 1 0-11.49z" fill="#ff5f00" />
+    </svg>
+  {:else if brand === 'amex'}
+    <!-- Its mark is the blue box with the letters cut out, square: on the light face it left a white bar each side (the
+         user, 18 Dec). So the face takes the box's blue, the box is as tall as the face, and a white square behind it
+         shows through the letters. The square stops short of the box's edges, under solid blue: edge to edge, its
+         anti-aliasing drew a light seam down each side. -->
+    <svg viewBox="0 0 23.786 24" width="30" height="30" focusable="false">
+      <rect x="0.4" y="0.4" width="22.986" height="23.2" fill="#fff" />
+      <path d={siAmericanexpress.path} fill="#{siAmericanexpress.hex}" />
     </svg>
   {:else if mark !== undefined}
     <svg viewBox="0 0 24 24" width="30" height="30" focusable="false"><path d={mark.path} fill="#{mark.hex}" /></svg>
@@ -58,6 +71,11 @@
     box-shadow:
       inset 0 0 0 1px var(--line),
       var(--shadow-sm);
+  }
+
+  /* American Express fills the face with its blue: no light line round it. */
+  .amex {
+    box-shadow: var(--shadow-sm);
   }
 
   /* No mark: a plain card, its stripe. */
