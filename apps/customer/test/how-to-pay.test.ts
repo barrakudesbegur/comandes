@@ -6,6 +6,7 @@ import { cents } from '@comandes/domain';
 
 import HowToPay from '../src/components/HowToPay.svelte';
 import { customer } from '../src/lib/customer.svelte.ts';
+import { lastMethod } from '../src/lib/pay-method.ts';
 import type { PayMethod } from '../src/lib/pay-method.ts';
 import { order } from './fixtures.ts';
 
@@ -55,6 +56,8 @@ describe('HowToPay', () => {
     await fireEvent.click(screen.getByRole('radio', { name: /Datàfon/u }));
     expect(say).toHaveBeenCalledWith(shown, { method: 'card' });
     expect(screen.getByText('Et portem el datàfon.')).toBeTruthy();
+    // The next order starts on it.
+    expect(lastMethod()).toBe('terminal');
   });
 
   it('with cash, saves the notes and coins once they stop tapping', async () => {

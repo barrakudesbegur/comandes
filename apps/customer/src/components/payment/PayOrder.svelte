@@ -10,6 +10,7 @@
   import { session } from '../../lib/event.svelte.ts';
   import { haptics } from '../../lib/feedback.ts';
   import { eur } from '../../lib/format.ts';
+  import { rememberMethod } from '../../lib/pay-method.ts';
   import { announce, toast } from '../../lib/toasts.svelte.ts';
   import Icon from '../Icon.svelte';
   import BizumPay from './BizumPay.svelte';
@@ -71,6 +72,8 @@
     if (who === undefined) return undefined;
     try {
       const next = bizumNext(await api.bizumRequest(who.eventId, order.id, phone, newIdempotencyKey(), who.token));
+      // Paying with it is using it: the next order starts on it.
+      if (next.kind === 'wait' || next.kind === 'leave') rememberMethod('bizum');
       if (next.kind === 'wait') onsent();
       return next;
     } catch (error) {
@@ -84,7 +87,9 @@
     const who = credentials();
     if (who === undefined) return undefined;
     try {
-      return (await api.paymentRedirect(who.eventId, order.id, newIdempotencyKey(), who.token)).url;
+      const { url } = await api.paymentRedirect(who.eventId, order.id, newIdempotencyKey(), who.token);
+      rememberMethod(bizumFirst ? 'card' : 'phone');
+      return url;
     } catch (error) {
       failed(error);
       return undefined;
@@ -100,7 +105,9 @@
     const who = credentials();
     if (who === undefined) return undefined;
     try {
-      return (await api.onlinePayment(who.eventId, order.id, stripeKey, who.token)).clientSecret;
+      const { clientSecret } = await api.onlinePayment(who.eventId, order.id, stripeKey, who.token);
+      rememberMethod('phone');
+      return clientSecret;
     } catch (error) {
       haptics.error();
       toast(errorMessage(error, undefined, 'payment'), 'error');

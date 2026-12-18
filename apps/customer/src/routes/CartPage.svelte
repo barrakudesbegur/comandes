@@ -4,12 +4,14 @@
   import {
     handoverPaymentFor,
     isLater,
+    lastMethod,
     methodNote,
     PAY_METHODS,
     payFirstNote,
     type PayMethod,
     payMethods,
     pickMethod,
+    rememberMethod,
   } from '../lib/pay-method.ts';
 
   /** The form, kept across an update reload (lib/updater.ts): the page comes back as it was left. */
@@ -96,7 +98,7 @@
   let place = $state(draft?.place ?? '');
   let name = $state(draft?.name ?? readItem('name') ?? '');
   /** The way to pay they picked here; Bizum to start with, where it's offered (the user, 18 Dec). */
-  let choice = $state<PayMethod | undefined>(draft?.choice);
+  let choice = $state<PayMethod | undefined>(draft?.choice ?? lastMethod());
   /** «Amb què pagaràs?», with «Efectiu»: what they'll hand over, in all. */
   let cashCents = $state<number | undefined>(draft?.cashCents);
   let busy = $state(false);
@@ -229,6 +231,7 @@
 
   function remember(): void {
     writeItem('name', name.trim() === '' ? undefined : name.trim());
+    rememberMethod(method);
   }
 
   function placeFailed(error: unknown): void {

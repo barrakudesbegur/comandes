@@ -46,6 +46,7 @@
   import { session } from '../lib/event.svelte.ts';
   import { audioUnlocked, chime, haptics, keepScreenOn, unlockAudio } from '../lib/feedback.ts';
   import { eur } from '../lib/format.ts';
+  import { saidMethod } from '../lib/handover-payment.ts';
   import { lineIllustrationUrl } from '../lib/illustration.ts';
   import {
     lineDetail,
@@ -64,6 +65,7 @@
     type PayMethod,
     payMethods,
     pickMethod,
+    rememberMethod,
   } from '../lib/pay-method.ts';
   import { offersPaying, payingView, payNote } from '../lib/paying.ts';
   import { isStandalone, pushSupport, subscribeToPush } from '../lib/push.ts';
@@ -292,6 +294,8 @@
     try {
       const placed = await customer.payAtHandover(order, handoverPayment);
       if (placed === undefined) return;
+      const said = saidMethod(handoverPayment);
+      if (said !== undefined) rememberMethod(said);
       forgetReturn(orderId);
       record = undefined;
       notArrived = false;

@@ -68,7 +68,7 @@ test('says in the cart how they’ll pay, and changes it on the order’s page u
   await how.getByRole('radio', { name: 'Bizum' }).check();
   await expect(how.getByRole('button', { name: /^Pagar 5,00.* amb Bizum/u })).toBeVisible();
 
-  // The next order starts on Bizum again.
+  // The next order starts on the way they said last (looking at Bizum didn't pay with it).
   await page.goto('/quina-2026/menu');
   await page.getByRole('button', { name: /^Cervesa,/u }).click();
   await page
@@ -76,7 +76,7 @@ test('says in the cart how they’ll pay, and changes it on the order’s page u
     .getByRole('button', { name: /^Afegir/u })
     .click();
   await page.getByRole('link', { name: /Veure la cistella/u }).click();
-  await expect(page.getByRole('radio', { name: 'Bizum' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Datàfon' })).toBeChecked();
 });
 
 test('a big order says it’s collected first, waits for it, and is prepared once it’s paid', async ({ page }) => {

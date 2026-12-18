@@ -11,7 +11,7 @@
   import { errorMessage } from '../lib/errors.ts';
   import { haptics } from '../lib/feedback.ts';
   import { saidMethod } from '../lib/handover-payment.ts';
-  import { isLater, methodNote, type PayMethod } from '../lib/pay-method.ts';
+  import { isLater, methodNote, type PayMethod, rememberMethod } from '../lib/pay-method.ts';
   import { toast } from '../lib/toasts.svelte.ts';
   import BillsPicker from './payment/BillsPicker.svelte';
   import PayMethodCards from './payment/PayMethodCards.svelte';
@@ -54,7 +54,10 @@
 
   function pick(method: PayMethod): void {
     choice = method;
-    if (!isLater(method) || method === said) return;
+    if (!isLater(method)) return;
+    // Said here, it's how they pay now: the next order starts on it (paying online is remembered as it starts).
+    rememberMethod(method);
+    if (method === said) return;
     clearTimeout(saving);
     void say(method === 'terminal' ? { method: 'card' } : { method: 'cash' });
   }

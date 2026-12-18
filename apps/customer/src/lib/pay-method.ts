@@ -1,10 +1,12 @@
 import { type Cents, type HandoverPayment, type PayFirstPolicy, startsOnHold } from '@comandes/domain';
 
 import { BANK_METHODS, type OnlineProvider } from './bank-page.ts';
+import { readItem, writeItem } from './storage.ts';
 
 /**
- * «Com pagues?» in the cart, and for an order left unpaid (the user, 18 Dec): picture cards side by side, Bizum first
- * and picked to start with, and one button whose words follow the choice. The cards come in two groups, paid now and
+ * «Com pagues?» in the cart, and for an order left unpaid (the user, 18 Dec): picture cards side by side, Bizum first,
+ * the way this phone used last picked to start with (Bizum on a first order), and one button whose words follow the
+ * choice. The cards come in two groups, paid now and
  * paid when they get it (`whenLabel`), so «Targeta» and «Datàfon» can't be taken for each other (iFood does the same).
  * - `bizum`: from our own page, while Redsys takes requests to pay (docs/plan-bizum-rtp.md);
  * - `card`: the bank's page, next to it;
@@ -27,12 +29,30 @@ export function payMethods(provider: OnlineProvider | undefined, bizum: boolean)
 }
 
 /**
- * The method chosen, among those offered now: the one they picked here, else the first (Bizum, where it's offered). A
- * way to pay on the phone that isn't here any more (a manager switched providers) becomes the first one that is.
+ * The method chosen, among those offered now: the one they picked here (or used last), else the first (Bizum, where
+ * it's offered). The card online is the card online, on the bank's page or Stripe's form; any other way to pay on the
+ * phone that isn't here any more (a manager switched providers, or it's another event) becomes the first one that is.
  */
 export function pickMethod(offered: readonly PayMethod[], wanted: PayMethod | undefined): PayMethod {
   if (wanted !== undefined && offered.includes(wanted)) return wanted;
+  const sameCard = wanted === 'card' ? 'phone' : wanted === 'phone' ? 'card' : undefined;
+  if (sameCard !== undefined && offered.includes(sameCard)) return sameCard;
   return offered[0] ?? 'cash';
+}
+
+const KEY = 'payMethod';
+
+/**
+ * The way this phone paid or said it would last: in the cart, on an order's page, or paying it there. The next order
+ * starts on it (the user, 18 Dec: Bizum only for a first order).
+ */
+export function lastMethod(): PayMethod | undefined {
+  const stored = readItem(KEY);
+  return PAY_METHODS.find((method) => method === stored);
+}
+
+export function rememberMethod(method: PayMethod): void {
+  writeItem(KEY, method);
 }
 
 /** How a way to pay at handover reads to the member: the terminal, or cash with what they'll hand over. */

@@ -1,18 +1,25 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { cents, DEFAULT_PAY_FIRST, type PayFirstPolicy } from '@comandes/domain';
 
 import {
   handoverPaymentFor,
   isLater,
+  lastMethod,
   methodNote,
   payFirstNote,
   payMethods,
   pickMethod,
+  rememberMethod,
   whenLabel,
 } from '../src/lib/pay-method.ts';
+import { writeItem } from '../src/lib/storage.ts';
 
-/** «Com pagues?»: picture cards, Bizum first, and what's said when the bar collects first. */
+/** «Com pagues?»: picture cards, Bizum first, the last way used picked, and what's said when the bar collects first. */
+
+beforeEach(() => {
+  writeItem('payMethod', undefined);
+});
 
 describe('the ways to pay', () => {
   it('are Bizum, the card, cash and the terminal on Redsys with Bizum; one way on the phone everywhere else', () => {
@@ -22,15 +29,26 @@ describe('the ways to pay', () => {
     expect(payMethods(undefined, false)).toEqual(['cash', 'terminal']);
   });
 
-  it('start on Bizum where it’s offered, whatever was used before, and keep what’s picked here', () => {
+  it('start on Bizum for a first order, then on the way this phone used last', () => {
     const here = payMethods('redsys', true);
-    expect(pickMethod(here, undefined)).toBe('bizum');
-    expect(pickMethod(here, 'terminal')).toBe('terminal');
+    expect(pickMethod(here, lastMethod())).toBe('bizum');
+    rememberMethod('terminal');
+    expect(pickMethod(here, lastMethod())).toBe('terminal');
+    rememberMethod('card');
+    expect(pickMethod(here, lastMethod())).toBe('card');
+  });
+
+  it('take the card online as the card online, whichever page takes it', () => {
+    expect(pickMethod(payMethods('stripe', false), 'card')).toBe('phone');
+    expect(pickMethod(payMethods('redsys', true), 'phone')).toBe('card');
   });
 
   it('move to the first when the one picked isn’t offered any more', () => {
     expect(pickMethod(payMethods('stripe', false), 'bizum')).toBe('phone');
     expect(pickMethod(payMethods(undefined, false), 'card')).toBe('cash');
+    // An older build's «later», or anything else: nothing remembered.
+    writeItem('payMethod', 'later');
+    expect(lastMethod()).toBeUndefined();
   });
 
   it('say the order is paid at handover with cash or the terminal, and how', () => {
