@@ -58,7 +58,7 @@ curl "$API/events/by-slug/quina-2026" -H "Comandes-Client: $CPK"
   "defaultVatRate": 10,
   "customerOrdering": { "paused": false },
   "unpaidOrderLimits": { "maxOpenOrders": 10, "maxTotalCents": 100000 },
-  "payFirst": { "mode": "above", "aboveCents": 3000 },
+  "payFirst": { "mode": "above", "aboveCents": 5000 },
   "seller": {
     "name": "Barrakudes",
     "taxId": "G00000000",

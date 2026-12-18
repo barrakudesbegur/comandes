@@ -7,7 +7,7 @@ import { type Cents, cents, sumCents } from './money.ts';
  *
  * The event's setting decides which orders start on hold:
  * - `never`: none, the bar trusts everyone;
- * - `above`: those that take what the customer owes past `aboveCents` (the default, 30 €);
+ * - `above`: those that take what the customer owes past `aboveCents` (the default, 50 €);
  * - `always`: every one, for a night with a member walking around charging.
  * Whatever the setting, a member can put an unpaid order on hold, or let one through, at any moment.
  */
@@ -20,7 +20,7 @@ export interface PayFirstPolicy {
   readonly aboveCents: Cents;
 }
 
-export const DEFAULT_PAY_FIRST: PayFirstPolicy = { mode: 'above', aboveCents: cents(3000) };
+export const DEFAULT_PAY_FIRST: PayFirstPolicy = { mode: 'above', aboveCents: cents(5000) };
 
 /**
  * Whether a customer's order paid at handover starts on hold. What their other open orders still owe counts too, so a

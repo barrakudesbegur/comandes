@@ -70,12 +70,12 @@ async function later(eventId: string, ms: number): Promise<void> {
 }
 
 describe('an order on hold', () => {
-  it('starts above 30 €, counting what the customer already owes, and is let through once paid', async () => {
+  it('starts above 50 €, counting what the customer already owes, and is let through once paid', async () => {
     const night = await openNight();
     const { owner, eventId } = night;
     expect(field((await call(`/events/${eventId}/settings`, { headers: owner.auth })).body, 'payFirst')).toEqual({
       mode: 'above',
-      aboveCents: 3000,
+      aboveCents: 5000,
     });
 
     const first = await waters(night, 14); // 21 €
@@ -83,7 +83,7 @@ describe('an order on hold', () => {
     expect(field(first.body, 'order')).not.toHaveProperty('hold');
     const token = text(first.body, 'customer', 'token');
 
-    const second = await waters(night, 7, token); // 10,50 €: 31,50 € in all
+    const second = await waters(night, 20, token); // 30 €: 51 € in all
     expectStatus(second, 201);
     const held = field(second.body, 'order');
     expect(held).toMatchObject({ status: 'placed', number: 2, paymentState: 'unpaid' });
@@ -94,9 +94,9 @@ describe('an order on hold', () => {
     });
 
     // Half of it paid: it still waits. All of it: its stations get it.
-    expectStatus(await pay(owner, eventId, orderId, { method: 'cash', amountCents: 500, tenderedCents: 500 }), 201);
+    expectStatus(await pay(owner, eventId, orderId, { method: 'cash', amountCents: 1500, tenderedCents: 1500 }), 201);
     expect(await getOrder(owner, eventId, orderId)).toHaveProperty('hold');
-    expectStatus(await pay(owner, eventId, orderId, { method: 'externalTerminal', amountCents: 550 }), 201);
+    expectStatus(await pay(owner, eventId, orderId, { method: 'externalTerminal', amountCents: 1500 }), 201);
     const released = await getOrder(owner, eventId, orderId);
     expect(released).not.toHaveProperty('hold');
     expect(released).toMatchObject({ status: 'placed', paymentState: 'paid' });
@@ -111,10 +111,10 @@ describe('an order on hold', () => {
     const night = await openNight();
     const { owner, eventId } = night;
     const placed = await customerOrder(eventId, {
-      lines: [line(night.aigua, 21)],
+      lines: [line(night.aigua, 34)],
       handover: PICKUP,
       paymentChoice: 'atHandover',
-      expectedTotalCents: 3150,
+      expectedTotalCents: 5100,
     });
     const orderId = text(placed.body, 'order', 'id');
     // Placed on hold, its number isn't put on the board.
@@ -175,7 +175,7 @@ describe('an order on hold', () => {
   it('is remembered: with nobody going in four minutes, the floor is told again, once', async () => {
     const night = await openNight();
     const { owner, eventId } = night;
-    const orderId = text((await waters(night, 21)).body, 'order', 'id');
+    const orderId = text((await waters(night, 34)).body, 'order', 'id');
     await later(eventId, 3 * 60_000);
     expect(field(await getOrder(owner, eventId, orderId), 'hold')).not.toHaveProperty('remindedAt');
     await later(eventId, 61_000);

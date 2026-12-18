@@ -267,7 +267,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - **Unmatched card payments:** payments taken in Stripe's own app; attach each one to an order.
 - **Customers:** block a customer from an order's detail.
 - **Comandes de clients:** on or off while the event is open. Off asks why, «La barra està plena» or «Encara no hem obert», with the text customers will read, to change; while it's off, the row quotes it.
-- **Cobrar abans de preparar** (ADR 0018): «Mai», «A partir de 30 €» (the amount can be changed) or «Sempre». Which customer orders paid at handover wait for their money before the bar prepares them. With «Sempre», someone walks around charging as they come.
+- **Cobrar abans de preparar** (ADR 0018): «Mai», «A partir de 50 €» (the amount can be changed) or «Sempre». Which customer orders paid at handover wait for their money before the bar prepares them. With «Sempre», someone walks around charging as they come.
 - **Pagaments en línia** (ADR 0015, 0017): who takes the customers' payments on their phone, in this order: «Redsys» («Banc Sabadell · targeta i Bizum»), the default where it's set up; «Paycomet» («Banc Sabadell · targeta i Bizum»: Apple Pay and Google Pay aren't on Sabadell's PAYCOMET terminals before 2027); «Stripe» («Targeta, Apple Pay i Google Pay»). A provider that isn't set up shows «No configurat» and can't be picked. A line says what it changes: «Només els pagaments dels clients al seu mòbil. Tap to Pay segueix amb Stripe.»
   - The next «Pagar ara» uses it, in the customer app, on pay QRs and in quina's app, with no reload.
   - Optimistic, with an Idempotency-Key; the manager's approval when the event's rules ask for it (a manager's PIN on a shared device); a toast and the success haptic, or a rollback with an error toast.
@@ -315,13 +315,14 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - **Cart and checkout:**
   - **Handover:** "Recollir a la barra", or "Portar-m'ho" with the table preselected or a place typed in. Both ask where you'll be: for a pickup it's optional, «On seràs? Si no passes, t'ho portem», prefilled with the table from the QR (ADR 0014).
   - **Name:** an optional name ("Com et cridem?").
-  - **Paying, «Com pagues?»:** one flat list of ways to pay and one button, whose words follow the choice (2026-12-18):
-    - on Redsys's events with our Bizum: «Bizum» («T'arriba a l'app del banc», its phone field opens under it, kept a few hours on the phone), «Targeta» («A la pàgina segura del banc», Redsys's page with every method), and «Pagar quan m'ho portin» (a pickup: «Pagar en recollir-la»), «En efectiu o amb targeta»;
-    - on Stripe, or a bank without our Bizum, the first two are one row, «Pagar ara», with that provider's methods; Stripe's buttons and card form follow the list, so paying later stays in sight;
-    - it starts on the way this phone used last; a number without Bizum offers the card at once;
-    - the button: «Demanar i pagar 12,50 € amb Bizum», «… amb targeta», «… després»;
-    - paying later when the event collects it first (`startsOnHold`), one line under it: «És una comanda gran: passem a cobrar-te i la preparem.» (a pickup: «… paga-la a la barra i la preparem.»);
-    - no question about cash or card here: it's asked on the order's page, after ordering.
+  - **Paying, «Com pagues?»:** picture cards two to a row, in two groups that say when it's paid, and one button whose words follow the choice (the user, 18 Dec; grouping by when, as iFood does, so the card online and the terminal can't be mixed up):
+    - «Ara, amb el mòbil»: on Redsys's events with our Bizum, «Bizum» (its logo only) and «Targeta» (Redsys's page with every method); elsewhere one «Targeta», which is Stripe's form or the bank's page;
+    - «Quan te la portem» (a pickup at the bar: «Quan la recullis»): «Efectiu» and «Datàfon». Picking one says so on the order (`handoverPayment`), so whoever brings it comes prepared;
+    - Bizum is picked to start with, every time;
+    - the picked card's panel opens under its group, in its colour, with a notch pointing at it: Bizum's phone field (kept a few hours on the phone, and kept while they look at another way), «A la pàgina segura del banc.» for the card, «Et portem el datàfon.» for the terminal, and for cash «Amb què pagaràs?» with an «Opcional» tag: tiles for the €5, €10, €20 and €50 notes and the €0.50, €1 and €2 coins, a tap adds one with «×2» on the tile and a «−» on its corner, and «Ho tinc just». A line says «Així et portem el canvi.» before a tap, then «Portes 40 €: et tornem 7,50 €», «Just, sense canvi» or «Falten 2,50 €». Only the total is sent (`cashCents`); counting each note is the user's call (no other app does, nor did we find evidence it costs orders);
+    - a number without Bizum offers the card at once;
+    - the button: «Demanar i pagar 12,50 € amb Bizum», «… amb targeta», «… en rebre-la» («… en recollir-la»);
+    - paying later when the event collects it first (`startsOnHold`), one line in the panel: «És una comanda gran: passem a cobrar-te i la preparem.» (a pickup: «… paga-la a la barra i la preparem.»).
     - The banks' pages, Bizum's states and the fallback to Stripe are as before: «Accepta el Bizum», «Tens 3:58», «No m'arriba», «Aquest número no té Bizum…», «Obrint la pàgina del banc…», «Paga aquí mateix».
   - **Before paying:**
     - the seller's identity: name, NIF, address (with the country) and phone when set, as Redsys asks a merchant's site to show during payment. comandes' own page that opens Redsys's says it in short under the amount;
@@ -330,10 +331,9 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
     - a link to the privacy notice.
   - **The order button** says that ordering means paying, for example "Demanar i pagar 7,50 €".
 - **My order:**
-  - on hold (ADR 0018): never «la barra ja la prepara». «Ara passem a cobrar-te» (a pickup: «Paga-la a la barra»), «Quan estigui pagada, la preparem.», with «Paga ara amb el mòbil» as its main button. Never why;
-  - left unpaid on the phone (back from the bank's page, or never there): «Falta pagar-la», «Te la guardem fins a les 21:15.», the ways to pay again, and «Pagar quan me la portin» (`pay-at-handover`), offered next to every retry too;
-  - «Paga ara amb el mòbil» on any open order that still owes, quiet when it isn't on hold;
-  - «Com pagaràs? (opcional)», «Així venim preparats.», on a delivery that still owes: one row of chips, «Targeta», «Import just», «Amb 20 €»… (`likelyCash`, at most three). One tap saves it, changeable until it's paid, and a line confirms: «Portarem el datàfon.», «Perfecte, sense canvi.», «Portarem 15,00 € de canvi.»;
+  - on hold (ADR 0018): never «la barra ja la prepara». «Ara passem a cobrar-te» (a pickup: «Paga-la a la barra»), «Quan estigui pagada, la preparem.», with «Com pagues?» right under it. Never why;
+  - left unpaid on the phone (back from the bank's page, or never there): «Falta pagar-la», «Te la guardem fins a les 21:15.», and the cart's «Com pagues?» again, Bizum picked: the online ways pay it, and «Efectiu» or «Datàfon» show «Pagar quan me la portin» (`pay-at-handover`) in their panel;
+  - any open order still owing has the cart's «Com pagues?» with what they said picked, theirs to change until it's paid: «Efectiu» or «Datàfon» is saved as it's tapped, the notes and coins once they stop tapping, and Bizum or «Targeta» pays it there and then. Above the steps while it waits for its money or a payment tried has something to say; under them while the bar prepares it anyway;
   - the order number huge, and its status live, with its steps: «Rebuda», «Llesta», «De camí» (a delivery), «Lliurada». An order collected before it's prepared has «Pagada» after «Rebuda» (ADR 0018): to come while it's on hold, then the step it's on once paid, with the usual celebration when a member collects it. One the bar lets through unpaid has no such step. Its status: "Rebuda", then "Llesta, passa a recollir-la", "De camí", "Lliurada", or "Cancel·lada" with the reason;
   - in parts: «Una part llesta» or «Una part de camí», with «La resta, de seguida.», and «Ja tens una part. La resta, de seguida.» once part of it is brought;
   - a pickup brought instead (ADR 0014): «Te la portem a la taula B3», or «No t'hem vist: te la portem a la taula B3» when it had waited ready, highlighted for a moment, and then the delivery's stages;

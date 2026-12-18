@@ -170,7 +170,7 @@ With quina's person, on the player app:
 1. Open `https://comandes.barrakudesbegur.org/<slug>/llestes` on a spare screen. Five pickups go "Llest", then are collected one by one.
 2. **A rush:** everyone with a phone (players included) orders at once for three minutes.
 3. Tech, while the event is open: `npm run deploy:guard`.
-- Expect: the board shows each number, the newest highlighted with a chime, and drops it once collected. During the rush nothing is refused: unpaid orders above €30 in all wait on hold instead (ADR 0018); Workers Metrics show no errors. The guard refuses and names Assaig.
+- Expect: the board shows each number, the newest highlighted with a chime, and drops it once collected. During the rush nothing is refused: unpaid orders above €50 in all wait on hold instead (ADR 0018); Workers Metrics show no errors. The guard refuses and names Assaig.
 
 ## 9. Plan B drill
 

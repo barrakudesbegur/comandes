@@ -15,7 +15,7 @@ import { m } from '../strings.ts';
 import { aboveText, modeDetail, modeLabel, PAY_FIRST_ORDER, samePolicy, validAbove, type PayFirst } from './model.ts';
 
 /**
- * «Cobrar abans de preparar» (ADR 0018), beside «Comandes de clients»: «Mai», «A partir de 30 €» or «Sempre», and the
+ * «Cobrar abans de preparar» (ADR 0018), beside «Comandes de clients»: «Mai», «A partir de 50 €» or «Sempre», and the
  * amount for the middle one. A manager picks; it asks first (and, on a shared device, for a manager's PIN), then
  * changes at once, for the orders placed from then on.
  */

@@ -1,44 +1,72 @@
-import { type Cents, type PayFirstPolicy, startsOnHold } from '@comandes/domain';
+import { type Cents, type HandoverPayment, type PayFirstPolicy, startsOnHold } from '@comandes/domain';
 
-import type { OnlineProvider } from './bank-page.ts';
-import { readItem, writeItem } from './storage.ts';
+import { BANK_METHODS, type OnlineProvider } from './bank-page.ts';
 
 /**
- * «Com pagues?» in the cart: one flat list, and one button whose words follow the choice.
+ * «Com pagues?» in the cart, and for an order left unpaid (the user, 18 Dec): picture cards side by side, Bizum first
+ * and picked to start with, and one button whose words follow the choice. The cards come in two groups, paid now and
+ * paid when they get it (`whenLabel`), so «Targeta» and «Datàfon» can't be taken for each other (iFood does the same).
  * - `bizum`: from our own page, while Redsys takes requests to pay (docs/plan-bizum-rtp.md);
  * - `card`: the bank's page, next to it;
  * - `phone`: the one way to pay on the phone everywhere else (Stripe's form here, or the bank's page);
- * - `later`: when they get it, in cash or by card.
+ * - `cash` and `terminal`: when they get it, in cash or with the card on the member's terminal («Datàfon»). The order
+ *   says so from the start (`handoverPayment`), so the member comes prepared.
  */
-export const PAY_METHODS = ['bizum', 'card', 'phone', 'later'] as const;
+export const PAY_METHODS = ['bizum', 'card', 'phone', 'cash', 'terminal'] as const;
 export type PayMethod = (typeof PAY_METHODS)[number];
 
-/** The ways to pay here, in the order they show. With no provider for phones, only `later`. */
+/** Paid when they get it: the order is placed at once, paid at handover. */
+export function isLater(method: PayMethod): method is 'cash' | 'terminal' {
+  return method === 'cash' || method === 'terminal';
+}
+
+/** The ways to pay here, in the order they show. With no provider for phones, only at handover. */
 export function payMethods(provider: OnlineProvider | undefined, bizum: boolean): readonly PayMethod[] {
-  if (provider === undefined) return ['later'];
-  return provider === 'redsys' && bizum ? ['bizum', 'card', 'later'] : ['phone', 'later'];
+  if (provider === undefined) return ['cash', 'terminal'];
+  return provider === 'redsys' && bizum ? ['bizum', 'card', 'cash', 'terminal'] : ['phone', 'cash', 'terminal'];
 }
 
 /**
- * The method chosen, among those offered now: the one they picked (or used last), else the first. `later` is always
- * offered, so a way to pay on the phone that isn't here (a manager switched providers, or it's another event) becomes
- * the first one that is.
+ * The method chosen, among those offered now: the one they picked here, else the first (Bizum, where it's offered). A
+ * way to pay on the phone that isn't here any more (a manager switched providers) becomes the first one that is.
  */
 export function pickMethod(offered: readonly PayMethod[], wanted: PayMethod | undefined): PayMethod {
   if (wanted !== undefined && offered.includes(wanted)) return wanted;
-  return offered[0] ?? 'later';
+  return offered[0] ?? 'cash';
 }
 
-const KEY = 'payMethod';
-
-/** The method this phone paid with last. */
-export function lastMethod(): PayMethod | undefined {
-  const stored = readItem(KEY);
-  return PAY_METHODS.find((method) => method === stored);
+/** How a way to pay at handover reads to the member: the terminal, or cash with what they'll hand over. */
+export function handoverPaymentFor(method: 'cash' | 'terminal', cashCents: Cents | undefined): HandoverPayment {
+  if (method === 'terminal') return { method: 'card' };
+  return cashCents === undefined ? { method: 'cash' } : { method: 'cash', cashCents };
 }
 
-export function rememberMethod(method: PayMethod): void {
-  writeItem(KEY, method);
+/** When each group of cards is paid: now on the phone, or when they get it (`comesToYou`: a member brings it). */
+export function whenLabel(later: boolean, comesToYou: boolean): string {
+  if (!later) return 'Ara, amb el mòbil';
+  return comesToYou ? 'Quan te la portem' : 'Quan la recullis';
+}
+
+/**
+ * The line in the picked card's panel, past what its group says already: where the card is paid, or who has the
+ * terminal. None for Bizum (its phone field) or cash (the notes and coins). `comesToYou`: a member brings it (a
+ * delivery, or a pickup that says where); else they get it at the bar.
+ */
+export function methodNote(method: PayMethod, provider: OnlineProvider | undefined, comesToYou: boolean): string {
+  switch (method) {
+    case 'bizum':
+    case 'cash':
+      return '';
+    case 'card':
+      return 'A la pàgina segura del banc.';
+    case 'phone':
+      // The bank's page takes Bizum too, where it isn't a card of its own.
+      return provider === undefined || provider === 'stripe'
+        ? 'Apple Pay, Google Pay o targeta, aquí mateix.'
+        : `${BANK_METHODS[provider]}, a la pàgina segura del banc.`;
+    case 'terminal':
+      return comesToYou ? 'Et portem el datàfon.' : 'Amb targeta, a la barra.';
+  }
 }
 
 /**

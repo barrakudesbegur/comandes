@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** What they were typing, while they look at another way to pay and come back (Baymard: never make them retype). */
+  let draft = '';
+</script>
+
 <script lang="ts">
   import { tick } from 'svelte';
   import { backOut } from 'svelte/easing';
@@ -28,10 +33,12 @@
    * to say here (no Bizum on that number, too many tries).
    *
    * `bare`, in the cart's list of ways to pay: just the number, under its own option; the cart has the title and the
-   * one button, which calls `pay()`.
+   * one button, which calls `pay()`. `titled={false}`: the number and the button, under a card that says Bizum.
    */
   interface Props {
     amountCents: number;
+    /** Its own heading, «Paga amb Bizum»: not under a card that says it already. */
+    titled?: boolean;
     /** «Pagar 12,50 € amb Bizum» unless said («Tornar-ho a provar»). */
     label?: string | undefined;
     /** Paying isn't possible now: a tap calls `onblocked` (which says why) and nothing else. */
@@ -46,14 +53,28 @@
     oncard?: () => void;
   }
 
-  const { amountCents, label, disabled = false, start, onblocked, onbusy, bare = false, oncard }: Props = $props();
+  const {
+    amountCents,
+    label,
+    disabled = false,
+    start,
+    onblocked,
+    onbusy,
+    bare = false,
+    titled = true,
+    oncard,
+  }: Props = $props();
+  const headed = $derived(titled && !bare);
   const id = $props.id();
   const reduced = $derived(prefersReducedMotion.current);
 
   const kept = rememberedPhone();
   let saved = $state(kept);
   let editing = $state(kept === undefined);
-  let typed = $state(kept === undefined ? '' : formatBizumPhone(kept));
+  let typed = $state(kept === undefined ? draft : formatBizumPhone(kept));
+  $effect(() => {
+    draft = typed;
+  });
   let message = $state<string>();
   /** Bizum won't do with this number, or not now: the card is one tap away. */
   let offerCard = $state(false);
@@ -167,8 +188,8 @@
 
 <form
   class="bizum"
-  aria-label={bare ? 'Bizum' : undefined}
-  aria-labelledby={bare ? undefined : `${id}-title`}
+  aria-label={headed ? undefined : 'Bizum'}
+  aria-labelledby={headed ? `${id}-title` : undefined}
   novalidate
   onsubmit={(event) => {
     event.preventDefault();
@@ -177,7 +198,7 @@
     else void pay();
   }}
 >
-  {#if !bare}
+  {#if headed}
     <h2 class="h title" id="{id}-title">
       <span class="mark"><Icon name="phone" size={20} stroke={2.4} /></span>
       Paga amb Bizum

@@ -2,13 +2,14 @@
   import { z } from 'zod';
 
   import {
+    handoverPaymentFor,
+    isLater,
+    methodNote,
     PAY_METHODS,
-    lastMethod,
     payFirstNote,
     type PayMethod,
     payMethods,
     pickMethod,
-    rememberMethod,
   } from '../lib/pay-method.ts';
 
   /** The form, kept across an update reload (lib/updater.ts): the page comes back as it was left. */
@@ -17,8 +18,9 @@
     destination: z.enum(['table', 'place']),
     place: z.string(),
     name: z.string(),
-    // One kept by a build from before the list of methods: the rest of the form still counts.
+    // One kept by a build from before these methods: the rest of the form still counts.
     choice: z.enum(PAY_METHODS).optional().catch(undefined),
+    cashCents: z.int().positive().optional().catch(undefined),
     fellBack: z.boolean(),
   });
 </script>
@@ -36,6 +38,7 @@
   import PausedBanner from '../components/PausedBanner.svelte';
   import BizumPay from '../components/payment/BizumPay.svelte';
   import Payer from '../components/payment/Payer.svelte';
+  import PayMethodCards from '../components/payment/PayMethodCards.svelte';
   import RedirectPay from '../components/payment/RedirectPay.svelte';
   import SaleTerms from '../components/SaleTerms.svelte';
   import Sticker from '../components/Sticker.svelte';
@@ -43,7 +46,6 @@
   import { api, ApiProblem, newIdempotencyKey, type Order, type OrderCreateInput } from '../lib/api/index.ts';
   import { lineProblemText } from '../lib/availability.ts';
   import {
-    BANK_METHODS,
     BANKS,
     isBankProvider,
     type OnlineProvider,
@@ -93,8 +95,10 @@
   );
   let place = $state(draft?.place ?? '');
   let name = $state(draft?.name ?? readItem('name') ?? '');
-  /** The way to pay they picked here, or used last on this phone. What's offered now decides (`method`). */
-  let choice = $state<PayMethod | undefined>(draft?.choice ?? lastMethod());
+  /** The way to pay they picked here; Bizum to start with, where it's offered (the user, 18 Dec). */
+  let choice = $state<PayMethod | undefined>(draft?.choice);
+  /** «Amb què pagaràs?», with «Efectiu»: what they'll hand over, in all. */
+  let cashCents = $state<number | undefined>(draft?.cashCents);
   let busy = $state(false);
   let tablesOpen = $state(false);
   /**
@@ -157,7 +161,12 @@
   /** Bizum from our own page while Redsys takes requests to pay (docs/plan-bizum-rtp.md). */
   const methods = $derived(payMethods(provider, bizumHere(event, fellBack)));
   const method = $derived(pickMethod(methods, choice));
-  const payment = $derived<'payNow' | 'atHandover'>(method === 'later' ? 'atHandover' : 'payNow');
+  const payment = $derived<'payNow' | 'atHandover'>(isLater(method) ? 'atHandover' : 'payNow');
+  /** A member brings it: a delivery, or a pickup that says where they'll be (the floor is told so). */
+  const comesToYou = $derived(
+    handover === 'delivery' || (destination === 'table' ? session.tableId !== undefined : place.trim() !== ''),
+  );
+  const pickedNote = $derived(methodNote(method, provider, comesToYou));
   /** Paid later, and collected before it's prepared (ADR 0018): said before they order. */
   const firstNote = $derived(
     event === undefined
@@ -165,8 +174,7 @@
       : payFirstNote(
           event.payFirst,
           { totalCents: cents(priced.totalCents), openUnpaidBalances: openUnpaidBalances(customer.list) },
-          // A pickup that says where they'll be is collected there too (the floor is told so).
-          handover === 'delivery' || (destination === 'table' ? session.tableId !== undefined : place.trim() !== ''),
+          comesToYou,
         ),
   );
 
@@ -185,6 +193,10 @@
       // Where they are, for a pickup too when they said: if they don't come, a member brings it (ADR 0014).
       handover: handoverInput(handover, { destination, tableId: session.tableId, place }),
       paymentChoice,
+      // How they'll pay at handover, said with the order: the member comes prepared.
+      ...(paymentChoice === 'atHandover' && isLater(method)
+        ? { handoverPayment: handoverPaymentFor(method, cashCents === undefined ? undefined : cents(cashCents)) }
+        : {}),
       ...(trimmedName === '' ? {} : { customerName: trimmedName.slice(0, 40) }),
       expectedTotalCents: priced.totalCents,
     };
@@ -207,7 +219,7 @@
    * page drops them anyway, so a page change still reloads. A bank's are on the phone (lib/checkout.ts).
    */
   holdUpdatesWhile(() => busy || pending?.clientSecret !== undefined);
-  keepForUpdate('cart', () => ({ handover, destination, place, name, choice, fellBack }));
+  keepForUpdate('cart', () => ({ handover, destination, place, name, choice, cashCents, fellBack }));
 
   /** The pending order on a bank's page, also on the phone. */
   function keepRedirect(value: { signature: string; key: string; orderId?: string } | undefined): void {
@@ -217,7 +229,6 @@
 
   function remember(): void {
     writeItem('name', name.trim() === '' ? undefined : name.trim());
-    rememberMethod(method);
   }
 
   function placeFailed(error: unknown): void {
@@ -584,22 +595,6 @@
     }
   }
 
-  const METHODS: Readonly<Record<PayMethod, string>> = {
-    bizum: 'Bizum',
-    card: 'Targeta',
-    phone: 'Pagar ara',
-    later: '',
-  };
-  const methodDetail = $derived<Readonly<Record<PayMethod, string>>>({
-    bizum: "T'arriba a l'app del banc",
-    card: 'A la pàgina segura del banc',
-    phone: isBankProvider(provider)
-      ? `${BANK_METHODS[provider]}, a la pàgina segura del banc`
-      : 'Apple Pay, Google Pay o targeta, aquí mateix',
-    later: 'En efectiu o amb targeta',
-  });
-  const laterLabel = $derived(handover === 'delivery' ? "Pagar quan m'ho portin" : 'Pagar en recollir-la');
-
   /** The one button says it: ordering means paying (domain.md, art. 98.2 LGDCU), how much and how. */
   const orderLabel = $derived.by(() => {
     if (!session.orderingOpen) return 'Ara no es pot demanar';
@@ -612,8 +607,9 @@
         return `${ordering} amb targeta`;
       case 'phone':
         return ordering;
-      case 'later':
-        return `${ordering} després`;
+      case 'cash':
+      case 'terminal':
+        return `${ordering} ${handover === 'delivery' ? 'en rebre-la' : 'en recollir-la'}`;
     }
   });
 </script>
@@ -804,51 +800,57 @@
       <input class="field" placeholder="El teu nom" autocomplete="given-name" maxlength="40" bind:value={name} />
     </label>
 
-    <fieldset class="group">
-      <legend class="h">Com pagues?</legend>
-      {#each methods as way (way)}
-        <div class="way" in:fade={{ duration: reduced ? 0 : 160 }}>
-          <label class="opt">
-            <input
-              type="radio"
-              name="pay"
-              value={way}
-              checked={way === method}
-              onchange={() => {
-                haptics.tick();
-                choice = way;
-                if (way === 'later' && firstNote !== undefined) announce(firstNote);
-              }}
-            />
-            <span class="radio"></span>
-            <span class="stack">
-              <strong>{way === 'later' ? laterLabel : METHODS[way]}</strong>
-              <span class="sub">{methodDetail[way]}</span>
-            </span>
-          </label>
-          {#if way === 'bizum' && method === 'bizum'}
-            <div class="under" transition:slide={{ duration: reduced ? 0 : 220 }}>
-              <BizumPay
-                bind:this={bizumForm}
-                bare
-                amountCents={priced.totalCents}
-                disabled={!canOrder}
-                start={(phone: string) => startBizum(phone)}
-                onblocked={blocked}
-                onbusy={setBusy}
-                oncard={() => {
-                  haptics.tick();
-                  choice = 'card';
-                  void tick().then(() => orderButton?.focus());
-                }}
+    <section class="group" aria-labelledby="pay-title">
+      <h2 class="h" id="pay-title">Com pagues?</h2>
+      <PayMethodCards
+        {methods}
+        picked={method}
+        name="pay"
+        labelledby="pay-title"
+        describedby={pickedNote === '' ? undefined : 'pay-note'}
+        {comesToYou}
+        onpick={(way: PayMethod) => {
+          choice = way;
+          if (isLater(way) && firstNote !== undefined) announce(firstNote);
+        }}
+      >
+        {#if method === 'bizum'}
+          <BizumPay
+            bind:this={bizumForm}
+            bare
+            amountCents={priced.totalCents}
+            disabled={!canOrder}
+            start={(phone: string) => startBizum(phone)}
+            onblocked={blocked}
+            onbusy={setBusy}
+            oncard={() => {
+              haptics.tick();
+              choice = 'card';
+              void tick().then(() => orderButton?.focus());
+            }}
+          />
+        {:else if pickedNote !== ''}
+          {#key method}
+            <p class="pay-note" id="pay-note" in:fade={{ duration: reduced ? 0 : 160 }}>{pickedNote}</p>
+          {/key}
+        {/if}
+        {#if isLater(method) && firstNote !== undefined}
+          <p class="first-note" transition:slide={{ duration: reduced ? 0 : 200 }}>{firstNote}</p>
+        {/if}
+        {#if method === 'cash'}
+          <!-- Fetched when cash is picked: the first load stays under its budget. -->
+          {#await import('../components/payment/BillsPicker.svelte') then { default: BillsPicker }}
+            <div transition:slide={{ duration: reduced ? 0 : 220 }}>
+              <BillsPicker
+                owedCents={cents(priced.totalCents)}
+                value={cashCents === undefined ? undefined : cents(cashCents)}
+                onchange={(total: number | undefined) => (cashCents = total)}
               />
             </div>
-          {:else if way === 'later' && method === 'later' && firstNote !== undefined}
-            <p class="first-note" transition:slide={{ duration: reduced ? 0 : 200 }}>{firstNote}</p>
-          {/if}
-        </div>
-      {/each}
-    </fieldset>
+          {/await}
+        {/if}
+      </PayMethodCards>
+    </section>
 
     <!-- After the list, not inside it: a whole card form would push «Pagar quan m'ho portin» out of sight. -->
     {#if method === 'phone' && provider === 'stripe' && event?.stripe !== undefined}
@@ -1095,16 +1097,17 @@
   .order {
     min-height: 60px;
     font-size: 1.125rem;
+    text-wrap: balance;
   }
 
-  /* What a way to pay needs, under its own option. */
-  .under {
-    padding: 12px 4px 4px;
+  .pay-note {
+    margin: 0;
+    color: var(--text-2);
+    font-weight: 700;
   }
 
   .first-note {
     margin: 0;
-    padding: 10px 4px 0;
     font-weight: 800;
     text-wrap: pretty;
   }

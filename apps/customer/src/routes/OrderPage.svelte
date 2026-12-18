@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { onDestroy, tick as svelteTick, untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { backOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, scale, slide } from 'svelte/transition';
 
-  import { formatBizumPhone, isOnHold } from '@comandes/domain';
+  import { type Cents, formatBizumPhone, type HandoverPayment, isOnHold } from '@comandes/domain';
 
   import AgeMark from '../components/AgeMark.svelte';
   import HowToPay from '../components/HowToPay.svelte';
   import Icon from '../components/Icon.svelte';
+  import BillsPicker from '../components/payment/BillsPicker.svelte';
+  import PayMethodCards from '../components/payment/PayMethodCards.svelte';
   import PayOrder from '../components/payment/PayOrder.svelte';
   import Steps from '../components/Steps.svelte';
   import Sticker from '../components/Sticker.svelte';
@@ -30,13 +32,20 @@
     stripeReturn,
     withoutReturn,
   } from '../lib/bank-page.ts';
-  import { type BizumState, bizumState, clock, latestRequest, rememberedPhone, secondsLeft } from '../lib/bizum.ts';
+  import {
+    bizumHere,
+    type BizumState,
+    bizumState,
+    clock,
+    latestRequest,
+    rememberedPhone,
+    secondsLeft,
+  } from '../lib/bizum.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
   import { audioUnlocked, chime, haptics, keepScreenOn, unlockAudio } from '../lib/feedback.ts';
   import { eur } from '../lib/format.ts';
-  import { asksHowToPay } from '../lib/handover-payment.ts';
   import { lineIllustrationUrl } from '../lib/illustration.ts';
   import {
     lineDetail,
@@ -47,7 +56,15 @@
     openUnpaidBalances,
     readyCount,
   } from '../lib/orders.ts';
-  import { payFirstNote } from '../lib/pay-method.ts';
+  import {
+    handoverPaymentFor,
+    isLater,
+    methodNote,
+    payFirstNote,
+    type PayMethod,
+    payMethods,
+    pickMethod,
+  } from '../lib/pay-method.ts';
   import { offersPaying, payingView, payNote } from '../lib/paying.ts';
   import { isStandalone, pushSupport, subscribeToPush } from '../lib/push.ts';
   import { router } from '../lib/router.svelte.ts';
@@ -221,17 +238,36 @@
   const paysOnline = $derived(onlineProvider(session.event, false) !== undefined);
   const offers = $derived(order !== undefined && offersPaying(order, back, bizum));
   const note = $derived(order === undefined ? undefined : payNote(order, back, bizum));
-  const onHold = $derived(order !== undefined && isOnHold(order));
   const delivery = $derived(order?.handover.kind === 'delivery');
   let paying = $state(false);
-  /** «Paga ara amb el mòbil», opened; by itself after a try from here that didn't go. */
-  let payOpen = $state(false);
-  let payCard: HTMLElement | undefined = $state();
-  let payToggle: HTMLElement | undefined = $state();
-  const retryHere = $derived(note?.tone === 'warn' && offers);
-  $effect(() => {
-    if (retryHere) payOpen = true;
-  });
+
+  /**
+   * An order left unpaid (back from the bank's page, or never there): the same cards as the cart, Bizum first, and one
+   * button. Picking cash or the terminal pays it when they get it (`pay-at-handover`), saying so.
+   */
+  const leftMethods = $derived(payMethods(onlineProvider(session.event, false), bizumHere(session.event, false)));
+  let leftChoice = $state<PayMethod | undefined>();
+  const leftMethod = $derived(pickMethod(leftMethods, leftChoice));
+  let leftCash = $state<Cents | undefined>();
+  const comesToYou = $derived(
+    order !== undefined && order.handover.kind !== 'onTheSpot' && order.handover.destination !== undefined,
+  );
+  /** Placed and still owing: «Com pagues?», theirs to change until it's paid (HowToPay.svelte). */
+  const owesHere = $derived(
+    offers &&
+      order !== undefined &&
+      (order.paymentChoice === 'atHandover' || (paysOnline && order.money.balanceCents > 0)),
+  );
+  /** Paying comes first: the order waits for its money, or a payment tried here has something to say. */
+  const payingFirst = $derived(order !== undefined && (isOnHold(order) || note !== undefined));
+  /** A try from here that didn't go: that way picked again, for another. */
+  const tried = $derived<PayMethod | undefined>(
+    bizum === 'lapsed'
+      ? 'bizum'
+      : note?.tone === 'warn'
+        ? leftMethods.find((way) => way === 'card' || way === 'phone')
+        : undefined,
+  );
 
   /** «Pagar quan me la portin», on an order left without paying: the bar gets it now. */
   let switching = $state(false);
@@ -247,14 +283,14 @@
           order.handover.kind !== 'onTheSpot' && order.handover.destination !== undefined,
         ),
   );
-  async function payLater(): Promise<void> {
+  async function payLater(handoverPayment?: HandoverPayment): Promise<void> {
     if (order === undefined || switching) return;
     switching = true;
     haptics.tick();
     // The buttons go away with it: the page's heading keeps the focus.
     document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
     try {
-      const placed = await customer.payAtHandover(order);
+      const placed = await customer.payAtHandover(order, handoverPayment);
       if (placed === undefined) return;
       forgetReturn(orderId);
       record = undefined;
@@ -286,12 +322,6 @@
     forgetReturn(orderId);
     record = undefined;
     refreshOrder();
-  }
-  async function openPay(open: boolean): Promise<void> {
-    haptics.tick();
-    payOpen = open;
-    await svelteTick();
-    (open ? payCard : payToggle)?.focus({ preventScroll: !open });
   }
   $effect(() => {
     if (!celebrating) return;
@@ -460,6 +490,39 @@
   );
 </script>
 
+<!-- Paying it now on the phone, the picked way (PayOrder.svelte). -->
+{#snippet payNow(method: PayMethod)}
+  {#if order !== undefined}
+    {#key method}
+      <PayOrder
+        {order}
+        only={method === 'bizum' ? 'bizum' : method === 'card' ? 'card' : undefined}
+        label={back === 'failed' || bizum === 'lapsed' ? 'Tornar-ho a provar' : undefined}
+        onpaid={stripePaid}
+        onsent={bizumSent}
+        onbusy={(value: boolean) => (paying = value)}
+      />
+    {/key}
+  {/if}
+{/snippet}
+
+<!--
+  A placed order still owing: how it goes with a payment tried here, and «Com pagues?». Above the steps while it waits
+  for its money or a payment needs saying; under them while the bar prepares it anyway.
+-->
+{#snippet owing()}
+  {#if order !== undefined && (order.status === 'placed' || order.status === 'ready') && (note !== undefined || owesHere)}
+    <section class="pay-now" aria-label="Pagar la comanda" transition:slide={{ duration: reduced ? 0 : 220 }}>
+      {#if note !== undefined}
+        <p class="pay-note tone-{note.tone}" role="status">{note.text}</p>
+      {/if}
+      {#if owesHere}
+        <HowToPay {order} methods={leftMethods} {comesToYou} {tried} online={payNow} />
+      {/if}
+    </section>
+  {/if}
+{/snippet}
+
 <!-- The way out of paying now, next to every try: the bar takes the order as one paid when they get it. -->
 {#snippet later()}
   <div class="later">
@@ -562,67 +625,43 @@
     {/if}
 
     {#if offers && order.status === 'awaitingPayment'}
-      <section class="pay-now" aria-label="Pagar la comanda" transition:slide={{ duration: reduced ? 0 : 220 }}>
-        {#if paysOnline}
-          <div class="card pay-card">
-            <PayOrder
-              {order}
-              label={back === 'failed' || bizum === 'lapsed' ? 'Tornar-ho a provar' : undefined}
-              onpaid={stripePaid}
-              onsent={bizumSent}
-              onbusy={(value: boolean) => (paying = value)}
-            />
-          </div>
-        {/if}
-        {@render later()}
-      </section>
-    {:else if order.status === 'placed' || order.status === 'ready'}
-      {#if note !== undefined || (offers && paysOnline)}
-        <section
-          class="pay-now"
-          class:quiet={!onHold}
-          aria-label="Pagar la comanda"
-          transition:slide={{ duration: reduced ? 0 : 220 }}
+      <section class="pay-now" aria-labelledby="left-title" transition:slide={{ duration: reduced ? 0 : 220 }}>
+        <h2 class="h" id="left-title">Com pagues?</h2>
+        <PayMethodCards
+          methods={leftMethods}
+          picked={leftMethod}
+          name="left-pay"
+          labelledby="left-title"
+          {comesToYou}
+          onpick={(way: PayMethod) => (leftChoice = way)}
         >
-          {#if note !== undefined}
-            <p class="pay-note tone-{note.tone}" role="status">{note.text}</p>
-          {/if}
-          {#if offers && paysOnline}
-            {#if payOpen}
-              <div
-                class="card pay-card"
-                tabindex="-1"
-                role="group"
-                aria-label="Paga ara amb el mòbil"
-                bind:this={payCard}
-                in:slide={{ duration: reduced ? 0 : 220 }}
-              >
-                <PayOrder
-                  {order}
-                  onpaid={stripePaid}
-                  onsent={bizumSent}
-                  onbusy={(value: boolean) => (paying = value)}
-                />
-                <button type="button" class="chip chip-soft not-now" onclick={() => void openPay(false)}>Ara no</button>
-              </div>
-            {:else}
-              <button
-                type="button"
-                class={onHold ? 'btn btn-primary pay' : 'chip'}
-                bind:this={payToggle}
-                onclick={() => void openPay(true)}
-              >
-                <Icon name="phone" size={20} stroke={2.4} />
-                Paga ara amb el mòbil
-              </button>
+          {#if isLater(leftMethod)}
+            {#if leftMethod === 'terminal'}
+              <p class="sub left-note">{methodNote(leftMethod, undefined, comesToYou)}</p>
             {/if}
+            {#if laterNote !== undefined}<p class="first-note">{laterNote}</p>{/if}
+            {#if leftMethod === 'cash'}
+              <BillsPicker
+                owedCents={order.money.balanceCents}
+                value={leftCash}
+                onchange={(total: Cents | undefined) => (leftCash = total)}
+              />
+            {/if}
+            <button
+              type="button"
+              class="btn btn-primary pay"
+              aria-disabled={switching}
+              onclick={() => void payLater(handoverPaymentFor(leftMethod, leftCash))}
+            >
+              {comesToYou ? 'Pagar quan me la portin' : 'Pagar en recollir-la'}
+            </button>
+          {:else if paysOnline}
+            {@render payNow(leftMethod)}
           {/if}
-        </section>
-      {/if}
-    {/if}
-
-    {#if asksHowToPay(order) && bizum !== 'waiting' && back !== 'confirming'}
-      <div transition:slide={{ duration: reduced ? 0 : 220 }}><HowToPay {order} /></div>
+        </PayMethodCards>
+      </section>
+    {:else if payingFirst}
+      {@render owing()}
     {/if}
 
     {#if order.status !== 'cancelled' && order.status !== 'expired' && order.status !== 'awaitingPayment'}
@@ -675,6 +714,8 @@
         {/if}
       </div>
     {/if}
+
+    {#if !payingFirst}{@render owing()}{/if}
 
     <section class="card lines" aria-label="Has demanat">
       <div class="lines-head">
@@ -769,6 +810,16 @@
 {/if}
 
 <style>
+  .left-note {
+    margin: -4px 4px 0;
+  }
+
+  .first-note {
+    margin: 0 4px;
+    font-weight: 800;
+    text-wrap: pretty;
+  }
+
   .back {
     padding: 0 16px 0 12px;
   }
@@ -1031,31 +1082,6 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-  }
-
-  /* It's being prepared already: paying now is there, without asking for attention. */
-  .quiet {
-    align-items: center;
-  }
-
-  .quiet > .pay-card,
-  .quiet > .pay-note {
-    width: 100%;
-  }
-
-  .pay-card {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    padding: 16px;
-  }
-
-  .pay-card:focus {
-    outline: none;
-  }
-
-  .not-now {
-    align-self: center;
   }
 
   .pay-note {

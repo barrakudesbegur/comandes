@@ -30,7 +30,7 @@ describe('«Cobrar abans de preparar», the manager’s setting (ADR 0018)', () 
 
   it('says what each one does', () => {
     expect(modeDetail({ ...DEFAULT_PAY_FIRST })).toBe(
-      'Quan un client deu més de 30\u00a0€, primer es cobra i després es prepara.',
+      'Quan un client deu més de 50\u00a0€, primer es cobra i després es prepara.',
     );
     expect(modeDetail({ mode: 'never', aboveCents: cents(3000) })).toBe(m.payFirst.detail.never);
     expect(modeDetail({ mode: 'always', aboveCents: cents(3000) })).toBe(m.payFirst.detail.always);

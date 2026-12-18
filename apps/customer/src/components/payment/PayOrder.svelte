@@ -32,9 +32,11 @@
     onsent: () => void;
     /** While Stripe's form is paying. */
     onbusy: (busy: boolean) => void;
+    /** Only one way, the one picked on the cards: Bizum's number, or the card (the bank's page, or Stripe's form). */
+    only?: 'bizum' | 'card' | undefined;
   }
 
-  const { order, label, onpaid, onsent, onbusy }: Props = $props();
+  const { order, label, onpaid, onsent, onbusy, only }: Props = $props();
   const reduced = $derived(prefersReducedMotion.current);
   const amountCents = $derived(order.money.balanceCents);
 
@@ -108,7 +110,17 @@
 </script>
 
 <div class="ways">
-  {#if bizumFirst}
+  {#if bizumFirst && only === 'bizum'}
+    <BizumPay {amountCents} {label} titled={false} start={startBizum} />
+  {:else if bizumFirst && only === 'card'}
+    <RedirectPay
+      bank="redsys"
+      label="Pagar {eur(amountCents)} amb targeta"
+      how=""
+      {amountCents}
+      start={startRedirect}
+    />
+  {:else if bizumFirst}
     <BizumPay {amountCents} {label} start={startBizum} />
     <RedirectPay
       bank="redsys"

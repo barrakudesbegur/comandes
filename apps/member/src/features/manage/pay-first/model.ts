@@ -17,12 +17,12 @@ export const PAY_FIRST_ORDER: readonly PayFirstMode[] = PAY_FIRST_MODES;
 export const MIN_ABOVE_CENTS = cents(100);
 export const MAX_ABOVE_CENTS = cents(99_999);
 
-/** «30 €», «12,50 €». */
+/** «50 €», «12,50 €». */
 export function aboveText(aboveCents: Cents): string {
   return formatEur(aboveCents, { decimals: 'whenNeeded' });
 }
 
-/** A mode's chip: «Mai», «A partir de 30 €», «Sempre». */
+/** A mode's chip: «Mai», «A partir de 50 €», «Sempre». */
 export function modeLabel(mode: PayFirstMode, aboveCents: Cents): string {
   return mode === 'above' ? m.payFirst.above(aboveText(aboveCents)) : m.payFirst[mode];
 }

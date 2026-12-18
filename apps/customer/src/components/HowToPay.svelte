@@ -1,160 +1,104 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { onDestroy } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
-  import { slide } from 'svelte/transition';
+  import { fade } from 'svelte/transition';
+
+  import type { Cents, HandoverPayment } from '@comandes/domain';
 
   import type { Order } from '../lib/api/index.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { haptics } from '../lib/feedback.ts';
-  import {
-    chosenKey,
-    type HandoverPaymentChoice,
-    handoverPaymentChoices,
-    handoverPaymentNote,
-  } from '../lib/handover-payment.ts';
+  import { saidMethod } from '../lib/handover-payment.ts';
+  import { isLater, methodNote, type PayMethod } from '../lib/pay-method.ts';
   import { toast } from '../lib/toasts.svelte.ts';
+  import BillsPicker from './payment/BillsPicker.svelte';
+  import PayMethodCards from './payment/PayMethodCards.svelte';
 
-  /** «Com pagaràs?» (lib/handover-payment.ts): one tap, saved at once, changed as often as they like until it's paid. */
+  /**
+   * «Com pagues?» on the page of an order that still owes (the user, 18 Dec): the cart's cards, with what they said
+   * picked, and theirs to change until it's paid. Efectiu or Datàfon is saved as they tap it, for whoever brings it;
+   * with cash, the notes and coins too, once they stop tapping. Bizum or the card pays it here and now (`online`, the
+   * page's own PayOrder). An order that never said has nothing picked.
+   */
   interface Props {
     order: Order;
+    /** The event's ways to pay, the cart's order. Paying later only while the order is paid at handover. */
+    methods: readonly PayMethod[];
+    /** A member brings it, so the notes say «quan te la portem». */
+    comesToYou: boolean;
+    /** A try from here that didn't go: picked again, ready for another. */
+    tried?: PayMethod | undefined;
+    /** Paying now, with the picked way. */
+    online: Snippet<[PayMethod]>;
   }
 
-  const { order }: Props = $props();
+  const { order, methods, comesToYou, tried, online }: Props = $props();
   const id = $props.id();
   const reduced = $derived(prefersReducedMotion.current);
-  const balance = $derived(order.money.balanceCents);
-  const choices = $derived(handoverPaymentChoices(balance));
-  const chosen = $derived(chosenKey(choices, order.handoverPayment));
-  const note = $derived(handoverPaymentNote(order.handoverPayment, balance));
+  const offered = $derived(order.paymentChoice === 'atHandover' ? methods : methods.filter((way) => !isLater(way)));
+  const said = $derived(saidMethod(order.handoverPayment));
+  let choice = $state<PayMethod | undefined>();
+  const picked = $derived([choice, tried, said].find((way) => way !== undefined && offered.includes(way)));
+  const cashSaid = $derived(order.handoverPayment?.method === 'cash' ? order.handoverPayment.cashCents : undefined);
 
-  async function say(choice: HandoverPaymentChoice): Promise<void> {
-    haptics.tick();
+  async function say(handoverPayment: HandoverPayment): Promise<void> {
     try {
-      await customer.sayHowToPay(order, choice.payment);
+      await customer.sayHowToPay(order, handoverPayment);
     } catch (error) {
       haptics.error();
       toast(errorMessage(error), 'error');
     }
   }
+
+  function pick(method: PayMethod): void {
+    choice = method;
+    if (!isLater(method) || method === said) return;
+    clearTimeout(saving);
+    void say(method === 'terminal' ? { method: 'card' } : { method: 'cash' });
+  }
+
+  /** The notes and coins: saved once they stop tapping, as one change. */
+  let saving: ReturnType<typeof setTimeout> | undefined;
+  function bills(cashCents: Cents | undefined): void {
+    clearTimeout(saving);
+    saving = setTimeout(() => {
+      void say(cashCents === undefined ? { method: 'cash' } : { method: 'cash', cashCents });
+    }, 700);
+  }
+  onDestroy(() => {
+    clearTimeout(saving);
+  });
 </script>
 
-<fieldset class="card how">
-  <legend class="h">Com pagaràs? <span class="soft">(opcional)</span></legend>
-  <span class="sub" id="{id}-why">Així venim preparats.</span>
-  <div class="chips">
-    {#each choices as choice (choice.key)}
-      <label class="pick">
-        <!-- The order says which one: the tap shows it at once (customer.svelte.ts), and a refusal takes it back. -->
-        <input
-          type="radio"
-          name="{id}-how"
-          value={choice.key}
-          aria-describedby="{id}-why"
-          checked={choice.key === chosen}
-          onchange={() => void say(choice)}
-        />
-        {choice.label}{#if choice.key !== 'card'}<span class="visually-hidden">, en efectiu</span>{/if}
-      </label>
-    {/each}
-  </div>
-  <div class="said" aria-live="polite">
-    {#if note !== ''}
-      <p class="note" transition:slide={{ duration: reduced ? 0 : 180 }}>{note}</p>
+<section class="how" aria-labelledby="{id}-title">
+  <h2 class="h" id="{id}-title">Com pagues?</h2>
+  <PayMethodCards methods={offered} {picked} name="{id}-how" labelledby="{id}-title" {comesToYou} onpick={pick}>
+    {#if picked === 'cash'}
+      <BillsPicker owedCents={order.money.balanceCents} value={cashSaid} onchange={bills} />
+    {:else if picked === 'terminal'}
+      <p class="sub note" in:fade={{ duration: reduced ? 0 : 160 }}>{methodNote(picked, undefined, comesToYou)}</p>
+    {:else if picked !== undefined}
+      {@render online(picked)}
     {/if}
-  </div>
-</fieldset>
+  </PayMethodCards>
+</section>
 
 <style>
+  /* Like the cart's: the cards on the page, not on another card. */
   .how {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    min-width: 0;
+    gap: 12px;
+  }
+
+  .how .h {
     margin: 0;
-    padding: 14px 16px 16px;
-    border: 0;
-  }
-
-  /* In the card's flow, like any heading: a legend otherwise sits on the fieldset's edge. */
-  legend {
-    float: left;
-    width: 100%;
-    padding: 0;
-  }
-
-  .soft {
-    color: var(--text-2);
-    font-family: var(--font-body);
-    font-size: 0.875rem;
-    font-weight: 700;
-  }
-
-  .sub {
-    margin-top: -6px;
-  }
-
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .pick {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: var(--touch-target);
-    min-height: var(--touch-target);
-    padding: 0 16px;
-    border-radius: var(--radius-pill);
-    background: var(--surface-2);
-    color: var(--text);
-    font-size: 0.9375rem;
-    font-weight: 800;
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      background 0.15s,
-      transform 0.2s var(--ease-spring);
-  }
-
-  .pick:active {
-    transform: scale(0.96);
-  }
-
-  .pick:has(input:checked) {
-    background: var(--primary);
-    color: var(--on-primary);
-  }
-
-  .pick:has(input:focus-visible) {
-    outline: 3px solid var(--focus);
-    outline-offset: 3px;
-  }
-
-  .pick input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-
-  /* Empty until they say: no gap for it then. */
-  .said {
-    margin-top: -10px;
   }
 
   .note {
     margin: 0;
-    padding-top: 10px;
-    font-weight: 800;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .pick {
-      transition: none;
-    }
+    font-weight: 700;
   }
 </style>

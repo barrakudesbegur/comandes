@@ -26,7 +26,7 @@ async function cartWithPaycomet(page: Page): Promise<void> {
   await page.getByRole('link', { name: /Veure la cistella/u }).click();
   await page.getByText('Recollir a la barra').click();
   // The switch reaches the app through `event.updated`: the methods follow.
-  await expect(page.getByText('Targeta o Bizum, a la pàgina segura del banc', { exact: true })).toBeVisible();
+  await expect(page.getByText('Targeta o Bizum, a la pàgina segura del banc.', { exact: true })).toBeVisible();
 }
 
 test('pays on PAYCOMET’s page and comes back to a paid order', async ({ page }) => {
@@ -107,7 +107,7 @@ test('pays with Stripe’s form when the event switched to Stripe meanwhile', as
   await mock(page, 'setPaycomet', false, true);
   await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
   await expect(page.getByText('Paga aquí mateix.')).toBeVisible();
-  await expect(page.getByText('Apple Pay, Google Pay o targeta, aquí mateix')).toBeVisible();
+  await expect(page.getByText('Apple Pay, Google Pay o targeta, aquí mateix.')).toBeVisible();
   await page.getByRole('button', { name: /^Demanar i pagar 5,00/u }).click();
   await expect(page.getByText('Pagada!', { exact: true })).toBeVisible();
 });

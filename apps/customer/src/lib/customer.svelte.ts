@@ -144,7 +144,7 @@ class Customer {
    * Pays an order waiting for its payment when they get it instead: it shows placed at once (its number comes with the
    * answer), and goes back to waiting if the API refuses. Asking again is harmless, so a brief drop tries again.
    */
-  async payAtHandover(order: Order): Promise<Order | undefined> {
+  async payAtHandover(order: Order, handoverPayment?: HandoverPayment): Promise<Order | undefined> {
     const eventId = this.#eventId;
     const { token } = this;
     if (eventId === undefined || token === undefined) return undefined;
@@ -167,11 +167,12 @@ class Customer {
           payment.status === 'pending' ? { ...payment, status: 'cancelled' as const } : payment,
         ),
         ...(holds ? { hold: { at: placedAt } } : {}),
+        ...(handoverPayment === undefined ? {} : { handoverPayment }),
       },
       async () => {
         for (let attempt = 0; ; attempt += 1) {
           try {
-            return await api.payAtHandover(eventId, order.id, token);
+            return await api.payAtHandover(eventId, order.id, token, handoverPayment);
           } catch (error) {
             if (!isRetryable(error) || attempt >= 2) throw error;
             await sleep(backoffDelay(attempt));

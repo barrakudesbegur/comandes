@@ -107,7 +107,7 @@ export function demoEvent(now: number, paused = false): Event {
     defaultVatRate: 10,
     customerOrdering: { paused },
     unpaidOrderLimits: { maxOpenOrders: 10, maxTotalCents: 100_000 },
-    payFirst: { mode: 'above', aboveCents: 3000 },
+    payFirst: { mode: 'above', aboveCents: 5000 },
     notices: {
       ageRestriction: 'No venem alcohol a menors de 18 anys.',
       noWithdrawal: 'No hi ha dret de desistiment.',

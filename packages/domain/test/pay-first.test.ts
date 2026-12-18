@@ -76,13 +76,13 @@ function delivery(options: Parameters<typeof placeOrder>[2] = {}): Order {
 }
 
 describe('which orders start on hold', () => {
-  it('above what the event lets a customer owe, 30 € by default', () => {
-    expect(startsOnHold(DEFAULT_PAY_FIRST, { totalCents: cents(3000), openUnpaidBalances: [] })).toBe(false);
-    expect(startsOnHold(DEFAULT_PAY_FIRST, { totalCents: cents(3001), openUnpaidBalances: [] })).toBe(true);
+  it('above what the event lets a customer owe, 50 € by default', () => {
+    expect(startsOnHold(DEFAULT_PAY_FIRST, { totalCents: cents(5000), openUnpaidBalances: [] })).toBe(false);
+    expect(startsOnHold(DEFAULT_PAY_FIRST, { totalCents: cents(5001), openUnpaidBalances: [] })).toBe(true);
   });
 
   it('a big order split into small ones waits too', () => {
-    const openUnpaidBalances = [cents(1500), cents(1000)];
+    const openUnpaidBalances = [cents(3000), cents(1500)];
     expect(startsOnHold(DEFAULT_PAY_FIRST, { totalCents: cents(500), openUnpaidBalances })).toBe(false);
     expect(startsOnHold(DEFAULT_PAY_FIRST, { totalCents: cents(501), openUnpaidBalances })).toBe(true);
   });

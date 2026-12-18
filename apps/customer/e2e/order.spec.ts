@@ -39,9 +39,9 @@ test('orders from the table, pays at handover, and follows it live to the table'
   await fillCart(page);
   await expect(page.getByText(/Ven: Associació Juvenil Barrakudes · NIF/u)).toBeVisible();
   await expect(page.getByText(/sense dret de desistiment/u)).toBeVisible();
-  await page.getByText("Pagar quan m'ho portin").click();
+  await page.getByRole('radio', { name: 'Efectiu' }).check();
   await page.getByPlaceholder('El teu nom').fill('Laia');
-  await page.getByRole('button', { name: /^Demanar i pagar .* després$/u }).click();
+  await page.getByRole('button', { name: /^Demanar i pagar .* en (?:rebre|recollir)-la$/u }).click();
 
   await expect(page).toHaveURL(/\/comanda\/ord_/u);
   const orderId = orderIdFrom(page);
@@ -78,8 +78,8 @@ test('pays now on the phone and celebrates', async ({ page }) => {
 
 test('cancels an order before it is ready', async ({ page }) => {
   await fillCart(page);
-  await page.getByText("Pagar quan m'ho portin").click();
-  await page.getByRole('button', { name: /^Demanar i pagar .* després$/u }).click();
+  await page.getByRole('radio', { name: 'Efectiu' }).check();
+  await page.getByRole('button', { name: /^Demanar i pagar .* en (?:rebre|recollir)-la$/u }).click();
   await expect(page).toHaveURL(/\/comanda\/ord_/u);
   await page.getByRole('button', { name: 'Cancel·lar la comanda' }).click();
   await expect(page.getByText('No has de pagar res.')).toBeVisible();
@@ -113,8 +113,8 @@ test('reads «De camí» only on the lines a member carries', async ({ page }) =
     .getByRole('button', { name: /^Afegir Patates xips/u })
     .click();
   await page.getByRole('link', { name: /Veure la cistella/u }).click();
-  await page.getByText("Pagar quan m'ho portin").click();
-  await page.getByRole('button', { name: /^Demanar i pagar .* després$/u }).click();
+  await page.getByRole('radio', { name: 'Efectiu' }).check();
+  await page.getByRole('button', { name: /^Demanar i pagar .* en (?:rebre|recollir)-la$/u }).click();
   await expect(page).toHaveURL(/\/comanda\/ord_/u);
   const orderId = orderIdFrom(page);
   const lines = page.getByRole('region', { name: 'Has demanat' });

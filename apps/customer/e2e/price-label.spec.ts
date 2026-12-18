@@ -43,8 +43,8 @@ test('a card repriced while in the cart takes the new price and label in place',
   await expect(line).toHaveClass(/repriced/u);
   await expect(line).not.toHaveClass(/repriced/u);
 
-  await page.getByText("Pagar quan m'ho portin").click();
-  await page.getByRole('button', { name: /^Demanar i pagar 9,00.* després$/u }).click();
+  await page.getByRole('radio', { name: 'Efectiu' }).check();
+  await page.getByRole('button', { name: /^Demanar i pagar 9,00.* en (?:rebre|recollir)-la$/u }).click();
   await expect(page).toHaveURL(/\/comanda\/ord_/u);
   await expect(page.getByText('Des de la Quina 5')).toBeVisible();
 });

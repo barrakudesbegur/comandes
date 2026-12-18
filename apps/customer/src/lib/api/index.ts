@@ -70,10 +70,10 @@ export const api = {
    * «Pagar quan me la portin», on an order that was to be paid now. Safe to ask again: it answers with the order as it
    * is, also when it was paid meanwhile.
    */
-  payAtHandover: (eventId: string, orderId: string, token: string) =>
+  payAtHandover: (eventId: string, orderId: string, token: string, handoverPayment?: HandoverPayment) =>
     request(Order, `/events/${enc(eventId)}/orders/${enc(orderId)}/pay-at-handover`, {
       method: 'POST',
-      body: {},
+      body: handoverPayment === undefined ? {} : { handoverPayment },
       token,
     }),
   /** How they'll pay when they get it, so the member brings change or the terminal. */

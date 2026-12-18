@@ -19,8 +19,8 @@ test('a pickup at the table is brought when nobody comes for it', async ({ page 
 
   await page.getByText('Recollir a la barra').click();
   await expect(page.getByText("Si no passes, t'ho portem a la taula 12.")).toBeVisible();
-  await page.getByText('Pagar en recollir-la').click();
-  await page.getByRole('button', { name: /^Demanar i pagar .* després$/u }).click();
+  await page.getByRole('radio', { name: 'Efectiu' }).check();
+  await page.getByRole('button', { name: /^Demanar i pagar .* en (?:rebre|recollir)-la$/u }).click();
 
   await expect(page).toHaveURL(/\/comanda\/ord_/u);
   const orderId = orderIdFrom(page);

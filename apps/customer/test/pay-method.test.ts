@@ -1,39 +1,59 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { cents, DEFAULT_PAY_FIRST, type PayFirstPolicy } from '@comandes/domain';
 
-import { lastMethod, payFirstNote, payMethods, pickMethod, rememberMethod } from '../src/lib/pay-method.ts';
-import { writeItem } from '../src/lib/storage.ts';
+import {
+  handoverPaymentFor,
+  isLater,
+  methodNote,
+  payFirstNote,
+  payMethods,
+  pickMethod,
+  whenLabel,
+} from '../src/lib/pay-method.ts';
 
-/** «Com pagues?» in the cart: one flat list, and what's said when the bar collects first. */
-
-beforeEach(() => {
-  writeItem('payMethod', undefined);
-});
+/** «Com pagues?»: picture cards, Bizum first, and what's said when the bar collects first. */
 
 describe('the ways to pay', () => {
-  it('are Bizum, the card and later on Redsys with Bizum; one way on the phone everywhere else', () => {
-    expect(payMethods('redsys', true)).toEqual(['bizum', 'card', 'later']);
-    expect(payMethods('redsys', false)).toEqual(['phone', 'later']);
-    expect(payMethods('paycomet', false)).toEqual(['phone', 'later']);
-    expect(payMethods('stripe', false)).toEqual(['phone', 'later']);
-    expect(payMethods(undefined, false)).toEqual(['later']);
+  it('are Bizum, the card, cash and the terminal on Redsys with Bizum; one way on the phone everywhere else', () => {
+    expect(payMethods('redsys', true)).toEqual(['bizum', 'card', 'cash', 'terminal']);
+    expect(payMethods('redsys', false)).toEqual(['phone', 'cash', 'terminal']);
+    expect(payMethods('stripe', false)).toEqual(['phone', 'cash', 'terminal']);
+    expect(payMethods(undefined, false)).toEqual(['cash', 'terminal']);
   });
 
-  it('start on the last one used here, or the first', () => {
+  it('start on Bizum where it’s offered, whatever was used before, and keep what’s picked here', () => {
     const here = payMethods('redsys', true);
-    expect(pickMethod(here, lastMethod())).toBe('bizum');
-    rememberMethod('later');
-    expect(pickMethod(here, lastMethod())).toBe('later');
-    rememberMethod('card');
-    expect(pickMethod(here, lastMethod())).toBe('card');
+    expect(pickMethod(here, undefined)).toBe('bizum');
+    expect(pickMethod(here, 'terminal')).toBe('terminal');
   });
 
   it('move to the first when the one picked isn’t offered any more', () => {
     expect(pickMethod(payMethods('stripe', false), 'bizum')).toBe('phone');
-    expect(pickMethod(payMethods(undefined, false), 'card')).toBe('later');
-    writeItem('payMethod', 'xecs');
-    expect(lastMethod()).toBeUndefined();
+    expect(pickMethod(payMethods(undefined, false), 'card')).toBe('cash');
+  });
+
+  it('say the order is paid at handover with cash or the terminal, and how', () => {
+    expect(isLater('cash') && isLater('terminal') && !isLater('card')).toBe(true);
+    expect(handoverPaymentFor('terminal', cents(5000))).toEqual({ method: 'card' });
+    expect(handoverPaymentFor('cash', cents(5000))).toEqual({ method: 'cash', cashCents: 5000 });
+    expect(handoverPaymentFor('cash', undefined)).toEqual({ method: 'cash' });
+  });
+
+  it('say in one line what the picked one means', () => {
+    expect(methodNote('card', 'redsys', true)).toBe('A la pàgina segura del banc.');
+    expect(methodNote('phone', 'stripe', true)).toBe('Apple Pay, Google Pay o targeta, aquí mateix.');
+    expect(methodNote('phone', 'paycomet', true)).toBe('Targeta o Bizum, a la pàgina segura del banc.');
+    expect(methodNote('cash', 'redsys', true)).toBe('');
+    expect(methodNote('terminal', 'redsys', true)).toBe('Et portem el datàfon.');
+    expect(methodNote('terminal', 'redsys', false)).toBe('Amb targeta, a la barra.');
+    expect(methodNote('bizum', 'redsys', true)).toBe('');
+  });
+
+  it('come in two groups: now on the phone, and when they get it', () => {
+    expect(whenLabel(false, true)).toBe('Ara, amb el mòbil');
+    expect(whenLabel(true, true)).toBe('Quan te la portem');
+    expect(whenLabel(true, false)).toBe('Quan la recullis');
   });
 });
 
@@ -43,21 +63,21 @@ describe('what’s said before ordering when the bar collects first', () => {
     openUnpaidBalances: open.map((value) => cents(value)),
   });
 
-  it('nothing, up to 30 €', () => {
-    expect(payFirstNote(DEFAULT_PAY_FIRST, order(3000), true)).toBeUndefined();
+  it('nothing, up to 50 €', () => {
+    expect(payFirstNote(DEFAULT_PAY_FIRST, order(5000), true)).toBeUndefined();
   });
 
   it('that it’s a big one, and what happens next', () => {
-    expect(payFirstNote(DEFAULT_PAY_FIRST, order(3001), true)).toBe(
+    expect(payFirstNote(DEFAULT_PAY_FIRST, order(5001), true)).toBe(
       'És una comanda gran: passem a cobrar-te i la preparem.',
     );
-    expect(payFirstNote(DEFAULT_PAY_FIRST, order(3001), false)).toBe(
+    expect(payFirstNote(DEFAULT_PAY_FIRST, order(5001), false)).toBe(
       'És una comanda gran: paga-la a la barra i la preparem.',
     );
   });
 
   it('doesn’t call a small one big: it’s what they owe already', () => {
-    expect(payFirstNote(DEFAULT_PAY_FIRST, order(500, 2800), true)).toBe(
+    expect(payFirstNote(DEFAULT_PAY_FIRST, order(500, 4800), true)).toBe(
       'Ja en tens per pagar: passem a cobrar-te i la preparem.',
     );
   });

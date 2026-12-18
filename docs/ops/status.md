@@ -12,7 +12,7 @@ Written on 30 Nov 2026, at the end of the second session, and updated since (lat
 Decisions: plan.md › 18 Dec. Spec: domain.md › Collecting before preparing, screens.md.
 - **Checked on staging** with real requests: a 32,50 € order paid later went on hold, «Com pagaràs?» saved; a Redsys try left unpaid became «Falta pagar-la», then paid at handover with the same order. Bar, Per portar and the setting were checked on the member app's fakes (web), not on staging: signing in there needs the user.
 - **Production waits for quina:** they pinned b7981dc and build their player against it; their go-ahead comes before our production API, then their cloud and player. The user sees quina's screens first. Then: `npm run deploy:production`, `deploy:member-web:production`, `update:production` (no event open).
-- **«Quina Musical»** keeps the default, «A partir de 30 €», unless the user says otherwise. If quina's player isn't live by the 26th, set it to «Mai» (quina asked).
+- **«Quina Musical»** keeps the default, «A partir de 50 €», unless the user says otherwise. If quina's player isn't live by the 26th, set it to «Mai» (quina asked).
 
 ## Before that (17 Dec, night)
 

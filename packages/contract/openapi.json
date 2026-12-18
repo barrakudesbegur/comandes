@@ -6368,7 +6368,7 @@
         "examples": [
           {
             "mode": "above",
-            "aboveCents": 3000
+            "aboveCents": 5000
           }
         ]
       },
@@ -7758,7 +7758,7 @@
             },
             "payFirst": {
               "mode": "above",
-              "aboveCents": 3000
+              "aboveCents": 5000
             },
             "seller": {
               "name": "Barrakudes",

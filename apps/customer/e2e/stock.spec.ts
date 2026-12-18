@@ -32,8 +32,8 @@ test('selling the last Nestea as a Combinat mixer sells out Refresc · Nestea', 
   await expect(combinat).toBeHidden();
 
   await page.getByRole('link', { name: /Veure la cistella/u }).click();
-  await page.getByText("Pagar quan m'ho portin").click();
-  await page.getByRole('button', { name: /^Demanar i pagar .* després$/u }).click();
+  await page.getByRole('radio', { name: 'Efectiu' }).check();
+  await page.getByRole('button', { name: /^Demanar i pagar .* en (?:rebre|recollir)-la$/u }).click();
   await expect(page).toHaveURL(/\/comanda\/ord_/u);
 
   await page.getByRole('link', { name: 'Inici' }).click();

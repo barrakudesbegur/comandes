@@ -66,7 +66,7 @@ Phones, sign-ins, PINs, notifications and updates are checked at home by 26 Dec,
 
 - [ ] Tech: the Cloudflare dashboard › Workers & Pages › `comandes` › Observability shows no errors in the last hour, and no «APNs refused a push» or «FCM refused a push» beyond the odd one.
 - [ ] Tech: `node scripts/member/update.ts status --channel production` shows no `!!!` line, and every phone on the newest update.
-- [ ] The duty manager checks «Cobrar abans de preparar» («Eines de responsable»): «A partir de 30 €» unless decided otherwise.
+- [ ] The duty manager checks «Cobrar abans de preparar» («Eines de responsable»): «A partir de 50 €» unless decided otherwise.
 - [ ] The event is open since the morning (above). If it isn't, run «Open the event» now.
 - [ ] **At doors, 17:00:** the duty manager turns «Comandes de clients» back on, and an order from a table QR goes through.
 - [ ] A member places a test order on their phone → the bar view rings → "Llest" → cancel it (unpaid, so any member can).
@@ -88,7 +88,7 @@ Phones, sign-ins, PINs, notifications and updates are checked at home by 26 Dec,
 
 **Everyday situations, not plan B**
 - **The bar is overwhelmed:** the duty manager turns off "Comandes de clients" (behind a PIN on the tablet), and back on once the queue is down. Member orders still work.
-- **Orders to collect before preparing** (ADR 0018): unpaid orders above €30 wait in «Esperen el cobrament» on the bar's tablet, and the floor gets «Cobra la 23 a la taula B3». Whoever goes taps «Hi vaig». A red one has nobody going: send someone, or tap «Preparar igualment» if you know them.
+- **Orders to collect before preparing** (ADR 0018): unpaid orders above €50 wait in «Esperen el cobrament» on the bar's tablet, and the floor gets «Cobra la 23 a la taula B3». Whoever goes taps «Hi vaig». A red one has nobody going: send someone, or tap «Preparar igualment» if you know them.
 - **An order that looks like a prank:** «Cobrar abans» on its ticket, and somebody goes. Nobody there: «No hi és». Several from the same phone: a manager blocks the customer.
 - **Too many pranks, or a free pair of hands:** the duty manager sets «Cobrar abans de preparar» to «Sempre» («Eines de responsable»), and someone walks around with a Sabadell terminal and cash. Too slow: «Mai», or a higher amount.
 - **Something runs out:** stock at 0 marks it "Esgotat" by itself; otherwise the duty manager sets it.

@@ -4,7 +4,7 @@ Until now a customer could have one unpaid order at a time, of €30 at most, so
 
 So the limits are gone, and an unpaid order can be **on hold** instead («Cobrar abans»): `Order.hold`, a mark on a placed order, not a new status. It keeps its number and its stock, but it's in no station's queue and in no count until it's **paid** (by any method, by itself), or a member **lets it through** («Preparar igualment»).
 
-- **Which start on hold** is the event's setting, `payFirst`: `never`, `above` an amount (the default, €30, what used to be refused), or `always`, for a night with someone charging table by table. What the customer's other open orders owe counts too, so a big order split into small ones waits like a big one.
+- **Which start on hold** is the event's setting, `payFirst`: `never`, `above` an amount (the default, €50: a round of drinks for a table goes straight through, dinner for eight waits; the user's call, 18 Dec), or `always`, for a night with someone charging table by table. What the customer's other open orders owe counts too, so a big order split into small ones waits like a big one.
 - **Any member can hold** an unpaid order at any moment, such as one that looks like a prank, or let one through. It's everyday work, in the history with who did it.
 - **The floor is told, not the bar.** Who would bring the order gets «Cobra la 23 a la taula B3», with the amount and how the customer said they'd pay. «Hi vaig» says who goes, for five minutes, so two members don't walk to the same table. A pickup that doesn't say where its customer is tells nobody: they pay at the bar.
 
