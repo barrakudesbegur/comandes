@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  AskCashAmount,
   Category,
   Collaborator,
   CustomerOrdering,
@@ -15,6 +16,7 @@ import {
 } from '@comandes/contract';
 import {
   type CollaboratorId,
+  DEFAULT_ASK_CASH_AMOUNT,
   DEFAULT_PAY_FIRST,
   type EventId,
   type EventStatus,
@@ -52,6 +54,8 @@ export const EventDoc = Event.omit({
 }).extend({
   // A room configured before ADR 0018 has none until the Worker syncs it again: the default.
   payFirst: PayFirst.default({ ...DEFAULT_PAY_FIRST }),
+  // Likewise for where cash payers are asked what they'll hand over.
+  askCashAmount: AskCashAmount.default(DEFAULT_ASK_CASH_AMOUNT),
   tableLinkTemplate: Event.shape.tableLinkTemplate.exactOptional(),
   onlinePaymentProvider: PaymentProvider.exactOptional(),
 });

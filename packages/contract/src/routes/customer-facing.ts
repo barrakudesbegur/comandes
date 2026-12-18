@@ -67,7 +67,7 @@ export const getEvent = operation({
   summary: 'Get an event’s public info',
   description:
     'Name, whether it’s open, whether customer ordering is paused, which unpaid orders are collected before they’re ' +
-    'prepared (`payFirst`), the seller and the notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` or `redsys` while customers ' +
+    'prepared (`payFirst`), where cash payers are asked what they’ll hand over (`askCashAmount`), the seller and the notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` or `redsys` while customers ' +
     'pay on that bank’s page.',
   tag: 'Events',
   auth: ['client', 'member', 'secret'],

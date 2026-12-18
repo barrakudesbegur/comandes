@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  AskCashAmount,
   CustomerOrdering,
   CustomerRateLimits,
   EventId as EventIdSchema,
@@ -10,6 +11,7 @@ import {
   VatRate,
 } from '@comandes/contract';
 import {
+  DEFAULT_ASK_CASH_AMOUNT,
   DEFAULT_CUSTOMER_RATE_LIMITS,
   DEFAULT_EVENT_NOTICES,
   DEFAULT_PAY_FIRST,
@@ -34,6 +36,8 @@ export const EventSettings = z.object({
    * default. What those kept as `unpaidOrderLimits` is gone: the ceiling is the same everywhere (domain).
    */
   payFirst: PayFirst.default({ ...DEFAULT_PAY_FIRST }),
+  /** Where cash payers are asked what they'll hand over. Absent on events saved before it: the default. */
+  askCashAmount: AskCashAmount.default(DEFAULT_ASK_CASH_AMOUNT),
   customerRateLimits: CustomerRateLimits,
   notices: EventNotices.exactOptional(),
   customerOrdering: CustomerOrdering,
@@ -55,6 +59,7 @@ export const DEFAULT_NOTICES: z.output<typeof EventNotices> = { ...DEFAULT_EVENT
 export function defaultSettings(publicOrigin: string): EventSettings {
   return {
     payFirst: { ...DEFAULT_PAY_FIRST },
+    askCashAmount: DEFAULT_ASK_CASH_AMOUNT,
     customerRateLimits: DEFAULT_CUSTOMER_RATE_LIMITS,
     customerOrdering: { paused: false },
     tableLinkTemplate: defaultTableLinkTemplate(publicOrigin),

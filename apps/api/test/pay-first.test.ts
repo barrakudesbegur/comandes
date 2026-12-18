@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setPaymentsGatewayForTests } from '../src/features/payments/gateway.ts';
-import { lastLogEntries, person } from './event-fixtures.ts';
+import { CUSTOMER_APP, lastLogEntries, person } from './event-fixtures.ts';
 import { call, expectStatus, field, text } from './helpers.ts';
 import {
   customerHeaders,
@@ -183,6 +183,31 @@ describe('an order on hold', () => {
     const at = version(await getOrder(owner, eventId, orderId));
     await later(eventId, 10 * 60_000);
     expect(version(await getOrder(owner, eventId, orderId))).toBe(at);
+  });
+});
+
+describe('where cash payers are asked what they’ll hand over', () => {
+  it('is in the cart too by default, and the managers’ to change; customer apps read it', async () => {
+    const night = await openNight();
+    const { owner, eventId } = night;
+    const publicEvent = async () => (await call(`/events/${eventId}`, { headers: CUSTOMER_APP })).body;
+    expect(field((await call(`/events/${eventId}/settings`, { headers: owner.auth })).body, 'askCashAmount')).toBe(
+      'always',
+    );
+    expect(field(await publicEvent(), 'askCashAmount')).toBe('always');
+
+    const patch = (askCashAmount: string) =>
+      call(`/events/${eventId}`, { method: 'PATCH', headers: owner.auth, json: { askCashAmount } });
+    expectStatus(await patch('afterOrdering'), 200);
+    expect(field(await publicEvent(), 'askCashAmount')).toBe('afterOrdering');
+    expectStatus(await patch('never'), 200);
+    expect(field(await publicEvent(), 'askCashAmount')).toBe('never');
+    expectProblem(await patch('sometimes'), 400, 'validation');
+
+    // A hint for the apps: what a customer says is still taken.
+    const placed = await waters(night, 2, undefined, { handoverPayment: { method: 'cash', cashCents: 500 } });
+    expectStatus(placed, 201);
+    expect(field(placed.body, 'order', 'handoverPayment')).toEqual({ method: 'cash', cashCents: 500 });
   });
 });
 

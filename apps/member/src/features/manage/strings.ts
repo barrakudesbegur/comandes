@@ -147,6 +147,24 @@ export const m = {
     amountYes: (amount: string) => `A partir de ${amount}`,
   },
 
+  /** «Amb què pagaran en efectiu?»: where customers paying cash are asked which notes and coins they'll hand over. */
+  askCash: {
+    title: 'Amb què pagaran en efectiu?',
+    always: 'A la cistella i a la comanda',
+    afterOrdering: 'Només a la comanda',
+    never: 'Mai',
+    detail: {
+      always: 'Qui paga en efectiu pot dir amb quins bitllets pagarà, ja abans de demanar. Així portem el canvi.',
+      afterOrdering: 'Qui paga en efectiu ho pot dir a la seva comanda, fins que la pagui. La cistella no ho pregunta.',
+      never: 'No es pregunta. Qui porta la comanda porta canvi.',
+    },
+    done: {
+      always: 'Es pregunta a la cistella i a la comanda',
+      afterOrdering: 'Ara només es pregunta a la comanda',
+      never: 'Ara no es pregunta',
+    },
+  },
+
   /** «Eines de responsable» › «Pagaments en línia» (ADR 0015, 0017): who customers pay with on their own phone. */
   online: {
     title: 'Pagaments en línia',

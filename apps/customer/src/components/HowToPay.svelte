@@ -4,11 +4,12 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade } from 'svelte/transition';
 
-  import type { Cents, HandoverPayment } from '@comandes/domain';
+  import { asksCashAmount, type Cents, DEFAULT_ASK_CASH_AMOUNT, type HandoverPayment } from '@comandes/domain';
 
   import type { Order } from '../lib/api/index.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
+  import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
   import { saidMethod } from '../lib/handover-payment.ts';
   import { isLater, methodNote, type PayMethod, rememberMethod } from '../lib/pay-method.ts';
@@ -19,7 +20,7 @@
   /**
    * «Com pagues?» on the page of an order that still owes (the user, 18 Dec): the cart's cards, with what they said
    * picked, and theirs to change until it's paid. Efectiu or Datàfon is saved as they tap it, for whoever brings it;
-   * with cash, the notes and coins too, once they stop tapping. Bizum or the card pays it here and now (`online`, the
+   * with cash, the notes and coins too, once they stop tapping, unless the managers turned that question off. Bizum or the card pays it here and now (`online`, the
    * page's own PayOrder). An order that never said has nothing picked.
    */
   interface Props {
@@ -41,6 +42,8 @@
   const said = $derived(saidMethod(order.handoverPayment));
   let choice = $state<PayMethod | undefined>();
   const picked = $derived([choice, tried, said].find((way) => way !== undefined && offered.includes(way)));
+  /** «Amb què pagaràs?» until it's paid, unless the managers turned it off (`askCashAmount`). */
+  const asksCash = $derived(asksCashAmount(session.event?.askCashAmount ?? DEFAULT_ASK_CASH_AMOUNT, 'afterOrdering'));
   const cashSaid = $derived(order.handoverPayment?.method === 'cash' ? order.handoverPayment.cashCents : undefined);
 
   async function say(handoverPayment: HandoverPayment): Promise<void> {
@@ -78,7 +81,7 @@
 <section class="how" aria-labelledby="{id}-title">
   <h2 class="h" id="{id}-title">Com pagues?</h2>
   <PayMethodCards methods={offered} {picked} name="{id}-how" labelledby="{id}-title" {comesToYou} onpick={pick}>
-    {#if picked === 'cash'}
+    {#if picked === 'cash' && asksCash}
       <BillsPicker owedCents={order.money.balanceCents} value={cashSaid} onchange={bills} />
     {:else if picked === 'terminal'}
       <p class="sub note" in:fade={{ duration: reduced ? 0 : 160 }}>{methodNote(picked, undefined, comesToYou)}</p>

@@ -165,3 +165,19 @@ test('keeps the number they were typing while they look at another way', async (
   await page.getByRole('radio', { name: 'Bizum' }).check();
   await expect(page.getByLabel('El teu mòbil')).toHaveValue(/600/u);
 });
+
+test('asks for the notes and coins only on the order’s page, or never, as the managers say', async ({ page }) => {
+  await cartToTable(page, 2);
+  await mock(page, 'setAskCashAmount', 'afterOrdering');
+  await page.getByRole('radio', { name: 'Efectiu' }).check();
+  // The switch reaches the app through `event.updated`.
+  await expect(page.getByRole('group', { name: /Amb què pagaràs/u })).toHaveCount(0);
+  await page.getByRole('button', { name: /en rebre-la$/u }).click();
+  const how = page.getByRole('region', { name: 'Com pagues?' });
+  await expect(how.getByRole('radio', { name: 'Efectiu' })).toBeChecked();
+  await expect(how.getByRole('group', { name: /Amb què pagaràs/u })).toBeVisible();
+
+  await mock(page, 'setAskCashAmount', 'never');
+  await expect(how.getByRole('group', { name: /Amb què pagaràs/u })).toHaveCount(0);
+  await expect(how.getByRole('radio', { name: 'Efectiu' })).toBeChecked();
+});

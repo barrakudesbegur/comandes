@@ -5,7 +5,14 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, scale, slide } from 'svelte/transition';
 
-  import { type Cents, formatBizumPhone, type HandoverPayment, isOnHold } from '@comandes/domain';
+  import {
+    asksCashAmount,
+    type Cents,
+    DEFAULT_ASK_CASH_AMOUNT,
+    formatBizumPhone,
+    type HandoverPayment,
+    isOnHold,
+  } from '@comandes/domain';
 
   import AgeMark from '../components/AgeMark.svelte';
   import HowToPay from '../components/HowToPay.svelte';
@@ -251,6 +258,10 @@
   let leftChoice = $state<PayMethod | undefined>();
   const leftMethod = $derived(pickMethod(leftMethods, leftChoice));
   let leftCash = $state<Cents | undefined>();
+  /** Before it's placed, «Amb què pagaràs?» is as in the cart: the managers' call (`askCashAmount`). */
+  const leftAsksCash = $derived(
+    asksCashAmount(session.event?.askCashAmount ?? DEFAULT_ASK_CASH_AMOUNT, 'beforeOrdering'),
+  );
   const comesToYou = $derived(
     order !== undefined && order.handover.kind !== 'onTheSpot' && order.handover.destination !== undefined,
   );
@@ -644,7 +655,7 @@
               <p class="sub left-note">{methodNote(leftMethod, undefined, comesToYou)}</p>
             {/if}
             {#if laterNote !== undefined}<p class="first-note">{laterNote}</p>{/if}
-            {#if leftMethod === 'cash'}
+            {#if leftMethod === 'cash' && leftAsksCash}
               <BillsPicker
                 owedCents={order.money.balanceCents}
                 value={leftCash}
@@ -655,7 +666,7 @@
               type="button"
               class="btn btn-primary pay"
               aria-disabled={switching}
-              onclick={() => void payLater(handoverPaymentFor(leftMethod, leftCash))}
+              onclick={() => void payLater(handoverPaymentFor(leftMethod, leftAsksCash ? leftCash : undefined))}
             >
               {comesToYou ? 'Pagar quan me la portin' : 'Pagar en recollir-la'}
             </button>

@@ -34,6 +34,10 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
       hold: (orderId: string) => server.hold(orderId),
       /** A member takes in cash what an order owes: one on hold is prepared now. */
       collect: (orderId: string) => server.collect(orderId),
+      /** Where cash payers are asked what they'll hand over: `setAskCashAmount('afterOrdering')`. */
+      setAskCashAmount: (askCashAmount: 'always' | 'afterOrdering' | 'never') => {
+        server.setAskCashAmount(askCashAmount);
+      },
       /** Which unpaid orders are collected before they're prepared: `setPayFirst('always')`. */
       setPayFirst: (mode: 'never' | 'above' | 'always') => {
         server.setPayFirst(mode);

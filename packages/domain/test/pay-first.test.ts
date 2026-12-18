@@ -4,6 +4,7 @@ import {
   actionForOrderCommand,
   allDayCounts,
   applyOrderCommand,
+  asksCashAmount,
   cents,
   changeToBring,
   checkOrderActor,
@@ -323,6 +324,15 @@ describe('how they’ll pay at handover', () => {
     expect(changeToBring({ method: 'cash' }, cents(1350))).toBeUndefined();
     expect(changeToBring({ method: 'card' }, cents(1350))).toBeUndefined();
     expect(changeToBring(undefined, cents(1350))).toBeUndefined();
+  });
+
+  it('asks what cash they’ll hand over where the event says: in the cart too, only once ordered, or never', () => {
+    expect(asksCashAmount('always', 'beforeOrdering')).toBe(true);
+    expect(asksCashAmount('always', 'afterOrdering')).toBe(true);
+    expect(asksCashAmount('afterOrdering', 'beforeOrdering')).toBe(false);
+    expect(asksCashAmount('afterOrdering', 'afterOrdering')).toBe(true);
+    expect(asksCashAmount('never', 'beforeOrdering')).toBe(false);
+    expect(asksCashAmount('never', 'afterOrdering')).toBe(false);
   });
 });
 

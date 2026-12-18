@@ -651,6 +651,12 @@
         },
         "required": ["id", "label"]
       },
+      "AskCashAmount": {
+        "enum": ["always", "afterOrdering", "never"],
+        "type": "string",
+        "description": "Where a customer paying cash at handover is asked what they’ll hand over (`HandoverPayment.cashCents`), so the member brings the change: `always` (as they pick cash before ordering, and on the order’s page until it’s paid), `afterOrdering` (only on the order’s page, until it’s paid) or `never`. A manager’s choice for the customer apps to follow; the API takes `cashCents` whatever it says.",
+        "examples": ["always"]
+      },
       "AssignmentInput": {
         "type": "object",
         "properties": {
@@ -2200,6 +2206,9 @@
           "payFirst": {
             "$ref": "#/components/schemas/PayFirst"
           },
+          "askCashAmount": {
+            "$ref": "#/components/schemas/AskCashAmount"
+          },
           "seller": {
             "$ref": "#/components/schemas/Organization",
             "description": "The organization (`GET /organization`). Left out until an admin fills it in; an open event always has one."
@@ -2286,6 +2295,7 @@
           "customerOrdering",
           "unpaidOrderLimits",
           "payFirst",
+          "askCashAmount",
           "notices",
           "tableLinkTemplate",
           "customerRateLimits",
@@ -2338,6 +2348,9 @@
           },
           "payFirst": {
             "$ref": "#/components/schemas/PayFirst"
+          },
+          "askCashAmount": {
+            "$ref": "#/components/schemas/AskCashAmount"
           },
           "customerRateLimits": {
             "$ref": "#/components/schemas/CustomerRateLimits"
@@ -2464,6 +2477,9 @@
           },
           "payFirst": {
             "$ref": "#/components/schemas/PayFirst"
+          },
+          "askCashAmount": {
+            "$ref": "#/components/schemas/AskCashAmount"
           },
           "customerRateLimits": {
             "$ref": "#/components/schemas/CustomerRateLimits"
@@ -7689,6 +7705,9 @@
           "payFirst": {
             "$ref": "#/components/schemas/PayFirst"
           },
+          "askCashAmount": {
+            "$ref": "#/components/schemas/AskCashAmount"
+          },
           "seller": {
             "$ref": "#/components/schemas/Organization",
             "description": "The organization (`GET /organization`). Left out until an admin fills it in; an open event always has one."
@@ -7736,6 +7755,7 @@
           "customerOrdering",
           "unpaidOrderLimits",
           "payFirst",
+          "askCashAmount",
           "notices"
         ],
         "description": "An event’s public info, for customer apps.",
@@ -7760,6 +7780,7 @@
               "mode": "above",
               "aboveCents": 5000
             },
+            "askCashAmount": "always",
             "seller": {
               "name": "Barrakudes",
               "taxId": "G00000000",
@@ -12685,7 +12706,7 @@
       "get": {
         "operationId": "getEvent",
         "summary": "Get an event’s public info",
-        "description": "Name, whether it’s open, whether customer ordering is paused, which unpaid orders are collected before they’re prepared (`payFirst`), the seller and the notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` or `redsys` while customers pay on that bank’s page.\n\n**Auth:** a client key, or a member session, or a secret key.",
+        "description": "Name, whether it’s open, whether customer ordering is paused, which unpaid orders are collected before they’re prepared (`payFirst`), where cash payers are asked what they’ll hand over (`askCashAmount`), the seller and the notices to show, the Stripe publishable key to load Stripe.js with, and `paycomet` or `redsys` while customers pay on that bank’s page.\n\n**Auth:** a client key, or a member session, or a secret key.",
         "tags": ["Events"],
         "parameters": [
           {

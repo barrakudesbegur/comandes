@@ -7,6 +7,7 @@ interface MockControls {
   hold: (orderId: string) => unknown;
   collect: (orderId: string) => unknown;
   setPayFirst: (mode: 'never' | 'above' | 'always') => void;
+  setAskCashAmount: (askCashAmount: 'always' | 'afterOrdering' | 'never') => void;
   setBizum: (on: boolean) => void;
   setPaused: (paused: boolean) => void;
   crowdReady: () => void;

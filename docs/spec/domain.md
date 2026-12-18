@@ -336,6 +336,7 @@ stateDiagram-v2
   - it's cancelled, rejected, or everything on it got ready anyway.
 - It never expires by itself.
 - **The event's `payFirst`** decides which start on hold: `never`, `above` (the default, `aboveCents` €50) or `always`. With `above`, what the customer's other open orders owe counts too. An order with nothing to prepare (only bingo cards) is never on hold, nor is a member's.
+- **The event's `askCashAmount`** says where a customer paying cash is asked what they'll hand over (`HandoverPayment.cashCents`): `always` (before ordering too, the default), `afterOrdering` (only on the order's page, until it's paid) or `never`. A hint for the customer apps; the API takes `cashCents` whatever it says.
 - **Any member can hold** («Cobrar abans») a placed order that still owes and has something to prepare, except one on the spot, and let one through.
 - **Who goes** («Hi vaig», `collector`) counts for 5 minutes (`COLLECTOR_LAPSE_MS`). With nobody going 4 minutes after it was held (`HOLD_REMINDER_MS`), or once who was going should have been there, the whole floor is told again, once.
 - **Released, it queues from then** (`releasedAt`, `queuedSince`), and its ticket says when the customer ordered.

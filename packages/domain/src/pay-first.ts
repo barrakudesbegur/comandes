@@ -59,6 +59,23 @@ export type HandoverPayment =
   | { readonly method: 'card' };
 
 /**
+ * Where a customer paying cash is asked what they'll hand over («Amb què pagaràs?», the notes and coins), so the
+ * member brings the change. Few places ask it, so it's the managers' call (the user, 18 Dec):
+ * - `always`: as they pick cash in the cart, and on the order's page until it's paid (the default);
+ * - `afterOrdering`: only on the order's page, until it's paid, so nothing more stands before the order button;
+ * - `never`: not at all. Cash is still said, as the way they'll pay.
+ * A hint the customer apps follow; the API takes `cashCents` whatever it says.
+ */
+export const ASK_CASH_AMOUNT_MODES = ['always', 'afterOrdering', 'never'] as const;
+export type AskCashAmount = (typeof ASK_CASH_AMOUNT_MODES)[number];
+export const DEFAULT_ASK_CASH_AMOUNT: AskCashAmount = 'always';
+
+/** Whether to ask it before the order is placed or paid later (the cart), or once it's placed (the order's page). */
+export function asksCashAmount(setting: AskCashAmount, when: 'beforeOrdering' | 'afterOrdering'): boolean {
+  return setting === 'always' || (setting === 'afterOrdering' && when === 'afterOrdering');
+}
+
+/**
  * The change to bring, when they said what they'll pay with: 0 for the exact amount. Undefined when they didn't say,
  * or when it no longer covers what's owed (a line was added or a price said wrong): the member asks.
  */

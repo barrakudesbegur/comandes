@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import {
+  ASK_CASH_AMOUNT_MODES,
+  DEFAULT_ASK_CASH_AMOUNT,
   DEFAULT_CUSTOMER_RATE_LIMITS,
   DEFAULT_TABLE_LINK_TEMPLATE,
   DEFAULT_PAY_FIRST,
@@ -87,6 +89,15 @@ export const PayFirst = component(
     examples: [DEFAULT_PAY_FIRST],
   },
 );
+
+export const AskCashAmount = component('AskCashAmount', z.enum(ASK_CASH_AMOUNT_MODES), {
+  description:
+    'Where a customer paying cash at handover is asked what they’ll hand over (`HandoverPayment.cashCents`), so the ' +
+    'member brings the change: `always` (as they pick cash before ordering, and on the order’s page until it’s ' +
+    'paid), `afterOrdering` (only on the order’s page, until it’s paid) or `never`. A manager’s choice for the ' +
+    'customer apps to follow; the API takes `cashCents` whatever it says.',
+  examples: [DEFAULT_ASK_CASH_AMOUNT],
+});
 
 const organizationShape = {
   name: text(120),
@@ -204,6 +215,7 @@ const publicEventShape = {
   customerOrdering: CustomerOrdering,
   unpaidOrderLimits: UnpaidOrderLimits,
   payFirst: PayFirst,
+  askCashAmount: AskCashAmount,
   seller: Organization.exactOptional().meta({
     description:
       'The organization (`GET /organization`). Left out until an admin fills it in; an open event always has one.',
@@ -254,6 +266,7 @@ export const PublicEvent = component('PublicEvent', z.object(publicEventShape), 
       customerOrdering: { paused: false },
       unpaidOrderLimits: UNPAID_ORDER_CEILING,
       payFirst: DEFAULT_PAY_FIRST,
+      askCashAmount: DEFAULT_ASK_CASH_AMOUNT,
       seller: {
         name: 'Barrakudes',
         taxId: 'G00000000',
@@ -386,6 +399,7 @@ export const EventInput = component(
     }),
     defaultVatRate: VatRate.exactOptional(),
     payFirst: PayFirst.exactOptional(),
+    askCashAmount: AskCashAmount.exactOptional(),
     customerRateLimits: CustomerRateLimits.exactOptional(),
     notices: EventNotices.exactOptional(),
   }),
@@ -406,6 +420,7 @@ export const EventPatch = component(
       .meta({ description: '`null` goes back to the default, this environment’s customer app.' }),
     defaultVatRate: VatRate.exactOptional(),
     payFirst: PayFirst.exactOptional(),
+    askCashAmount: AskCashAmount.exactOptional(),
     customerRateLimits: CustomerRateLimits.exactOptional(),
     notices: EventNotices.exactOptional(),
     onlinePaymentProvider: PaymentProvider.exactOptional().meta({

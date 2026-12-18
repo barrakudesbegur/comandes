@@ -26,6 +26,7 @@ import {
   type GlyphName,
 } from '@/ui';
 
+import { CashAmountSetting } from './cash-amount/CashAmountSetting.tsx';
 import { ManagerNav, NotAllowed, SectionTitle } from './components.tsx';
 import { usingFake } from './data/backend.ts';
 import {
@@ -293,6 +294,7 @@ function ManageHub(): ReactNode {
                   }}
                 />
                 <PayFirstSetting event={event} />
+                <CashAmountSetting event={event} />
               </>
             ) : null}
             {status === 'open' ? (
@@ -305,6 +307,7 @@ function ManageHub(): ReactNode {
                   showWord
                 />
                 <PayFirstSetting event={event} />
+                <CashAmountSetting event={event} />
                 <Button
                   label={m.hub.close}
                   variant="plain"

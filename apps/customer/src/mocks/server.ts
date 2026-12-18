@@ -33,6 +33,7 @@ import {
   orderLineName,
   type PaymentId,
   priceOrder,
+  type AskCashAmount,
   type PayFirstPolicy,
   restoreStockItems,
   startsOnHold,
@@ -706,6 +707,12 @@ export class MockServer {
 
   #holds(totalCents: Order['money']['balanceCents'], openUnpaidBalances: Order['money']['balanceCents'][]): boolean {
     return startsOnHold(this.state.event.payFirst, { totalCents, openUnpaidBalances });
+  }
+
+  /** Where cash payers are asked what they'll hand over (`__mock.setAskCashAmount('never')`). */
+  setAskCashAmount(askCashAmount: AskCashAmount): void {
+    this.state.event = { ...this.state.event, askCashAmount };
+    this.#emitEventUpdated();
   }
 
   /** Which unpaid orders are collected first from now on (`__mock.setPayFirst('always')`). */

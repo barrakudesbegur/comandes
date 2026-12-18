@@ -100,6 +100,7 @@ export function eventDoc(
     currency: 'eur',
     defaultVatRate: event.defaultVatRate,
     payFirst: event.settings.payFirst,
+    askCashAmount: event.settings.askCashAmount,
     notices: event.settings.notices ?? DEFAULT_NOTICES,
     ...opt('venueAddress', event.venueAddress),
     tableLinkTemplate: tableLinkTemplateOf(event.settings, config.publicOrigin),

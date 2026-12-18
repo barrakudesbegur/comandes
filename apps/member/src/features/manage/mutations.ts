@@ -6,6 +6,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import {
+  type AskCashAmount,
   cents,
   type CashBoxId,
   type CustomerId,
@@ -35,6 +36,7 @@ import {
   type StockItem,
 } from '@/api';
 
+import { withAskCashAmount } from './cash-amount/model.ts';
 import { backend } from './data/backend.ts';
 import { w9Keys } from './data/queries.ts';
 import type {
@@ -196,6 +198,32 @@ export const setPayFirst = defineMutation({
     );
     const list = await optimisticUpdate<Event[]>(client, w9Keys.events(), (events) =>
       events?.map((event) => (event.id === input.eventId ? withPayFirst(event, input.payFirst) : event)),
+    );
+    return { entries: [...detail.entries, ...list.entries] };
+  },
+  onSuccess: (client, event) => {
+    writeEvent(client, event);
+  },
+  scope: null,
+});
+
+/**
+ * «Amb què pagaran en efectiu?», through the event's PATCH (`askCashAmount`): the customer apps follow it at once
+ * (`event.updated`).
+ */
+export const setAskCashAmount = defineMutation({
+  key: ['manage', 'event', 'ask-cash-amount'],
+  run: async (input: InEvent & { readonly askCashAmount: AskCashAmount }, { idempotencyKey }) =>
+    await backend.events.update(
+      { params: { eventId: input.eventId }, body: { askCashAmount: input.askCashAmount } },
+      guarded(idempotencyKey, input),
+    ),
+  optimistic: async (client, input) => {
+    const detail = await optimisticUpdate<Event>(client, keys.event.detail(input.eventId), (event) =>
+      event === undefined ? undefined : withAskCashAmount(event, input.askCashAmount),
+    );
+    const list = await optimisticUpdate<Event[]>(client, w9Keys.events(), (events) =>
+      events?.map((event) => (event.id === input.eventId ? withAskCashAmount(event, input.askCashAmount) : event)),
     );
     return { entries: [...detail.entries, ...list.entries] };
   },

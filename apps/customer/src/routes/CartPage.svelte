@@ -33,7 +33,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade, slide } from 'svelte/transition';
 
-  import { cents, sumCents } from '@comandes/domain';
+  import { asksCashAmount, cents, DEFAULT_ASK_CASH_AMOUNT, sumCents } from '@comandes/domain';
 
   import AgeMark from '../components/AgeMark.svelte';
   import Icon from '../components/Icon.svelte';
@@ -82,6 +82,8 @@
   import { holdUpdatesWhile, keepForUpdate, takeKept } from '../lib/updater.ts';
 
   const event = $derived(session.event);
+  /** «Amb què pagaràs?» here too, as they pick cash: the managers' call (`askCashAmount`). */
+  const asksCash = $derived(asksCashAmount(event?.askCashAmount ?? DEFAULT_ASK_CASH_AMOUNT, 'beforeOrdering'));
   const slug = $derived(session.slug ?? '');
   const reduced = $derived(prefersReducedMotion.current);
   const priced = $derived(priceCart(cart.lines, (id) => session.entry(id), event?.defaultVatRate));
@@ -197,7 +199,12 @@
       paymentChoice,
       // How they'll pay at handover, said with the order: the member comes prepared.
       ...(paymentChoice === 'atHandover' && isLater(method)
-        ? { handoverPayment: handoverPaymentFor(method, cashCents === undefined ? undefined : cents(cashCents)) }
+        ? {
+            handoverPayment: handoverPaymentFor(
+              method,
+              cashCents === undefined || !asksCash ? undefined : cents(cashCents),
+            ),
+          }
         : {}),
       ...(trimmedName === '' ? {} : { customerName: trimmedName.slice(0, 40) }),
       expectedTotalCents: priced.totalCents,
@@ -840,7 +847,7 @@
         {#if isLater(method) && firstNote !== undefined}
           <p class="first-note" transition:slide={{ duration: reduced ? 0 : 200 }}>{firstNote}</p>
         {/if}
-        {#if method === 'cash'}
+        {#if method === 'cash' && asksCash}
           <!-- Fetched when cash is picked: the first load stays under its budget. -->
           {#await import('../components/payment/BillsPicker.svelte') then { default: BillsPicker }}
             <div transition:slide={{ duration: reduced ? 0 : 220 }}>

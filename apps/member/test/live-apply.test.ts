@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Event, exampleId, MemberSocketMessage, Order as OrderSchema } from '@comandes/contract';
 import {
+  DEFAULT_ASK_CASH_AMOUNT,
   DEFAULT_TABLE_LINK_TEMPLATE,
   DEFAULT_CUSTOMER_RATE_LIMITS,
   DEFAULT_PAY_FIRST,
@@ -28,6 +29,7 @@ const event = Event.parse({
   customerOrdering: { paused: false },
   unpaidOrderLimits: UNPAID_ORDER_CEILING,
   payFirst: DEFAULT_PAY_FIRST,
+  askCashAmount: DEFAULT_ASK_CASH_AMOUNT,
   notices: { ageRestriction: '+18', noWithdrawal: 'No hi ha dret de desistiment.', notAnInvoice: 'No és una factura.' },
   customerRateLimits: DEFAULT_CUSTOMER_RATE_LIMITS,
   managerIds: [],

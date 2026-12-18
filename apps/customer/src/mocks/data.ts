@@ -1,5 +1,6 @@
 import {
   cents,
+  DEFAULT_ASK_CASH_AMOUNT,
   DEFAULT_PAY_FIRST,
   encodeUlid,
   ID_PREFIXES,
@@ -82,6 +83,7 @@ export function mockEvent(): PublicEvent {
     customerOrdering: { paused: false },
     unpaidOrderLimits: { ...UNPAID_ORDER_CEILING },
     payFirst: { ...DEFAULT_PAY_FIRST },
+    askCashAmount: DEFAULT_ASK_CASH_AMOUNT,
     // A placeholder NIF, address, email and phone: the real ones come from the API and never live in this public repo.
     seller: {
       name: 'Associació Juvenil Barrakudes',
