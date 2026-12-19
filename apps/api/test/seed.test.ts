@@ -462,12 +462,12 @@ describe('the seed', () => {
     expect(drinks.map((entry) => [entry.name, entry.tone])).toEqual([
       ['Aigua', undefined],
       ['Refresc', undefined],
-      ['Clara', 'beer'],
       ['Birra', 'beer'],
+      ['Clara', 'beer'],
       ['Vi blanc', 'beer'],
+      ['Ratafia', 'mix'],
       ['Combinat', 'mix'],
       ['Xarrup', 'mix'],
-      ['Ratafia', 'mix'],
     ]);
     // The entries kept their ids.
     const after = await room(eventId);

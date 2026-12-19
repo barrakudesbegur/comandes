@@ -347,13 +347,13 @@ describe('the catalog sync', () => {
     expect(drinks.map((product) => [product.name, product.tone ?? 'category'])).toEqual([
       ['Aigua', 'category'],
       ['Refresc', 'category'],
-      ['Clara', 'beer'],
       ['Birra', 'beer'],
+      ['Clara', 'beer'],
       ['Vi blanc', 'beer'],
       ['Vermut', 'beer'],
+      ['Ratafia', 'mix'],
       ['Combinat', 'mix'],
       ['Xarrup', 'mix'],
-      ['Ratafia', 'mix'],
     ]);
     expect(PRODUCTS.filter((product) => product.category !== 'begudes').every((p) => p.tone === undefined)).toBe(true);
   });

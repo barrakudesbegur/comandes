@@ -245,16 +245,6 @@ export const PRODUCTS: readonly SeedProduct[] = [
     ],
   },
   {
-    key: 'clara',
-    name: 'Clara',
-    category: 'begudes',
-    priceCents: 250,
-    alcohol: true,
-    tone: 'beer',
-    illustration: 'product-clara.svg',
-    lineName: { one: 'Clara', other: 'Clares' },
-  },
-  {
     key: 'birra',
     name: 'Birra',
     formerNames: ['Cervesa'],
@@ -280,6 +270,16 @@ export const PRODUCTS: readonly SeedProduct[] = [
     ],
   },
   {
+    key: 'clara',
+    name: 'Clara',
+    category: 'begudes',
+    priceCents: 250,
+    alcohol: true,
+    tone: 'beer',
+    illustration: 'product-clara.svg',
+    lineName: { one: 'Clara', other: 'Clares' },
+  },
+  {
     key: 'vi-blanc',
     name: 'Vi blanc',
     category: 'begudes',
@@ -301,6 +301,18 @@ export const PRODUCTS: readonly SeedProduct[] = [
     customerVisible: false,
     illustration: 'product-vermut.svg',
     lineName: { one: 'Vermut', other: 'Vermuts' },
+  },
+  // The two beers finish the second row on a phone. Keep straight ratafia with the singles,
+  // then line up the six mixed drinks with their six shots in the same order.
+  {
+    key: 'ratafia',
+    name: 'Ratafia',
+    category: 'begudes',
+    priceCents: 300,
+    alcohol: true,
+    tone: 'mix',
+    illustration: 'product-ratafia.svg',
+    lineName: { one: 'Ratafia', other: 'Ratafies' },
   },
   {
     key: 'combinat',
@@ -399,17 +411,6 @@ export const PRODUCTS: readonly SeedProduct[] = [
     groups: [
       { key: 'que', name: 'Què?', min: 1, max: 1, options: spirits('shot', { one: 'Xarrup', other: 'Xarrups' }) },
     ],
-  },
-  // The members who run the bar, 18 Dec 2026: ratafia on its own, after the spirits it's also one of.
-  {
-    key: 'ratafia',
-    name: 'Ratafia',
-    category: 'begudes',
-    priceCents: 300,
-    alcohol: true,
-    tone: 'mix',
-    illustration: 'product-ratafia.svg',
-    lineName: { one: 'Ratafia', other: 'Ratafies' },
   },
   // Menjar.
   {
