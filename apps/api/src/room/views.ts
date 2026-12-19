@@ -127,7 +127,13 @@ export function menuView(room: RoomState, audience: 'customer' | 'member'): Menu
   const entries = audience === 'member' ? shown : shown.flatMap((entry) => customerMenuEntry(entry) ?? []);
   const used = new Set(entries.map((entry) => entry.categoryId));
   const categories = [...room.categories().values()].filter((category) => used.has(category.id)).sort(byOrderThenName);
-  return { categories, entries, ...(room.lastSeq > 0 ? { seq: room.lastSeq } : {}) };
+  const boards = audience === 'member' ? room.meta('boards') : undefined;
+  return {
+    categories,
+    entries,
+    ...(boards === undefined ? {} : { boards }),
+    ...(room.lastSeq > 0 ? { seq: room.lastSeq } : {}),
+  };
 }
 
 export function eventStateView(room: RoomState): EventStateView {

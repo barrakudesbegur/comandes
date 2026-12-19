@@ -458,10 +458,10 @@ export const MIN_TILE_HEIGHT = 58;
 export const MAX_TILE_HEIGHT = 92;
 /** A table's header (the step's drawings and names) and each of its rows. */
 export const TABLE_SIDE = 104;
-export const TABLE_HEADER = 60;
-export const TABLE_ROW = 50;
+export const TABLE_HEADER = 52;
+export const TABLE_ROW = 44;
 /** The table's own padding, top and bottom together. */
-const TABLE_PADDING = 20;
+export const TABLE_PADDING = 12;
 
 /** The phone's columns: five tiles of about 69 pt on a 390 pt phone, whatever the width up to Nova's 560 pt column. */
 export const PHONE_COLUMNS = 5;

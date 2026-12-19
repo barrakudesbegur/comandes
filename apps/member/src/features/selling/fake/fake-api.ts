@@ -6,6 +6,7 @@ import {
   CollaboratorInput,
   EventId as EventIdSchema,
   GiveAwayInput,
+  BoardChange,
   MenuEntryPatch,
   Order as OrderSchema,
   OrderCreateInput,
@@ -136,6 +137,10 @@ function route(method: string, path: string, init: RequestInit, headers: Headers
 
   if (method === 'GET' && resource === 'settings') return json({ status: 200, body: event(eventId) });
   if (method === 'GET' && resource === 'menu' && id === undefined) return json({ status: 200, body: here.menu });
+  if (method === 'PUT' && resource === 'menu' && id === 'board') {
+    const { device, version, rows } = BoardChange.parse(readBody(init));
+    return json(here.idempotent(key, () => here.saveBoard(device, { version: version + 1, rows })));
+  }
   if (method === 'PATCH' && resource === 'menu' && id === 'entries' && action !== undefined) {
     const { sortOrder } = MenuEntryPatch.parse(readBody(init));
     const entryId = parseId('menuEntry', action);

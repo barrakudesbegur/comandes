@@ -133,6 +133,10 @@ export class FakeRoom {
     };
   }
 
+  saveBoard(device: 'phone' | 'tablet', layout: NonNullable<NonNullable<Menu['boards']>['phone']>): FakeReply {
+    this.storedMenu = { ...this.storedMenu, boards: { ...this.storedMenu.boards, [device]: layout } };
+    return { status: 200, body: layout };
+  }
   moveEntry(id: MenuEntryId, sortOrder: number): FakeReply {
     this.storedMenu = {
       ...this.storedMenu,

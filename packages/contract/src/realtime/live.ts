@@ -7,7 +7,7 @@ import { component } from '../registry.ts';
 import { Collaborator } from '../resources/collaborator.ts';
 import { Event } from '../resources/event.ts';
 import { Identification } from '../resources/member.ts';
-import { Category, Menu, MenuEntry } from '../resources/menu.ts';
+import { Category, MenuBoards, Menu, MenuEntry } from '../resources/menu.ts';
 import { Order } from '../resources/order.ts';
 import { StockItem } from '../resources/stock.ts';
 
@@ -85,6 +85,7 @@ export const MemberSocketMessage = component(
       order: Order.meta({ description: 'The order as it is now. Drop it from open lists once it’s closed.' }),
       change: LiveChange,
     }),
+    z.object({ type: z.literal('menu.board_updated'), ...delta, boards: MenuBoards }),
     z.object({ type: z.literal('menu.entry_updated'), ...delta, entry: MenuEntry }),
     z.object({ type: z.literal('menu.entry_removed'), ...delta, menuEntryId: MenuEntryId }),
     z.object({

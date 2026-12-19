@@ -61,6 +61,37 @@ function patch(eventId: string, entryId: string, headers: Record<string, string>
 }
 
 describe('menu management', () => {
+  it('shares versioned layouts only with members and leaves prices and menu order alone', async () => {
+    const { owner, event, beer, stationId } = await menuEvent();
+    const entry = await addEntry(owner, event.id, { productId: beer.id, stationId });
+    const path = `/events/${event.id}/menu`;
+    const key = `${entry.id}:sheet`;
+    const put = (rows: unknown, version = 0, id = crypto.randomUUID(), device = 'phone') =>
+      call(`${path}/board`, {
+        method: 'PUT',
+        headers: { ...owner.auth, 'idempotency-key': id },
+        json: { device, version, rows },
+      });
+    const rows = [
+      [key, key, null],
+      [null, null],
+    ];
+    const token = crypto.randomUUID();
+    const saved = await put(rows, 0, token);
+    expectStatus(saved, 200);
+    expect(saved.body).toEqual({ version: 1, rows });
+    expect((await put(rows, 0, token)).body).toEqual(saved.body);
+    expect((await put(null)).body).toMatchObject({ code: 'versionConflict' });
+    expectStatus(await put([[key]], 0, crypto.randomUUID(), 'tablet'), 200);
+    const member = await call(path, { headers: owner.auth });
+    expect(field(member.body, 'boards')).toEqual({ phone: saved.body, tablet: { version: 1, rows: [[key]] } });
+    expect(field(member.body, 'entries', 0, 'id')).toEqual(entry.id);
+    expect(field(member.body, 'entries', 0, 'variants', 0, 'priceCents')).toBe(250);
+    const publicMenu = await call(path, { headers: CUSTOMER_APP });
+    expect(publicMenu.body).not.toHaveProperty('boards');
+    expect((await put(null, 1)).body).toEqual({ version: 2, rows: null });
+  });
+
   it('adds a product from the catalog with its prices, once', async () => {
     const { owner, event, stationId, beer } = await menuEvent();
     const entry = await addEntry(owner, event.id, { productId: beer.id, stationId });

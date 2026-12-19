@@ -267,6 +267,11 @@ export function applyLiveMessage(
       refreshSoon(client, keys.event.metrics(eventId));
       refreshSoon(client, keys.orders.forManagers(eventId));
       break;
+    case 'menu.board_updated':
+      client.setQueryData<Menu>(keys.event.menu(eventId), (menu) =>
+        menu === undefined ? undefined : { ...menu, boards: message.boards },
+      );
+      break;
     case 'menu.entry_updated':
       client.setQueryData<Menu>(keys.event.menu(eventId), (menu) =>
         menu === undefined ? undefined : upsertMenuEntry(menu, message.entry),

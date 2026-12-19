@@ -267,6 +267,7 @@ export function SalePanel({
               <MenuBoard
                 source="bar"
                 arranging={arranging}
+                onFinish={finish}
                 eventId={eventId}
                 labels={menuLayout === 'board'}
                 wide={!narrow}

@@ -7,6 +7,7 @@ import {
   CustomerOrdering,
   Event,
   EventStatus as EventStatusSchema,
+  MenuBoards,
   MenuEntry,
   Organization,
   PayFirst,
@@ -79,6 +80,7 @@ const MetaRow = z.object({ key: z.string(), value: z.string() });
 const LogHeadRow = z.object({ last_seq: z.int().nullable() });
 
 const META_SCHEMAS = {
+  boards: MenuBoards,
   schema: z.int().min(0),
   eventId: z.string(),
   event: EventDoc,

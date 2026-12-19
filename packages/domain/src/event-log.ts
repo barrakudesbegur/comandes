@@ -13,6 +13,7 @@ export const EVENT_LOG_ENTRY_TYPES = [
   'customer_ordering.resumed',
   'managers.updated',
   // Menu, stations, venue
+  'menu.board_updated',
   'menu.entry_created',
   'menu.entry_updated',
   'menu.entry_removed',
@@ -135,6 +136,7 @@ export const ENTRY_AUDIENCES: Readonly<Record<EventLogEntryType, EntryAudience>>
   'customer_ordering.paused': EVENT_WIDE,
   'customer_ordering.resumed': EVENT_WIDE,
   'managers.updated': MEMBERS_ONLY,
+  'menu.board_updated': MEMBERS_ONLY,
   'menu.entry_created': { members: true, customer: false, public: true, webhook: 'menu.entry_updated' },
   'menu.entry_updated': { members: true, customer: false, public: true, webhook: 'menu.entry_updated' },
   'menu.entry_removed': { members: true, customer: false, public: true },

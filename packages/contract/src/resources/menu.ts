@@ -339,9 +339,73 @@ export const Category = component(
   }),
 );
 
+/** A board references stable pick ids, never display labels or product data. Repeating a key
+ * across adjacent slots gives the tile its rectangular footprint. Null slots stay empty. */
+export const BoardRows = z
+  .array(
+    z
+      .array(
+        z
+          .string()
+          .regex(/^[A-Za-z0-9_:-]+$/u)
+          .max(120)
+          .nullable(),
+      )
+      .min(1)
+      .max(16),
+  )
+  .min(1)
+  .max(128)
+  .refine((rows) => {
+    const seen = new Set<string>();
+    for (const [y, row] of rows.entries()) {
+      for (const [x, key] of row.entries()) {
+        if (key === null) continue;
+        if (key.startsWith('table:') && row.length !== 1) return false;
+        const above = rows[y - 1];
+        const left = row[x - 1] === key;
+        const up = above?.[x] === key;
+        if (left && row[x - 2] === key) return false;
+        if (up && (above.length !== row.length || rows[y - 2]?.[x] === key)) return false;
+        if (left && (above?.[x - 1] === key) !== up) return false;
+        if (up && ((above[x - 1] === key) !== left || (above[x + 1] === key) !== (row[x + 1] === key))) return false;
+        if (up && key.startsWith('table:')) return false;
+        if (!up && !left) {
+          if (seen.has(key)) return false;
+          seen.add(key);
+        }
+      }
+    }
+    return true;
+  }, 'Each pick occupies one rectangle up to two columns and two rows.');
+export const BoardLayout = component(
+  'BoardLayout',
+  z.object({
+    version: z.int().min(0),
+    rows: BoardRows.nullable(),
+  }),
+  { description: 'Quick-sell slots by row. A null layout follows the menu automatically.' },
+);
+export const MenuBoards = component(
+  'MenuBoards',
+  z.object({
+    phone: BoardLayout.exactOptional(),
+    tablet: BoardLayout.exactOptional(),
+  }),
+);
+export const BoardChange = component('BoardChange', BoardLayout.extend({ device: z.enum(['phone', 'tablet']) }), {
+  strategy: 'input',
+  description: 'Use the current layout version, initially zero. Send null rows to restore automatic placement.',
+});
+
 export const Menu = component(
   'Menu',
-  z.object({ categories: z.array(Category), entries: z.array(MenuEntry), seq: Seq.exactOptional() }),
+  z.object({
+    categories: z.array(Category),
+    entries: z.array(MenuEntry),
+    boards: MenuBoards.exactOptional(),
+    seq: Seq.exactOptional(),
+  }),
   { description: 'The menu: categories and entries, both in their display order.' },
 );
 

@@ -4,7 +4,7 @@ import { operation } from '../base.ts';
 import { ETag, idempotencyHeaders, IfMatch, memberHeaders } from '../http.ts';
 import { EventId, OrderId } from '../primitives.ts';
 import { Collaborator, CollaboratorInput, CollaboratorPatch } from '../resources/collaborator.ts';
-import { MenuEntry, MenuEntryInput, PriceChange } from '../resources/menu.ts';
+import { BoardChange, BoardLayout, MenuEntry, MenuEntryInput, PriceChange } from '../resources/menu.ts';
 import {
   CashBox,
   CashCountInput,
@@ -67,6 +67,19 @@ const IDEMPOTENCY = ['idempotencyKeyMissing', 'idempotencyKeyReused', 'idempoten
 const GUARD = ['versionConflict', 'preconditionRequired'] as const;
 
 // Menu --------------------------------------------------------------------------------------------------------------
+
+export const setMenuBoard = operation({
+  method: 'PUT',
+  path: '/events/{eventId}/menu/board',
+  operationId: 'setMenuBoard',
+  summary: 'Arrange the member quick-sell board for phones or tablets',
+  tag: 'Menu',
+  auth: ['member'],
+  access: 'manager',
+  problems: ['approvalRequired', 'versionConflict', ...IDEMPOTENCY],
+})
+  .input(z.object({ params: eventParams, headers: creating, body: BoardChange }))
+  .output(BoardLayout);
 
 export const listMenuEntries = operation({
   method: 'GET',

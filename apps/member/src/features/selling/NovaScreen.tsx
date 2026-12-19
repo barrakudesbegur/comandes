@@ -206,6 +206,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
           <MenuBoard
             source="selling"
             arranging={arranging}
+            onFinish={finish}
             eventId={eventId}
             labels={menuLayout === 'board'}
             lines={cart.lines}

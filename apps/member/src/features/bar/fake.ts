@@ -77,6 +77,12 @@ export function createFakeBar(options: { readonly now?: () => number; readonly d
   const menu = demoMenu(now());
   const client: BarClient = {
     menu: {
+      setBoard: async ({ body }) => {
+        await wait();
+        const layout = { version: body.version + 1, rows: body.rows };
+        menu.boards = { ...menu.boards, [body.device]: layout };
+        return layout;
+      },
       updateEntry: async ({ params, body }) => {
         await wait();
         const entry = menu.entries.find((item) => item.id === params.entryId);

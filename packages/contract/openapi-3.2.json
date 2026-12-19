@@ -1078,6 +1078,92 @@
         },
         "required": ["phone"]
       },
+      "BoardChange": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 128,
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120,
+                        "pattern": "^[A-Za-z0-9_:-]+$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "device": {
+            "enum": ["phone", "tablet"],
+            "type": "string"
+          }
+        },
+        "required": ["version", "rows", "device"],
+        "description": "Use the current layout version, initially zero. Send null rows to restore automatic placement."
+      },
+      "BoardLayout": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 128,
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120,
+                        "pattern": "^[A-Za-z0-9_:-]+$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["version", "rows"],
+        "description": "Quick-sell slots by row. A null layout follows the menu automatically."
+      },
       "BringInput": {
         "type": "object",
         "properties": {
@@ -3806,6 +3892,7 @@
               "customer_ordering.paused",
               "customer_ordering.resumed",
               "managers.updated",
+              "menu.board_updated",
               "menu.entry_created",
               "menu.entry_updated",
               "menu.entry_removed",
@@ -4210,6 +4297,30 @@
             "type": "object",
             "properties": {
               "type": {
+                "const": "menu.board_updated"
+              },
+              "seq": {
+                "$ref": "#/components/schemas/Seq"
+              },
+              "prevSeq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "The `seq` of the previous message on this socket."
+              },
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "boards": {
+                "$ref": "#/components/schemas/MenuBoards"
+              }
+            },
+            "required": ["type", "seq", "prevSeq", "at", "boards"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
                 "const": "menu.entry_updated"
               },
               "seq": {
@@ -4440,12 +4551,26 @@
               "$ref": "#/components/schemas/MenuEntry"
             }
           },
+          "boards": {
+            "$ref": "#/components/schemas/MenuBoards"
+          },
           "seq": {
             "$ref": "#/components/schemas/Seq"
           }
         },
         "required": ["categories", "entries"],
         "description": "The menu: categories and entries, both in their display order."
+      },
+      "MenuBoards": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "$ref": "#/components/schemas/BoardLayout"
+          },
+          "tablet": {
+            "$ref": "#/components/schemas/BoardLayout"
+          }
+        }
       },
       "MenuCombination": {
         "type": "object",
@@ -5626,6 +5751,7 @@
               "customer_ordering.paused",
               "customer_ordering.resumed",
               "managers.updated",
+              "menu.board_updated",
               "menu.entry_created",
               "menu.entry_updated",
               "menu.entry_removed",
@@ -5801,6 +5927,7 @@
               "customer_ordering.paused",
               "customer_ordering.resumed",
               "managers.updated",
+              "menu.board_updated",
               "menu.entry_created",
               "menu.entry_updated",
               "menu.entry_removed",
@@ -15993,6 +16120,218 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          }
+        ],
+        "x-comandes-access": "manager"
+      }
+    },
+    "/events/{eventId}/menu/board": {
+      "put": {
+        "operationId": "setMenuBoard",
+        "summary": "Arrange the member quick-sell board for phones or tablets",
+        "description": "**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "tags": ["Menu"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          },
+          {
+            "name": "Comandes-Csrf",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Required when the session comes from the web cookie, against cross-site requests."
+          },
+          {
+            "name": "Comandes-Acting-Member",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MemberId"
+            },
+            "description": "Shared devices only: the member chosen on the device’s name picker. Actions are done in their name, marked as not verified (`selected`) in the audit log."
+          },
+          {
+            "name": "Comandes-Approval",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ApprovalToken"
+            },
+            "description": "A one-use approval from `POST /approvals`, for an action that needs a manager."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardLayout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed. `approvalRequired`: A manager’s approval is needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApprovalRequiredProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`versionConflict`: Somebody changed it first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionConflictProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
                 }
               }
             }

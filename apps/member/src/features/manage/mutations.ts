@@ -37,6 +37,7 @@ import {
 } from '@/api';
 import { barClient } from '@/features/bar/source';
 import { sellingApi } from '@/features/selling/data/source';
+import type { Grid } from '@/features/selling/menu/grid';
 
 import { withAskCashAmount } from './cash-amount/model.ts';
 import { backend } from './data/backend.ts';
@@ -275,6 +276,43 @@ export const deleteManager = defineMutation({
 });
 
 // The menu ------------------------------------------------------------------------------------------------------------
+
+interface BoardInput extends InEvent {
+  readonly device: 'phone' | 'tablet';
+  readonly source: 'selling' | 'bar';
+  readonly version: number;
+  readonly rows: Grid | null;
+}
+export const saveBoard = defineMutation({
+  key: ['manage', 'menu', 'board'],
+  run: async (input: BoardInput, { idempotencyKey }) => {
+    const { eventId, device, version, rows } = input;
+    const client = input.source === 'bar' ? barClient() : sellingApi();
+    return await client.menu.setBoard(
+      { params: { eventId }, body: { device, version, rows } },
+      guarded(idempotencyKey, input),
+    );
+  },
+  optimistic: async (client, input) =>
+    await optimisticUpdate<Menu>(client, keys.event.menu(input.eventId), (menu) =>
+      menu === undefined
+        ? undefined
+        : {
+            ...menu,
+            boards: { ...menu.boards, [input.device]: { version: input.version + 1, rows: input.rows } },
+          },
+    ),
+  onSuccess: (client, layout, input) => {
+    client.setQueryData<Menu>(keys.event.menu(input.eventId), (menu) =>
+      menu === undefined || (menu.boards?.[input.device]?.version ?? 0) > layout.version
+        ? menu
+        : {
+            ...menu,
+            boards: { ...menu.boards, [input.device]: layout },
+          },
+    );
+  },
+});
 
 // One optimistic snapshot for the whole move. On a partial failure the mutation core rolls it
 // back and refetches both lists. A retry replays each PATCH with its own original key.

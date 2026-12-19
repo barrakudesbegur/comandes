@@ -95,6 +95,7 @@ export const contract = {
   menu: {
     get: getMenu,
     updateEntry: updateMenuEntry,
+    setBoard: features.setMenuBoard,
     listEntries: features.listMenuEntries,
     createEntry: features.createMenuEntry,
     deleteEntry: features.deleteMenuEntry,

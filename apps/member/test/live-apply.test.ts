@@ -247,6 +247,18 @@ describe('the live socket into the cache', () => {
     }
   });
 
+  it('applies both board layouts live without replacing the menu', () => {
+    const client = new QueryClient();
+    client.setQueryData(keys.event.liveCursor(eventId), { seq: 1 });
+    const menu = { categories: [], entries: [] };
+    client.setQueryData<Menu>(keys.event.menu(eventId), menu);
+    const boards = { tablet: { version: 3, rows: [['a', null, 'b']] }, phone: { version: 1, rows: null } };
+    const message = MemberSocketMessage.parse({ type: 'menu.board_updated', seq: 2, prevSeq: 1, at, boards });
+    expect(applyLiveMessage(client, eventId, message)).toBe('applied');
+    expect(client.getQueryData<Menu>(keys.event.menu(eventId))).toStrictEqual({ ...menu, boards });
+    expect(readCursor(client, eventId)).toBe(2);
+  });
+
   it('replaces a category saved in the catalog in the cached menu, and leaves out one it hasn’t got', () => {
     const client = new QueryClient();
     client.setQueryData(keys.event.liveCursor(eventId), { seq: 1 });

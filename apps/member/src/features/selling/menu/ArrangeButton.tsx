@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 
 import { m } from '@/features/manage/strings';
-import { Button, IconButton } from '@/ui';
+import { t } from '@/strings';
+import { IconButton } from '@/ui';
 
 export function useBoardOrder(allowed: boolean): {
   readonly arranging: boolean;
@@ -17,7 +18,7 @@ export function useBoardOrder(allowed: boolean): {
     arranging: editing,
     finish,
     button: editing ? (
-      <Button size="sm" variant="primary" label={m.menu.done} icon="check" onPress={finish} />
+      <IconButton glyph="close" accessibilityLabel={t.common.close} onPress={finish} />
     ) : (
       <IconButton
         glyph="sort"

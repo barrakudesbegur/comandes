@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   type AvailabilityInput,
+  BoardChange,
   Category,
   MenuEntry,
   MenuEntryId as MenuEntryIdSchema,
@@ -493,7 +494,32 @@ export const listPriceHistory = defineQuery({
   },
 });
 
+const setBoard = defineCommand({
+  input: BoardChange,
+  access: { callers: ['member'], action: 'menu.edit' },
+  idempotent: true,
+  run(ctx, input) {
+    const current = ctx.room.meta('boards') ?? {};
+    const version = current[input.device]?.version ?? 0;
+    if (version !== input.version) throw new ApiProblem('versionConflict', { currentVersion: version });
+    const layout = { version: version + 1, rows: input.rows };
+    const boards = { ...current, [input.device]: layout };
+    ctx.room.setMeta('boards', boards);
+    ctx.emit({
+      type: 'menu.board_updated',
+      members: { type: 'menu.board_updated', boards },
+      audit: {
+        action: 'menu.edit',
+        target: { kind: 'event', id: ctx.room.eventId },
+        after: { device: input.device, version: layout.version },
+      },
+    });
+    return layout;
+  },
+});
+
 export const MENU_COMMANDS = {
+  'menu.setBoard': setBoard,
   'menu.createEntry': createEntry,
   'menu.updateEntry': updateEntry,
   'menu.deleteEntry': deleteEntry,

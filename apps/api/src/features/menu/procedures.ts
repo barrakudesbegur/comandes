@@ -63,4 +63,10 @@ export const listPriceHistory = os.menu.listPriceHistory.handler(async ({ contex
   );
 });
 
-export const MENU_PROCEDURES = { listEntries, createEntry, updateEntry, deleteEntry, listPriceHistory };
+const setBoard = os.menu.setBoard.handler(async ({ context: ctx, input }) => {
+  const { value } = await runInRoom(ctx, input.params.eventId, 'menu.setBoard', input.body, {
+    approvalAction: 'menu.edit',
+  });
+  return value;
+});
+export const MENU_PROCEDURES = { setBoard, listEntries, createEntry, updateEntry, deleteEntry, listPriceHistory };

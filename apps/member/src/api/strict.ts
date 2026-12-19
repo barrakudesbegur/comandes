@@ -193,6 +193,7 @@ export function strictSocketMessage(raw: unknown): StrictSocketMessage {
       if (order === undefined || seq === undefined) return { kind: 'skip', seq, refetch: undefined };
       return { kind: 'unreadableOrder', seq, orderId: order.id };
     }
+    case 'menu.board_updated':
     case 'menu.entry_updated':
     case 'menu.entry_removed':
     case 'menu.category_updated':

@@ -45,6 +45,7 @@ import {
   TABLE_HEADER,
   TABLE_SIDE,
   TABLE_ROW,
+  TABLE_PADDING,
   tileCount,
   tileLabel,
   tileOptionIds,
@@ -52,12 +53,15 @@ import {
   type BoardTile,
   type StepChoice,
 } from './board.ts';
+import { BoardGrid } from './BoardGrid.tsx';
+import { gridPlan } from './grid.ts';
 import { optionsAction } from './options-action.ts';
 import { checkPick, initialPick, type ProductPick } from './product-pick.ts';
 
 export interface MenuBoardProps {
   readonly eventId: EventId;
   readonly arranging: boolean;
+  readonly onFinish: () => void;
   readonly source: 'selling' | 'bar';
   /** «Tauler» shows the names; «Només dibuixos» hides them, with every tile in the same place. */
   readonly labels: boolean;
@@ -92,6 +96,7 @@ function BoardPress(props: ComponentProps<typeof PressableScale>): ReactNode {
 export function MenuBoard({
   eventId,
   arranging,
+  onFinish,
   source,
   labels,
   wide = false,
@@ -112,6 +117,11 @@ export function MenuBoard({
   const move = useMenuOrder(eventId, entries, source);
   const order = useReorder(entries, move);
   const inner = (box?.width ?? 0) - 2 * SIDE;
+  const [grouping, setGrouping] = useState(false);
+  if (!arranging && grouping) setGrouping(false);
+  // Narrow bar and Nova share the phone layout, including Nova’s custom amount position.
+  const custom = onCustom !== undefined || (arranging && !wide);
+  const plan = useMemo(() => gridPlan(families, inner, wide, custom), [families, inner, wide, custom]);
   const columns = boardColumns(inner, wide);
   const rows = useMemo(
     () => placeBoard(families, columns, { tables: wide, availableWidth: inner, custom: onCustom !== undefined }),
@@ -193,6 +203,42 @@ export function MenuBoard({
     );
   } else if (families.length === 0) {
     body = <EmptyState title={s.menu.empty} detail={s.menu.emptyDetail} />;
+  } else if (box !== undefined && !grouping && inner > 0) {
+    body = (
+      <BoardGrid
+        key={(wide ? 'tablet' : 'phone') + (arranging ? 'edit' : 'sell')}
+        eventId={eventId}
+        arranging={arranging}
+        source={source}
+        wide={wide}
+        custom={custom}
+        layout={menu.boards?.[wide ? 'tablet' : 'phone']}
+        plan={plan}
+        width={inner}
+        height={box.height - bottomInset - 12}
+        bottom={bottomInset}
+        onFinish={onFinish}
+        onFamilies={() => {
+          setGrouping(true);
+        }}
+        renderTable={(tiles) => (
+          <BoardTable tiles={tiles} lines={lines} labels={labels || arranging} onPick={add} onMore={options} />
+        )}
+        renderCell={(item, width, height) => (
+          <Cell
+            cell={item}
+            width={width}
+            height={height}
+            labels={labels || arranging}
+            lines={lines}
+            selected={item.kind === 'tile' && stepping?.key === item.tile.key}
+            onPress={press}
+            onLongPress={options}
+            onCustom={onCustom}
+          />
+        )}
+      />
+    );
   } else if (box !== undefined) {
     body = (
       <ScrollView
@@ -251,22 +297,31 @@ export function MenuBoard({
         {arranging ? (
           <GestureHandlerRootView style={{ flex: 1 }}>
             <ApprovalHost />
-            <View
-              style={{ flexDirection: 'row', alignItems: 'center', minHeight: 54, paddingHorizontal: SIDE, gap: 6 }}
-            >
-              {order.selected === undefined ? (
-                <Text variant="sub" style={{ flex: 1 }}>
-                  {m.menu.moveHint}
-                </Text>
-              ) : (
-                <>
-                  <Text variant="h" style={{ flex: 1 }}>
-                    {order.selected.name}
+            {grouping ? (
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', minHeight: 54, paddingHorizontal: SIDE, gap: 6 }}
+              >
+                <Button
+                  size="sm"
+                  label={s.grid.grid}
+                  onPress={() => {
+                    setGrouping(false);
+                  }}
+                />
+                {order.selected === undefined ? (
+                  <Text variant="sub" style={{ flex: 1 }}>
+                    {m.menu.moveHint}
                   </Text>
-                  <MoveButtons order={order} item={order.selected} />
-                </>
-              )}
-            </View>
+                ) : (
+                  <>
+                    <Text variant="h" style={{ flex: 1 }}>
+                      {order.selected.name}
+                    </Text>
+                    <MoveButtons order={order} item={order.selected} />
+                  </>
+                )}
+              </View>
+            ) : null}
             <ArrangingContext value>{body}</ArrangingContext>
           </GestureHandlerRootView>
         ) : (
@@ -379,7 +434,7 @@ function Tile({
   const { colors } = theme;
   const off = tile.state !== 'onSale';
   const tone: CardTone = off ? 'off' : tile.tone;
-  const art = Math.max(28, Math.min(labels ? 46 : 62, height - 10 - (labels ? 14 : 0)));
+  const art = Math.max(26, Math.min(height > 96 ? 88 : labels ? 46 : 62, width - 6, height - 8 - (labels ? 14 : 0)));
   const note = off
     ? tile.state === 'soldOut'
       ? s.menu.soldOut
@@ -478,7 +533,7 @@ function CustomTile({
 }): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
-  const size = Math.max(28, Math.min(labels ? 40 : 56, height - (labels ? 24 : 10)));
+  const size = Math.max(28, Math.min(labels ? 40 : 56, width - 12, height - (labels ? 24 : 10)));
   return (
     <BoardPress
       haptic="selection"
@@ -676,7 +731,7 @@ function BoardTable({
       role="group"
       accessibilityLabel={first.entry.name}
       style={{
-        padding: 10,
+        padding: TABLE_PADDING / 2,
         gap: 5,
         borderRadius: 20,
         backgroundColor: colors.surface,

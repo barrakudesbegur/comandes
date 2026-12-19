@@ -31,7 +31,7 @@ export type Move = (from: string, to: string) => void;
 
 /** Measure on pickup, so scrolling, wrapped rows and the tablet's table need no fixed slot sizes.
  * Several targets can belong to the same product. Dropping outside the group cancels the move. */
-export function useReorder(items: readonly Item[], move: Move) {
+export function useReorder(items: readonly Item[], move: Move, clearOnDrop = false) {
   const elementsRef = useRef(new Map<ComponentRef<typeof View>, string>());
   const boxesRef = useRef<Box[]>([]);
   const overRef = useRef<string | undefined>(undefined);
@@ -72,7 +72,10 @@ export function useReorder(items: readonly Item[], move: Move) {
   function drop(from: Item, point: Point, canceled: boolean): void {
     const to = canceled ? undefined : hover(from, point);
     setTarget(undefined);
-    if (to !== undefined && to !== from.id) move(from.id, to);
+    if (to !== undefined && to !== from.id) {
+      move(from.id, to);
+      if (clearOnDrop) setPicked(undefined);
+    }
   }
 
   function neighbours(item: Item) {
@@ -126,12 +129,14 @@ export function DragItem({
   children,
   board = false,
   label = item.name,
+  onSelect,
 }: {
   readonly order: Ordering;
   readonly item: Item;
   readonly children: ReactNode;
   readonly board?: boolean;
   readonly label?: string;
+  readonly onSelect?: () => void;
 }): ReactNode {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
@@ -191,7 +196,8 @@ export function DragItem({
           if (event.nativeEvent.actionName === 'down') down?.();
         }}
         onPress={() => {
-          order.setPicked(item.id);
+          if (onSelect === undefined) order.setPicked(item.id);
+          else onSelect();
           haptics.selection();
         }}
         style={[
