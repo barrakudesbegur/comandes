@@ -10,6 +10,7 @@ import {
   cartToOrderLines,
   customLine,
   decrementLine,
+  editLine,
   followMenu,
   incrementLine,
   menuLineKey,
@@ -17,9 +18,16 @@ import {
   quantitiesByEntry,
   removeLine,
   type CartLine,
+  type MenuCartLine,
 } from '../src/features/selling/cart/cart.ts';
 import { fakeMenu } from '../src/features/selling/fake/fake-menu.ts';
-import { checkPick, initialPick, quickPick, toggleOption } from '../src/features/selling/menu/product-pick.ts';
+import {
+  checkPick,
+  initialPick,
+  pickFromLine,
+  quickPick,
+  toggleOption,
+} from '../src/features/selling/menu/product-pick.ts';
 
 function entry(menu: Menu, name: string): MenuEntry {
   const found = menu.entries.find((candidate) => candidate.name === name);
@@ -27,7 +35,7 @@ function entry(menu: Menu, name: string): MenuEntry {
   return found;
 }
 
-function line(menu: Menu, name: string, quantity = 1): CartLine {
+function line(menu: Menu, name: string, quantity = 1): MenuCartLine {
   const picked = quickPick(entry(menu, name), DEFAULT_VAT_RATE);
   if (!picked.ok) throw new Error(`${name} can't be picked: ${picked.message}`);
   return { ...picked.line, quantity };
@@ -67,6 +75,44 @@ describe('the cart', () => {
     expect(
       menuLineKey({ menuEntryId: combinat.id, variantId: gin.id, optionIds: [tonica], note: ' poc gel ' }),
     ).not.toBe(a);
+  });
+
+  it('reopens the exact picks and replaces the line in place, carrying its handover to the new key', () => {
+    const menu = fakeMenu();
+    const coffee = entry(menu, 'Cafè');
+    const tallat = coffee.variants[1];
+    if (tallat === undefined) throw new Error('Missing coffee variant');
+    const pick = { ...initialPick(coffee), variantId: tallat.id, note: 'sense sucre', quantity: 2 };
+    const original = checkPick(coffee, pick, DEFAULT_VAT_RATE);
+    if (!original.ok) throw new Error(original.message);
+    expect(pickFromLine(original.line)).toStrictEqual(pick);
+    const changed = checkPick(coffee, { ...pick, note: 'amb gel', quantity: 3 }, DEFAULT_VAT_RATE);
+    if (!changed.ok) throw new Error(changed.message);
+    const water = line(menu, 'Aigua');
+    const result = editLine([original.line, water], original.line.key, changed.line, [original.line.key]);
+    expect(result).toStrictEqual({ ok: true, lines: [changed.line, water], handedNow: [changed.line.key] });
+    expect(editLine([water], water.key, { ...water, quantity: 4 }, [])).toMatchObject({
+      ok: true,
+      lines: [{ quantity: 4 }],
+    });
+  });
+
+  it('merges identical edits once and refuses a handover conflict or quantity loss', () => {
+    const menu = fakeMenu();
+    const original = line(menu, 'Aigua', 2);
+    const noted = { ...original, key: menuLineKey({ ...original, note: 'freda' }), note: 'freda' };
+    const lines = [noted, original];
+    expect(editLine(lines, noted.key, original, [noted.key, original.key])).toStrictEqual({
+      ok: true,
+      lines: [{ ...original, quantity: 4 }],
+      handedNow: [original.key],
+    });
+    expect(editLine(lines, noted.key, original, [noted.key])).toStrictEqual({ ok: false, reason: 'handover' });
+    expect(editLine(lines, noted.key, { ...original, quantity: 98 }, [])).toStrictEqual({
+      ok: false,
+      reason: 'quantity',
+    });
+    expect(editLine([original], noted.key, original, [])).toStrictEqual({ ok: false, reason: 'missing' });
   });
 
   it('caps a line at 99 and drops it when decremented from 1', () => {
@@ -209,7 +255,7 @@ describe('price labels in the cart (ADR 0013)', () => {
   it('keeps the label the line showed, and sends it as expectedPriceLabel', () => {
     const menu = fakeMenu();
     const card = line(menu, 'Cartró normal');
-    expect(card.kind === 'menuEntry' ? card.priceLabel : undefined).toBe('Des de la Quina 4');
+    expect(card.priceLabel).toBe('Des de la Quina 4');
     const [body] = cartToOrderLines([card, line(menu, 'Aigua')]);
     expect(body).toMatchObject({ expectedPriceLabel: 'Des de la Quina 4' });
     expect(cartToOrderLines([line(menu, 'Aigua')])[0]).toMatchObject({ expectedPriceLabel: null });

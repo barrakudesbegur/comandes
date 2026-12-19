@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 
 import { boxShadow } from '@comandes/theme';
 
@@ -8,7 +8,7 @@ import { cardColor, useTheme, type CardTone } from '@/theme';
 
 import { PressableScale } from './PressableScale.tsx';
 
-export interface CardProps {
+export interface CardProps extends Pick<PressableProps, 'accessibilityActions' | 'onAccessibilityAction'> {
   readonly children: ReactNode;
   /** A category's colour (product cards), or `off` for sold out. White (`surface`) by default. */
   readonly tone?: CardTone;
@@ -43,6 +43,7 @@ export function Card({
   accessibilityLabel,
   accessibilityHint,
   style,
+  ...actions
 }: CardProps): ReactNode {
   const theme = useTheme();
   const { colors, radii, shadows } = theme;
@@ -69,6 +70,7 @@ export function Card({
   }
   return (
     <PressableScale
+      {...actions}
       onPress={onPress}
       {...(onLongPress === undefined ? {} : { onLongPress })}
       haptic={haptic ?? 'selection'}

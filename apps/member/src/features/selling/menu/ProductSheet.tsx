@@ -15,6 +15,7 @@ import {
 
 import { usePop, useShake } from '@/motion';
 import { haptics } from '@/platform/haptics';
+import { t } from '@/strings';
 import { useTheme } from '@/theme';
 import {
   Button,
@@ -30,7 +31,7 @@ import {
   TextField,
 } from '@/ui';
 
-import type { CartLine } from '../cart/cart.ts';
+import type { MenuCartLine } from '../cart/cart.ts';
 import { useSheetEntry } from '../data/hooks.ts';
 import { s } from '../strings.ts';
 import { customersNote } from './menu-view.ts';
@@ -66,8 +67,10 @@ export interface ProductSheetProps {
   /** The entry being picked; the sheet keeps the last one while it closes. */
   readonly entry: MenuEntry | undefined;
   readonly open: boolean;
+  readonly start?: ProductPick | undefined;
+  readonly editing?: boolean;
   readonly onClose: () => void;
-  readonly onAdd: (line: CartLine) => void;
+  readonly onAdd: (line: MenuCartLine) => void;
   /** Only custom amounts use it; menu entries carry their own rate. Default 10 %. */
   readonly defaultVatRate?: VatRate;
 }
@@ -81,20 +84,22 @@ export interface ProductSheetProps {
 export function ProductSheet({
   eventId,
   entry: picked,
+  editing = false,
+  start,
   open,
   onClose,
   onAdd,
   defaultVatRate = DEFAULT_VAT_RATE,
 }: ProductSheetProps): ReactNode {
   const entry = useSheetEntry(eventId, picked, open);
-  const [shown, setShown] = useState(entry);
-  const [pick, setPick] = useState<ProductPick | undefined>(() =>
-    entry === undefined ? undefined : initialPick(entry),
-  );
-  // A new entry starts over from its defaults (state adjusted while rendering, as React recommends).
-  if (entry !== undefined && entry.id !== shown?.id) {
+  const [shown, setShown] = useState<MenuEntry | undefined>();
+  const [pick, setPick] = useState<ProductPick | undefined>();
+  // Keep the draft across live updates and the closing animation. Reopening starts a fresh draft.
+  const [wasOpen, setWasOpen] = useState(false);
+  if (wasOpen !== open) setWasOpen(open);
+  if (open && entry !== undefined && (!wasOpen || entry.id !== shown?.id)) {
     setShown(entry);
-    setPick(initialPick(entry));
+    setPick(start ?? initialPick(entry));
   }
   const current = entry ?? shown;
   if (current === undefined || pick === undefined) return null;
@@ -103,7 +108,7 @@ export function ProductSheet({
       open={open}
       onClose={onClose}
       title={current.name}
-      footer={<AddButton entry={current} pick={pick} defaultVatRate={defaultVatRate} onAdd={onAdd} />}
+      footer={<AddButton editing={editing} entry={current} pick={pick} defaultVatRate={defaultVatRate} onAdd={onAdd} />}
     >
       <PickerBody entry={current} pick={pick} onChange={setPick} />
     </Sheet>
@@ -111,15 +116,17 @@ export function ProductSheet({
 }
 
 function AddButton({
+  editing,
   entry,
   pick,
   defaultVatRate,
   onAdd,
 }: {
+  readonly editing: boolean;
   readonly entry: MenuEntry;
   readonly pick: ProductPick;
   readonly defaultVatRate: VatRate;
-  readonly onAdd: (line: CartLine) => void;
+  readonly onAdd: (line: MenuCartLine) => void;
 }): ReactNode {
   const { colors } = useTheme();
   const checked = checkPick(entry, pick, defaultVatRate);
@@ -132,11 +139,11 @@ function AddButton({
         </Text>
       )}
       <Button
-        label={s.product.add}
+        label={editing ? t.common.save : s.product.add}
         variant="primary"
         disabled={!checked.ok}
         haptic="impact"
-        accessibilityLabel={s.product.addLabel(total)}
+        accessibilityLabel={editing ? s.product.saveLabel(total) : s.product.addLabel(total)}
         trailing={
           <Text variant="amount" size={22} color={colors.onPrimary}>
             {total}

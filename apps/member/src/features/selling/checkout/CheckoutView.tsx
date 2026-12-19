@@ -12,6 +12,7 @@ import { Button, Card, Chip, Glyph, IconButton, PressableScale, stateProps, Stic
 
 import type { Cart } from '../cart/cart-store.ts';
 import { cartLineDetail, cartLineTitle, type CartLine, type LineIssue, type PricedCart } from '../cart/cart.ts';
+import { EditLineSheet } from '../cart/EditLineSheet.tsx';
 import { s } from '../strings.ts';
 import {
   destinationLabel,
@@ -74,6 +75,7 @@ export function CheckoutView({
   onPayLater,
   busy = false,
 }: CheckoutViewProps): ReactNode {
+  const [options, setOptions] = useState<string>();
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [picking, setPicking] = useState(false);
   const [pickingSpot, setPickingSpot] = useState(false);
@@ -86,6 +88,21 @@ export function CheckoutView({
 
   return (
     <View style={{ gap: 14 }}>
+      {options === undefined ? null : (
+        <EditLineSheet
+          eventId={eventId}
+          cart={cart}
+          lineKey={options}
+          handedNow={state.handedNow ?? []}
+          onSaved={(handedNow) => {
+            onChange({ ...state, handedNow });
+            setEditing(undefined);
+          }}
+          onClose={() => {
+            setOptions(undefined);
+          }}
+        />
+      )}
       <Card padding={0} style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8 }}>
         {cart.lines.map((line, index) => (
           <Animated.View
@@ -102,6 +119,9 @@ export function CheckoutView({
               editing={editing === line.key}
               onToggle={() => {
                 setEditing((current) => (current === line.key ? undefined : line.key));
+              }}
+              onOptions={() => {
+                setOptions(line.key);
               }}
               onMore={() => {
                 cart.increment(line.key);
@@ -430,6 +450,7 @@ function LineRow({
   last,
   editing,
   onToggle,
+  onOptions,
   onMore,
   onLess,
   onRemove,
@@ -440,6 +461,7 @@ function LineRow({
   readonly last: boolean;
   readonly editing: boolean;
   readonly onToggle: () => void;
+  readonly onOptions: () => void;
   readonly onMore: () => void;
   readonly onLess: () => void;
   readonly onRemove: () => void;
@@ -495,10 +517,16 @@ function LineRow({
           <Text variant="amount" size={17}>
             {totalLabel}
           </Text>
+          <Glyph name={editing ? 'chevronUp' : 'chevronDown'} color={colors.text2} size={16} />
         </View>
       </PressableScale>
+      {editing && line.kind === 'menuEntry' ? (
+        <Button label={s.product.edit} icon="edit" variant="tint" size="sm" onPress={onOptions} />
+      ) : null}
       {editing ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
+        <View
+          style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}
+        >
           <Button label={s.cart.remove} variant="danger" size="sm" onPress={onRemove} />
           <View style={{ flex: 1 }} />
           {line.kind === 'menuEntry' ? (

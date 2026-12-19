@@ -34,7 +34,7 @@ import { isBoard } from './menu/menu-layout.ts';
 import { needsChoices } from './menu/menu-view.ts';
 import { MenuBoard } from './menu/MenuBoard.tsx';
 import { MenuGrid } from './menu/MenuGrid.tsx';
-import { quickLine } from './menu/product-pick.ts';
+import { quickLine, type ProductPick } from './menu/product-pick.ts';
 import { ProductSheet } from './menu/ProductSheet.tsx';
 import { placeOrder } from './mutations.ts';
 import { useAndroidBack } from './parts/useAndroidBack';
@@ -68,6 +68,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
   const { arranging, button, finish } = useBoardOrder(isBoard(menuLayout) && (access.allowed || isFakeSelling()));
 
   const [view, setView] = useState<View_>('menu');
+  const [sheetStart, setSheetStart] = useState<ProductPick>();
   const [sheetEntry, setSheetEntry] = useState<MenuEntry | undefined>(undefined);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
@@ -96,16 +97,20 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
     setView('menu');
   };
 
+  const openSheet = (entry: MenuEntry, start?: ProductPick): void => {
+    setSheetStart(start);
+    setSheetEntry(entry);
+    setSheetOpen(true);
+  };
+
   const pick = (entry: MenuEntry): void => {
     if (needsChoices(entry)) {
-      setSheetEntry(entry);
-      setSheetOpen(true);
+      openSheet(entry);
       return;
     }
     const line = quickLine(entry, priced.pricing.defaultVatRate);
     if (line === undefined) {
-      setSheetEntry(entry);
-      setSheetOpen(true);
+      openSheet(entry);
       return;
     }
     cart.add(line);
@@ -206,10 +211,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
             lines={cart.lines}
             defaultVatRate={priced.pricing.defaultVatRate}
             onAdd={cart.add}
-            onSheet={(entry) => {
-              setSheetEntry(entry);
-              setSheetOpen(true);
-            }}
+            onSheet={openSheet}
             onCustom={() => {
               setCustomOpen(true);
             }}
@@ -223,10 +225,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
           layout={menuLayout}
           onLayoutChange={setMenuLayout}
           onPick={pick}
-          onLongPick={(entry) => {
-            setSheetEntry(entry);
-            setSheetOpen(true);
-          }}
+          onLongPick={openSheet}
           inCart={quantitiesByEntry(cart.lines)}
           bottomInset={clearance + (showCart ? 76 : 0)}
           footer={
@@ -281,6 +280,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
       <ProductSheet
         eventId={eventId}
         entry={sheetEntry}
+        start={sheetStart}
         open={sheetOpen}
         onClose={() => {
           setSheetOpen(false);

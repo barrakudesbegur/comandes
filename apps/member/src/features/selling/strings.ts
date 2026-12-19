@@ -78,6 +78,15 @@ export const s = {
   },
 
   product: {
+    options: 'Opcions',
+    saveLabel: (total: string) => `Desar per ${total}`,
+    edit: 'Nota i extres',
+    editLabel: (name: string) => `Nota i extres · ${name}`,
+    editError: {
+      missing: 'Aquest producte ja no és a la comanda.',
+      quantity: 'Les dues línies juntes superen les 99 unitats.',
+      handover: 'Per ajuntar les dues línies, tria el mateix moment de lliurament.',
+    },
     which: 'Quin?',
     suggestions: 'Suggeriments',
     quantity: 'Quantitat',

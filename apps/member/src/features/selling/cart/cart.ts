@@ -104,6 +104,36 @@ export function menuLineKey(line: {
   return `${line.menuEntryId}|${line.variantId}|${options}|${line.note?.trim() ?? ''}`;
 }
 
+type LineEdit =
+  | { readonly ok: true; readonly lines: readonly CartLine[]; readonly handedNow: readonly string[] }
+  | { readonly ok: false; readonly reason: 'quantity' | 'handover' | 'missing' };
+
+/** A note or option can change the key. Keep the line's place and handover, merging only compatible lines. */
+export function editLine(
+  lines: readonly CartLine[],
+  key: string,
+  next: MenuCartLine,
+  handedNow: readonly string[],
+): LineEdit {
+  const prior = lines.find((line) => line.key === key);
+  if (prior?.kind !== 'menuEntry' || prior.menuEntryId !== next.menuEntryId) return { ok: false, reason: 'missing' };
+  const other = lines.find((line) => line.key === next.key && line.key !== key);
+  const now = handedNow.includes(key);
+  if (other !== undefined && handedNow.includes(other.key) !== now) return { ok: false, reason: 'handover' };
+  const quantity = next.quantity + (other?.quantity ?? 0);
+  if (quantity > MAX_LINE_QUANTITY) return { ok: false, reason: 'quantity' };
+  const updated = lines
+    .filter((line) => other === undefined || line.key !== key)
+    .map((line) => (line.key === (other?.key ?? key) ? { ...next, quantity } : line));
+  return {
+    ok: true,
+    lines: updated,
+    handedNow: updated
+      .filter((line) => (line.key === next.key ? now : handedNow.includes(line.key)))
+      .map((line) => line.key),
+  };
+}
+
 /** Adds a line, or adds its quantity to the same line already there (up to 99). New lines go last. */
 export function addLine(lines: readonly CartLine[], line: CartLine): readonly CartLine[] {
   if (line.kind === 'customAmount') return [...lines, line];

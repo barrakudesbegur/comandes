@@ -53,7 +53,8 @@ import {
   type BoardTile,
   type StepChoice,
 } from './board.ts';
-import { checkPick } from './product-pick.ts';
+import { optionsAction } from './options-action.ts';
+import { checkPick, initialPick, type ProductPick } from './product-pick.ts';
 
 export interface MenuBoardProps {
   readonly eventId: EventId;
@@ -68,7 +69,7 @@ export interface MenuBoardProps {
   readonly defaultVatRate: VatRate;
   readonly onAdd: (line: MenuCartLine) => void;
   /** The product sheet: a long press, or a tile whose picks don't fit the board. */
-  readonly onSheet: (entry: MenuEntry) => void;
+  readonly onSheet: (entry: MenuEntry, start?: ProductPick) => void;
   /** «Import lliure», at the end of the last row. */
   readonly onCustom?: () => void;
   /** Kept clear at the bottom (the cart bar and the tab bar float over it), so nothing moves when they appear. */
@@ -135,6 +136,19 @@ export function MenuBoard({
     onAdd(checked.line);
   };
 
+  const options = (tile: BoardTile, mixer?: OptionId): void => {
+    setStepping(undefined);
+    if (tile.kind === 'sheet') {
+      onSheet(tile.entry);
+      return;
+    }
+    const start = initialPick(tile.entry);
+    const optionIds = [...tileOptionIds(tile)];
+    const second = mixer ?? tile.step?.options.find((option) => !option.soldOut)?.id;
+    if (second !== undefined) optionIds.push(second);
+    onSheet(tile.entry, { ...start, variantId: tile.variantId, optionIds });
+  };
+
   const press = (tile: BoardTile): void => {
     if (tile.state !== 'onSale') {
       haptics.warning();
@@ -197,7 +211,7 @@ export function MenuBoard({
             slot(
               `table:${String(index)}`,
               row.tiles[0],
-              <BoardTable tiles={row.tiles} lines={lines} labels={labels || arranging} onPick={add} />,
+              <BoardTable tiles={row.tiles} lines={lines} labels={labels || arranging} onPick={add} onMore={options} />,
               row.tiles[0]?.entry.name,
             )
           ) : (
@@ -215,9 +229,7 @@ export function MenuBoard({
                     lines={lines}
                     selected={item.kind === 'tile' && stepping?.key === item.tile.key}
                     onPress={press}
-                    onLongPress={(tile) => {
-                      onSheet(tile.entry);
-                    }}
+                    onLongPress={options}
                     onCustom={onCustom}
                   />,
                 ),
@@ -273,10 +285,7 @@ export function MenuBoard({
           setStepping(undefined);
           add(tile, [...tileOptionIds(tile), option]);
         }}
-        onMore={(tile) => {
-          setStepping(undefined);
-          onSheet(tile.entry);
-        }}
+        onMore={options}
       />
     </View>
   );
@@ -392,9 +401,9 @@ function Tile({
       onPress={() => {
         onPress(tile);
       }}
-      onLongPress={() => {
+      {...optionsAction(() => {
         onLongPress(tile);
-      }}
+      })}
       accessibilityLabel={tileLabel(tile, count)}
       {...(selected ? { accessibilityState: { selected: true } } : {})}
       style={{
@@ -531,7 +540,7 @@ function StepSheet({
   readonly lines: readonly CartLine[];
   readonly onClose: () => void;
   readonly onPick: (tile: BoardTile, option: OptionId) => void;
-  readonly onMore: (tile: BoardTile) => void;
+  readonly onMore: (tile: BoardTile, mixer?: OptionId) => void;
 }): ReactNode {
   const theme = useTheme();
   const { colors } = theme;
@@ -563,6 +572,7 @@ function StepSheet({
                 {row.map((choice) => (
                   <View key={choice.option.id} style={{ flex: 1 }}>
                     <ChoiceTile
+                      onMore={onMore}
                       tile={shown}
                       choice={choice}
                       count={pickCount(shown, choice.option.id, lines)}
@@ -585,6 +595,7 @@ function StepSheet({
 function ChoiceTile({
   tile,
   choice,
+  onMore,
   count,
   onPick,
   style,
@@ -592,6 +603,7 @@ function ChoiceTile({
   compact = false,
 }: {
   readonly tile: BoardTile;
+  readonly onMore: (tile: BoardTile, mixer: OptionId) => void;
   readonly choice: StepChoice;
   readonly count: number;
   readonly onPick: (tile: BoardTile, option: OptionId) => void;
@@ -603,6 +615,9 @@ function ChoiceTile({
   const off = choice.soldOut;
   return (
     <BoardPress
+      {...optionsAction(() => {
+        onMore(tile, choice.option.id);
+      })}
       haptic={off ? false : 'impact'}
       onPress={() => {
         if (off) {
@@ -663,11 +678,13 @@ function ChoiceTile({
  * the top in the phone tray's order, and one tap per drink.
  */
 function BoardTable({
+  onMore,
   tiles,
   lines,
   labels,
   onPick,
 }: {
+  readonly onMore: (tile: BoardTile, mixer: OptionId) => void;
   readonly tiles: readonly BoardTile[];
   readonly lines: readonly CartLine[];
   readonly labels: boolean;
@@ -731,6 +748,7 @@ function BoardTable({
             <View key={choice.option.id} style={{ flex: 1 }}>
               <ChoiceTile
                 tile={tile}
+                onMore={onMore}
                 choice={{ ...choice, soldOut: choice.soldOut || tile.state !== 'onSale' }}
                 count={pickCount(tile, choice.option.id, lines)}
                 onPick={(picked, option) => {

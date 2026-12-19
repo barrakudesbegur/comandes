@@ -38,6 +38,10 @@ export interface ProductPick {
   readonly note: string;
 }
 
+export function pickFromLine({ variantId, optionIds, quantity, note }: MenuCartLine): ProductPick {
+  return { variantId, optionIds, quantity, note: note ?? '' };
+}
+
 /** A group with exactly one pick is a radio: picking another replaces it. */
 export function isRadio(group: Pick<MenuOptionGroup, 'min' | 'max'>): boolean {
   return group.max === 1;

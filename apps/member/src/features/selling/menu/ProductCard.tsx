@@ -8,6 +8,7 @@ import { useTheme } from '@/theme';
 import { AgeSign, Card, Sticker, Tag, Text } from '@/ui';
 
 import type { EntryCard } from './menu-view.ts';
+import { optionsAction } from './options-action.ts';
 
 export const PRODUCT_CARD_HEIGHT = 168;
 
@@ -52,11 +53,9 @@ export function ProductCard({
       }}
       {...(onLongPress === undefined || off
         ? {}
-        : {
-            onLongPress: () => {
-              onLongPress(entry);
-            },
-          })}
+        : optionsAction(() => {
+            onLongPress(entry);
+          }))}
       accessibilityLabel={card.accessibilityLabel}
       style={{
         height: compact ? 148 : PRODUCT_CARD_HEIGHT,

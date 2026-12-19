@@ -32,8 +32,10 @@ import {
   useCartFollowsMenu,
   usePricedCart,
   type CartLine,
+  type ProductPick,
   type Sale,
 } from '@/features/selling';
+import { EditLineSheet } from '@/features/selling/cart/EditLineSheet';
 import { saleHandoff, saleOrder } from '@/features/selling/charge/sale';
 import { MAX_PLACE } from '@/features/selling/checkout/checkout';
 import { VenueMapView } from '@/features/selling/checkout/TablePicker';
@@ -43,6 +45,7 @@ import { LayoutToggle } from '@/features/selling/menu/LayoutToggle';
 import { isBoard } from '@/features/selling/menu/menu-layout';
 import { useMenuLayout } from '@/features/selling/menu/menu-layout-store';
 import { MenuBoard } from '@/features/selling/menu/MenuBoard';
+import { s } from '@/features/selling/strings';
 import { fade, listItem, useFlash, usePop } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
@@ -106,6 +109,8 @@ export function SalePanel({
   const cart = useCart(`bar:${stationId}`);
   const priced = usePricedCart(eventId, cart.lines);
   useCartFollowsMenu(cart, priced.pricing);
+  const [options, setOptions] = useState<string>();
+  const [sheetStart, setSheetStart] = useState<ProductPick>();
   const [picking, setPicking] = useState<MenuEntry | undefined>(undefined);
   const [menuLayout, setMenuLayout] = useMenuLayout();
   const device = useBarDevice();
@@ -268,7 +273,10 @@ export function SalePanel({
                 lines={cart.lines}
                 defaultVatRate={priced.pricing.defaultVatRate}
                 onAdd={cart.add}
-                onSheet={setPicking}
+                onSheet={(entry, start) => {
+                  setSheetStart(start);
+                  setPicking(entry);
+                }}
                 bottomInset={8}
               />
             ) : (
@@ -277,6 +285,7 @@ export function SalePanel({
                 columns={narrow ? 2 : 3}
                 search={false}
                 onPick={pick}
+                onLongPick={setPicking}
                 inCart={inCart}
                 {...(picking === undefined ? {} : { selectedEntryId: picking.id })}
                 bottomInset={24}
@@ -327,6 +336,9 @@ export function SalePanel({
                         choose(line.key, when);
                       }}
                       totalCents={priced.lines.find((candidate) => candidate.key === line.key)?.totalCents}
+                      onOptions={() => {
+                        setOptions(line.key);
+                      }}
                       onMinus={() => {
                         cart.decrement(line.key);
                       }}
@@ -402,15 +414,37 @@ export function SalePanel({
         </View>
       </View>
 
+      {options === undefined ? null : (
+        <EditLineSheet
+          eventId={eventId}
+          cart={cart}
+          lineKey={options}
+          handedNow={lines.filter((line) => line.when === 'now').map((line) => line.key)}
+          onSaved={(keys, newKey) => {
+            setSplit((current) => {
+              const choices = new Map(Object.entries(current.choices));
+              choices.delete(options);
+              choices.set(newKey, keys.includes(newKey) ? 'now' : 'later');
+              return { ...current, choices: Object.fromEntries(choices) };
+            });
+          }}
+          onClose={() => {
+            setOptions(undefined);
+          }}
+        />
+      )}
       <ProductSheet
         eventId={eventId}
         entry={picking}
+        start={sheetStart}
         open={picking !== undefined}
         onClose={() => {
+          setSheetStart(undefined);
           setPicking(undefined);
         }}
         onAdd={(line) => {
           cart.add(line);
+          setSheetStart(undefined);
           setPicking(undefined);
         }}
       />
@@ -617,12 +651,14 @@ function SaleLine({
   line,
   split,
   totalCents,
+  onOptions,
   onMinus,
   onWhen,
 }: {
   readonly line: CartLine;
   readonly split: SplitLine | undefined;
   readonly totalCents: Cents | undefined;
+  readonly onOptions: () => void;
   readonly onMinus: () => void;
   readonly onWhen: (when: When) => void;
 }): ReactNode {
@@ -632,6 +668,25 @@ function SaleLine({
   const { colors } = useTheme();
   const total =
     totalCents ?? (line.kind === 'menuEntry' ? multiplyCents(line.unitCents, line.quantity) : line.amountCents);
+  const info = (
+    <>
+      {' '}
+      <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'custom-amount'} size={34} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text variant="bodyStrong" size={16} numberOfLines={1}>
+          {cartLineTitle(line)}
+        </Text>
+        <Text variant="sub" numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
+          {detail === '' ? formatEur(total) : `${formatEur(total)} · ${detail}`}
+        </Text>
+        {line.kind === 'menuEntry' ? (
+          <Text variant="sub" color={colors.primary}>
+            {s.product.edit}
+          </Text>
+        ) : null}
+      </View>
+    </>
+  );
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 }}>
       <Animated.View
@@ -642,15 +697,20 @@ function SaleLine({
           flash,
         ]}
       />
-      <Sticker source={line.kind === 'menuEntry' ? line.illustration : 'custom-amount'} size={34} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text variant="bodyStrong" size={16} numberOfLines={1}>
-          {cartLineTitle(line)}
-        </Text>
-        <Text variant="sub" numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
-          {detail === '' ? formatEur(total) : `${formatEur(total)} · ${detail}`}
-        </Text>
-      </View>
+      {line.kind === 'menuEntry' ? (
+        <PressableScale
+          containerStyle={{ flex: 1, minWidth: 0 }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}
+          onPress={onOptions}
+          accessibilityLabel={s.product.editLabel(
+            [cartLineTitle(line), detail, formatEur(total)].filter(Boolean).join(', '),
+          )}
+        >
+          {info}
+        </PressableScale>
+      ) : (
+        info
+      )}
       {split === undefined || split.fixed ? null : (
         <WhenTag
           when={split.when}
