@@ -6,7 +6,7 @@ import { idempotencyHeaders, IfMatch, memberHeaders, pageQuery, page } from '../
 import { EventId, PayToken, PushSubscriptionId, StationId, StreamTicket, TableId, Timestamp } from '../primitives.ts';
 import { CustomerStreamEvent, PublicStreamEvent } from '../realtime/streams.ts';
 import { CustomerIdentity, PushSubscription, PushSubscriptionInput } from '../resources/customer.ts';
-import { PublicEvent, Slug, UpcomingEvents } from '../resources/event.ts';
+import { EventSummaries, PublicEvent, Slug, UpcomingEvents } from '../resources/event.ts';
 import { LegalTexts } from '../resources/legal.ts';
 import { Menu, MenuEntry, MenuEntryPatch } from '../resources/menu.ts';
 import {
@@ -604,6 +604,21 @@ export const listUpcomingEvents = operation({
 })
   .input(z.object({}))
   .output(UpcomingEvents);
+
+export const listEventSummaries = operation({
+  method: 'GET',
+  path: '/events/summaries',
+  operationId: 'listEventSummaries',
+  summary: 'List every event, for a server',
+  description:
+    'Every event’s summary, drafts and closed ones too, newest first, so a server (quina’s cloud) can offer them by ' +
+    'name. Only the public fields of `GET /events/upcoming`. Never the app stores’ demo event (ADR 0009).',
+  tag: 'Events',
+  auth: ['secret'],
+  problems: [],
+})
+  .input(z.object({}))
+  .output(EventSummaries);
 
 const payParams = z.object({ eventId: EventId, payToken: PayToken });
 

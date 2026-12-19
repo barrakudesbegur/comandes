@@ -335,6 +335,16 @@ export const UpcomingEvents = component(
   },
 );
 
+export const EventSummaries = component(
+  'EventSummaries',
+  z.object({
+    events: z.array(EventSummary).meta({
+      description: 'Every event, any status, newest first (by start date, else creation). Never the demo event.',
+    }),
+  }),
+  { description: 'Every event, for a server to pick one: quina’s Admin links a game to an event by its name.' },
+);
+
 export const RateLimit = component(
   'RateLimit',
   z.object({ limit: z.int().min(1), periodSeconds: z.union(RATE_LIMIT_PERIODS.map((p) => z.literal(p))) }),

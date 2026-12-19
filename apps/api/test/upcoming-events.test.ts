@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { UpcomingEvents } from '@comandes/contract';
+import { EventSummaries, UpcomingEvents } from '@comandes/contract';
 import { DEMO_EVENT_SLUG, RESERVED_EVENT_SLUGS } from '@comandes/domain';
 
 import {
@@ -146,5 +146,35 @@ describe('reserved slugs', () => {
     });
     expectStatus(named, 200);
     expect(field(named.body, 'slug')).toBe(event.slug);
+  });
+});
+
+describe('GET /events/summaries', () => {
+  it('lists every event to a secret key, drafts and closed ones too, never the demo event', async () => {
+    const owner = await admin();
+    await fillOrganization(owner);
+    const created = await call('/api-clients', {
+      method: 'POST',
+      headers: { ...owner.auth, 'idempotency-key': idempotencyKey() },
+      json: { name: unique('quina'), allowedOrigins: ['https://quina.example.org'], scopes: [{ kind: 'orders' }] },
+    });
+    expectStatus(created, 201);
+    const server = { authorization: `Bearer ${text(created.body, 'secretKey')}` };
+    const undated = await createEvent(owner, 'Assaig sense data');
+    const closed = await createEvent(owner, 'Tancada');
+    expectStatus(await call(`/events/${closed.id}/open`, { method: 'POST', headers: owner.auth }), 200);
+    expectStatus(await call(`/events/${closed.id}/close`, { method: 'POST', headers: owner.auth }), 200);
+
+    const result = await call('/events/summaries', { headers: server });
+    expectStatus(result, 200);
+    const listed = EventSummaries.parse(result.body).events;
+    expect(listed.find((event) => event.id === undated.id)).toMatchObject({
+      name: 'Assaig sense data',
+      status: 'draft',
+    });
+    expect(listed.find((event) => event.id === closed.id)).toMatchObject({ status: 'closed' });
+    expect(listed.some((event) => event.slug === DEMO_EVENT_SLUG)).toBe(false);
+
+    expectStatus(await call('/events/summaries', { headers: { origin: ORIGIN } }), 403);
   });
 });

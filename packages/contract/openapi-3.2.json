@@ -2555,6 +2555,20 @@
         "type": "string",
         "description": "`draft` while it’s prepared, `open` while orders happen, `closed` after. Only an open event takes orders."
       },
+      "EventSummaries": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            },
+            "description": "Every event, any status, newest first (by start date, else creation). Never the demo event."
+          }
+        },
+        "required": ["events"],
+        "description": "Every event, for a server to pick one: quina’s Admin links a game to an event by its name."
+      },
       "EventSummary": {
         "type": "object",
         "properties": {
@@ -13424,6 +13438,100 @@
           {
             "memberCookie": []
           },
+          {
+            "secretKey": []
+          }
+        ]
+      }
+    },
+    "/events/summaries": {
+      "get": {
+        "operationId": "listEventSummaries",
+        "summary": "List every event, for a server",
+        "description": "Every event’s summary, drafts and closed ones too, newest first, so a server (quina’s cloud) can offer them by name. Only the public fields of `GET /events/upcoming`. Never the app stores’ demo event (ADR 0009).\n\n**Auth:** a secret key.",
+        "tags": ["Events"],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventSummaries"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
           {
             "secretKey": []
           }

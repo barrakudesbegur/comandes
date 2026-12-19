@@ -21,6 +21,7 @@ const PLATFORM: readonly string[] = [
     'get',
     'getBySlug',
     'listUpcoming',
+    'listSummaries',
     'getLegalTexts',
     'list',
     'create',

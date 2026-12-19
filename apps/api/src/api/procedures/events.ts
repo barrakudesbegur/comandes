@@ -4,6 +4,7 @@ import { LegalTexts, MemberId as MemberIdSchema } from '@comandes/contract';
 import {
   canWorkAt,
   defaultTableLinkTemplate,
+  DEMO_EVENT_SLUG,
   type EventId,
   isReservedEventSlug,
   legalDocuments,
@@ -151,6 +152,24 @@ export const listUpcoming = os.events.listUpcoming.handler(async ({ context: ctx
       ...(event.endsAt === undefined ? {} : { endsAt: event.endsAt }),
       customerOrdering: event.settings.customerOrdering,
     })),
+  };
+});
+
+/** Every event's summary for a server's secret key (quina's Admin picks its game's event by name). The demo event never. */
+export const listSummaries = os.events.listSummaries.handler(async ({ context: ctx }) => {
+  const events = await listEvents(ctx.env.DB);
+  return {
+    events: events
+      .filter((event) => event.slug !== DEMO_EVENT_SLUG)
+      .map((event) => ({
+        id: event.id,
+        slug: event.slug,
+        name: event.name,
+        status: event.status,
+        ...(event.startsAt === undefined ? {} : { startsAt: event.startsAt }),
+        ...(event.endsAt === undefined ? {} : { endsAt: event.endsAt }),
+        customerOrdering: event.settings.customerOrdering,
+      })),
   };
 });
 
