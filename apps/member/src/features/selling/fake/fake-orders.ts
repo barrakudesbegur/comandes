@@ -133,6 +133,16 @@ export class FakeRoom {
     };
   }
 
+  moveEntry(id: MenuEntryId, sortOrder: number): FakeReply {
+    this.storedMenu = {
+      ...this.storedMenu,
+      entries: this.storedMenu.entries.map((entry) => (entry.id === id ? { ...entry, sortOrder } : entry)),
+    };
+    const entry = this.entryOf(id);
+    if (entry === undefined) throw new FakeProblem({ code: 'notFound', status: 404 });
+    return { status: 200, body: entry };
+  }
+
   private readonly entryOf = (id: MenuEntryId) => this.menu.entries.find((entry) => entry.id === id);
 
   get collaborators(): Collaborator[] {

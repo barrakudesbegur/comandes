@@ -172,7 +172,14 @@ const PRODUCTS: readonly ProductSpec[] = [
     alcohol: true,
     art: 'product-combinat',
     allowNotes: true,
-    variants: [['Gin'], ['Rom'], ['Vodka'], ['Whisky']],
+    variants: [
+      ['Gin', 'option-combinat-ginebra'],
+      ['Rom', 'option-combinat-rom'],
+      ['Vodka', 'option-combinat-vodka'],
+      ['Jäger', 'option-combinat-jager'],
+      ['Whisky', 'option-combinat-whisky'],
+      ['Ratafia', 'option-combinat-ratafia'],
+    ],
     options: [
       ['Coca-Cola', 0, 'option-combinat-coca-cola'],
       ['Tònica', 0, 'option-combinat-tonica'],
@@ -180,6 +187,24 @@ const PRODUCTS: readonly ProductSpec[] = [
       ['Red Bull', 100, 'option-combinat-red-bull'],
     ],
   },
+  {
+    n: 10,
+    name: 'Xarrup',
+    price: 200,
+    category: 3,
+    station: DEMO_BARRA,
+    alcohol: true,
+    art: 'product-xarrup',
+    options: [
+      ['Ginebra', 0, 'option-xarrup-ginebra'],
+      ['Rom', 0, 'option-xarrup-rom'],
+      ['Vodka', 0, 'option-xarrup-vodka'],
+      ['Jäger', 0, 'option-xarrup-jager'],
+      ['Whisky', 0, 'option-xarrup-whisky'],
+      ['Ratafia', 0, 'option-xarrup-ratafia'],
+    ],
+  },
+  { n: 11, name: 'Ratafia', price: 300, category: 3, station: DEMO_BARRA, alcohol: true, art: 'product-ratafia' },
   { n: 7, name: 'Patates xips', price: 150, category: 4, station: DEMO_BARRA, art: 'product-patates-xips' },
   { n: 8, name: 'Fruits secs', price: 100, category: 4, station: DEMO_BARRA, art: 'product-fruits-secs' },
   {
@@ -205,6 +230,8 @@ const PLURALS: Readonly<Record<string, string>> = {
   Clara: 'Clares',
   'Vi blanc': 'Vins blancs',
   Aigua: 'Aigües',
+  Ratafia: 'Ratafies',
+  Xarrup: 'Xarrups',
 };
 const VARIANT_NAMES: Readonly<Record<string, LineName>> = {
   'Coca-Cola': { one: 'Coca-Cola', other: 'Coca-Coles' },
@@ -215,6 +242,8 @@ const VARIANT_NAMES: Readonly<Record<string, LineName>> = {
   Gin: { one: 'Combinat de gin', other: 'Combinats de gin' },
   Rom: { one: 'Combinat de rom', other: 'Combinats de rom' },
   Vodka: { one: 'Combinat de vodka', other: 'Combinats de vodka' },
+  Jäger: { one: 'Combinat de Jäger', other: 'Combinats de Jäger' },
+  Ratafia: { one: 'Combinat de ratafia', other: 'Combinats de ratafia' },
   Whisky: { one: 'Combinat de whisky', other: 'Combinats de whisky' },
   'Pernil i formatge': { one: 'Pizza de pernil', other: 'Pizzes de pernil' },
   Formatges: { one: 'Pizza de formatges', other: 'Pizzes de formatges' },
@@ -302,7 +331,7 @@ export function demoMenu(now: number): Menu {
           : [
               {
                 id: exampleId('optionGroup', product.n),
-                name: 'Amb què?',
+                name: product.name === 'Xarrup' ? 'Què?' : 'Amb què?',
                 min: 1,
                 max: 1,
                 options: product.options.map(([name, delta, art], index) => ({

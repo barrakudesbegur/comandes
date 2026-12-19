@@ -30,6 +30,7 @@ import {
   withSingular,
 } from '../src/features/admin/catalog/line-names.ts';
 import type { Product } from '../src/features/manage/data/types.ts';
+import { moveItem } from '../src/features/manage/menu/order.ts';
 
 // draft.ts reaches React Native through these two; the draft's logic needs neither.
 vi.mock('expo-crypto', () => ({
@@ -239,6 +240,34 @@ describe('validation', () => {
 });
 
 describe('saving', () => {
+  it('sends variants and group options in their new order, keeping the ids used by combinations', () => {
+    const draft = draftOf({
+      ...combinat(),
+      variants: bikini().variants,
+      combinations: [
+        {
+          id: exampleId('combination'),
+          variantId: pernil,
+          illustration: { url: 'https://example.com/i/gintonic.svg', mediaType: 'image/svg+xml' },
+          optionIds: [gin, tonica],
+          lineName: { one: 'Gintònic', other: 'Gintònics' },
+        },
+      ],
+    });
+    const saved = inputOf({
+      ...draft,
+      combos: draft.combos.map((combo) => ({ ...combo, art: { key: 'gintonic.svg' } })),
+      variants: moveItem(draft.variants, pernil, formatge),
+      groups: draft.groups.map((group) => ({ ...group, options: moveItem(group.options, gin, rom) })),
+    });
+    expect(saved.variants.map((item) => item.id)).toEqual([formatge, pernil]);
+    expect(saved.optionGroups.map((group) => group.options.map((item) => item.id))).toEqual([
+      [gin, rom],
+      [fanta, tonica],
+    ]);
+    expect(saved.combinations[0]).toMatchObject({ variantId: pernil, optionIds: [gin, tonica] });
+  });
+
   it('still saves a product with no names below it, and leaves the keys out', () => {
     const input = inputOf(draftOf(bikini()));
     expect(input.lineName).toEqual({ one: 'Bikini', other: 'Bikinis' });

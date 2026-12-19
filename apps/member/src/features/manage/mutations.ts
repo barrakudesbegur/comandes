@@ -35,6 +35,8 @@ import {
   type MenuEntry,
   type StockItem,
 } from '@/api';
+import { barClient } from '@/features/bar/source';
+import { sellingApi } from '@/features/selling/data/source';
 
 import { withAskCashAmount } from './cash-amount/model.ts';
 import { backend } from './data/backend.ts';
@@ -53,6 +55,7 @@ import type {
 } from './data/types.ts';
 import { guarded, type Guard } from './guard.tsx';
 import { applyEntryPatch, type MenuEntryPatch } from './menu/model.ts';
+import type { Position } from './menu/order.ts';
 import { withPayFirst, type PayFirst } from './pay-first/model.ts';
 import { switchErrorMessage, withOnlineProvider } from './payments/model.ts';
 
@@ -272,6 +275,49 @@ export const deleteManager = defineMutation({
 });
 
 // The menu ------------------------------------------------------------------------------------------------------------
+
+// One optimistic snapshot for the whole move. On a partial failure the mutation core rolls it
+// back and refetches both lists. A retry replays each PATCH with its own original key.
+export const orderMenu = defineMutation({
+  key: ['manage', 'menu', 'order'],
+  run: async (
+    input: {
+      readonly eventId: EventId;
+      readonly source: 'selling' | 'bar' | 'manage';
+      readonly positions: readonly (Position & Guard)[];
+    },
+    { idempotencyKey },
+  ) => {
+    const menu =
+      input.source === 'bar' ? barClient().menu : input.source === 'selling' ? sellingApi().menu : backend.menu;
+    for (const position of input.positions) {
+      await menu.updateEntry(
+        {
+          params: { eventId: input.eventId, entryId: position.entryId },
+          body: { sortOrder: position.sortOrder },
+        },
+        guarded(`${idempotencyKey}:${position.entryId}`, position),
+      );
+    }
+  },
+  optimistic: async (client, input) => {
+    const list = w9Keys.entries(input.eventId);
+    const board = keys.event.menu(input.eventId);
+    await Promise.all([list, board].map((queryKey) => client.cancelQueries({ queryKey, exact: true })));
+    const snapshot = takeSnapshot(client, list, board);
+    const ranks = new Map(input.positions.map((position) => [position.entryId, position.sortOrder]));
+    const reorder = (entries: readonly MenuEntry[]) =>
+      entries.map((entry) => {
+        const sortOrder = ranks.get(entry.id);
+        return sortOrder === undefined ? entry : { ...entry, sortOrder };
+      });
+    client.setQueryData<MenuEntry[]>(list, (entries) => (entries === undefined ? undefined : reorder(entries)));
+    client.setQueryData<Menu>(board, (menu) =>
+      menu === undefined ? undefined : { ...menu, entries: reorder(menu.entries) },
+    );
+    return snapshot;
+  },
+});
 
 export const updateMenuEntry = defineMutation({
   key: ['manage', 'menu', 'update'],

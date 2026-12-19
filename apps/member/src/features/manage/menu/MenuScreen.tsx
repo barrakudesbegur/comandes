@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -30,6 +30,8 @@ import { categoriesQuery, menuEntriesQuery } from '../data/queries.ts';
 import { useManagerAccess } from '../guard.tsx';
 import { m } from '../strings.ts';
 import { availabilityWord, entryStickers, groupByCategory, priceLabel, type Sticker as EntrySticker } from './model.ts';
+import { OrderList } from './Reorder.tsx';
+import { useMenuOrder } from './useMenuOrder.ts';
 
 /** The menu editor's list (ManagerMenu.dc.html › LIST): entries by category, as category-coloured cards. */
 export function MenuScreen(): ReactNode {
@@ -38,15 +40,30 @@ export function MenuScreen(): ReactNode {
   const access = useManagerAccess();
   const entries = useQuery(menuEntriesQuery(eventId));
   const categories = useQuery(categoriesQuery()).data ?? [];
+  const [arranging, setArranging] = useState(false);
+  const move = useMenuOrder(eventId, entries.data ?? [], 'manage');
   const groups = groupByCategory(entries.data ?? [], categories);
   return (
     <Screen
       title={m.menu.title}
       {...(eyebrow === undefined ? {} : { eyebrow })}
       back={{ fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } }}
+      headerRight={
+        access.allowed && groups.some((group) => group.entries.length > 1) ? (
+          <Button
+            size="sm"
+            label={arranging ? m.menu.done : m.menu.arrange}
+            icon={arranging ? 'check' : 'sort'}
+            variant={arranging ? 'primary' : 'soft'}
+            onPress={() => {
+              setArranging(!arranging);
+            }}
+          />
+        ) : undefined
+      }
       toolbar={access.allowed ? <ManagerNav eventId={eventId} /> : undefined}
       overlay={
-        access.allowed ? (
+        access.allowed && !arranging ? (
           <View style={{ position: 'absolute', left: 16, right: 16, bottom: 20 }}>
             <Button
               label={m.menu.addFromCatalog}
@@ -88,11 +105,19 @@ export function MenuScreen(): ReactNode {
               </Text>
               <Text variant="sub">{m.menu.entries(group.entries.length)}</Text>
             </View>
-            {group.entries.map((entry) => (
-              <Animated.View key={entry.id} entering={listItem.entering} layout={listItem.layout}>
-                <EntryCard eventId={eventId} entry={entry} category={group.category} index={groupIndex} />
-              </Animated.View>
-            ))}
+            {arranging ? (
+              <OrderList
+                items={group.entries}
+                move={move}
+                leading={(entry) => <Sticker source={entrySticker(entry)} size={40} />}
+              />
+            ) : (
+              group.entries.map((entry) => (
+                <Animated.View key={entry.id} entering={listItem.entering} layout={listItem.layout}>
+                  <EntryCard eventId={eventId} entry={entry} category={group.category} index={groupIndex} />
+                </Animated.View>
+              ))
+            )}
           </View>
         ))
       )}

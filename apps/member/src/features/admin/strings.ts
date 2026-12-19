@@ -280,7 +280,7 @@ export const a = {
     purchaseYes: 'Sí, posar-lo',
     purchaseDone: 'Preu de compra desat',
     saveAsk: (name: string) => `Desar ${name}?`,
-    saveDetail: 'Els menús que ja el tenen mantenen els seus preus.',
+    saveDetail: 'Els menús mantenen els preus. L’ordre de variants i opcions canvia a tots els taulers.',
     createAsk: (name: string) => `Crear ${name}?`,
     createDetail: 'Sortirà a «Afegir del catàleg» de tots els esdeveniments.',
     saveYes: 'Sí, desar',

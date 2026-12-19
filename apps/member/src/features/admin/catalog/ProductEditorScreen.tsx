@@ -18,6 +18,9 @@ import { useOptimisticMutation, type Category } from '@/api';
 import { categoriesQuery, productQuery, purchasePricesQuery, membersQuery } from '@/features/manage/data/queries';
 import type { Product } from '@/features/manage/data/types';
 import { guardChange } from '@/features/manage/guard';
+import { moveItem } from '@/features/manage/menu/order';
+import { OrderList, type Move } from '@/features/manage/menu/Reorder';
+import { m } from '@/features/manage/strings';
 import { listItem } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { useHoldUpdates } from '@/platform/update-holds';
@@ -343,75 +346,82 @@ function Variants({
     <Card padding={16} style={{ gap: 12 }}>
       <Text variant="h">{a.product.variants}</Text>
       <Text variant="sub">{a.product.variantsLead}</Text>
-      {draft.variants.map((variant, index) => (
-        <Animated.View
-          key={variant.id}
-          entering={listItem.entering}
-          exiting={listItem.exiting}
-          layout={listItem.layout}
-          style={{ gap: 6 }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-            <TextField
-              label={`${a.product.variant} ${String(index + 1)}`}
-              value={variant.name}
-              maxLength={40}
-              style={{ flex: 2 }}
-              onChangeText={(name) => {
-                change((current) => ({
-                  ...current,
-                  variants: current.variants.map((item) => (item.id === variant.id ? { ...item, name } : item)),
-                }));
-              }}
-              {...error(`variant.${variant.id}.name`)}
-            />
-            <MoneyField
-              label={a.product.price}
-              value={variant.price}
-              style={{ flex: 1 }}
-              onChange={(price) => {
-                change((current) => ({
-                  ...current,
-                  variants: current.variants.map((item) => (item.id === variant.id ? { ...item, price } : item)),
-                }));
-              }}
-              {...error(`variant.${variant.id}.price`)}
-            />
-            {/* A single variant is the product: its own «Visible per als clients» hides it. */}
-            {draft.variants.length > 1 || variant.membersOnly ? (
-              <MembersOnlyToggle
-                name={variant.name}
-                value={variant.membersOnly}
-                surface="card"
-                onChange={(membersOnly) => {
+      <ArrangeChoices
+        items={draft.variants}
+        move={(from, to) => {
+          change((current) => ({ ...current, variants: moveItem(current.variants, from, to) }));
+        }}
+      >
+        {draft.variants.map((variant, index) => (
+          <Animated.View
+            key={variant.id}
+            entering={listItem.entering}
+            exiting={listItem.exiting}
+            layout={listItem.layout}
+            style={{ gap: 6 }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+              <TextField
+                label={`${a.product.variant} ${String(index + 1)}`}
+                value={variant.name}
+                maxLength={40}
+                style={{ flex: 2 }}
+                onChangeText={(name) => {
                   change((current) => ({
                     ...current,
-                    variants: current.variants.map((item) =>
-                      item.id === variant.id ? { ...item, membersOnly } : item,
+                    variants: current.variants.map((item) => (item.id === variant.id ? { ...item, name } : item)),
+                  }));
+                }}
+                {...error(`variant.${variant.id}.name`)}
+              />
+              <MoneyField
+                label={a.product.price}
+                value={variant.price}
+                style={{ flex: 1 }}
+                onChange={(price) => {
+                  change((current) => ({
+                    ...current,
+                    variants: current.variants.map((item) => (item.id === variant.id ? { ...item, price } : item)),
+                  }));
+                }}
+                {...error(`variant.${variant.id}.price`)}
+              />
+              {/* A single variant is the product: its own «Visible per als clients» hides it. */}
+              {draft.variants.length > 1 || variant.membersOnly ? (
+                <MembersOnlyToggle
+                  name={variant.name}
+                  value={variant.membersOnly}
+                  surface="card"
+                  onChange={(membersOnly) => {
+                    change((current) => ({
+                      ...current,
+                      variants: current.variants.map((item) =>
+                        item.id === variant.id ? { ...item, membersOnly } : item,
+                      ),
+                    }));
+                  }}
+                />
+              ) : null}
+              <IconButton
+                glyph="trash"
+                accessibilityLabel={a.product.removeVariant}
+                disabled={draft.variants.length <= 1}
+                style={{ marginTop: 26 }}
+                onPress={() => {
+                  change((current) => ({
+                    ...current,
+                    variants: current.variants.filter((item) => item.id !== variant.id),
+                    combos: current.combos.map((combo) =>
+                      combo.variantId === variant.id ? { ...combo, variantId: undefined } : combo,
                     ),
                   }));
                 }}
               />
-            ) : null}
-            <IconButton
-              glyph="trash"
-              accessibilityLabel={a.product.removeVariant}
-              disabled={draft.variants.length <= 1}
-              style={{ marginTop: 26 }}
-              onPress={() => {
-                change((current) => ({
-                  ...current,
-                  variants: current.variants.filter((item) => item.id !== variant.id),
-                  combos: current.combos.map((combo) =>
-                    combo.variantId === variant.id ? { ...combo, variantId: undefined } : combo,
-                  ),
-                }));
-              }}
-            />
-          </View>
-          <MembersOnlyNote on={variant.membersOnly} />
-        </Animated.View>
-      ))}
+            </View>
+            <MembersOnlyNote on={variant.membersOnly} />
+          </Animated.View>
+        ))}
+      </ArrangeChoices>
       <Button
         label={a.product.addVariant}
         size="sm"
@@ -506,76 +516,83 @@ function Groups({
               }}
             />
           </View>
-          {group.options.map((option, index) => (
-            <View key={option.id} style={{ gap: 6 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-                <TextField
-                  label={`${a.product.option} ${String(index + 1)}`}
-                  value={option.name}
-                  maxLength={40}
-                  style={{ flex: 2 }}
-                  onChangeText={(name) => {
-                    updateGroup(group.id, (item) => ({
-                      ...item,
-                      options: item.options.map((candidate) =>
-                        candidate.id === option.id ? { ...candidate, name } : candidate,
-                      ),
-                    }));
-                  }}
-                  {...error(`option.${option.id}.name`)}
-                />
-                <MoneyField
-                  label={a.product.delta}
-                  value={option.delta}
-                  allowNegative
-                  style={{ flex: 1 }}
-                  onChange={(delta) => {
-                    updateGroup(group.id, (item) => ({
-                      ...item,
-                      options: item.options.map((candidate) =>
-                        candidate.id === option.id ? { ...candidate, delta } : candidate,
-                      ),
-                    }));
-                  }}
-                  {...error(`option.${option.id}.delta`)}
-                />
-                <MembersOnlyToggle
-                  name={option.name}
-                  value={option.membersOnly}
-                  surface="group"
-                  onChange={(membersOnly) => {
-                    updateGroup(group.id, (item) => ({
-                      ...item,
-                      options: item.options.map((candidate) =>
-                        candidate.id === option.id ? { ...candidate, membersOnly } : candidate,
-                      ),
-                    }));
-                  }}
-                />
-                <IconButton
-                  glyph="close"
-                  variant="plain"
-                  accessibilityLabel={a.product.removeOption}
-                  disabled={group.options.length <= 1}
-                  style={{ marginTop: 26 }}
-                  onPress={() => {
-                    updateGroup(group.id, (item) => ({
-                      ...item,
-                      options: item.options.filter((candidate) => candidate.id !== option.id),
-                    }));
-                    change((current) => ({
-                      ...current,
-                      combos: current.combos.map((combo) => ({
-                        ...combo,
-                        optionIds: combo.optionIds.filter((id) => id !== option.id),
-                      })),
-                    }));
-                  }}
-                />
+          <ArrangeChoices
+            items={group.options}
+            move={(from, to) => {
+              updateGroup(group.id, (current) => ({ ...current, options: moveItem(current.options, from, to) }));
+            }}
+          >
+            {group.options.map((option, index) => (
+              <View key={option.id} style={{ gap: 6 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+                  <TextField
+                    label={`${a.product.option} ${String(index + 1)}`}
+                    value={option.name}
+                    maxLength={40}
+                    style={{ flex: 2 }}
+                    onChangeText={(name) => {
+                      updateGroup(group.id, (item) => ({
+                        ...item,
+                        options: item.options.map((candidate) =>
+                          candidate.id === option.id ? { ...candidate, name } : candidate,
+                        ),
+                      }));
+                    }}
+                    {...error(`option.${option.id}.name`)}
+                  />
+                  <MoneyField
+                    label={a.product.delta}
+                    value={option.delta}
+                    allowNegative
+                    style={{ flex: 1 }}
+                    onChange={(delta) => {
+                      updateGroup(group.id, (item) => ({
+                        ...item,
+                        options: item.options.map((candidate) =>
+                          candidate.id === option.id ? { ...candidate, delta } : candidate,
+                        ),
+                      }));
+                    }}
+                    {...error(`option.${option.id}.delta`)}
+                  />
+                  <MembersOnlyToggle
+                    name={option.name}
+                    value={option.membersOnly}
+                    surface="group"
+                    onChange={(membersOnly) => {
+                      updateGroup(group.id, (item) => ({
+                        ...item,
+                        options: item.options.map((candidate) =>
+                          candidate.id === option.id ? { ...candidate, membersOnly } : candidate,
+                        ),
+                      }));
+                    }}
+                  />
+                  <IconButton
+                    glyph="close"
+                    variant="plain"
+                    accessibilityLabel={a.product.removeOption}
+                    disabled={group.options.length <= 1}
+                    style={{ marginTop: 26 }}
+                    onPress={() => {
+                      updateGroup(group.id, (item) => ({
+                        ...item,
+                        options: item.options.filter((candidate) => candidate.id !== option.id),
+                      }));
+                      change((current) => ({
+                        ...current,
+                        combos: current.combos.map((combo) => ({
+                          ...combo,
+                          optionIds: combo.optionIds.filter((id) => id !== option.id),
+                        })),
+                      }));
+                    }}
+                  />
+                </View>
+                <MembersOnlyNote on={option.membersOnly} />
               </View>
-              <MembersOnlyNote on={option.membersOnly} />
-            </View>
-          ))}
+            ))}
+          </ArrangeChoices>
           <Button
             label={a.product.addOption}
             size="sm"
@@ -793,5 +810,43 @@ function ToneChoice({
         })}
       </View>
     </FieldGroup>
+  );
+}
+
+/** Keep drag handles away from text fields and show more choices together while arranging. */
+function ArrangeChoices({
+  items,
+  move,
+  children,
+}: {
+  readonly items: readonly { readonly id: string; readonly name: string }[];
+  readonly move: Move;
+  readonly children: ReactNode;
+}): ReactNode {
+  const [arranging, setArranging] = useState(false);
+  if (items.length < 2) return children;
+  return (
+    <>
+      <Button
+        size="sm"
+        icon={arranging ? 'check' : 'sort'}
+        label={arranging ? m.menu.done : m.menu.arrange}
+        style={{ alignSelf: 'flex-start' }}
+        onPress={() => {
+          setArranging(!arranging);
+        }}
+      />
+      {arranging ? (
+        <OrderList
+          items={items}
+          move={(from, to) => {
+            move(from, to);
+            haptics.success();
+          }}
+        />
+      ) : (
+        children
+      )}
+    </>
   );
 }

@@ -16,6 +16,7 @@ import {
 import { boxShadow } from '@comandes/theme';
 
 import { newIdempotencyKey, useOptimisticMutation } from '@/api';
+import { useManagerUnlocked } from '@/features/manage/guard';
 import {
   cartLineDetail,
   cartLineName,
@@ -37,6 +38,7 @@ import { saleHandoff, saleOrder } from '@/features/selling/charge/sale';
 import { MAX_PLACE } from '@/features/selling/checkout/checkout';
 import { VenueMapView } from '@/features/selling/checkout/TablePicker';
 import { sellingTablesQuery, venueMapQuery } from '@/features/selling/data/queries';
+import { useBoardOrder } from '@/features/selling/menu/ArrangeButton';
 import { LayoutToggle } from '@/features/selling/menu/LayoutToggle';
 import { isBoard } from '@/features/selling/menu/menu-layout';
 import { useMenuLayout } from '@/features/selling/menu/menu-layout-store';
@@ -48,6 +50,7 @@ import { useTheme } from '@/theme';
 import { BackChip, Button, Chip, Divider, IconButton, PressableScale, Sticker, Text, TextField, toast } from '@/ui';
 
 import { BarModal } from './BarModal.tsx';
+import { useBarDevice } from './device.tsx';
 import {
   chooseAll,
   hasLater,
@@ -105,6 +108,15 @@ export function SalePanel({
   useCartFollowsMenu(cart, priced.pricing);
   const [picking, setPicking] = useState<MenuEntry | undefined>(undefined);
   const [menuLayout, setMenuLayout] = useMenuLayout();
+  const device = useBarDevice();
+  const unlocked = useManagerUnlocked(eventId, actingMember?.memberId);
+  const { arranging, button, finish } = useBoardOrder(
+    isBoard(menuLayout) && (device.demo !== undefined || (shared ? unlocked : device.manager)),
+  );
+  const closePanel = (): void => {
+    finish();
+    onClose();
+  };
   const [split, setSplit] = useState<SaleSplit>(NEW_SPLIT);
   const [step, setStep] = useState<Step>('menu');
   const [then, setThen] = useState<Then>(undefined);
@@ -201,7 +213,7 @@ export function SalePanel({
   return (
     <BarModal
       open={open}
-      onClose={onClose}
+      onClose={closePanel}
       accessibilityLabel={tb.sale.title}
       maxWidth={1130}
       height="94%"
@@ -227,8 +239,11 @@ export function SalePanel({
                 {step === 'menu' ? tb.sale.title : allLater ? tb.sale.whereAll : tb.sale.where}
               </Text>
             </View>
-            {step === 'menu' && !narrow ? <LayoutToggle value={menuLayout} onChange={setMenuLayout} /> : null}
-            <Chip label={t.common.close} glyph="close" onPress={onClose} />
+            {step === 'menu' ? button : null}
+            {step === 'menu' && !narrow && !arranging ? (
+              <LayoutToggle value={menuLayout} onChange={setMenuLayout} />
+            ) : null}
+            {!arranging ? <Chip label={t.common.close} glyph="close" onPress={closePanel} /> : null}
           </View>
           {step === 'where' ? (
             <WherePane
@@ -245,6 +260,8 @@ export function SalePanel({
           <View style={step === 'menu' ? { flex: 1 } : { display: 'none' }}>
             {isBoard(menuLayout) ? (
               <MenuBoard
+                source="bar"
+                arranging={arranging}
                 eventId={eventId}
                 labels={menuLayout === 'board'}
                 wide={!narrow}
@@ -269,10 +286,13 @@ export function SalePanel({
         </View>
 
         <View
+          pointerEvents={arranging ? 'none' : 'auto'}
+          aria-hidden={arranging}
           style={{
+            opacity: arranging ? 0.55 : 1,
             ...(narrow ? { height: '50%', margin: 8, padding: 12 } : { width: 392, margin: 12, padding: 18 }),
             // On a phone, the map has the whole panel while it asks.
-            ...(narrow && step === 'where' ? { display: 'none' as const } : {}),
+            ...(narrow && (arranging || step === 'where') ? { display: 'none' as const } : {}),
             gap: narrow ? 10 : 14,
             borderRadius: 24,
             backgroundColor: colors.surface,

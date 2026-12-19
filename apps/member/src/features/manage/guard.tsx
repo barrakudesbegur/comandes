@@ -276,10 +276,9 @@ export function useManagerAccess(): { readonly allowed: boolean; readonly admin:
   const shared = me?.device.kind === 'shared';
   const eventId = useOptionalEventId() ?? me?.device.eventId;
   const acting = useActingMember(shared ? eventId : undefined);
-  const unlock = useSyncExternalStore(subscribeUnlocked, readUnlocked, readUnlocked);
+  const open = useManagerUnlocked(eventId, acting?.memberId);
   const admin = usingFake || me?.member.admin === true;
   if (shared && !usingFake) {
-    const open = unlock !== null && unlock.eventId === eventId && unlock.actingMemberId === acting?.memberId;
     return { allowed: open, admin, shared };
   }
   return { allowed: usingFake || admin || event?.manager === true, admin, shared };
@@ -291,4 +290,9 @@ function useOptionalCurrentEvent(): { readonly manager: boolean } | undefined {
   const { me } = useMe();
   if (eventId === undefined) return undefined;
   return { manager: me?.events.find((event) => event.id === eventId)?.manager === true };
+}
+
+export function useManagerUnlocked(eventId: EventId | undefined, actingMemberId: MemberId | undefined): boolean {
+  const unlock = useSyncExternalStore(subscribeUnlocked, readUnlocked, readUnlocked);
+  return unlock !== null && unlock.eventId === eventId && unlock.actingMemberId === actingMemberId;
 }

@@ -274,6 +274,24 @@ export function boardFamilies(menu: MenuData): readonly BoardFamily[] {
     .filter((family) => family.tiles.length > 0);
 }
 
+/**
+ * The shot, the mixed drink and a glass on its own can all read «Ratafia». Show prices on
+ * those families even on a phone, without changing the labels in the step tray or mixer table.
+ */
+export function familiesWithPrices(families: readonly BoardFamily[]): ReadonlySet<MenuEntryId> {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const family of families) {
+    for (const tile of family.tiles) {
+      if (seen.has(tile.label)) repeated.add(tile.label);
+      seen.add(tile.label);
+    }
+  }
+  return new Set(
+    families.filter((family) => family.tiles.some((tile) => repeated.has(tile.label))).map((family) => family.entryId),
+  );
+}
+
 /** The picks a tile's tap adds, before any second step. */
 export function tileOptionIds(tile: Pick<BoardTile, 'optionId'>): readonly OptionId[] {
   return tile.optionId === undefined ? [] : [tile.optionId];
@@ -375,7 +393,8 @@ export type BoardRow =
   | { readonly kind: 'table'; readonly tiles: readonly BoardTile[] };
 
 /**
- * Lays the families out in rows `columns` wide, so every tile has a place that never moves while the menu doesn't:
+ * Lays the families out in rows (normally `columns` wide, six for a group of six spirits when they fit).
+ * Each tile has a place that never moves while the menu doesn't:
  * a category starts a new row; a family that fits in a row but not in what's left of this one starts the next row
  * (one wider than a row just goes on); the gaps left are landmarks. «Import lliure» takes the end of the last row.
  * With `tables`, a family with a second step becomes a table of its own between the rows.
@@ -383,7 +402,7 @@ export type BoardRow =
 export function placeBoard(
   families: readonly BoardFamily[],
   columns: number,
-  options: { readonly tables?: boolean; readonly custom?: boolean } = {},
+  options: { readonly tables?: boolean; readonly custom?: boolean; readonly availableWidth?: number } = {},
 ): readonly BoardRow[] {
   const width = Math.max(1, Math.floor(columns));
   const rows: BoardRow[] = [];
@@ -399,9 +418,27 @@ export function placeBoard(
     if (category !== undefined && family.categoryId !== category) close();
     category = family.categoryId;
     const tiles = family.tiles;
-    if (options.tables === true && tiles.length > 0 && tiles.every((tile) => tile.kind === 'step')) {
+    // On a narrow tablet the cart can leave too little room for seven 44 pt mixer buttons.
+    // In that case use the same second step as the phone.
+    const available = options.availableWidth;
+    const mixers = tiles[0]?.step?.options.length ?? 0;
+    const tableFits = available === undefined || available >= TABLE_SIDE + TABLE_PADDING + mixers * (44 + 5);
+    if (options.tables === true && tableFits && tiles.length > 0 && tiles.every((tile) => tile.kind === 'step')) {
       close();
       rows.push({ kind: 'table', tiles });
+      continue;
+    }
+    // The sixth spirit (Ratafia) used to spill into the next family. Keep the two sets of
+    // bottles and shots aligned, in catalog order, without shrinking every other target.
+    if (
+      available !== undefined &&
+      available >= 6 * 44 + BOARD_GAP * 5 &&
+      width === 5 &&
+      tiles.length === 6 &&
+      tiles.every((tile) => tile.optionId !== undefined || tile.kind === 'step')
+    ) {
+      close();
+      rows.push({ kind: 'row', cells: tiles.map((tile) => ({ kind: 'tile', tile })) });
       continue;
     }
     if (tiles.length <= width && row.length + tiles.length > width) close();
@@ -436,6 +473,7 @@ export const BOARD_GAP = 6;
 export const MIN_TILE_HEIGHT = 58;
 export const MAX_TILE_HEIGHT = 92;
 /** A table's header (the step's drawings and names) and each of its rows. */
+export const TABLE_SIDE = 104;
 export const TABLE_HEADER = 60;
 export const TABLE_ROW = 50;
 /** The table's own padding, top and bottom together. */
@@ -447,7 +485,10 @@ export const PHONE_COLUMNS = 5;
 const WIDE_TILE = 80;
 
 export function boardColumns(width: number, wide: boolean): number {
-  if (!wide || !Number.isFinite(width) || width <= 0) return PHONE_COLUMNS;
+  if (!Number.isFinite(width) || width <= 0) return PHONE_COLUMNS;
+  // A phone inside the bar dialog loses the margins of both the dialog and panel.
+  const fit = Math.max(1, Math.floor((width + BOARD_GAP) / (44 + BOARD_GAP)));
+  if (!wide || fit < PHONE_COLUMNS) return Math.min(fit, PHONE_COLUMNS);
   return Math.min(10, Math.max(PHONE_COLUMNS, Math.floor((width + BOARD_GAP) / (WIDE_TILE + BOARD_GAP))));
 }
 

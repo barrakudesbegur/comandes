@@ -196,6 +196,15 @@ export const m = {
 
   menu: {
     title: 'Menú',
+    arrange: 'Ordenar',
+    done: 'Fet',
+    moveUp: 'Moure amunt',
+    moveDown: 'Moure avall',
+    moveHint: 'Arrossega un producte o toca’l per moure’l dins la categoria.',
+    moveAsk: (name: string) => `Vols moure «${name}»?`,
+    moveDetail: 'L’ordre del menú i del tauler canviarà ara a tots els dispositius.',
+    moveYes: 'Moure',
+    moving: 'Encara es desa el canvi anterior.',
     addFromCatalog: 'Afegir del catàleg',
     entries: (n: number) => plural(n, 'producte', 'productes'),
     empty: 'El menú és buit',

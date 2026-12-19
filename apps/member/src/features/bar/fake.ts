@@ -13,7 +13,7 @@ import type { Event, Order } from '@/api';
 // The fake throws what the real client's errors become, without pulling in the client (it's unit tested).
 import { ApiError } from '@/api/errors';
 
-import { DEMO_ARRIVALS, DEMO_PIN, demoEvent, demoOrder, demoOrders, demoRoster } from './fixtures.ts';
+import { DEMO_ARRIVALS, DEMO_PIN, demoEvent, demoMenu, demoOrder, demoOrders, demoRoster } from './fixtures.ts';
 import { withHandedOver, withTicketReady, withTicketUnready } from './model.ts';
 import type { BarClient } from './types.ts';
 
@@ -74,7 +74,17 @@ export function createFakeBar(options: { readonly now?: () => number; readonly d
     return saved;
   }
 
+  const menu = demoMenu(now());
   const client: BarClient = {
+    menu: {
+      updateEntry: async ({ params, body }) => {
+        await wait();
+        const entry = menu.entries.find((item) => item.id === params.entryId);
+        if (entry === undefined) throw problem('invalidTransition');
+        entry.sortOrder = body.sortOrder ?? entry.sortOrder;
+        return entry;
+      },
+    },
     orders: {
       markTicketReady: async ({ params }, call) => {
         record('markTicketReady', call?.actingMember);

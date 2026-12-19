@@ -1,12 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { createContext, use, type ComponentProps, Fragment, useId, useMemo, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg';
 
 import type { EventId, MenuEntry, OptionId, VatRate } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
+import { ApprovalHost } from '@/features/manage/guard';
+import { DragItem, MoveButtons, useReorder } from '@/features/manage/menu/Reorder';
+import { useMenuOrder } from '@/features/manage/menu/useMenuOrder';
+import { m } from '@/features/manage/strings';
 import { fade } from '@/motion';
 import { haptics } from '@/platform/haptics';
 import { t } from '@/strings';
@@ -30,6 +35,7 @@ import type { CartLine, MenuCartLine } from '../cart/cart.ts';
 import { sellingMenuQuery } from '../data/queries.ts';
 import { s } from '../strings.ts';
 import {
+  familiesWithPrices,
   BOARD_GAP,
   boardColumns,
   boardFamilies,
@@ -38,6 +44,7 @@ import {
   placeBoard,
   stepChoices,
   TABLE_HEADER,
+  TABLE_SIDE,
   TABLE_ROW,
   tileCount,
   tileLabel,
@@ -50,6 +57,8 @@ import { checkPick } from './product-pick.ts';
 
 export interface MenuBoardProps {
   readonly eventId: EventId;
+  readonly arranging: boolean;
+  readonly source: 'selling' | 'bar';
   /** «Tauler» shows the names; «Només dibuixos» hides them, with every tile in the same place. */
   readonly labels: boolean;
   /** The bar's tablet: more columns, prices on the tiles, and a table for a second step. */
@@ -67,6 +76,12 @@ export interface MenuBoardProps {
 }
 
 const SIDE = 10;
+const ArrangingContext = createContext(false);
+
+/** While dragging, only the family is interactive, including for keyboard and assistive technology. */
+function BoardPress(props: ComponentProps<typeof PressableScale>): ReactNode {
+  return use(ArrangingContext) ? <View style={props.style}>{props.children}</View> : <PressableScale {...props} />;
+}
 
 /**
  * «Tauler» (board.ts; screens.md › Nova): the whole menu on one screen, a tile per pick, every tile in a place that
@@ -76,6 +91,8 @@ const SIDE = 10;
  */
 export function MenuBoard({
   eventId,
+  arranging,
+  source,
   labels,
   wide = false,
   lines,
@@ -91,13 +108,17 @@ export function MenuBoard({
   const [stepping, setStepping] = useState<BoardTile | undefined>(undefined);
   const families = useMemo(() => (menu === undefined ? [] : boardFamilies(menu)), [menu]);
 
+  const entries = families.flatMap((family) => family.tiles[0]?.entry ?? []);
+  const move = useMenuOrder(eventId, entries, source);
+  const order = useReorder(entries, move);
   const inner = (box?.width ?? 0) - 2 * SIDE;
   const columns = boardColumns(inner, wide);
+  const pricedFamilies = useMemo(() => familiesWithPrices(families), [families]);
   const rows = useMemo(
-    () => placeBoard(families, columns, { tables: wide, custom: onCustom !== undefined }),
-    [families, columns, wide, onCustom],
+    () => placeBoard(families, columns, { tables: wide, availableWidth: inner, custom: onCustom !== undefined }),
+    [families, columns, wide, onCustom, inner],
   );
-  const size = boardSize(rows, (box?.height ?? 0) - bottomInset - 8);
+  const size = boardSize(rows, (box?.height ?? 0) - bottomInset - 12);
   const cell = Math.floor((inner - BOARD_GAP * (columns - 1)) / columns);
 
   const add = (tile: BoardTile, optionIds: readonly OptionId[]): void => {
@@ -124,6 +145,22 @@ export function MenuBoard({
     else add(tile, tileOptionIds(tile));
   };
 
+  function slot(key: string, tile: BoardTile | undefined, child: ReactNode, label = tile?.name): ReactNode {
+    if (!arranging) return <Fragment key={key}>{child}</Fragment>;
+    if (tile === undefined) {
+      return (
+        <View key={key} pointerEvents="none" aria-hidden style={{ opacity: 0.4 }}>
+          {child}
+        </View>
+      );
+    }
+    return (
+      <DragItem key={key} board order={order} item={tile.entry} label={label ?? tile.name}>
+        {child}
+      </DragItem>
+    );
+  }
+
   let body: ReactNode;
   if (menu === undefined) {
     body = menuQuery.isError ? (
@@ -146,8 +183,8 @@ export function MenuBoard({
   } else if (box !== undefined) {
     body = (
       <ScrollView
-        scrollEnabled={size.scrolls}
-        showsVerticalScrollIndicator={size.scrolls}
+        scrollEnabled={arranging || size.scrolls}
+        showsVerticalScrollIndicator={arranging || size.scrolls}
         contentContainerStyle={{
           paddingHorizontal: SIDE,
           paddingTop: 4,
@@ -157,26 +194,34 @@ export function MenuBoard({
       >
         {rows.map((row, index) =>
           row.kind === 'table' ? (
-            <BoardTable key={`table:${String(index)}`} tiles={row.tiles} lines={lines} labels={labels} onPick={add} />
+            slot(
+              `table:${String(index)}`,
+              row.tiles[0],
+              <BoardTable tiles={row.tiles} lines={lines} labels={labels || arranging} onPick={add} />,
+              row.tiles[0]?.entry.name,
+            )
           ) : (
             <View key={`row:${String(index)}`} style={{ flexDirection: 'row', gap: BOARD_GAP }}>
-              {row.cells.map((item, at) => (
-                <Cell
-                  key={item.kind === 'tile' ? item.tile.key : `${item.kind}:${String(at)}`}
-                  cell={item}
-                  width={cell}
-                  height={size.tileHeight}
-                  labels={labels}
-                  prices={wide}
-                  lines={lines}
-                  selected={item.kind === 'tile' && stepping?.key === item.tile.key}
-                  onPress={press}
-                  onLongPress={(tile) => {
-                    onSheet(tile.entry);
-                  }}
-                  onCustom={onCustom}
-                />
-              ))}
+              {row.cells.map((item, at) =>
+                slot(
+                  item.kind === 'tile' ? item.tile.key : `${item.kind}:${String(at)}`,
+                  item.kind === 'tile' ? item.tile : undefined,
+                  <Cell
+                    cell={item}
+                    width={row.cells.length > columns ? Math.floor((inner - BOARD_GAP * 5) / 6) : cell}
+                    height={size.tileHeight}
+                    labels={labels || arranging}
+                    prices={wide || (item.kind === 'tile' && pricedFamilies.has(item.tile.entry.id))}
+                    lines={lines}
+                    selected={item.kind === 'tile' && stepping?.key === item.tile.key}
+                    onPress={press}
+                    onLongPress={(tile) => {
+                      onSheet(tile.entry);
+                    }}
+                    onCustom={onCustom}
+                  />,
+                ),
+              )}
             </View>
           ),
         )}
@@ -193,7 +238,30 @@ export function MenuBoard({
       }}
     >
       <Animated.View entering={fade.entering} style={{ flex: 1 }}>
-        {body}
+        {arranging ? (
+          <GestureHandlerRootView style={{ flex: 1 }}>
+            <ApprovalHost />
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', minHeight: 54, paddingHorizontal: SIDE, gap: 6 }}
+            >
+              {order.selected === undefined ? (
+                <Text variant="sub" style={{ flex: 1 }}>
+                  {m.menu.moveHint}
+                </Text>
+              ) : (
+                <>
+                  <Text variant="h" style={{ flex: 1 }}>
+                    {order.selected.name}
+                  </Text>
+                  <MoveButtons order={order} item={order.selected} />
+                </>
+              )}
+            </View>
+            <ArrangingContext value>{body}</ArrangingContext>
+          </GestureHandlerRootView>
+        ) : (
+          body
+        )}
       </Animated.View>
       <StepSheet
         tile={stepping}
@@ -319,7 +387,7 @@ function Tile({
       ? undefined
       : s.menu.left(tile.left);
   return (
-    <PressableScale
+    <BoardPress
       haptic={off ? false : tile.kind === 'add' ? 'impact' : 'selection'}
       onPress={() => {
         onPress(tile);
@@ -397,7 +465,7 @@ function Tile({
       {tile.membersOnly ? <MembersOnlyMark style={MARK_CORNER} /> : null}
       {/* Keyed by the tile, so a tile that shows another pick after a menu change doesn't bump. */}
       <Badge key={tile.key} count={count} style={{ position: 'absolute', top: -5, right: -4 }} />
-    </PressableScale>
+    </BoardPress>
   );
 }
 
@@ -416,7 +484,7 @@ function CustomTile({
   const { colors } = theme;
   const size = Math.max(28, Math.min(labels ? 40 : 56, height - (labels ? 24 : 10)));
   return (
-    <PressableScale
+    <BoardPress
       haptic="selection"
       {...(onPress === undefined ? {} : { onPress })}
       accessibilityLabel={s.menu.customAmount}
@@ -439,7 +507,7 @@ function CustomTile({
           {s.menu.customAmount}
         </Text>
       ) : null}
-    </PressableScale>
+    </BoardPress>
   );
 }
 
@@ -534,7 +602,7 @@ function ChoiceTile({
   const theme = useTheme();
   const off = choice.soldOut;
   return (
-    <PressableScale
+    <BoardPress
       haptic={off ? false : 'impact'}
       onPress={() => {
         if (off) {
@@ -586,7 +654,7 @@ function ChoiceTile({
       {/* The tablet's table marks the column's head instead of every cell. */}
       {choice.membersOnly && !compact ? <MembersOnlyMark style={MARK_CORNER} /> : null}
       <Badge count={count} style={{ position: 'absolute', top: -5, right: -4 }} />
-    </PressableScale>
+    </BoardPress>
   );
 }
 
@@ -610,7 +678,7 @@ function BoardTable({
   const first = tiles[0];
   if (first === undefined) return null;
   const header = stepChoices(first);
-  const side = 104;
+  const side = TABLE_SIDE;
   return (
     <View
       role="group"

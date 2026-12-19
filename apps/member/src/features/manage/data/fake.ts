@@ -258,7 +258,25 @@ const CATALOG: readonly SeedProduct[] = [
     },
     combo: { variant: 'Gin', option: 'Tònica', art: 'combination-combinat-gin-tonica' },
   },
-  { key: 'xarrup', name: 'Xarrup', category: 'xarrups', price: 200, alcohol: true, menu: true },
+  {
+    key: 'xarrup',
+    name: 'Xarrup',
+    category: 'xarrups',
+    price: 200,
+    alcohol: true,
+    menu: true,
+    group: {
+      name: 'Què?',
+      options: [
+        ['Ginebra', 0, 'option-xarrup-ginebra'],
+        ['Rom', 0, 'option-xarrup-rom'],
+        ['Vodka', 0, 'option-xarrup-vodka'],
+        ['Jäger', 0, 'option-xarrup-jager'],
+        ['Whisky', 0, 'option-xarrup-whisky'],
+        ['Ratafia', 0, 'option-xarrup-ratafia'],
+      ],
+    },
+  },
   { key: 'patates-xips', name: 'Patates xips', category: 'menjar', price: 150, menu: true },
   { key: 'fruits-secs', name: 'Fruits secs', category: 'menjar', price: 100, menu: true },
   { key: 'crispetes', name: 'Crispetes', category: 'menjar', price: 100, menu: true },
@@ -951,12 +969,19 @@ function membersOnlyOf(item: { readonly customerVisible?: boolean | undefined })
 }
 
 /**
- * Saving a product flows its variants' and options' members-only marks to every menu that isn't closed (ADR 0019),
+ * Saving a product flows its variants' and options' order and members-only marks to every menu that isn't closed,
  * as the API does.
  */
-function flowMembersOnly(product: Product): void {
+function flowCatalogChoices(product: Product): void {
   const variants = new Map(product.variants.map((variant) => [variant.id, variant]));
   const options = new Map(product.optionGroups.flatMap((group) => group.options).map((option) => [option.id, option]));
+  const byCatalog = (ids: Iterable<string>) => {
+    const rank = new Map(Array.from(ids, (id, index) => [id, index]));
+    return (a: { readonly id: string }, b: { readonly id: string }): number =>
+      (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size);
+  };
+  const variantOrder = byCatalog(variants.keys());
+  const optionOrder = byCatalog(options.keys());
   type StoredVariant = MenuEntry['variants'][number];
   type StoredOption = MenuEntry['optionGroups'][number]['options'][number];
   // The product's mark replaces the menu's; an item the product no longer has keeps its own.
@@ -974,10 +999,10 @@ function flowMembersOnly(product: Product): void {
       entry.productId === product.id
         ? {
             ...entry,
-            variants: entry.variants.map(markVariant),
+            variants: entry.variants.map(markVariant).sort(variantOrder),
             optionGroups: entry.optionGroups.map((group) => ({
               ...group,
-              options: group.options.map(markOption),
+              options: group.options.map(markOption).sort(optionOrder),
             })),
           }
         : entry,
@@ -2255,7 +2280,7 @@ export const fakeBackend: Backend = {
       await wait();
       const previous = find(state().products, params.productId);
       const saved = replace(state().products, productFrom(body, previous));
-      flowMembersOnly(saved);
+      flowCatalogChoices(saved);
       return saved;
     },
     updateProduct: async ({ params, body }) => {

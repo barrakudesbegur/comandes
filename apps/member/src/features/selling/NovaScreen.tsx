@@ -8,6 +8,8 @@ import { formatEur, parseId, type EventId, type MenuEntry, type OrderId } from '
 
 import { newIdempotencyKey, useOnline, useOptimisticMutation } from '@/api';
 import { TabletModeBanner } from '@/features/bar/TabletModeBanner';
+import { useManagerAccess } from '@/features/manage/guard';
+import { m } from '@/features/manage/strings';
 import { fade } from '@/motion';
 import { useEventEyebrow, useEventId } from '@/shell/event-context';
 import { t } from '@/strings';
@@ -23,6 +25,8 @@ import { INITIAL_CHECKOUT, validateCheckout, type CheckoutState } from './checko
 import { CheckoutView } from './checkout/CheckoutView.tsx';
 import { useCartFollowsMenu, usePricedCart } from './data/hooks.ts';
 import { sellingOrderQuery } from './data/queries.ts';
+import { isFakeSelling } from './data/source.ts';
+import { useBoardOrder } from './menu/ArrangeButton.tsx';
 import { CustomAmountSheet } from './menu/CustomAmountSheet.tsx';
 import { LayoutToggle } from './menu/LayoutToggle.tsx';
 import { useMenuLayout } from './menu/menu-layout-store.ts';
@@ -60,6 +64,8 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
   const clearance = useBottomClearance();
   const place = useOptimisticMutation(placeOrder);
   const [menuLayout, setMenuLayout] = useMenuLayout();
+  const access = useManagerAccess();
+  const { arranging, button, finish } = useBoardOrder(isBoard(menuLayout) && (access.allowed || isFakeSelling()));
 
   const [view, setView] = useState<View_>('menu');
   const [sheetEntry, setSheetEntry] = useState<MenuEntry | undefined>(undefined);
@@ -76,7 +82,8 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
   const result = validateCheckout(checkout, cart.lines, priced.pricing);
 
   // Android's back button walks back through the flow before leaving the tab.
-  useAndroidBack(view !== 'menu', () => {
+  useAndroidBack(view !== 'menu' || arranging, () => {
+    finish();
     setView('menu');
   });
 
@@ -143,7 +150,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
   };
 
   const title = view === 'checkout' ? s.checkout.title : view === 'done' ? s.done.title : t.titles.nova;
-  const showCart = view === 'menu' && cart.count > 0;
+  const showCart = view === 'menu' && cart.count > 0 && !arranging;
   const cartBottom = clearance > 24 ? clearance - 28 + Math.max(0, insets.bottom - 12) : 16 + insets.bottom;
 
   return (
@@ -167,12 +174,33 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
     >
       {view === 'menu' && isBoard(menuLayout) ? (
         <View style={{ flex: 1 }}>
-          <OrderChips
-            lines={cart.lines}
-            onLess={cart.decrement}
-            trailing={<LayoutToggle value={menuLayout} onChange={setMenuLayout} />}
-          />
+          {arranging ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingHorizontal: 12,
+              }}
+            >
+              <Text variant="h">{m.menu.arrange}</Text>
+              {button}
+            </View>
+          ) : (
+            <OrderChips
+              lines={cart.lines}
+              onLess={cart.decrement}
+              trailing={
+                <>
+                  {button}
+                  <LayoutToggle value={menuLayout} onChange={setMenuLayout} />
+                </>
+              }
+            />
+          )}
           <MenuBoard
+            source="selling"
+            arranging={arranging}
             eventId={eventId}
             labels={menuLayout === 'board'}
             lines={cart.lines}
@@ -186,7 +214,7 @@ export function SellingFlow({ eventId, eyebrow }: { readonly eventId: EventId; r
               setCustomOpen(true);
             }}
             // The cart bar's room is kept from the start, so the tiles don't move when it slides in.
-            bottomInset={clearance + 76}
+            bottomInset={clearance + (arranging ? 0 : 76)}
           />
         </View>
       ) : view === 'menu' ? (

@@ -6,6 +6,7 @@ import {
   CollaboratorInput,
   EventId as EventIdSchema,
   GiveAwayInput,
+  MenuEntryPatch,
   Order as OrderSchema,
   OrderCreateInput,
   PaymentId as PaymentIdSchema,
@@ -135,6 +136,13 @@ function route(method: string, path: string, init: RequestInit, headers: Headers
 
   if (method === 'GET' && resource === 'settings') return json({ status: 200, body: event(eventId) });
   if (method === 'GET' && resource === 'menu' && id === undefined) return json({ status: 200, body: here.menu });
+  if (method === 'PATCH' && resource === 'menu' && id === 'entries' && action !== undefined) {
+    const { sortOrder } = MenuEntryPatch.parse(readBody(init));
+    const entryId = parseId('menuEntry', action);
+    if (sortOrder !== undefined && entryId !== undefined) {
+      return json(here.idempotent(key, () => here.moveEntry(entryId, sortOrder)));
+    }
+  }
   if (method === 'GET' && resource === 'tables') return json({ status: 200, body: here.tables });
   if (method === 'GET' && resource === 'stock-items') return json({ status: 200, body: { items: here.stockItems } });
   if (method === 'GET' && resource === 'collaborators') {

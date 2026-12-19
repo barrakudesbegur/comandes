@@ -21,6 +21,7 @@ export type SharedDeviceEnrolled = z.output<typeof SharedDeviceEnrolledSchema>;
  * real client; the demo (`/dev/bar`) and the tests pass a fake with the same signatures (fake.ts).
  */
 export interface BarClient {
+  readonly menu: Pick<Api['menu'], 'updateEntry'>;
   readonly orders: Pick<Api['orders'], 'markTicketReady' | 'undoTicketReady' | 'handOver'>;
   readonly events: Pick<Api['events'], 'setCustomerOrdering'>;
   readonly approvals: Pick<Api['approvals'], 'create'>;
