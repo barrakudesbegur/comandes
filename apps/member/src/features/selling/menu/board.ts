@@ -393,7 +393,7 @@ export type BoardRow =
   | { readonly kind: 'table'; readonly tiles: readonly BoardTile[] };
 
 /**
- * Lays the families out in rows (normally `columns` wide, six for a group of six spirits when they fit).
+ * Lays the families out in rows (normally `columns` wide, with room for an extra tile on wide rows).
  * Each tile has a place that never moves while the menu doesn't:
  * a category starts a new row; a family that fits in a row but not in what's left of this one starts the next row
  * (one wider than a row just goes on); the gaps left are landmarks. «Import lliure» takes the end of the last row.
@@ -426,6 +426,19 @@ export function placeBoard(
     if (options.tables === true && tableFits && tiles.length > 0 && tiles.every((tile) => tile.kind === 'step')) {
       close();
       rows.push({ kind: 'table', tiles });
+      continue;
+    }
+    // A wide family after one drink (water, then the soft drinks) would leave the first
+    // drink on its own. On a tablet fit them together if each still gets 64 pt for its label.
+    if (
+      options.tables === true &&
+      available !== undefined &&
+      row.length === 1 &&
+      tiles.length >= width &&
+      available >= (tiles.length + 1) * 64 + tiles.length * BOARD_GAP
+    ) {
+      for (const tile of tiles) row.push({ kind: 'tile', tile });
+      close();
       continue;
     }
     // The sixth spirit (Ratafia) used to spill into the next family. Keep the two sets of

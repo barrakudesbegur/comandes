@@ -120,7 +120,8 @@ export function MenuBoard({
     [families, columns, wide, onCustom, inner],
   );
   const size = boardSize(rows, (box?.height ?? 0) - bottomInset - 12);
-  const cell = Math.floor((inner - BOARD_GAP * (columns - 1)) / columns);
+  const cellWidth = (count: number): number => Math.floor((inner - BOARD_GAP * (count - 1)) / count);
+  const cell = cellWidth(columns);
 
   const add = (tile: BoardTile, optionIds: readonly OptionId[]): void => {
     const checked = checkPick(
@@ -222,7 +223,7 @@ export function MenuBoard({
                   item.kind === 'tile' ? item.tile : undefined,
                   <Cell
                     cell={item}
-                    width={row.cells.length > columns ? Math.floor((inner - BOARD_GAP * 5) / 6) : cell}
+                    width={row.cells.length > columns ? cellWidth(row.cells.length) : cell}
                     height={size.tileHeight}
                     labels={labels || arranging}
                     prices={wide || (item.kind === 'tile' && pricedFamilies.has(item.tile.entry.id))}

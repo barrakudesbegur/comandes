@@ -189,6 +189,18 @@ describe('placing the board', () => {
     expect(shape(rows)).toEqual(['a0 r0 r1 r2 r3', 'r4 r5 r6 c0 .', 'b0 b1 . . .', 'f0 f1 . . .']);
   });
 
+  it('fits water beside seven soft drinks on a tablet and keeps the following beers together', () => {
+    const families = [family('a', 'drinks', 1), family('r', 'drinks', 7), family('b', 'drinks', 2)];
+    expect(shape(placeBoard(families, 7, { tables: true, availableWidth: 650 }))).toEqual([
+      'a0 r0 r1 r2 r3 r4 r5 r6',
+      'b0 b1 . . . . .',
+    ]);
+    expect(shape(placeBoard(families, 5, { tables: true, availableWidth: 490 }))).toEqual([
+      'a0 r0 r1 r2 r3',
+      'r4 r5 r6 b0 b1',
+    ]);
+  });
+
   it('puts «Import lliure» at the end, two cells wide when there’s room', () => {
     expect(shape(placeBoard([family('a', 'x', 2)], 5, { custom: true }))).toEqual(['a0 a1 . €2']);
     expect(shape(placeBoard([family('a', 'x', 4)], 5, { custom: true }))).toEqual(['a0 a1 a2 a3 €1']);
