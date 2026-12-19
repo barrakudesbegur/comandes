@@ -1,7 +1,5 @@
 import {
   availabilityFor,
-  cents,
-  formatEur,
   hasPickOnSale,
   isCustomerVisible,
   isOnSale,
@@ -68,7 +66,6 @@ export interface BoardTile {
   readonly illustration: Illustration | undefined;
   readonly tone: CardTone;
   readonly state: TileState;
-  readonly priceText: string;
   /** «Queden N»: the entry is limited, or this variant's stock item is low. */
   readonly left?: number;
   /** Customers never see it (ADR 0019): the entry, the variant or the option it fixes is members only. */
@@ -171,7 +168,6 @@ export function entryTiles(entry: MenuEntry, tone: CardTone): readonly BoardTile
   if (first === undefined) return [];
 
   if (asSheet) {
-    const price = cents(Math.min(...entry.variants.map((variant) => variant.priceCents)));
     return [
       {
         key: `${entry.id}:sheet`,
@@ -183,7 +179,6 @@ export function entryTiles(entry: MenuEntry, tone: CardTone): readonly BoardTile
         illustration: picture(entry, first.id, []),
         tone,
         state: whole,
-        priceText: formatEur(price),
         ...(limit === undefined ? {} : { left: limit }),
         membersOnly: hiddenFromCustomers(entry),
       },
@@ -208,7 +203,6 @@ export function entryTiles(entry: MenuEntry, tone: CardTone): readonly BoardTile
         illustration: picture(entry, variant.id, []),
         tone,
         state: whole === 'onSale' && (variant.soldOut === true || left === 0) ? 'soldOut' : whole,
-        priceText: formatEur(variant.priceCents),
         ...(left === undefined ? {} : { left }),
         membersOnly: hiddenFromCustomers(entry, variant),
       };
@@ -231,7 +225,6 @@ export function entryTiles(entry: MenuEntry, tone: CardTone): readonly BoardTile
         illustration: picture(entry, first.id, [option.id]),
         tone,
         state: whole === 'onSale' && (option.soldOut || left === 0) ? 'soldOut' : whole,
-        priceText: formatEur(cents(first.priceCents + option.priceDeltaCents)),
         ...(left === undefined ? {} : { left }),
         membersOnly: hiddenFromCustomers(entry, first, option),
       };
@@ -251,7 +244,6 @@ export function entryTiles(entry: MenuEntry, tone: CardTone): readonly BoardTile
       illustration: picture(entry, first.id, []),
       tone,
       state: whole === 'onSale' && left === 0 ? 'soldOut' : whole,
-      priceText: formatEur(first.priceCents),
       ...(left === undefined ? {} : { left }),
       membersOnly: hiddenFromCustomers(entry, first),
     },
@@ -274,24 +266,6 @@ export function boardFamilies(menu: MenuData): readonly BoardFamily[] {
     .filter((family) => family.tiles.length > 0);
 }
 
-/**
- * The shot, the mixed drink and a glass on its own can all read «Ratafia». Show prices on
- * those families even on a phone, without changing the labels in the step tray or mixer table.
- */
-export function familiesWithPrices(families: readonly BoardFamily[]): ReadonlySet<MenuEntryId> {
-  const seen = new Set<string>();
-  const repeated = new Set<string>();
-  for (const family of families) {
-    for (const tile of family.tiles) {
-      if (seen.has(tile.label)) repeated.add(tile.label);
-      seen.add(tile.label);
-    }
-  }
-  return new Set(
-    families.filter((family) => family.tiles.some((tile) => repeated.has(tile.label))).map((family) => family.entryId),
-  );
-}
-
 /** The picks a tile's tap adds, before any second step. */
 export function tileOptionIds(tile: Pick<BoardTile, 'optionId'>): readonly OptionId[] {
   return tile.optionId === undefined ? [] : [tile.optionId];
@@ -306,8 +280,6 @@ export interface StepChoice {
   /** The catalog has a drawing for this pair: the tablet's table shows it, as a landmark. */
   readonly combination: boolean;
   readonly soldOut: boolean;
-  /** «+1,00 €» when it costs more. */
-  readonly extra?: string;
   /** The option is members only (ADR 0019). The tile already says so for its entry and its own picks. */
   readonly membersOnly: boolean;
 }
@@ -328,7 +300,6 @@ export function stepChoices(tile: BoardTile): readonly StepChoice[] {
       illustration: combination ? resolved.illustration : option.illustration,
       combination,
       soldOut: option.soldOut,
-      ...(option.priceDeltaCents > 0 ? { extra: `+${formatEur(option.priceDeltaCents)}` } : {}),
       membersOnly: !isCustomerVisible(option),
     };
   });
@@ -367,7 +338,7 @@ export function pickCount(
 
 /** What a screen reader hears on a tile. */
 export function tileLabel(tile: BoardTile, count: number): string {
-  const parts = [tile.name, tile.priceText];
+  const parts = [tile.name];
   if (tile.state === 'soldOut') parts.push(s.menu.soldOut);
   else if (tile.state === 'unavailable') parts.push(s.menu.unavailable);
   else if (tile.left !== undefined) parts.push(s.menu.left(tile.left));

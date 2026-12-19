@@ -204,7 +204,7 @@ const PRODUCTS: readonly ProductSpec[] = [
       ['Ratafia', 0, 'option-xarrup-ratafia'],
     ],
   },
-  { n: 11, name: 'Ratafia', price: 300, category: 3, station: DEMO_BARRA, alcohol: true, art: 'product-ratafia' },
+  { n: 11, name: 'Ratafia', price: 300, category: 2, station: DEMO_BARRA, alcohol: true, art: 'product-ratafia' },
   { n: 7, name: 'Patates xips', price: 150, category: 4, station: DEMO_BARRA, art: 'product-patates-xips' },
   { n: 8, name: 'Fruits secs', price: 100, category: 4, station: DEMO_BARRA, art: 'product-fruits-secs' },
   {

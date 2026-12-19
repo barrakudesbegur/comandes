@@ -104,12 +104,7 @@ describe('an entry’s tiles', () => {
     if (first === undefined) throw new Error('No tile');
     const choices = stepChoices(first);
     expect(choices.map((choice) => choice.label)).toEqual(['Coca-Cola', 'Tònica', 'Llimona', 'Red Bull']);
-    expect(choices.map((choice) => choice.extra?.replace(/\s/gu, ' '))).toEqual([
-      undefined,
-      undefined,
-      undefined,
-      '+1,00 €',
-    ]);
+    expect(choices.find((choice) => choice.label === 'Red Bull')?.option.priceDeltaCents).toBe(100);
   });
 
   it('an optional group doesn’t make a step: the tap adds without it', () => {

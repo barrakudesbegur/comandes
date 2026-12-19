@@ -310,7 +310,7 @@ export const PRODUCTS: readonly SeedProduct[] = [
     category: 'begudes',
     priceCents: 300,
     alcohol: true,
-    tone: 'mix',
+    tone: 'beer',
     illustration: 'product-ratafia.svg',
     lineName: { one: 'Ratafia', other: 'Ratafies' },
   },

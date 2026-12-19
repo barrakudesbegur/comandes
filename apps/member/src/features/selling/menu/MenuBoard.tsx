@@ -35,7 +35,6 @@ import type { CartLine, MenuCartLine } from '../cart/cart.ts';
 import { sellingMenuQuery } from '../data/queries.ts';
 import { s } from '../strings.ts';
 import {
-  familiesWithPrices,
   BOARD_GAP,
   boardColumns,
   boardFamilies,
@@ -62,7 +61,7 @@ export interface MenuBoardProps {
   readonly source: 'selling' | 'bar';
   /** «Tauler» shows the names; «Només dibuixos» hides them, with every tile in the same place. */
   readonly labels: boolean;
-  /** The bar's tablet: more columns, prices on the tiles, and a table for a second step. */
+  /** The bar's tablet: more columns and a table for a second step. */
   readonly wide?: boolean;
   /** The order so far, for the badges. */
   readonly lines: readonly CartLine[];
@@ -114,7 +113,6 @@ export function MenuBoard({
   const order = useReorder(entries, move);
   const inner = (box?.width ?? 0) - 2 * SIDE;
   const columns = boardColumns(inner, wide);
-  const pricedFamilies = useMemo(() => familiesWithPrices(families), [families]);
   const rows = useMemo(
     () => placeBoard(families, columns, { tables: wide, availableWidth: inner, custom: onCustom !== undefined }),
     [families, columns, wide, onCustom, inner],
@@ -226,7 +224,6 @@ export function MenuBoard({
                     width={row.cells.length > columns ? cellWidth(row.cells.length) : cell}
                     height={size.tileHeight}
                     labels={labels || arranging}
-                    prices={wide || (item.kind === 'tile' && pricedFamilies.has(item.tile.entry.id))}
                     lines={lines}
                     selected={item.kind === 'tile' && stepping?.key === item.tile.key}
                     onPress={press}
@@ -297,7 +294,6 @@ function Cell({
   width,
   height,
   labels,
-  prices,
   lines,
   selected,
   onPress,
@@ -308,7 +304,6 @@ function Cell({
   readonly width: number;
   readonly height: number;
   readonly labels: boolean;
-  readonly prices: boolean;
   readonly lines: readonly CartLine[];
   readonly selected: boolean;
   readonly onPress: (tile: BoardTile) => void;
@@ -332,7 +327,6 @@ function Cell({
       width={width}
       height={height}
       labels={labels}
-      prices={prices}
       count={tileCount(cell.tile, lines)}
       selected={selected}
       onPress={onPress}
@@ -367,7 +361,6 @@ function Tile({
   width,
   height,
   labels,
-  prices,
   count,
   selected,
   onPress,
@@ -377,7 +370,6 @@ function Tile({
   readonly width: number;
   readonly height: number;
   readonly labels: boolean;
-  readonly prices: boolean;
   readonly count: number;
   readonly selected: boolean;
   readonly onPress: (tile: BoardTile) => void;
@@ -387,8 +379,7 @@ function Tile({
   const { colors } = theme;
   const off = tile.state !== 'onSale';
   const tone: CardTone = off ? 'off' : tile.tone;
-  const textRows = labels ? (prices ? 2 : 1) : 0;
-  const art = Math.max(28, Math.min(labels ? 46 : 62, height - 10 - textRows * 14));
+  const art = Math.max(28, Math.min(labels ? 46 : 62, height - 10 - (labels ? 14 : 0)));
   const note = off
     ? tile.state === 'soldOut'
       ? s.menu.soldOut
@@ -432,11 +423,6 @@ function Tile({
           style={{ maxWidth: '100%', lineHeight: 14 }}
         >
           {tile.label}
-        </Text>
-      ) : null}
-      {labels && prices ? (
-        <Text variant="caption" size={11} tone="secondary" maxFontSizeMultiplier={1.3} style={{ lineHeight: 14 }}>
-          {tile.priceText}
         </Text>
       ) : null}
       {note === undefined ? null : (
@@ -629,7 +615,6 @@ function ChoiceTile({
       }}
       accessibilityLabel={[
         `${tile.label} + ${choice.option.name}`,
-        choice.extra,
         off ? s.menu.soldOut : undefined,
         choice.membersOnly ? s.menu.membersOnlyA11y : undefined,
         count > 0 ? s.menu.inOrder(count) : undefined,
@@ -654,17 +639,6 @@ function ChoiceTile({
       {compact ? null : (
         <Text variant="label" size={12} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {choice.label}
-        </Text>
-      )}
-      {choice.extra === undefined ? null : (
-        <Text
-          variant="label"
-          size={10}
-          tone="secondary"
-          style={{ position: 'absolute', bottom: compact ? 1 : 3, right: 6 }}
-          maxFontSizeMultiplier={1.2}
-        >
-          {choice.extra}
         </Text>
       )}
       {/* The tablet's table marks the column's head instead of every cell. */}
@@ -713,9 +687,6 @@ function BoardTable({
         <View style={{ width: side }}>
           <Text variant="h" numberOfLines={1}>
             {first.entry.name}
-          </Text>
-          <Text variant="caption" tone="secondary">
-            {first.priceText}
           </Text>
         </View>
         {header.map((choice) => (

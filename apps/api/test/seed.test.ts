@@ -465,7 +465,7 @@ describe('the seed', () => {
       ['Birra', 'beer'],
       ['Clara', 'beer'],
       ['Vi blanc', 'beer'],
-      ['Ratafia', 'mix'],
+      ['Ratafia', 'beer'],
       ['Combinat', 'mix'],
       ['Xarrup', 'mix'],
     ]);

@@ -351,7 +351,7 @@ describe('the catalog sync', () => {
       ['Clara', 'beer'],
       ['Vi blanc', 'beer'],
       ['Vermut', 'beer'],
-      ['Ratafia', 'mix'],
+      ['Ratafia', 'beer'],
       ['Combinat', 'mix'],
       ['Xarrup', 'mix'],
     ]);

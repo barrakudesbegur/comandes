@@ -6,7 +6,7 @@ import { DEFAULT_VAT_RATE } from '@comandes/domain';
 import { demoMenu } from '../src/features/bar/fixtures.ts';
 import { menuPositions, moveItem } from '../src/features/manage/menu/order.ts';
 import {
-  familiesWithPrices,
+  tileLabel,
   boardFamilies,
   placeBoard,
   stepChoices,
@@ -64,12 +64,6 @@ describe('Ratafia on the board', () => {
   const families = boardFamilies(menu);
   it('keeps the six bottles and shots aligned with Ratafia last, and the standalone drink separate', () => {
     const rows = placeBoard(families, 5, { availableWidth: 370 });
-    const priced = familiesWithPrices(families);
-    expect(menu.entries.filter((item) => priced.has(item.id)).map((item) => item.name)).toEqual([
-      'Combinat',
-      'Xarrup',
-      'Ratafia',
-    ]);
     expect(placeBoard(families, 5, { tables: true, availableWidth: 290 }).some((row) => row.kind === 'table')).toBe(
       false,
     );
@@ -84,11 +78,19 @@ describe('Ratafia on the board', () => {
       );
       expect(tiles.map((tile) => tile.key)).toEqual(families.flatMap((family) => family.tiles.map((tile) => tile.key)));
       expect(tiles.filter((tile) => tile.label === 'Ratafia').map((tile) => tile.name)).toEqual([
+        'Ratafia',
         'Combinat · Ratafia',
         'Xarrup · Ratafia',
-        'Ratafia',
       ]);
     }
+  });
+  it('distinguishes all three Ratafia picks by artwork and accessible name without prices', () => {
+    const tiles = families.flatMap((family) => family.tiles).filter((tile) => tile.label === 'Ratafia');
+    expect(tiles.map((tile) => tile.tone)).toEqual(['beer', 'mix', 'mix']);
+    expect(new Set(tiles.map((tile) => tile.illustration?.url).filter(Boolean)).size).toBe(3);
+    const labels = tiles.map((tile) => tileLabel(tile, 0));
+    expect(new Set(labels).size).toBe(3);
+    expect(labels.join(' ')).not.toContain('€');
   });
   it('keeps both option ids when the event models spirits and mixers as two required groups', () => {
     const mix = menu.entries.find((item) => item.name === 'Combinat');
@@ -122,7 +124,7 @@ describe('Ratafia on the board', () => {
       if (!pick.ok) throw new Error(pick.message);
       return pick.line;
     });
-    expect(lines.map((line) => line.unitCents)).toEqual([500, 200, 300]);
+    expect(lines.map((line) => line.unitCents)).toEqual([300, 500, 200]);
     expect(new Set(lines.map((line) => line.key)).size).toBe(3);
   });
 });
