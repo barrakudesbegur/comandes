@@ -58,6 +58,7 @@
       await done;
       announce('Targeta oblidada');
     } catch (error) {
+      useKept = false;
       haptics.error();
       toast(errorMessage(error), 'error');
     }

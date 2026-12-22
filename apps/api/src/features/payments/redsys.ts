@@ -259,7 +259,7 @@ export const redsysTryCurrent = defineQuery({
       return { current: false };
     }
     const kept = savedCardOf(ctx.sql, order.customerId, Date.parse(ctx.now));
-    if (kept === undefined || kept.savedAt !== input.savedAt) return { current: false };
+    if (kept?.savedAt !== input.savedAt) return { current: false };
     return { current: true, card: { kind: 'use' as const, reference: kept.reference, cofTxnid: kept.cofTxnid } };
   },
 });
