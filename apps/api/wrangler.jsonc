@@ -196,9 +196,8 @@
         // live terminal. It doesn't need the bank's «Bizum en pantalla de pago», which only adds Bizum to Redsys's own
         // page: ours asks for Bizum by name (`PAYMETHODS` `z`). `off` sends everyone to Redsys's page.
         "REDSYS_BIZUM_REQUEST": "on",
-        // Kept cards (Redsys's pay-by-reference, docs/plan.md › 18 Dec · saved cards): `off` until the bank confirms it has
-        // switched pay-by-reference («pago por referencia», COF) on for the live terminal. Then `on` and a deploy.
-        "REDSYS_SAVED_CARDS": "off",
+        // Redsys pay-by-reference (ADR 0020). Set to "off" to stop offering saved cards without disabling card payments.
+        "REDSYS_SAVED_CARDS": "on",
         // As in staging.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",

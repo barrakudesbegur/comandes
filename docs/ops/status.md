@@ -1,8 +1,12 @@
 # Where comandes stands
 
-Written on 30 Nov 2026, at the end of the second session, and updated since (latest: 18 Dec, night, after the cart's small print) (the first one built everything), as the handover to the next one. `docs/plan.md` holds the decisions, and `docs/ops/` the infrastructure, the secrets, the runbook and the rehearsal script.
+## Saved cards in production (22 Dec)
 
-## Start here (18 Dec, night, latest): the cart's small print and American Express, released
+The live Redsys terminal returned a reference, brand, last four digits and expiry on an authenticated payment with «Recorda-la per a la propera». A second order used that card without another prompt. Both test payments were refunded and the rehearsal was closed. This test did not identify which exemption, if any, the issuer applied.
+
+Production enables `REDSYS_SAVED_CARDS` in `apps/api/wrangler.jsonc`. Both Comandes and Quina follow `redsys.savedCards` on the event. Keep 3-D Secure available for the first payment and any later issuer challenge. To withdraw saved cards, set the flag to `off` and deploy with the usual event guard. Ordinary card payments remain available.
+
+## Earlier (18 Dec, night): the cart's small print and American Express, released
 
 **Released on 18 Dec, ~19:35 in Begur, two notes from the user** relayed by quina (no event open): 67fe448. API and customer app on staging (ffeeaa28) and production (870b5a39). No wire change, no phone update. Decisions: plan.md › 18 Dec (the last two lines).
 - **The cart's small print** (no right of withdrawal, «Ven: …», the two links) is the last thing before the button. The total stays under the order lines; the second total over the small print is gone, and the button still says the amount. The member's pay QR keeps its total line, as its VAT shows nowhere else.

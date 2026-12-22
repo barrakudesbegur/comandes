@@ -115,7 +115,10 @@ describe('Kept cards: the switch', () => {
     const { night } = await redsysNight();
     const shown = await call(`/events/${night.eventId}`, { headers: CUSTOMER_APP });
     expect(field(shown.body, 'redsys', 'savedCards')).toBe(true);
-    expect(config({ ...env, REDSYS_SAVED_CARDS: 'off' }).redsys?.savedCards).toBe(false);
+    // Wrangler infers only 'on' now that all three environments enable saved cards.
+    const off: Record<string, string> = { REDSYS_SAVED_CARDS: 'off' };
+    expect(config({ ...env, ...off }).redsys?.savedCards).toBe(false);
+    expect(config(env).redsys?.savedCards).toBe(true);
   });
 });
 
