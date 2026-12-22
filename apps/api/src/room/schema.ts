@@ -73,7 +73,7 @@ export const MIGRATIONS: readonly (readonly string[])[] = [
   ],
   [
     // Kept cards (Redsys's pay-by-reference, docs/plan.md › 18 Dec · saved cards): one row per customer who kept a
-    // card, written when its payment succeeds, deleted when they forget it and all at once when the event closes.
+    // card. Forgetting replaces the card with a timestamp to ignore late callbacks. Closing removes all rows.
     `CREATE TABLE IF NOT EXISTS saved_cards (customer_id TEXT PRIMARY KEY, doc TEXT NOT NULL) WITHOUT ROWID`,
   ],
 ];

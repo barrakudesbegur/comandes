@@ -49,6 +49,8 @@ class SavedCards {
     const epoch = this.#epoch;
     try {
       await api.forgetSavedCard(eventId, token);
+      // Reopening the panel during DELETE can start a read before the server has removed the card.
+      if (epoch === this.#epoch) this.drop(eventId, token);
     } catch (error) {
       if (epoch === this.#epoch && before !== undefined) this.#set(eventId, token, before);
       throw error;

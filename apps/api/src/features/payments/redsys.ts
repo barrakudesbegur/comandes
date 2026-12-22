@@ -4,14 +4,13 @@ import type { Cents, OrderId, PaymentId } from '@comandes/domain';
 
 import { sha256Hex } from '../../auth/crypto.ts';
 import { ApiProblem } from '../../http/problem.ts';
-import type { CardForm } from '../../integrations/redsys/form.ts';
 import { outcomeOf, type RedsysPayments } from '../../integrations/redsys/payments.ts';
-import { insertRedsysRef, newRedsysOrder, newRedsysRef } from '../../integrations/redsys/refs.ts';
+import { type CardIntent, insertRedsysRef, newRedsysOrder, newRedsysRef } from '../../integrations/redsys/refs.ts';
 import { alarmTasks } from '../../room/alarms.ts';
 import { type CommandContext, defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
 import { findOrder, type OrderDoc, type PaymentDoc } from '../orders/store.ts';
 import { redsysGateway, redsysWorks, stripeOnlineAvailable } from './gateway.ts';
-import { KeptCard, keepCard } from './kept-cards.ts';
+import { KeptCard, keepCard, savedCardOf } from './kept-cards.ts';
 import {
   applyOutcome,
   applyRefund,
@@ -81,7 +80,7 @@ export async function startRedsysAttempt(
     /** A Bizum try (migration 0013): Redsys's page on Bizum with the mobile filled in, or a request to pay. */
     readonly bizum?: { readonly kind: 'page' | 'request'; readonly phone?: string };
     /** A kept card's part (migration 0015): keep the card paid with, or pay with one kept. */
-    readonly card?: CardForm;
+    readonly card?: CardIntent;
   },
 ): Promise<RedsysAttempt> {
   const ref = newRedsysRef();
@@ -238,7 +237,7 @@ function keepPaidCard(
 ): void {
   if (card === undefined || before.customerId === undefined) return;
   const paid = findOrder(ctx.room, before.id)?.payments.find((candidate) => candidate.id === paymentId);
-  if (paid?.status === 'succeeded') keepCard(ctx, before.customerId, card);
+  if (paid?.status === 'succeeded') keepCard(ctx, before.customerId, card, paid.createdAt);
 }
 
 /**
@@ -247,13 +246,21 @@ function keepPaidCard(
  * can't send the customer to pay a try that's no longer current (it'd be refunded as `overpaid` if they did).
  */
 export const redsysTryCurrent = defineQuery({
-  input: z.object({ ...RedsysWhere }),
+  input: z.object({ ...RedsysWhere, savedAt: z.string().exactOptional() }),
   access: { callers: [] },
   run(ctx, input) {
-    const payment = findOrder(ctx.room, input.orderId)?.payments.find(
+    const order = findOrder(ctx.room, input.orderId);
+    const payment = order?.payments.find(
       (candidate) => candidate.id === input.paymentId && candidate.redsysOrder === input.redsysOrder,
     );
-    return { current: payment?.status === 'pending' };
+    if (payment?.status !== 'pending') return { current: false };
+    if (input.savedAt === undefined) return { current: true };
+    if (ctx.room.status !== 'open' || ctx.config.redsys?.savedCards !== true || order?.customerId === undefined) {
+      return { current: false };
+    }
+    const kept = savedCardOf(ctx.sql, order.customerId, Date.parse(ctx.now));
+    if (kept?.savedAt !== input.savedAt) return { current: false };
+    return { current: true, card: { kind: 'use' as const, reference: kept.reference, cofTxnid: kept.cofTxnid } };
   },
 });
 

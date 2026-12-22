@@ -6,7 +6,6 @@ import { type Cents, cents } from '@comandes/domain';
 import { randomBytes } from '../../auth/crypto.ts';
 import { seal, unseal } from '../../auth/sealed.ts';
 import { first, run } from '../../db/sql.ts';
-import type { CardForm } from './form.ts';
 
 /**
  * Redsys's tries in D1 (`redsys_refs`, migration 0012), written in a command's `prepare`: which event, order and payment
@@ -46,6 +45,9 @@ export function newRedsysOrder(): string {
   return `${randomFrom('0123456789', 4)}${randomFrom(ALPHABET, 8)}`;
 }
 
+// A challenge identifies the card selection, never the reusable bank reference. Only the event room holds that.
+export type CardIntent = { readonly kind: 'save' } | { readonly kind: 'use'; readonly savedAt: string };
+
 export interface RedsysRef {
   readonly ref: string;
   readonly redsysOrder: string;
@@ -70,36 +72,17 @@ export interface RedsysRef {
   /** Bizum's id for a request to pay it asked to back up (`BIZ00233`). */
   readonly bizumIdOper?: string;
   /** A kept card's part (migration 0015): keep the card paid with, or pay with one kept. */
-  readonly card?: CardForm;
+  readonly card?: CardIntent;
 }
 
 const purpose = (ref: string): string => `redsys-return:${ref}`;
 const phonePurpose = (ref: string): string => `redsys-bizum-phone:${ref}`;
-const cardPurpose = (ref: string): string => `redsys-card:${ref}`;
 
-const SealedCard = z.object({ reference: z.string().min(1).max(40), cofTxnid: z.string().max(15).optional() });
-
-/** The `card` column: `save`, or the kept card to pay with, sealed. */
-async function cardColumn(pepper: string, ref: string, card: CardForm | undefined): Promise<string | null> {
-  if (card === undefined) return null;
-  if (card.kind === 'save') return 'save';
-  const kept = { reference: card.reference, ...(card.cofTxnid === undefined ? {} : { cofTxnid: card.cofTxnid }) };
-  return seal(pepper, cardPurpose(ref), JSON.stringify(kept));
-}
-
-async function cardOf(pepper: string, ref: string, column: string | null): Promise<CardForm | undefined> {
+/** Old sealed challenge rows cannot select a card. Return through the order instead of charging another card. */
+function cardOf(column: string | null): CardIntent | undefined {
   if (column === null) return undefined;
   if (column === 'save') return { kind: 'save' };
-  const opened = await unseal(pepper, cardPurpose(ref), column);
-  if (opened === undefined) return undefined;
-  let json: unknown;
-  try {
-    json = JSON.parse(opened);
-  } catch {
-    return undefined;
-  }
-  const parsed = SealedCard.safeParse(json);
-  return parsed.success ? { kind: 'use', ...parsed.data } : undefined;
+  return { kind: 'use', savedAt: column.startsWith('use:') ? column.slice(4) : '' };
 }
 
 /** Writes a try's row. A clash on the order number (one in 2^54) throws: the caller tries once more. */
@@ -127,7 +110,7 @@ export async function insertRedsysRef(
       value.createdAt,
       value.bizum ?? null,
       value.bizumPhone === undefined ? null : await seal(pepper, phonePurpose(value.ref), value.bizumPhone),
-      await cardColumn(pepper, value.ref, value.card),
+      value.card?.kind === 'use' ? `use:${value.card.savedAt}` : (value.card?.kind ?? null),
     ],
   );
 }
@@ -190,7 +173,7 @@ async function open(pepper: string, row: z.output<typeof RefRow>): Promise<Redsy
   // A mobile that can't be opened only means Bizum's page asks for it again.
   const bizumPhone =
     row.bizum_phone === null ? undefined : await unseal(pepper, phonePurpose(row.ref), row.bizum_phone);
-  const card = await cardOf(pepper, row.ref, row.card);
+  const card = cardOf(row.card);
   return {
     ref: row.ref,
     redsysOrder: row.redsys_order,

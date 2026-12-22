@@ -159,7 +159,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 - **Signatures:** `HMAC_SHA512_V2` (WebCrypto) for the form and REST refunds; `HMAC_SHA256_V1` (3DES from workerd's `node:crypto`) for the query service, its only version.
 - **Notifications:** a signed form POST to `/v1/redsys/notifications`. It's the source of truth; the return's signed fields are an early copy; tries whose notification doesn't come are polled through the query service (Consulta SOAP).
 - **Refunds:** REST (`trataPeticionREST`, type 3). No idempotency key, so a refund is recorded as being tried and the query is asked before any retry.
-- **Kept cards** (ADR 0020, `REDSYS_SAVED_CARDS`): a customer may keep the card they pay with on Redsys's page (pay-by-reference). Their later payments are one tap over REST with the reference, plus their bank's 3-D Secure check on Redsys's page when it asks. Off in production until the bank switches it on.
+- **Kept cards** (ADR 0020, `REDSYS_SAVED_CARDS`): a customer may keep the card they pay with on Redsys's page (pay-by-reference). Their later payments are one tap over REST with the reference, plus their bank's 3-D Secure check on Redsys's page when it asks. Both the customer app and Quina use the event’s `redsys.savedCards` flag. Saving a card requires an explicit opt-in.
 - **A key that doesn't work** (the probe, at most every 10 minutes) makes Redsys unavailable: Stripe takes the payments.
 - **Terminals:** Redsys's public test terminal or Sabadell's test one on staging, Sabadell's live one on production. Secrets and settings: `docs/ops/` (secrets.md, infra.md). Plan: `docs/plan-redsys.md`.
 
