@@ -2,6 +2,8 @@ import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { cents } from '@comandes/domain';
+
 import { config } from '../src/env.ts';
 import { setPaycometGatewayForTests, setPaymentsGatewayForTests } from '../src/features/payments/gateway.ts';
 import { roomFor } from '../src/room/stub.ts';
@@ -228,6 +230,7 @@ describe('Kept cards: paying with one', () => {
     expect(field(asked.body, 'outcome')).toBe('confirm');
     const page = await redirectOf(asked.body, 'redirect');
     expect(page.order).not.toBe(redsys.cardPayments.at(-1)?.order);
+    expect((await refRow(page.ref))?.['card']).toMatch(/^use:\d{4}-/u);
     expectStatus(await call(`/redsys/pay/${page.ref}`, { redirect: 'manual' }), 200);
     expect(redsys.forms.at(-1)?.card).toEqual({ kind: 'use', reference: REFERENCE, cofTxnid: '2512180000001' });
     await redsysPaid(page.order, 300, { payMethod: '3' });
@@ -279,6 +282,53 @@ describe('Kept cards: paying with one', () => {
 });
 
 describe('Kept cards: forgetting', () => {
+  it('accepts card data after settlement, but never repeats the save after forgetting or replacing it', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const { page, token } = await placed(night, { saveCard: true });
+    redsys.statuses.set(page.order, { state: 'succeeded', amountCents: cents(300), authCode: '1', refundedCents: [] });
+    await returnFrom(page.ref, 'ok');
+    expect((await savedCard(night.eventId, token)).body).toEqual({ card: null });
+    const fields = await signedResult({ order: page.order, amount: 300, payMethod: '3', extra: KEPT });
+    await returnFrom(page.ref, 'ok', fields);
+    expect((await savedCard(night.eventId, token)).body).toMatchObject({ card: { last4: '0004' } });
+    expectStatus(
+      await call(`/events/${night.eventId}/customers/me/saved-card`, {
+        method: 'DELETE',
+        headers: customerHeaders(token),
+      }),
+      204,
+    );
+    await returnFrom(page.ref, 'ok', fields);
+    await redsysPaid(page.order, 300, { payMethod: '3', extra: KEPT });
+    expect((await savedCard(night.eventId, token)).body).toEqual({ card: null });
+
+    const next = await placed(night, { saveCard: true, token });
+    await redsysPaid(next.page.order, 300, {
+      extra: { ...KEPT, Ds_Merchant_Identifier: 'other', Ds_Card_Number: '454881******1234' },
+    });
+    await returnFrom(page.ref, 'ok', fields);
+    expect((await savedCard(night.eventId, token)).body).toMatchObject({ card: { last4: '1234' } });
+  });
+
+  it('never sends a forgotten card or its replacement through an outstanding bank challenge', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const { token } = await keptCard(night);
+    const { orderId } = await placed(night, { token });
+    redsys.cardAnswers.push({ kind: 'confirm', why: 'challenge' });
+    const page = await redirectOf((await paySaved(night.eventId, orderId, token)).body, 'redirect');
+    await call(`/events/${night.eventId}/customers/me/saved-card`, {
+      method: 'DELETE',
+      headers: customerHeaders(token),
+    });
+    expectStatus(await call(`/redsys/pay/${page.ref}`, { redirect: 'manual' }), 302);
+    const next = await placed(night, { saveCard: true, token });
+    await redsysPaid(next.page.order, 300, { extra: { ...KEPT, Ds_Merchant_Identifier: 'other' } });
+    expectStatus(await call(`/redsys/pay/${page.ref}`, { redirect: 'manual' }), 302);
+    expect(redsys.forms).toEqual([]);
+  });
+
   it('forgets it here and at Redsys, and again is harmless', async () => {
     fakeStripe();
     const { night, redsys } = await redsysNight();
@@ -295,10 +345,17 @@ describe('Kept cards: forgetting', () => {
   it('forgets every card when the event closes', async () => {
     fakeStripe();
     const { night } = await redsysNight();
-    await keptCard(night);
+    const { page } = await placed(night, { saveCard: true });
+    await redsysPaid(page.order, 300, { extra: KEPT });
     expect(await savedRows(night.eventId)).toBe(1);
     const closed = await call(`/events/${night.eventId}/close`, { method: 'POST', headers: night.owner.auth });
     expectStatus(closed, 200);
+    expect(await savedRows(night.eventId)).toBe(0);
+    const fields = await signedResult({ order: page.order, amount: 300, extra: KEPT });
+    await returnFrom(page.ref, 'ok', fields);
+    expect(await savedRows(night.eventId)).toBe(0);
+    expectStatus(await call(`/events/${night.eventId}/reopen`, { method: 'POST', headers: night.owner.auth }), 200);
+    await returnFrom(page.ref, 'ok', fields);
     expect(await savedRows(night.eventId)).toBe(0);
   });
 });

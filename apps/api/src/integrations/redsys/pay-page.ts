@@ -143,22 +143,26 @@ export function backUrl(publicOrigin: string, ref: string): string {
 
 /**
  * Whether the try is still the one to pay (`payments.redsysTryCurrent`): a page left open in an old tab mustn't post a
- * try a newer one superseded. If the room can't say, the page posts anyway: a superseded try paid still counts, and
- * what goes beyond what's owed is refunded (`overpaid`).
+ * try a newer one superseded. A challenge needs the same saved card. Ordinary payments can proceed on a lookup
+ * error because a superseded try paid still counts, and anything beyond what's owed is refunded (`overpaid`).
  */
-async function stillCurrent(env: Env, found: RedsysRef): Promise<boolean> {
+async function currentAttempt(env: Env, found: RedsysRef) {
   try {
-    const { current } = await queryRoom(
+    return await queryRoom(
       env,
       found.eventId,
       'payments.redsysTryCurrent',
-      { orderId: found.orderId, paymentId: found.paymentId, redsysOrder: found.redsysOrder },
+      {
+        orderId: found.orderId,
+        paymentId: found.paymentId,
+        redsysOrder: found.redsysOrder,
+        ...(found.card?.kind === 'use' ? { savedAt: found.card.savedAt } : {}),
+      },
       { kind: 'system' },
     );
-    return current;
   } catch (error) {
-    console.warn('Couldn’t ask the room whether a Redsys try is current; posting it', { ref: found.ref, error });
-    return true;
+    console.warn('Couldn’t ask the room whether a Redsys try is current', { ref: found.ref, error });
+    return { current: true, card: undefined };
   }
 }
 
@@ -179,7 +183,10 @@ export async function redsysPayPageRoute(env: Env, ref: string): Promise<Respons
   if (gateway === undefined || Date.parse(found.expiresAt) <= now.getTime()) return redirect(back);
   // A request to pay posts nothing, unless Bizum asked to back it up: then its page confirms it, same order number.
   if (found.bizum === 'request' && found.bizumIdOper === undefined) return redirect(back);
-  if (found.openedAt !== undefined || !(await stillCurrent(env, found))) return redirect(back);
+  if (found.openedAt !== undefined) return redirect(back);
+  const attempt = await currentAttempt(env, found);
+  if (!attempt.current || (found.card?.kind === 'use' && attempt.card === undefined)) return redirect(back);
+  const card = found.card?.kind === 'save' ? found.card : attempt.card;
   // Who sells, for the line under the amount: the page goes on without it if it can't be read.
   const seller = await getOrganization(env.DB).catch((error: unknown) => {
     console.warn('Couldn’t read the organization for Redsys’s page', { ref: found.ref, error });
@@ -195,7 +202,7 @@ export async function redsysPayPageRoute(env: Env, ref: string): Promise<Respons
     urlKo: `${cfg.publicOrigin}/v1/redsys/return/${ref}/ko`,
     merchantUrl: `${cfg.publicOrigin}/v1/redsys/notifications`,
     ...bizumForm(found),
-    ...(found.card === undefined ? {} : { card: found.card }),
+    ...(card === undefined ? {} : { card }),
   });
   if (!(await markOpened(env.DB, ref, now.toISOString()))) return redirect(back);
   const heading = found.bizum === undefined ? undefined : 'Obrint Bizum…';

@@ -213,7 +213,7 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
       [
         strong('La targeta'),
         span(
-          ", si demanes que la recordem: la guarda el Banc Sabadell (Redsys). Nosaltres només en guardem una referència, la marca i les quatre últimes xifres, per pagar amb un toc les teves comandes següents en aquest esdeveniment. «Oblida-la» l'esborra.",
+          ", si demanes que la recordem: la guarda el Banc Sabadell (Redsys). Nosaltres només en guardem una referència, la data de caducitat, la marca i les quatre últimes xifres, per pagar amb un toc les teves comandes següents en aquest esdeveniment. «Oblida-la» l'esborra.",
         ),
       ],
       [strong('Els avisos'), span(", si els actives: l'adreça d'avisos del navegador.")],

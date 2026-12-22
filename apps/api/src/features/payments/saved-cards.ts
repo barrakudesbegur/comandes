@@ -21,7 +21,7 @@ import type { RoomState } from '../../room/state.ts';
 import { commitOrder } from '../orders/emit.ts';
 import { findOrder, type OrderDoc } from '../orders/store.ts';
 import { redsysGateway } from './gateway.ts';
-import { forgetCard, type SavedCardDoc, savedCardOf, SavedCardRow } from './kept-cards.ts';
+import { forgetCard, type SavedCardDoc, savedCardOf, storedCard } from './kept-cards.ts';
 import { customersOrder, onlineAmount, supersedePending } from './online.ts';
 import { applyOutcome, attemptDescription, attemptExpiry, attemptPayment, orderPageUrl, redirectView } from './page.ts';
 import { REDSYS, type RedsysAttempt, requireRedsys, startRedsysAttempt } from './redsys.ts';
@@ -82,18 +82,18 @@ export const forgetSavedCard = defineCommand({
   access: { callers: ['customer'] },
   async prepare(ctx) {
     const customer = customerOf({ caller: ctx.caller, sql: ctx.room.sql });
-    const card = ctx.room.sql.one(SavedCardRow, 'SELECT doc FROM saved_cards WHERE customer_id = ?', customer.id)?.doc;
-    if (card === undefined) return {};
+    const card = storedCard(ctx.room.sql, customer.id);
+    if (card === undefined) return { savedAt: undefined };
     try {
       await redsysGateway(ctx.env, ctx.config)?.dropCard(newRedsysOrder(), card.reference);
     } catch (error) {
       console.warn('Redsys didn’t drop a kept card’s reference; forgotten here anyway', { error });
     }
-    return {};
+    return { savedAt: card.savedAt };
   },
   run(ctx) {
     const customer = requireCustomer(ctx);
-    forgetCard(ctx.sql, customer.id);
+    forgetCard(ctx, customer.id, ctx.prepared.savedAt);
     return undefined;
   },
 });
@@ -108,7 +108,7 @@ interface PayPrepared {
     | { readonly kind: 'paid'; readonly attempt: RedsysAttempt; readonly authCode?: string }
     | { readonly kind: 'pending'; readonly attempt: RedsysAttempt }
     | { readonly kind: 'confirm'; readonly attempt: RedsysAttempt }
-    | { readonly kind: 'refused'; readonly forget: boolean };
+    | { readonly kind: 'refused'; readonly forget: boolean; readonly savedAt: string };
 }
 
 /** Orders with a payment by kept card on its way, per room: a second tap meanwhile is refused, never charged. */
@@ -191,14 +191,14 @@ async function preparePay(
         const page = await startRedsysAttempt(ctx, gateway, {
           ...base,
           paymentId: newId('payment'),
-          card: { kind: 'use', reference: card.reference, cofTxnid: card.cofTxnid },
+          card: { kind: 'use', savedAt: card.savedAt },
         });
         console.info('A kept card needs the bank’s check: Redsys’s page', { why: start.why });
         return { amountCents, result: { kind: 'confirm', attempt: page } };
       }
       case 'refused':
         console.warn('Redsys refused a kept card', { code: start.code, forget: start.forget });
-        return { amountCents, result: { kind: 'refused', forget: start.forget } };
+        return { amountCents, result: { kind: 'refused', forget: start.forget, savedAt: card.savedAt } };
     }
   } finally {
     busy.delete(doc.id);
@@ -208,7 +208,7 @@ async function preparePay(
 function runPay(ctx: CommandContext<PayPrepared>, doc: OrderDoc, customerId: CustomerId): PayView {
   const { result, amountCents } = ctx.prepared;
   if (result.kind === 'refused') {
-    if (result.forget) forgetCard(ctx.sql, customerId);
+    if (result.forget) forgetCard(ctx, customerId, result.savedAt);
     return { outcome: 'refused', forgotten: result.forget };
   }
   // Money taken, or maybe taken, is recorded whatever happened to the order meanwhile: the order's rules settle it

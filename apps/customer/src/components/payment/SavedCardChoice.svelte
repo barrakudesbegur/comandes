@@ -52,11 +52,11 @@
     useKept = true;
     save = false;
     const done = savedCards.forget(eventId, token);
-    announce('Targeta oblidada');
     // The line is gone with its button: the focus goes to the box that offers to keep the next one.
     void tick().then(() => checkbox?.focus());
     try {
       await done;
+      announce('Targeta oblidada');
     } catch (error) {
       haptics.error();
       toast(errorMessage(error), 'error');
