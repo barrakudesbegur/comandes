@@ -245,6 +245,18 @@ describe('Bizum from our page: the request goes out', () => {
     expect(await customerRead(night.eventId, orderId, token)).toMatchObject({ paymentState: 'paid' });
   });
 
+  it('never sends a second request after an error it can’t read', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const { orderId, token } = await placed(night);
+    const request = vi.spyOn(redsys, 'bizumRequest').mockRejectedValueOnce(new DOMException('cut', 'TimeoutError'));
+    const key = idempotencyKey();
+    const first = await askBizum(night.eventId, orderId, token, PHONE, key);
+    expect(first.body).toMatchObject({ outcome: 'sent' });
+    expect((await askBizum(night.eventId, orderId, token, PHONE, key)).body).toEqual(first.body);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('answers a replay of the same key with the first answer, and sends nothing more', async () => {
     fakeStripe();
     const { night, redsys } = await redsysNight();

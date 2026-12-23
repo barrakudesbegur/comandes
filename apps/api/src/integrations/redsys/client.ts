@@ -94,6 +94,7 @@ export async function restCall(
     Ds_Signature: await sign(version, keyFor(config, version), order, merchantParameters),
   };
   let response: Response;
+  let text: string;
   try {
     response = await fetch(options.url ?? config.hosts.rest, {
       method: 'POST',
@@ -101,10 +102,11 @@ export async function restCall(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(options.timeoutMs ?? REST_TIMEOUT_MS),
     });
+    // Read in here too: the timeout or a cut connection can come after Redsys has done it, halfway through its answer.
+    text = await response.text();
   } catch (error) {
     throw new RedsysApiError(0, undefined, String(error), true);
   }
-  const text = await response.text();
   if (!response.ok) throw new RedsysApiError(response.status, undefined, text.slice(0, 200), response.status >= 500);
   let json: unknown;
   try {

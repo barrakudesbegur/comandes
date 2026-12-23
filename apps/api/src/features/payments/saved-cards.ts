@@ -170,8 +170,9 @@ async function preparePay(
         browser: { ...screen, acceptHeader, userAgent, javaEnabled: javaEnabled ?? false },
       });
     } catch (error) {
-      if (!(error instanceof RedsysApiError) || !error.unclear) throw error;
-      // It may have been paid: the try waits for Redsys's word (its notification, or the room's polling).
+      // Only Redsys's own clear refusal means nothing was paid. Any other error is recorded as a try that waits for
+      // Redsys's word (its notification, or the room's polling): thrown, the app's own retry would charge again.
+      if (error instanceof RedsysApiError && !error.unclear) throw error;
       console.warn('A kept card’s payment may have gone through: waiting for Redsys’s word', { error });
       start = 'unclear';
     }
