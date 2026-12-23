@@ -2,17 +2,18 @@
 
 ## The card form on our own page (23 Dec): built on a branch, off in production
 
-A customer types the card in the app, in our own look, and pays without leaving it (ADR 0021; branch `card-form-on-our-page`, and quina's `claude/card-form`). Cart, order page and pay page. Both apps follow `redsys.cardForm`.
+A customer types the card in the app, in our own look, and pays without leaving it (ADR 0021; branch `card-form-on-our-page`, and quina's `claude/card-form`, its draft PR 43). Cart, order page and pay page. Both apps follow `redsys.cardForm`.
 
 - **To turn it on in production:**
   1. Sabadell lists `https://comandes.barrakudesbegur.org` and `https://quina.barrakudesbegur.org` in the live terminal's «Dominios inSite permitidos» (asked by email on 23 Dec), and says which PCI questionnaire it asks for.
-  2. Merge both branches. Release quina's player whenever: without `cardForm` it's as before.
+  2. Merge this branch, then quina's: its contract can only pin what's on our main (`npm run comandes:sync -- --commit <sha>` there, and its contract test says which two `AHEAD` lines and one `DIFFERENCES` line go). Release quina's player whenever: without `cardForm` it's as before.
   3. `REDSYS_CARD_FORM` to `on` under production in `apps/api/wrangler.jsonc`, and a deploy (it applies migration 0016).
   4. Two small real payments, then refunded: an unsaved card, and one with «Recorda-la», which shows a real bank's check.
 - **To turn it off:** the same var to `off` and a deploy. Both apps go back to Redsys's page.
-- **Checked against sis-t** (Redsys's public test terminal) with the real app: an unsaved card pays in the page, in light and dark; a wrong number is caught before ordering; a card to keep goes to the bank's check and back; a check with a made-up answer charges nothing.
+- **Checked against sis-t** (Redsys's public test terminal) with both real apps, on a local API: an unsaved card pays in the page, in light and dark; a wrong number is caught before ordering; a card to keep goes to the bank's check and back; a check with a made-up answer charges nothing.
 - **Not seen yet:** a check finished at a real bank (sis-t's simulated bank doesn't answer from here), the frame on the live terminal, and one-tap filling of the compact layout on an iPhone.
-- **On staging** the frame is always refused, as Sabadell's test terminal lists no sites, so the bank's page takes over.
+- **On staging since 23 Dec** (API bbd6e0a4, migration 0016). The frame is always refused there, as Sabadell's test terminal lists no sites, so the bank's page takes over by itself, 2.8 s after «Targeta» opens.
+- **Still to do before production:** an independent review of the payment path (`features/payments/card-form.ts`, `integrations/redsys/{cards,check,refs}.ts`). Its author's own review found and fixed three rare cases.
 
 ## Skipping the bank's check on unsaved cards (23 Dec): on staging, off in production
 
