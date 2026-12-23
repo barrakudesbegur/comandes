@@ -144,6 +144,8 @@ export async function payWithCard(redsys: RedsysConfig, input: CardPaymentInput)
     // A card without 3-D Secure 2 here: Redsys's page knows what to do with it.
     return { kind: 'confirm', why: 'no 3-D Secure 2 data' };
   }
+  // What the bank lets this terminal ask for: the way to see, on the live one, whether it switched `LWV` on.
+  console.info('Redsys’s exemptions for this terminal', { allowed: started.ds_excep_sca ?? 'none' });
   const { browser } = input;
   let answer: Record<string, string>;
   try {

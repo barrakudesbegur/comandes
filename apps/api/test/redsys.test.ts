@@ -8,7 +8,7 @@ import { cents } from '@comandes/domain';
 import { app } from '../src/app.ts';
 import { config, REDSYS_LIVE_HOSTS, REDSYS_TEST_HOSTS } from '../src/env.ts';
 import { monitorMessage, readMonitorAnswer, RedsysApiError, restCall } from '../src/integrations/redsys/client.ts';
-import { plainDescription, signedForm } from '../src/integrations/redsys/form.ts';
+import { type FormInput, plainDescription, signedForm } from '../src/integrations/redsys/form.ts';
 import { verifiedResult } from '../src/integrations/redsys/notification.ts';
 import { payPageCsp, payPageHtml } from '../src/integrations/redsys/pay-page.ts';
 import {
@@ -72,8 +72,12 @@ describe('the config', () => {
       hosts: REDSYS_TEST_HOSTS,
       bizumRequest: true,
       savedCards: true,
+      lowValueExemption: true,
       fake: false,
     });
+    // Off unless a var says `on`: the bank allows exemptions per terminal.
+    const off: Record<string, string> = { REDSYS_LOW_VALUE_EXEMPTION: 'off' };
+    expect(config({ ...env, ...ON, ...off }).redsys?.lowValueExemption).toBe(false);
     const live = config({ ...env, ...ON, REDSYS_TERMINAL: '001', REDSYS_LIVEMODE: 'true' }).redsys;
     expect(live).toMatchObject({ livemode: true, terminal: '001', hosts: REDSYS_LIVE_HOSTS });
   });
@@ -281,10 +285,35 @@ describe('the form', () => {
       ds_merchant_consumerlanguage: '3',
       ds_merchant_productdescription: 'Quina Musical - comanda 7 - Cervesa a la n',
       ds_merchant_merchantdata: 'pay_01test',
+      ds_merchant_excep_sca: 'LWV',
     });
     expect(
       await verify('HMAC_SHA512_V2', KEY, '0412ABCDEFGH', form.fields.Ds_MerchantParameters, form.fields.Ds_Signature),
     ).toBe(true);
+  });
+
+  it('asks to skip the bank’s check only for an unsaved card, up to 30 €, where the exemption is on', async () => {
+    const input: FormInput = {
+      order: '0412ABCDEFGH',
+      amountCents: cents(300),
+      description: 'Quina',
+      merchantData: 'pay_01test',
+      urlOk: 'https://comandes.example.org/ok',
+      urlKo: 'https://comandes.example.org/ko',
+      merchantUrl: 'https://comandes.example.org/n',
+    };
+    const exemption = async (extra: Partial<FormInput>, redsys = REDSYS_TEST): Promise<unknown> => {
+      const form = await signedForm(redsys, redsys.hosts.form, { ...input, ...extra });
+      return decodeParameters(form.fields.Ds_MerchantParameters)?.['ds_merchant_excep_sca'];
+    };
+    expect(await exemption({})).toBe('LWV');
+    expect(await exemption({ amountCents: cents(3000) })).toBe('LWV');
+    expect(await exemption({ amountCents: cents(3001) })).toBeUndefined();
+    // Keeping a card always gets the bank's check; a kept card is on this page because its bank asked for it.
+    expect(await exemption({ card: { kind: 'save' } })).toBeUndefined();
+    expect(await exemption({ card: { kind: 'use', reference: 'abc' } })).toBeUndefined();
+    expect(await exemption({ bizum: { phone: '+34600000001' } })).toBeUndefined();
+    expect(await exemption({}, { ...REDSYS_TEST, lowValueExemption: false })).toBeUndefined();
   });
 
   it('keeps descriptions plain and at most 125 characters', () => {

@@ -37,6 +37,7 @@ export const REDSYS_TEST: RedsysConfig = {
   hosts: REDSYS_TEST_HOSTS,
   bizumRequest: true,
   savedCards: true,
+  lowValueExemption: true,
   fake: false,
 };
 

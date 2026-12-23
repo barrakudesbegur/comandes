@@ -1,4 +1,4 @@
-import type { Cents } from '@comandes/domain';
+import { type Cents, LOW_VALUE_MAX_CENTS } from '@comandes/domain';
 
 import type { RedsysConfig } from '../../env.ts';
 import { encodeParameters, keyFor, sign } from './signature.ts';
@@ -59,6 +59,26 @@ export function cardFields(card: CardForm | undefined): Record<string, string> {
   };
 }
 
+/**
+ * Whether the form asks for the low-value exemption (`LWV`): the customer's bank may then skip its check. Redsys asks it
+ * within 3-D Secure, so a bank that refuses shows its check there and then, and the payment goes on (Sabadell ›
+ * Solicitudes de exención a SCA). Only for a payment of 30 € or less that doesn't touch a kept card:
+ * - keeping a card always gets the check, exemption or not (sis-t, 23 Dec);
+ * - a payment with a kept card is here because its bank already asked for the check;
+ * - Bizum is confirmed in the customer's bank app, whatever the form says.
+ */
+export function asksLowValue(
+  redsys: Pick<RedsysConfig, 'lowValueExemption'>,
+  input: Pick<FormInput, 'amountCents' | 'bizum' | 'card'>,
+): boolean {
+  return (
+    redsys.lowValueExemption &&
+    input.bizum === undefined &&
+    input.card === undefined &&
+    input.amountCents <= LOW_VALUE_MAX_CENTS
+  );
+}
+
 export interface RedsysForm {
   /** Where the form posts: Redsys's `realizarPago`, or the local fake's page. */
   readonly action: string;
@@ -112,6 +132,7 @@ export async function signedForm(redsys: RedsysConfig, action: string, input: Fo
     ...(input.bizum?.phone === undefined ? {} : { DS_MERCHANT_BIZUM_MOBILENUMBER: input.bizum.phone }),
     ...(input.bizum?.idOper === undefined ? {} : { DS_MERCHANT_BIZUM_IDOPER: input.bizum.idOper }),
     ...(input.bizum === undefined ? cardFields(input.card) : {}),
+    ...(asksLowValue(redsys, input) ? { DS_MERCHANT_EXCEP_SCA: 'LWV' } : {}),
   };
   const merchantParameters = encodeParameters(version, parameters);
   return {
