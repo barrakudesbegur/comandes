@@ -67,6 +67,9 @@ This is the outline of the public API (ADR 0002). It's precise enough to mock an
 | `GET /events/{eventId}/customers/me/stream` (customer token) | SSE stream of this customer's order changes. |
 | `GET` · `DELETE /events/{eventId}/customers/me/saved-card` (customer token) | The card this customer kept (`{ card: SavedCard \| null }`), or forget it (204). ADR 0020; in quina's subset. |
 | `POST /events/{eventId}/orders/{orderId}/saved-card-payment` (customer token) | Pays what's owed with the kept card, in one tap (`SavedCardPayment`: `paid`, `confirm`, `pending` or `refused`). Below, «A kept card». In quina's subset. |
+| `POST /events/{eventId}/card-form` | What Redsys's card frame needs on your page (`CardForm`: its address, the terminal, a new order number and its sealed `form`). Stores nothing. Below, «The card form». In quina's subset. |
+| `POST /events/{eventId}/orders/{orderId}/card-form-payment` (customer token) | Pays what's owed with the card typed in that frame (`CardFormPayment`: `paid`, `confirm`, `pending` or `refused`). In quina's subset. |
+| `POST /events/{eventId}/pay/{payToken}/card-form-payment` | The same for a member's pay QR, without `returnUrl` or `saveCard`. |
 | `POST /events/{eventId}/customers/me/push-subscriptions` (customer token) | Saves a Web Push subscription. Only for API clients that use comandes' push. The customer app does; the quina player app doesn't. |
 
 ### Paying from the customer's phone
@@ -118,6 +121,25 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
    - `refused` (`forgotten` when the card was dropped): offer the bank's page.
    - No card kept: `notFound`. Kept cards off: `featureDisabled`. A second payment for the same order while one is on its way: `conflict`.
 4. **Forgetting it:** `DELETE …/customers/me/saved-card` answers 204, and drops it at Redsys too. Closing the event forgets every card.
+
+### The card form
+A card typed on your own page (ADR 0021), while the event has `redsys` with `cardForm`: Redsys's inSite, one frame with the three fields.
+1. **Ask for a form:** `POST …/card-form`. Its `order` is good for one payment; its `form` proves it's ours.
+2. **Show the frame:** `frameUrl` with these parameters. The first group is hex-encoded, a byte per character (ASCII only).
+   - Hex: `fuc` (`merchantCode`), `terminal`, `order`, `buttonValue` (any text), `styleBody`, `styleBox`, `styleBoxText` (CSS; `styleButton` stays empty).
+   - Plain: `frame=inSite`, `version=V3`, `idioma=CA`, `mostrarLogo=false`, `estiloInsite=inline` (the compact layout), `ocultarBoton=true`.
+   - Its layout has a 20 px header and, with `styleBox` as a grid, two rows of the height you choose. Both apps use 52 px and crop the rest.
+3. **Talk to it** by `postMessage`, to and from `frameUrl`'s origin only:
+   - you: `'domain'` once it loads;
+   - you: `{ payFromModule: true }` to ask for the card. The frame answers `'merchantValidation'`; you answer `{ validation: 'OK' }` only if you want the card now. Left unanswered, it's a harmless way to see that the frame works;
+   - it: `{ idOper }`, the card's operation id (`-1`: this order number gave its card already), or `{ error: 'msgN' }`: 1 empty, 2–4 and 15–16 the number, 5–10 the expiry, 11–14 the CVV, 18 your site isn't one the bank lists. A site that isn't listed usually gets no frame at all (`frame-ancestors`), so give it a few seconds and then go to the bank's page.
+4. **Place the order** as for Redsys's page (`paymentProvider: 'redsys'`), or take the one waiting, and don't follow its `redirect`.
+5. **Pay:** `POST …/orders/{orderId}/card-form-payment` (`{ form, operationId, browser, returnUrl?, saveCard? }`, an Idempotency-Key; `browser` as for a kept card). The answer (`CardFormPayment`):
+   - `paid`: done.
+   - `confirm`: send the customer to `redirect.url`: their bank's check, or Redsys's page for a card that can't be paid this way. They come back with `payment=ok|ko` as from any bank page.
+   - `pending`: Redsys's answer was lost. Wait for the stream and don't pay again.
+   - `refused`: ask for a new form and another card. The typed one is gone.
+   - A form already used, or not ours: `validation` (ask for a new form). Another card payment on its way: `conflict` (wait). Switched off, or five refused tries on the order: `featureDisabled` (go to the bank's page).
 
 **The fallback.** A request for a bank's page after a manager switched to another provider (`reason: 'switched'`), or while that bank can't start a payment (`unavailable`), gets `paymentProviderChanged` (409) and nothing is created. The client pays with Stripe on the spot: it places the order without `paymentProvider`, or calls `…/online-payment` for an order it has. With `switched`, it reads the event again. It's a 409 and not a 503 because the client retries a 503 first, which is too slow at a bar.
 
@@ -239,6 +261,7 @@ Products are archived, never deleted.
 - `GET /redsys/pay/{ref}`: comandes' page that posts a Redsys try's signed form to Redsys, once (above).
 - `POST /redsys/notifications`: Redsys's notifications, a form POST checked by its signature (`HMAC_SHA512_V2`, or `HMAC_SHA256_V1`). It records payments (`Ds_Response` 0000–0099 paid, anything else refused) and refunds, with the Idempotency-Key `redsys:{order}:{type}:{response}:{authorisation}:{amount}:{date hour}`, and answers 200 quickly.
 - `GET /redsys/return/{ref}/{ok|ko|back}`: where Redsys's page sends the customer (`UrlOK`, `UrlKO`). It reads the signed fields or asks Redsys, then redirects (302) with `payment=ok|ko&orderId=…`.
+- `POST /redsys/check/{ref}`: where the customer's bank posts its answer after checking a card typed in our form (`cres`). It ends the payment with Redsys, once, then redirects (303) with `payment=ok|ko&orderId=…`.
 - `POST /redsys/fake/realizarPago` (and `…/result`): the local fake's page, a 404 everywhere else.
 - They all sit next to the Stripe webhook, outside the oRPC contract, so they aren't in `openapi.json`.
 - `GET /health`.

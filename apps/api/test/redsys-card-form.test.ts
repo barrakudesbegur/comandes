@@ -19,7 +19,15 @@ import {
   PICKUP,
   TO_TABLE,
 } from './order-fixtures.ts';
-import { type FakeRedsys, quietRedsys, redirectOf, redsysNight, redsysPaid, refRow } from './redsys-fixtures.ts';
+import {
+  type FakeRedsys,
+  quietRedsys,
+  redirectOf,
+  redsysNight,
+  redsysPaid,
+  redsysRefused,
+  refRow,
+} from './redsys-fixtures.ts';
 
 /**
  * A card typed on our own page (Redsys's inSite, ADR 0021), end to end against a fake Redsys: the form, the payment
@@ -262,6 +270,49 @@ describe('The card form: paying', () => {
     expect(redsys.forms.at(-1)?.order).toBe(page.order);
     await redsysPaid(page.order, 300, { payMethod: '3' });
     expect(await read(night, order)).toMatchObject({ paymentState: 'paid' });
+  });
+
+  it('goes there too when Redsys notified its refusal before answering us', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await placed(night);
+    const { form, order: number } = await cardForm(night.eventId);
+    redsys.whileCharging = () => redsysRefused(number, 300, '0195');
+    redsys.formAnswers.push({ kind: 'bankPage', why: '0195' });
+    const asked = await pay(night, order, { form });
+    expect(field(asked.body, 'outcome')).toBe('confirm');
+    await redsysPaid((await redirectOf(asked.body, 'redirect')).order, 300, { payMethod: '3' });
+    expect(await read(night, order)).toMatchObject({ paymentState: 'paid' });
+  });
+
+  it('paid by the notification before the phone asked again: never says it was refused', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await placed(night);
+    const { form, order: number } = await cardForm(night.eventId);
+    const key = idempotencyKey();
+    redsys.whileCharging = async () => {
+      await redsysPaid(number, 300, { payMethod: '3' });
+      throw new Error('The answer never came');
+    };
+    expectStatus(await pay(night, order, { form, key }), 500);
+    delete redsys.whileCharging;
+    expect((await pay(night, order, { form, key })).body).toMatchObject({ outcome: 'pending' });
+    expect(redsys.formPayments).toHaveLength(1);
+    expect(await read(night, order)).toMatchObject({ paymentState: 'paid' });
+  });
+
+  it('after five refused cards, only Redsys’s page takes one', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await placed(night);
+    for (let tried = 0; tried < 5; tried += 1) {
+      redsys.formAnswers.push({ kind: 'refused', code: '0190' });
+      expectStatus(await pay(night, order, { form: (await cardForm(night.eventId)).form }), 200);
+    }
+    const sixth = await pay(night, order, { form: (await cardForm(night.eventId)).form });
+    expectProblem(sixth, 503, 'featureDisabled');
+    expect(redsys.formPayments).toHaveLength(5);
   });
 });
 

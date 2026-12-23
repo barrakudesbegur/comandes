@@ -78,6 +78,8 @@ export interface FakeRedsys extends RedsysPayments {
   /** The payments with a card typed in our form it was asked for, and what the next answer (default paid). */
   readonly formPayments: FormPaymentInput[];
   readonly formAnswers: (FormStart | 'unclear')[];
+  /** What happens while Redsys has the card, before its answer. */
+  whileCharging?: () => Promise<unknown>;
   /** The checks it was asked to end, and what the next answer (default paid). */
   readonly checks: Parameters<RedsysPayments['finishCheck']>[0][];
   readonly checkAnswers: (FormPaid | { kind: 'refused'; code: string } | 'unclear')[];
@@ -115,8 +117,9 @@ export function fakeRedsys(): FakeRedsys {
     formAnswers: [],
     checks: [],
     checkAnswers: [],
-    formPayment(input) {
+    async formPayment(input) {
       fake.formPayments.push(input);
+      await fake.whileCharging?.();
       return answered(fake.formAnswers.shift() ?? authorised(input.amountCents));
     },
     finishCheck(input) {

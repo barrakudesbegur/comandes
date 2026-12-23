@@ -29,7 +29,7 @@ import { type CommandContext, defineCommand, type PrepareContext } from '../../r
 import { requireCustomer } from '../../room/handlers/customers.ts';
 import type { RoomState } from '../../room/state.ts';
 import { commitOrder } from '../orders/emit.ts';
-import { findOrder, type OrderDoc, type PaymentDoc, putOrder } from '../orders/store.ts';
+import { decisionMoney, findOrder, type OrderDoc, type PaymentDoc, putOrder } from '../orders/store.ts';
 import { ms } from '../orders/util.ts';
 import { KeptCard } from './kept-cards.ts';
 import { customersOrder, extendPayLink, onlineAmount, payLinkOrder, supersedePending } from './online.ts';
@@ -69,6 +69,12 @@ const NOTIFICATIONS_PATH = '/v1/redsys/notifications';
  * 45 s), and some slack. After that it counts as lost, and polling says what became of it.
  */
 export const CHARGING_MS = 75_000;
+
+/**
+ * After this many refused tries on an order, only Redsys's page takes a card for it. A form that answers yes or no at once
+ * is what someone with a list of stolen numbers looks for, and few people miss five times.
+ */
+export const MAX_REFUSED_TRIES = 5;
 
 const formPurpose = (eventId: EventId): string => `card-form:${eventId}`;
 
@@ -123,6 +129,8 @@ async function prepareStart(ctx: PrepareContext, doc: OrderDoc, input: StartInpu
   const amountCents = onlineAmount(ctx.room, doc, 'payment.cardForm');
   const gateway = await requireRedsys(ctx);
   if (ctx.config.redsys?.cardForm !== true) throw new ApiProblem('featureDisabled', { feature: 'cardForm' });
+  const refused = doc.payments.filter((payment) => payment.provider === REDSYS.provider && payment.status === 'failed');
+  if (refused.length >= MAX_REFUSED_TRIES) throw new ApiProblem('featureDisabled', { feature: 'cardForm' });
   const nowMs = Date.parse(ctx.now);
   refuseWhileCharging(doc, nowMs);
   const redsysOrder = await orderOfForm(ctx.config, ctx.room.eventId, input.form);
@@ -259,6 +267,8 @@ async function prepareCharge(ctx: PrepareContext, input: z.output<typeof ChargeI
   const gateway = await requireRedsys(ctx);
   const found = await findByRedsysOrder(ctx.env.DB, ctx.config.sessionPepper, payment.redsysOrder);
   if (found?.paymentId !== payment.id) throw new ApiProblem('notFound');
+  // Redsys's notification paid it, and then the phone asked again because it never got our answer: the order says so.
+  if (payment.status === 'succeeded') return { amountCents, result: { kind: 'unclear' } };
   // Superseded, or its order expired, since it was recorded: nothing is charged.
   if (payment.status !== 'pending') return { amountCents, result: { kind: 'refused', code: 'superseded' } };
   // Once per try, before any call: a retry after a lost answer waits for Redsys's word instead of charging again.
@@ -310,6 +320,10 @@ async function prepareCharge(ctx: PrepareContext, input: z.output<typeof ChargeI
   }
 }
 
+function owes(doc: OrderDoc, amountCents: Cents): boolean {
+  return doc.status !== 'cancelled' && doc.status !== 'expired' && decisionMoney(doc).balanceCents === amountCents;
+}
+
 /** The card Redsys kept, from its answer to a payment that asked for it. */
 export function keptCardIn(fields: Readonly<Record<string, string>>): KeptCard | undefined {
   const parsed = RedsysResult.safeParse(fields);
@@ -349,7 +363,10 @@ export const chargeCardForm = defineCommand({
         putOrder(ctx.room, withPayment(doc, settled));
         return { outcome: 'confirm', redirect: redirectView(settled) };
       case 'bankPage': {
-        if (page === undefined || payment.status !== 'pending') return { outcome: 'refused' };
+        // Redsys may notify its refusal (`0195`: the bank wants its check) before it answers us. The payment has failed by
+        // then, and the customer still goes on to Redsys's page, while the order owes the same.
+        const goesOn = payment.status === 'pending' || payment.status === 'failed';
+        if (page === undefined || !goesOn || !owes(doc, amountCents)) return { outcome: 'refused' };
         const { payments } = supersedePending(withPayment(doc, settled));
         const next = attemptPayment(ctx, doc, page, payment.viaPayLink === true);
         commitOrder(ctx, {

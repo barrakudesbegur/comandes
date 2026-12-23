@@ -380,6 +380,11 @@ stateDiagram-v2
   - **When it's refused:** the bank's page is offered. A card the bank no longer knows, or an expired one, is forgotten.
   - **Forgetting it:** the customer can forget it at any moment, and it's dropped at Redsys too. Closing the event forgets every card.
   - **What it costs:** nothing beyond the bank's fees. A payment made with the exemption leaves fraud with us, not with the card's bank.
+- **A card typed on our own page** (ADR 0021, Redsys only, while the environment's `REDSYS_CARD_FORM` is on: `PublicEvent.redsys.cardForm`): the fields are Redsys's frame, and the card's number never reaches comandes.
+  - The payment is recorded as pending before Redsys is asked, and Redsys is asked once per try. Until it answers, 75 seconds at most, no other card payment starts on that order.
+  - Up to 30 €, an unkept card asks for the low-value exemption where the terminal allows it. A card to keep always gets the bank's check.
+  - When the bank wants its check, comandes sends the customer to the bank's screen and ends the payment with its answer, if the payment is still the order's.
+  - A card that can't be paid this way goes on to Redsys's page as a new try. So does everything after five refused tries on an order.
 
 ### Collaborators' allowances
 - A collaborator's `used` is the units of the give-away lines naming them, on orders placed, ready or handed over, without removed lines. A cancelled order gives them back.
@@ -495,6 +500,6 @@ stateDiagram-v2
   The purchase-price history on products is the first piece.
 - **Invoices:** Verifactu-compliant simplified invoices (ADR 0008).
 - **Bizum in person** (PAYCOMET's request-to-pay), tips, combos, and moving cash between boxes. Bizum on the customer's phone is on the bank's page.
-- **Our own Apple Pay and Google Pay buttons**, with a provider that allows them on our page at a low fee (Sabadell doesn't, 18 Dec: docs/plan.md › Later). Redsys inSite and Redsys's per-payment links (PayGold).
+- **Our own Apple Pay and Google Pay buttons**, with a provider that allows them on our page at a low fee (Sabadell doesn't, 18 Dec: docs/plan.md › Later). Redsys's per-payment links (PayGold).
 - **Kept cards across events**, which needs customers who are more than one phone at one event.
 - **Recording token swaps at the bar**, by a tap per type or by scanning the token's NFC tag, linked with Fitxes' scan log. The report would then show tokens sold against tokens swapped for each type. For now, tokens are only sold (see Catalog).

@@ -1,6 +1,6 @@
 # The card form on our own page (Redsys inSite)
 
-Asked on 23 Dec 2026: can the card form be in our page, without going to Redsys's? Yes for the page, no for Redsys: the fields are Redsys's own frames inside ours, and Redsys still takes the payment. Not built.
+Asked on 23 Dec 2026: can the card form be in our page, without going to Redsys's? Yes for the page, no for Redsys: the fields are Redsys's own frames inside ours, and Redsys still takes the payment. Built the same day: ADR 0021.
 
 ## The one to build: one box, one frame
 

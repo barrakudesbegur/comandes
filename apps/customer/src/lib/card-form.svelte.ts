@@ -36,7 +36,7 @@ async function pay(send: (body: PayLinkCardFormInput, key: string) => Promise<Ca
     try {
       return await send(body, key);
     } catch (error) {
-      if (!isRetryable(error) || attempt >= 4) throw error;
+      if (formRefusal(error) !== undefined || !isRetryable(error) || attempt >= 4) throw error;
       await new Promise((resolve) => setTimeout(resolve, backoffDelay(attempt)));
     }
   }
