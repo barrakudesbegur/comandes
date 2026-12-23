@@ -2,7 +2,29 @@
 
 Asked on 23 Dec 2026: can the card form be in our page, without going to Redsys's? Yes for the page, no for Redsys: the fields are Redsys's own frames inside ours, and Redsys still takes the payment. Not built.
 
-## In our own style: separate fields
+## The one to build: one box, one frame
+
+Card autofill decides it. On a real iPhone (Safari, 23 Dec, with a test card):
+
+| Layout | Autofill |
+|---|---|
+| Three separate fields (below) | The number and the CVV fill, one tap each. The expiry never does, though Safari offers it: not with a hint in the field, nor as month and year apart |
+| One frame with the three fields | One tap fills everything |
+
+Chrome's own autofill fills both layouts (its DevTools `Autofill.trigger`), so this is Safari's. So: Redsys's one-frame form in its compact layout (`estiloInsite` `inline`, `ocultarBoton`), which has no labels or card logos, inside a box of ours:
+
+| comandes, light | comandes, dark | quina |
+|---|---|---|
+| ![Light](2026-12-23-card-form/one-light.png) | ![Dark](2026-12-23-card-form/one-dark.png) | ![quina](2026-12-23-card-form/one-quina.png) |
+
+- **Ours:** the label, the border, the corners, the focus ring, the background, the text's colour, size and weight, the errors and the button. In dark it takes `--card-face`, so the brand's mark reads.
+- **Redsys's:** the three small icons (the first turns into the card's brand) and the thin lines between the fields. Its help line and logo are below the part our box shows.
+- **How:** `styleBox` makes the group two 52 px rows (`display:grid`), and the frame sits 20 px up, past its header. `!important` on the font beats the Roboto it forces. Our button posts `payFromModule`; the frame answers `merchantValidation`, and our page replies `{ validation: 'OK' }`; then comes the `idOper` or an error code (`msg16`: the number).
+- **Checked on sis-t:** paid (`0000`) in the three looks, and a wrong number refused.
+- **To mind:** the box crops Redsys's layout, so a change of theirs could shift it. Redsys's page stays one tap away.
+- **To check on an iPhone:** this compact layout. The one that filled was Redsys's roomier one (`twoRows`), with the same fields in one frame.
+
+## Tried first: separate fields
 
 The all-in-one form looks like Redsys's, which is worse than going to its page (the user, 23 Dec). Its script also draws each field alone (`getCardInput`, `getExpirationInput`, `getCVVInput`), a plain input that takes the CSS we send. So everything around it is ours. The first field in each picture is a real one of ours, to compare:
 
