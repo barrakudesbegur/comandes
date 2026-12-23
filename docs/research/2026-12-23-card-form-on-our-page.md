@@ -10,9 +10,15 @@ The all-in-one form looks like Redsys's, which is worse than going to its page (
 |---|---|---|
 | ![Light](2026-12-23-card-form/light.png) | ![Dark](2026-12-23-card-form/dark.png) | ![Error](2026-12-23-card-form/error.png) |
 
+The same fields in quina's player, inside its real components (the drawer, the folder tabs, the switch, the notice and the button; a test page, not its app):
+
+| Filled in | A wrong number |
+|---|---|
+| ![quina](2026-12-23-card-form/quina.png) | ![quina, error](2026-12-23-card-form/quina-error.png) |
+
 - **Ours:** the box, the label, the focus ring, the error and its words, and the button. Redsys's own button is hidden and ours calls the script's `payFromModule()`. Redsys's guide doesn't mention that function; without it, its button frame takes our colours.
 - **Redsys's:** the digits as they're typed. Its page allows no font of ours, so they use the phone's (a rounded one on iPhones).
-- **Checked on sis-t:** our button paid (`0000`) in light and dark; a wrong number came back as an error code for our own message.
+- **Checked on sis-t:** our button paid (`0000`) in light and dark, and quina's too; a wrong number came back as an error code for our own message.
 - **Why not plain inputs of ours:** the card number would pass through our page and API. Sabadell's terminal refuses that (`SIS0252` on its test one) without a PCI DSS certification.
 - **To check on real phones:** card autofill across the three fields (Chrome fills frames of one origin together; nothing found for iPhones), the keyboard, and how screen readers name the fields.
 - **PCI:** sources disagree on whether separate fields count as SAQ A, like the redirect, or as SAQ A-EP, which asks for more. Sabadell decides: ask before it goes live.
