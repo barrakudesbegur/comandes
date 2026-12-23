@@ -628,6 +628,17 @@ describe('Redsys’s answers', () => {
     await expect(redsys.refund({ order: '0412ABCDEFGH', amountCents: cents(200) })).rejects.toMatchObject({
       unclear: true,
     });
+    // The connection dies while the answer is read: Redsys has done it already.
+    const cut = new ReadableStream({
+      start(controller) {
+        controller.error(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(cut, { headers: { 'content-type': 'application/json' } }));
+    await expect(restCall(REDSYS_TEST, { DS_MERCHANT_ORDER: '0412ABCDEFGH' })).rejects.toMatchObject({
+      name: 'RedsysApiError',
+      unclear: true,
+    });
   });
 });
 

@@ -208,8 +208,9 @@ async function prepareBizum(
       description,
     });
   } catch (error) {
-    if (!(error instanceof RedsysApiError) || !error.unclear) throw error;
-    // It may have gone out: the customer may get it, so the try waits for Redsys's word like a sent one.
+    if (error instanceof RedsysApiError && !error.unclear) throw error;
+    // It may have gone out, whatever the error: the customer may get it, so the try waits for Redsys's word like a sent
+    // one. Thrown, the app's own retry would send another.
     console.warn('A Bizum request may have gone out: waiting for Redsys’s word', { order: request.order, error });
     start = { kind: 'sent' };
   }
