@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type RefusedCard, TYPED_CARD_LIMITS, typedCardAllowed } from '../src/index.ts';
+import { type RefusedCard, TYPED_CARD_LIMITS, typedCardAllowed, typedCardsPaused } from '../src/index.ts';
 
 const MINUTE = 60_000;
 const NOW = 100 * MINUTE;
@@ -36,5 +36,21 @@ describe('typedCardAllowed', () => {
       atMs: NOW - index * 20_000,
     }));
     expect(typedCardAllowed(spread, 'cus_new', NOW)).toBe(true);
+  });
+});
+
+describe('typedCardsPaused', () => {
+  it('is about the event: one customer over their own limit pauses nobody', () => {
+    const theirs = refusals(TYPED_CARD_LIMITS.perCustomer.count, NOW);
+    expect(typedCardAllowed(theirs, 'cus_1', NOW)).toBe(false);
+    expect(typedCardsPaused(theirs, NOW)).toBe(false);
+  });
+
+  it('lasts ten minutes from the refusal that made too many', () => {
+    const many = refusals(TYPED_CARD_LIMITS.perEvent.count, NOW);
+    expect(typedCardsPaused(many.slice(1), NOW)).toBe(false);
+    expect(typedCardsPaused(many, NOW)).toBe(true);
+    expect(typedCardsPaused(many, NOW + TYPED_CARD_LIMITS.perEvent.pauseMs - 1)).toBe(true);
+    expect(typedCardsPaused(many, NOW + TYPED_CARD_LIMITS.perEvent.pauseMs)).toBe(false);
   });
 });
