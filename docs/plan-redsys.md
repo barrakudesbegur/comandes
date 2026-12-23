@@ -329,7 +329,7 @@ PAYCOMET keeps its command (`payments.paycometUpdated`), its alarm task, its sto
 - **Left out on purpose:**
   - `PAYMETHODS`: the page then shows every method the terminal has, so Bizum and the wallets show once the bank turns them on [bizum-guide §1] [apple-pay];
   - `MERCHANTNAME`: the bank sets the association's name;
-  - `EXCEP_SCA`: it needs the bank, and moves fraud liability to us [rest manual p.36] [psd2];
+  - `EXCEP_SCA`: it needs the bank, and moves fraud liability to us [rest manual p.36] [psd2] (*since 23 Dec, `LWV` for unsaved cards up to 30 €: plan.md*);
   - `TITULAR` and `EMV3DS`: we don't have the data.
 - **The HTML:**
   - `lang="ca"`, the theme's CSS (`themeCss()` from `@comandes/theme/css`, so light and dark follow the phone), and the system font.
@@ -580,7 +580,7 @@ PAYCOMET keeps its command (`payments.paycometUpdated`), its alarm task, its sto
 7. **On the form:**
    - no `PayMethods` (every method the terminal has shows);
    - no `MerchantName` (the bank's);
-   - no SCA exemption (it needs the bank, and the liability becomes ours);
+   - no SCA exemption (it needs the bank, and the liability becomes ours) (*superseded on 23 Dec for unsaved cards up to 30 €: plan.md*);
    - Catalan (`3`).
 8. **A probe of the key**, cached 10 min: a wrong key means Redsys is unavailable and Stripe pays.
 9. **Refunds are never blind:** `redsysTried`, and the query before any retry. With the query off after an unclear try, the refund fails with a note.

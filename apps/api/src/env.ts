@@ -91,6 +91,9 @@ const EnvSchema = z.object({
   // Kept cards (Redsys's pay-by-reference, docs/plan.md › 18 Dec · saved cards): off unless a var says `on`, since the
   // bank switches pay-by-reference on per terminal. Off: customers are never offered to keep a card, nor to pay with one.
   REDSYS_SAVED_CARDS: z.enum(['on', 'off']).default('off'),
+  // The low-value exemption (`LWV`) on Redsys's page, for card payments of 30 € or less that don't keep the card: off
+  // unless a var says `on`, since the bank allows exemptions per terminal, and fraud on an exempted payment is ours.
+  REDSYS_LOW_VALUE_EXEMPTION: z.enum(['on', 'off']).default('off'),
   VAPID_PUBLIC_KEY: optionalSecret,
   VAPID_PRIVATE_KEY: optionalSecret,
   VAPID_SUBJECT: optionalSecret,
@@ -202,6 +205,11 @@ export interface RedsysConfig {
    * (`REDSYS_SAVED_CARDS`, off unless `on`). Needs pay-by-reference switched on by the bank for the terminal.
    */
   readonly savedCards: boolean;
+  /**
+   * Ask the customer's bank to skip its check on Redsys's page for a card payment of 30 € or less that doesn't keep the
+   * card (`REDSYS_LOW_VALUE_EXEMPTION`, off unless `on`). Needs the exemption switched on by the bank for the terminal.
+   */
+  readonly lowValueExemption: boolean;
   /**
    * Local only (`REDSYS_SECRET_KEY=fake`): a pretend Redsys whose page is `/v1/redsys/fake/realizarPago`, signing with
    * Redsys's public test key. Never on staging or production.
@@ -484,6 +492,7 @@ function redsysConfig(value: z.output<typeof EnvSchema>): RedsysConfig | undefin
     hosts: livemode ? REDSYS_LIVE_HOSTS : REDSYS_TEST_HOSTS,
     bizumRequest: value.REDSYS_BIZUM_REQUEST === 'on',
     savedCards: value.REDSYS_SAVED_CARDS === 'on',
+    lowValueExemption: value.REDSYS_LOW_VALUE_EXEMPTION === 'on',
     fake,
   };
 }

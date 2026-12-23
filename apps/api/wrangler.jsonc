@@ -44,6 +44,8 @@
     "REDSYS_SIGNATURE_VERSION": "HMAC_SHA512_V2",
     // Kept cards (Redsys's pay-by-reference, docs/plan.md › 18 Dec · saved cards): Redsys's test terminals take references.
     "REDSYS_SAVED_CARDS": "on",
+    // The low-value exemption on Redsys's page (docs/plan.md, 23 Dec): the test terminals allow it.
+    "REDSYS_LOW_VALUE_EXEMPTION": "on",
     // Member push goes straight to APNs and FCM (ADR 0016). Local workerd has no HTTP/2, so it can't reach APNs
     // (src/integrations/push/apns.ts). The Apple team and the APNs key's id aren't secret (docs/ops/mobile.md); the
     // key itself is the APNS_PRIVATE_KEY secret, and FCM's is FCM_SERVICE_ACCOUNT.
@@ -145,6 +147,8 @@
         "REDSYS_SIGNATURE_VERSION": "HMAC_SHA512_V2",
         // Kept cards: the test terminals take references.
         "REDSYS_SAVED_CARDS": "on",
+        // The low-value exemption on Redsys's page (docs/plan.md, 23 Dec): the test terminals allow it.
+        "REDSYS_LOW_VALUE_EXEMPTION": "on",
         // Member push, straight to APNs and FCM (ADR 0016), with the APNS_PRIVATE_KEY and FCM_SERVICE_ACCOUNT secrets.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",
@@ -198,6 +202,9 @@
         "REDSYS_BIZUM_REQUEST": "on",
         // Redsys pay-by-reference (ADR 0020). Set to "off" to stop offering saved cards without disabling card payments.
         "REDSYS_SAVED_CARDS": "on",
+        // The low-value exemption on Redsys's page, for unsaved cards up to 30 € (docs/plan.md, 23 Dec): "off" until
+        // Sabadell confirms it switched «LWV» on for the live terminal. Then "on" and a deploy.
+        "REDSYS_LOW_VALUE_EXEMPTION": "off",
         // As in staging.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",

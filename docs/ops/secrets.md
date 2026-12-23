@@ -55,6 +55,8 @@ The main Worker doesn't read any `ZERO_TRUST_*`: those belong to `comandes-acces
 
 `REDSYS_LIVEMODE` (`false` on staging: Redsys's test hosts, sis-t; `true` on production) and `REDSYS_SIGNATURE_VERSION` (`HMAC_SHA512_V2`, or `HMAC_SHA256_V1` if a terminal refuses V2) are vars in `apps/api/wrangler.jsonc` too. Clients get the first as `redsys.livemode`.
 
+`REDSYS_LOW_VALUE_EXEMPTION` is a var there too: `on` on staging, `off` on production until Sabadell confirms it switched the low-value exemption (`LWV`) on for the live terminal. A payment with a kept card logs what the terminal may ask for («Redsys’s exemptions for this terminal»).
+
 `APNS_TEAM_ID` (`QWUV9H4A3G`) and `APNS_KEY_ID` (`VDYG8U4D2F`) are vars in `apps/api/wrangler.jsonc` too: Apple's ids aren't secret.
 
 **The update Workers** (`comandes-updates-staging`, `comandes-updates`):
