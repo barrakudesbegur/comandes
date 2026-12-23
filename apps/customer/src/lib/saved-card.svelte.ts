@@ -1,5 +1,6 @@
-import { api, isRetryable, newIdempotencyKey, type SavedCard, type SavedCardPayment } from './api/index.ts';
-import { backoffDelay } from './api/sse.ts';
+import { api, type SavedCard, type SavedCardPayment } from './api/index.ts';
+import { orderStands } from './charging.svelte.ts';
+import { sendCharge, type Unresolved } from './charging.ts';
 import { session } from './event.svelte.ts';
 import { haptics } from './feedback.ts';
 import { browserInfo, savedCardMessage, type SavedCardNext } from './saved-card.ts';
@@ -58,19 +59,14 @@ class SavedCards {
   }
 
   /**
-   * Pays what the order owes with it. One key for the tap: a brief drop asks again with the same key, so the card is
-   * never charged twice.
+   * Pays what the order owes with it, once however often it's asked (`sendCharge`).
    */
-  async pay(eventId: string, orderId: string, token: string): Promise<SavedCardPayment> {
-    const key = newIdempotencyKey();
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await api.paySavedCard(eventId, orderId, { browser: browserInfo() }, key, token);
-      } catch (error) {
-        if (!isRetryable(error) || attempt >= 2) throw error;
-        await new Promise((resolve) => setTimeout(resolve, backoffDelay(attempt)));
-      }
-    }
+  pay(eventId: string, orderId: string, token: string): Promise<SavedCardPayment | Unresolved> {
+    const body = { browser: browserInfo() };
+    return sendCharge(
+      (key) => api.paySavedCard(eventId, orderId, body, key, token),
+      () => orderStands(eventId, orderId, token),
+    );
   }
 
   #set(eventId: string, token: string, card: SavedCard | null): void {

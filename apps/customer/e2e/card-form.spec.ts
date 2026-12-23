@@ -101,8 +101,66 @@ test('on its way: the order’s page waits, and nothing pays again', async ({ pa
   await pay(page).click();
   await expect(page).toHaveURL(/\/comanda\/ord_[0-9a-z]+$/u);
   await expect(page.getByText('Confirmant el pagament…').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Com pagues?' })).toHaveCount(0);
   await mock(page, 'paycometNotify');
   await expect(page.getByText('Pagada!', { exact: true })).toBeVisible();
+});
+
+test('a charge the bank never got: no other way to pay until it’s known, then another card pays it', async ({
+  page,
+}) => {
+  await cardFrame(page);
+  await cartWithForm(page);
+  await mock(page, 'setCardFormOutcome', 'pending');
+  await typeCard(page);
+  await pay(page).click();
+  await expect(page).toHaveURL(/\/comanda\/ord_[0-9a-z]+$/u);
+  // Nothing on this phone remembers it: the order itself says a card is being charged.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.includes('return:')) localStorage.removeItem(key);
+  });
+  await page.reload();
+  await expect(page.getByText('Confirmant el pagament…').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Com pagues?' })).toHaveCount(0);
+  // The cart's button again: the same order, which waits.
+  await page.goto('/quina-2026/cistella');
+  await page.getByRole('radio', { name: 'Targeta', exact: true }).check();
+  await typeCard(page);
+  await pay(page).click();
+  await expect(page).toHaveURL(/\/comanda\/ord_[0-9a-z]+$/u);
+  await expect(page.getByText('Confirmant el pagament…').first()).toBeVisible();
+  // It fails, and no stream says so: the page finds out by itself.
+  await mock(page, 'loseCharge');
+  await expect(page.getByText("No s'ha pogut pagar", { exact: false }).first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Targeta', exact: true }).check();
+  await mock(page, 'setCardFormOutcome', 'paid');
+  await typeCard(page);
+  await page.getByRole('button', { name: /^Pagar 2,50/u }).click();
+  await expect(page.getByText('Pagada!', { exact: true })).toBeVisible();
+});
+
+test('the pay QR of an order being charged: waits, then offers to pay once it’s known it failed', async ({ page }) => {
+  await cardFrame(page);
+  await page.goto('/quina-2026');
+  await expect(page.getByRole('link', { name: /Veure el menú i demanar/u })).toBeVisible();
+  await mock(page, 'setCardForm', true);
+  await mock(page, 'setBizum', true);
+  await mock(page, 'setCardFormOutcome', 'pending');
+  const token = await page.evaluate(() => {
+    const host: Window & { __mock?: { seedPayLink: () => string } } = window;
+    return host.__mock?.seedPayLink() ?? '';
+  });
+  await page.goto(`/quina-2026/pagar/${token}`);
+  await typeCard(page);
+  await page.getByRole('button', { name: /amb targeta$/u }).click();
+  await expect(page.getByRole('heading', { name: 'Confirmant el pagament…' })).toBeVisible();
+  // Another phone opens the same QR, or this one again.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Confirmant el pagament…' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Pagar/u })).toHaveCount(0);
+  await mock(page, 'loseCharge');
+  await expect(page.getByRole('main').getByText("No s'ha pogut pagar.")).toBeVisible();
+  await expect(page.getByRole('button', { name: /amb Bizum$/u })).toBeVisible();
 });
 
 for (const kind of ['notListed', 'blocked'] as const) {

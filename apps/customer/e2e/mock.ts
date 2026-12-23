@@ -12,6 +12,7 @@ interface MockControls {
   setSavedCardOutcome: (outcome: 'paid' | 'confirm' | 'pending' | 'refused' | 'forgotten') => void;
   setCardForm: (on: boolean) => void;
   setCardFormOutcome: (outcome: 'paid' | 'confirm' | 'pending' | 'refused') => void;
+  loseCharge: () => void;
   setPaused: (paused: boolean) => void;
   crowdReady: () => void;
   crowdCollect: () => void;

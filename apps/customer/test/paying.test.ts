@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { cents } from '@comandes/domain';
 
 import type { Order } from '../src/lib/api/index.ts';
-import { forgetReturn, rememberReturn, stripeReturn, withoutReturn } from '../src/lib/bank-page.ts';
+import { forgetReturn, rememberReturn, returnState, stripeReturn, withoutReturn } from '../src/lib/bank-page.ts';
 import { listedView, offersPaying, payingView, payNote } from '../src/lib/paying.ts';
 import { id, order } from './fixtures.ts';
 
@@ -48,6 +48,21 @@ describe('an order left without paying', () => {
     expect(offersPaying(waiting(), 'confirming', undefined)).toBe(false);
     expect(offersPaying(waiting(), 'late', undefined)).toBe(false);
     expect(offersPaying(waiting(), undefined, 'waiting')).toBe(false);
+  });
+
+  it('never is while a card is being charged for it, however long that takes, with or without a return kept here', () => {
+    const charged = waiting();
+    const [payment] = charged.payments;
+    if (payment?.method !== 'customerPhone') throw new Error('Not by phone');
+    const unresolved = { ...charged, payments: [{ ...payment, confirming: true }] };
+    for (const record of [undefined, { outcome: 'ok', at: AT - 10 * 60_000 }, { outcome: 'ko', at: AT }] as const) {
+      const state = returnState(record, unresolved, AT);
+      expect(state).toBe('confirming');
+      expect(offersPaying(unresolved, state, undefined)).toBe(false);
+    }
+    expect(listedView(unresolved, AT).headline).toBe('Confirmant el pagament…');
+    // Settled: it failed, so it can be paid another way.
+    expect(returnState({ outcome: 'ok', at: AT }, waiting('failed'), AT)).toBe('failed');
   });
 
   it('is offered after one that failed or lapsed, and never once it’s closed', () => {

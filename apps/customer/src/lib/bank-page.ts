@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ApiProblem, type Order, type PublicEvent } from './api/index.ts';
+import { beingCharged } from './charging.ts';
 import type { OrderView } from './orders.ts';
 import { readJson, writeJson } from './storage.ts';
 
@@ -111,7 +112,8 @@ export interface ReturnRecord {
 
 /**
  * What the page shows about the payment after coming back:
- * - `confirming`: `payment=ok`, until the stream says the order is paid;
+ * - `confirming`: `payment=ok`, until the stream says the order is paid; or a card is being charged for it and nobody
+ *   knows yet (`beingCharged`), however long that takes: the API settles it;
  * - `late`: still not, 60 seconds on;
  * - `failed`: `payment=ko`, or the bank said the payment failed: offer another try;
  * - `paid`: the stream says so: celebrate;
@@ -160,6 +162,7 @@ export function returnState(
   }
   if (order.status === 'cancelled' || order.status === 'expired') return record === undefined ? undefined : 'closed';
   if (paidUp(order)) return record === undefined ? undefined : 'paid';
+  if (beingCharged(order)) return 'confirming';
   const failed = latestBankPayment(order)?.status === 'failed';
   if (record === undefined) return failed && order.status === 'awaitingPayment' ? 'failed' : undefined;
   if (record.outcome === 'ko' || failed) return 'failed';

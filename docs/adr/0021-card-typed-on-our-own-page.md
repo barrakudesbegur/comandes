@@ -6,22 +6,34 @@ So while the event's `redsys.cardForm` is on, «Targeta» shows one box of ours 
 
 - **One frame, not three.** An iPhone fills a saved card in one tap only when the fields share a frame. With three frames the expiry never fills (tried on a real iPhone, docs/research/2026-12-23-card-form-on-our-page.md).
 - **Without Redsys's script.** The frame's address and its few messages are all we need (docs/spec/api.md › The card form), so no script of theirs runs on our pages, and the CSP opens only `frame-src`.
-- **The payment first, then the charge.** The room records the payment as pending, and only then does comandes ask Redsys, once per try. If the answer is lost, the notification or the polling settles it, and no other card payment starts on that order for 75 seconds.
+- **The payment first, then the charge.** The room records the payment as being charged, and only then does comandes ask Redsys, once per try. Until Redsys's word is known the payment is *unresolved*, and no other phone payment starts on that order: not another card, Bizum, Redsys's page or Stripe. The customer sees «Confirmant el pagament…» meanwhile. How that ends is below, under «When the answer is lost». Kept cards (ADR 0020) charge the same way since this ADR; until then they were charged before anything was recorded.
 - **The low-value exemption** is asked for up to 30 € when the card isn't kept and Redsys says the terminal may (`Ds_Excep_SCA`). It doesn't wait for `REDSYS_LOW_VALUE_EXEMPTION`, which is for Redsys's page, where nothing can be asked first.
 - **Keeping the card** («Recorda-la») works as before, and always gets the bank's check.
 
 ## The bank's check is ours to run
 
-A kept card goes to Redsys's page for its check (ADR 0020). A typed card can't: that page would ask for it again. So comandes does the three steps. Our page `/v1/redsys/pay/{ref}` posts the customer to their bank's screen, the bank posts its answer to `/v1/redsys/check/{ref}`, and a third REST call ends the payment. The answer comes through the customer's browser and proves nothing by itself: Redsys asks the bank (a made-up one gets `SIS0593` on sis-t). It's used once, and only while the payment is still the order's.
+A kept card goes to Redsys's page for its check (ADR 0020). A typed card can't: that page would ask for it again. So comandes does the three steps. Our page `/v1/redsys/pay/{ref}` posts the customer to their bank's screen, the bank posts its answer to `/v1/redsys/check/{ref}`, and a third REST call ends the payment. The answer comes through the customer's browser and proves nothing by itself: Redsys asks the bank (a made-up one gets `SIS0593` on sis-t).
+
+Before that call the room decides, in one step. The try must be in time (15 minutes at most), its payment still pending, and **the order must still owe the money**: a member may have taken cash while the customer was at their bank. Then it marks the payment as being charged, so an answer posted twice charges once, and the second one waits with the first. If any of that fails, or the room can't answer, nothing is charged and the customer goes to their order.
+
+While the check is open, a refusal from Redsys's query or notification doesn't fail the payment. We don't know what Redsys's query says of a payment waiting for its bank, and an approval may still be on its way. Only the call that ends the check says, or the try's end. A check nobody finishes is ended by the room's alarm, which also clears what D1 kept for it.
 
 The check takes the whole page, not a frame: bank apps open from it and come back to it more reliably, and our own return already handles it.
+
+## When the answer is lost
+
+Redsys may have taken the money, so nothing is assumed:
+- its notification settles it, usually within seconds;
+- the room asks Redsys's query at 20 and 45 seconds, then at 80, past the longest its two calls can take (75 s). If Redsys still doesn't have it finished by then, it never will, and the payment fails;
+- if the query can't be reached either, the order is let go after 5 minutes. A success that comes later still counts, and whatever is too much goes back (`overpaid`);
+- a charge that fails before Redsys is asked is let go at once.
 
 ## When it can't be used
 
 The app goes to Redsys's page by itself, as before this ADR, when:
 - the frame doesn't load or answer, or the bank doesn't list our site (`msg18`);
 - the card has no 3-D Secure 2, or its bank refuses the exemption (`0195`). Redsys drops the typed card with any refusal (`SIS0508` on sis-t), so typing it again can't be avoided there;
-- an order has had five refused tries. A form that answers yes or no at once is what someone with stolen numbers looks for.
+- too many cards were refused: five in an hour for one customer, whatever the order, or forty in ten minutes at the event, which stops it for everybody for the next ten. A form that answers yes or no at once is what someone with stolen numbers looks for. There's no limit by address: everyone at the venue shares one.
 
 ## Why not the alternatives
 

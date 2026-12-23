@@ -429,7 +429,8 @@
         return (await api.paymentRedirect(current.id, step.order.id, newIdempotencyKey(), token, save)).url;
       } catch (error) {
         const next = afterRefusedRetry(error);
-        if (next === 'paid') alreadyPaid(step.order.id);
+        if (next === 'wait') waitFor(step.order.id);
+        else if (next === 'paid') alreadyPaid(step.order.id);
         else if (next === 'stop') redirectFailed(error);
         // Expired or cancelled just now: a new order, below, with a new key.
         if (next !== 'place') return undefined;
@@ -511,14 +512,19 @@
         alreadyPaid(placed.orderId);
         return undefined;
       case 'wait':
-        rememberReturn(placed.orderId, { outcome: 'ok', at: Date.now() });
-        router.navigate(paths.order(slug, placed.orderId), { replace: true });
+        waitFor(placed.orderId);
         return undefined;
       case 'refused':
       case 'gone':
         cardFailed(next, current.id, token);
         return undefined;
     }
+  }
+
+  /** A card is being charged for the order, and nobody knows yet: its page says «Confirmant el pagament…» until it's settled. */
+  function waitFor(orderId: string): void {
+    rememberReturn(orderId, { outcome: 'ok', at: Date.now() });
+    router.navigate(paths.order(slug, orderId), { replace: true });
   }
 
   /** The card typed here, for the tap that's paying: asked for before the page is covered, since it may be incomplete. */
@@ -554,18 +560,20 @@
     } catch (error) {
       const refusal = formRefusal(error);
       if (refusal === undefined) return againAfter(error, placed, again) ? startTypedCard(false) : undefined;
+      if (refusal === 'changed') {
+        redirectFailed(error);
+        cardForm?.renew();
+        return undefined;
+      }
       if (refusal === 'off') {
         cardForm?.fail();
         void session.refresh();
         payOnBank();
         return undefined;
       }
-      if (refusal === 'again') {
-        haptics.error();
-        cardForm?.renew('Torna a escriure la targeta.');
-        return undefined;
-      }
-      next = { kind: 'wait' };
+      haptics.error();
+      cardForm?.renew('Torna a escriure la targeta.');
+      return undefined;
     }
     switch (next.kind) {
       case 'leave':
@@ -575,8 +583,7 @@
         alreadyPaid(placed.orderId);
         return undefined;
       case 'wait':
-        rememberReturn(placed.orderId, { outcome: 'ok', at: Date.now() });
-        router.navigate(paths.order(slug, placed.orderId), { replace: true });
+        waitFor(placed.orderId);
         return undefined;
       case 'refused':
         // The order waits for another card: the form is empty again, for the same one.
@@ -638,7 +645,8 @@
    */
   function againAfter(error: unknown, placed: { readonly orderId: string; readonly retried: boolean }, again: boolean) {
     const after = placed.retried ? afterRefusedRetry(error) : 'stop';
-    if (after === 'paid') alreadyPaid(placed.orderId);
+    if (after === 'wait') waitFor(placed.orderId);
+    else if (after === 'paid') alreadyPaid(placed.orderId);
     else if (after === 'place' && again) {
       keepRedirect(undefined);
       return true;

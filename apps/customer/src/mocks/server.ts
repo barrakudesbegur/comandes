@@ -66,6 +66,7 @@ import type {
   Tables,
 } from '../lib/api/index.ts';
 import { MOCK_PAYCOMET_ORIGIN } from '../lib/bank-page.ts';
+import { beingCharged } from '../lib/charging.ts';
 import { EVENT_ID, EVENT_SLUG, icon, mockEvent, mockId, mockMenu, mockStockItems, mockTables } from './data.ts';
 
 /**
@@ -102,6 +103,7 @@ import { EVENT_ID, EVENT_SLUG, icon, mockEvent, mockId, mockMenu, mockStockItems
 export type Problem =
   | DomainProblem
   | { readonly code: 'notFound' }
+  | { readonly code: 'conflict' }
   | { readonly code: 'featureDisabled'; readonly feature: string }
   | { readonly code: 'versionConflict'; readonly currentVersion: number }
   | {
@@ -202,6 +204,13 @@ interface State {
   /** Cards are typed on the page, in Redsys's frame. */
   cardForm: boolean;
   cardFormOutcome: CardFormOutcome;
+}
+
+/** A payment whose charge the bank has answered for: no longer `confirming`. */
+function answered<P extends Order['payments'][number]>(payment: P): P {
+  if (payment.method !== 'customerPhone') return payment;
+  const { confirming: _confirming, ...rest } = payment;
+  return rest as P; // The same payment, checked to be by phone, without its one optional mark.
 }
 
 /** The mock event, with `redsys` or `paycomet` while it's on (never both, as the API). */
@@ -954,6 +963,7 @@ export class MockServer {
         ...(line.kind === 'menuEntry' && line.illustration !== undefined ? { illustration: line.illustration } : {}),
       })),
       expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+      ...(beingCharged(order) ? { confirming: true } : {}),
     };
   }
 
@@ -1127,7 +1137,7 @@ export class MockServer {
       case 'pending':
         attempt.outcome = 'ok';
         attempt.notifyAt = Date.now() + SAVED_CARD_PENDING_MS;
-        this.#save();
+        this.#charging(attempt);
         if (!this.manual) this.#scheduleNotify(attempt);
         return { outcome: 'pending', ...payment };
       case 'refused':
@@ -1168,7 +1178,7 @@ export class MockServer {
       case 'pending':
         attempt.outcome = 'ok';
         attempt.notifyAt = Date.now() + SAVED_CARD_PENDING_MS;
-        this.#save();
+        this.#charging(attempt);
         if (!this.manual) this.#scheduleNotify(attempt);
         return { outcome: 'pending', ...payment };
       case 'refused':
@@ -1232,6 +1242,7 @@ export class MockServer {
 
   /** A try for what the order owes. One still open on the page is superseded: PAYCOMET can't cancel it. */
   #redirectFor(order: Order, payToken?: string, saveCard = false): PaymentRedirect | Problem {
+    if (beingCharged(order)) return { code: 'conflict' };
     const owes = order.money.balanceCents > 0;
     if (!(order.status === 'awaitingPayment' || ((order.status === 'placed' || order.status === 'ready') && owes))) {
       return { code: 'invalidTransition', orderId: order.id, orderStatus: order.status, command: 'payment.redirect' };
@@ -1331,6 +1342,35 @@ export class MockServer {
   }
 
   /** PAYCOMET's notification: the payment succeeded (the order is placed, or its balance paid) or failed. */
+  /** The bank was asked to charge the card, and its answer was lost: the payment is `confirming` until it says. */
+  #charging(attempt: PaycometAttempt): void {
+    this.#settle(attempt, { confirming: true });
+  }
+
+  /** The charge that was lost never reached the bank: it fails, and as with the API no stream says so. */
+  loseCharge(): void {
+    const attempt = this.state.attempts.at(-1);
+    if (attempt === undefined) return;
+    attempt.notified = true;
+    this.#settle(attempt, { status: 'failed', failureReason: 'Redsys no ha arribat a fer el cobrament' });
+  }
+
+  /** Changes the attempt's payment in place: the order is as new, and nobody's stream hears of it. */
+  #settle(attempt: PaycometAttempt, change: { confirming?: true; status?: 'failed'; failureReason?: string }): void {
+    this.state.orders = this.state.orders.map((order) =>
+      order.id === attempt.orderId
+        ? {
+            ...order,
+            payments: order.payments.map((payment) => {
+              if (payment.id !== attempt.paymentId || payment.method !== 'customerPhone') return payment;
+              return { ...answered(payment), ...change };
+            }),
+          }
+        : order,
+    );
+    this.#save();
+  }
+
   #paycometNotify(attempt: PaycometAttempt): void {
     if (attempt.notified === true || (attempt.outcome !== 'ok' && attempt.outcome !== 'ko')) return;
     attempt.notified = true;
@@ -1349,7 +1389,9 @@ export class MockServer {
         {
           money: { ...order.money, pendingCents: cents(0) },
           payments: order.payments.map((candidate) =>
-            candidate.id === payment.id ? { ...candidate, status: 'failed' as const, failureReason: 'KO' } : candidate,
+            candidate.id === payment.id
+              ? { ...answered(candidate), status: 'failed' as const, failureReason: 'KO' }
+              : candidate,
           ),
         },
         'order.payment_updated',
@@ -1375,7 +1417,9 @@ export class MockServer {
         paymentState: balanceCents === 0 ? 'paid' : 'partlyPaid',
         money: { ...order.money, paidCents, balanceCents, pendingCents: cents(0) },
         payments: order.payments.map((candidate) =>
-          candidate.id === payment.id ? { ...candidate, status: 'succeeded' as const, succeededAt } : candidate,
+          candidate.id === payment.id
+            ? { ...answered(candidate), status: 'succeeded' as const, succeededAt }
+            : candidate,
         ),
       },
       placed ? 'order.placed' : 'order.payment_updated',

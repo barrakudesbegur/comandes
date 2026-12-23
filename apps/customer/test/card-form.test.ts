@@ -78,10 +78,12 @@ describe('the card form', () => {
     expect(cardFormNext({ outcome: 'confirm', redirect })).toEqual({ kind: 'leave', url });
   });
 
-  it('tells a used form from a payment already on its way', () => {
+  it('tells a used form from what the order owes having changed', () => {
     const problem = (code: string) => new ApiProblem({ code, status: 409, title: 'x' });
     expect(formRefusal(problem('validation'))).toBe('again');
-    expect(formRefusal(problem('conflict'))).toBe('wait');
+    expect(formRefusal(problem('amountChanged'))).toBe('changed');
+    // Waited for before it gets here (test/charging.test.ts).
+    expect(formRefusal(problem('conflict'))).toBeUndefined();
     expect(formRefusal(problem('featureDisabled'))).toBe('off');
     expect(formRefusal(problem('paymentProviderChanged'))).toBeUndefined();
     expect(formRefusal(new Error('x'))).toBeUndefined();

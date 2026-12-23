@@ -81,6 +81,7 @@ const EXAMPLES: { readonly [C in ProblemCode]: ProblemData<C> } = {
   unknownTable: { tableId: tableId('k7m2q') },
   amountTooHigh: { balanceCents: cents(750) },
   amountTooLow: { minimumCents: cents(50) },
+  amountChanged: {},
   refundTooHigh: { refundableCents: cents(400) },
   paymentFailed: { declineCode: 'insufficient_funds' },
   paymentProviderUnavailable: { retryAfterSeconds: 60 },
@@ -124,6 +125,7 @@ describe('the words for a problem', () => {
       'Ara no es pot pagar amb targeta. Prova-ho en un moment.',
     );
     expect(errorMessage(refusal('amountTooLow'))).toBe('Amb targeta, com a mínim 0,50\u00a0€.');
+    expect(errorMessage(refusal('amountChanged'))).toBe("L'import de la comanda ha canviat. Revisa-la.");
     expect(errorMessage(refusal('rateLimited'))).toBe('Massa intents seguits. Espera 30 segons.');
     expect(errorMessage(refusal('unpaidLimitReached'))).toBe('Ja tens 2 comandes per pagar. Aquesta, paga-la ara.');
     expect(errorMessage(refusal('paymentFailed'))).toBe('No hi ha prou saldo a la targeta.');

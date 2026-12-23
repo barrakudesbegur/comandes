@@ -221,6 +221,19 @@ export function withPayment(doc: OrderDoc, payment: PaymentDoc): OrderDoc {
   return { ...doc, payments: doc.payments.map((candidate) => (candidate.id === payment.id ? payment : candidate)) };
 }
 
+/**
+ * Writes a change of a payment that its customer sees (`Payment.confirming` coming or going). It's a change of the order
+ * like any other, with a new version: the apps keep the copy they have of a version they know.
+ */
+export function changePayment(
+  ctx: CommandContext<unknown>,
+  before: OrderDoc,
+  payment: PaymentDoc,
+  action: string,
+): void {
+  commitOrder(ctx, { before, after: withPayment(before, payment), types: ['payment.updated'], action });
+}
+
 export function withRefund(doc: OrderDoc, refund: RefundDoc): OrderDoc {
   return { ...doc, refunds: doc.refunds.map((candidate) => (candidate.id === refund.id ? refund : candidate)) };
 }

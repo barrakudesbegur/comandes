@@ -17,7 +17,15 @@ import { ms } from '../orders/util.ts';
 import { isUnresolved, owes, stillToPay, withoutCharge } from './charging.ts';
 import type { KeptCard } from './kept-cards.ts';
 import { customersOrder, onlineAmount, payLinkOrder, supersedePending } from './online.ts';
-import { applyOutcome, attemptDescription, attemptExpiry, attemptPayment, redirectView, withPayment } from './page.ts';
+import {
+  applyOutcome,
+  attemptDescription,
+  attemptExpiry,
+  attemptPayment,
+  redirectView,
+  withPayment,
+  changePayment,
+} from './page.ts';
 import { keepPaidCard, REDSYS, type RedsysAttempt, requireRedsys, startRedsysAttempt } from './redsys.ts';
 
 /**
@@ -228,7 +236,7 @@ export function settleCharge(ctx: CommandContext<unknown>, input: Started, charg
     case 'check': {
       // Marked even if the order expired while Redsys answered: the alarm clears what the check kept.
       const checking = { ...withoutCharge(payment), checking: true, polls: 0 };
-      putOrder(ctx.room, withPayment(doc, checking));
+      changePayment(ctx, doc, checking, 'payment.check');
       return payment.status === 'pending'
         ? { outcome: 'confirm', redirect: redirectView(checking) }
         : { outcome: 'refused' };
@@ -306,7 +314,7 @@ export const checkAnswered = defineCommand({
     if (isUnresolved(payment)) return { state: 'confirming' };
     const inTime = payment.expiresAt !== undefined && ms(payment.expiresAt) > ctx.nowMs;
     if (!input.answered || payment.checking !== true || !inTime || !stillToPay(doc, payment)) return { state: 'over' };
-    putOrder(ctx.room, withPayment(doc, { ...payment, chargingAt: ctx.now, polls: 0 }));
+    changePayment(ctx, doc, { ...payment, chargingAt: ctx.now, polls: 0 }, 'payment.checkAnswered');
     return { state: 'charge' };
   },
 });

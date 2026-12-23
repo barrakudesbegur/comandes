@@ -181,6 +181,10 @@ describe('another try refused with `invalidTransition`', () => {
     expect(afterRefusedRetry(refused('handedOver'))).toBe('paid');
   });
 
+  it('waits while a card is being charged for it already', () => {
+    expect(afterRefusedRetry(problem('conflict'))).toBe('wait');
+  });
+
   it('stops on anything it can’t read', () => {
     expect(afterRefusedRetry(refused('awaitingPayment'))).toBe('stop');
     expect(afterRefusedRetry(problem('invalidTransition'))).toBe('stop');

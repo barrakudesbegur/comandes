@@ -1,4 +1,5 @@
 import { ApiProblem, type BrowserInfo, type PublicEvent, type SavedCard, type SavedCardPayment } from './api/index.ts';
+import type { Unresolved } from './charging.ts';
 
 /**
  * A card kept for later payments at an event (Redsys's pay-by-reference): «Recorda-la per a la propera» next to a card
@@ -102,7 +103,7 @@ export type SavedCardNext =
   /** No card kept any more (`notFound`), or kept cards are off now (`featureDisabled`): the bank's page instead. */
   | { readonly kind: 'gone'; readonly off: boolean };
 
-export function savedCardNext(answer: SavedCardPayment): SavedCardNext {
+export function savedCardNext(answer: SavedCardPayment | Unresolved): SavedCardNext {
   switch (answer.outcome) {
     case 'paid':
       return { kind: 'paid' };

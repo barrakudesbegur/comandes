@@ -146,10 +146,12 @@
       .catch(() => undefined);
   }
 
-  // The stream says when the order is paid, but not when the request is rejected in the bank's app or lapses: while
-  // it waits, the page asks every few seconds, and at once when it's shown again (back from the bank's app).
+  // The stream says when the order is paid, but not when the request is rejected in the bank's app or lapses, nor when a
+  // card's payment fails: while it waits, the page asks every few seconds, and at once when it's shown again (back from
+  // the bank's app).
+  const waits = $derived(bizum === 'waiting' || bizum === 'lapsed' || back === 'confirming' || back === 'late');
   $effect(() => {
-    if (bizum !== 'waiting' && bizum !== 'lapsed') return;
+    if (!waits) return;
     const timer = setInterval(refreshOrder, 4000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') refreshOrder();
@@ -339,11 +341,12 @@
     celebrating = true;
     haptics.success();
   }
-  /** The kept card's payment is on its way (Redsys didn't answer in time): «Confirmant el pagament…» until it lands. */
+  /** A card is being charged for it (Redsys didn't answer in time): «Confirmant el pagament…» until it's settled. */
   function cardPending(): void {
     now = Date.now();
     record = { outcome: 'ok', at: now };
     rememberReturn(orderId, record);
+    refreshOrder();
   }
   /** A Bizum request went out: what the bank's page said before is history. */
   function bizumSent(): void {
@@ -644,6 +647,7 @@
               {order}
               label="Tornar a enviar"
               onpaid={stripePaid}
+              onpending={cardPending}
               onsent={bizumSent}
               onbusy={(value: boolean) => (paying = value)}
             />

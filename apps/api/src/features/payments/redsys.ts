@@ -14,7 +14,7 @@ import {
 } from '../../integrations/redsys/refs.ts';
 import { alarmTasks } from '../../room/alarms.ts';
 import { type CommandContext, defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
-import { findOrder, type OrderDoc, type PaymentDoc, putOrder } from '../orders/store.ts';
+import { findOrder, type OrderDoc, type PaymentDoc } from '../orders/store.ts';
 import {
   CHARGING_MS,
   chargingFor,
@@ -30,6 +30,7 @@ import {
   applyOutcome,
   applyRefund,
   BIZUM_LAPSED_MS,
+  changePayment,
   findAttempt,
   Outcome,
   type PageAttempt,
@@ -42,7 +43,6 @@ import {
   requirePageProvider,
   returnedExtra,
   Where,
-  withPayment,
 } from './page.ts';
 
 /**
@@ -263,7 +263,8 @@ export const redsysUpdated = defineCommand({
         // keeps being asked about, at the usual times.
         if (outcome === undefined && (chargingFor(payment, ctx.nowMs) ?? 0) >= HOLD_MS) {
           const released = withoutCharge(payment);
-          putOrder(ctx.room, withPayment(doc, { ...released, polls: pollsDue(released, ctx.nowMs) }));
+          const freed = { ...released, polls: pollsDue(released, ctx.nowMs) };
+          changePayment(ctx, doc, freed, 'payment.redsys.released');
           return { changed: false };
         }
         const extra = polledExtra(payment, ctx.nowMs);

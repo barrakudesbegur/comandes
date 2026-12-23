@@ -381,10 +381,13 @@ stateDiagram-v2
   - **Forgetting it:** the customer can forget it at any moment, and it's dropped at Redsys too. Closing the event forgets every card.
   - **What it costs:** nothing beyond the bank's fees. A payment made with the exemption leaves fraud with us, not with the card's bank.
 - **A card typed on our own page** (ADR 0021, Redsys only, while the environment's `REDSYS_CARD_FORM` is on: `PublicEvent.redsys.cardForm`): the fields are Redsys's frame, and the card's number never reaches comandes.
-  - The payment is recorded as pending before Redsys is asked, and Redsys is asked once per try. Until it answers, 75 seconds at most, no other card payment starts on that order.
   - Up to 30 €, an unkept card asks for the low-value exemption where the terminal allows it. A card to keep always gets the bank's check.
-  - When the bank wants its check, comandes sends the customer to the bank's screen and ends the payment with its answer, if the payment is still the order's.
-  - A card that can't be paid this way goes on to Redsys's page as a new try. So does everything after five refused tries on an order.
+  - When the bank wants its check, comandes sends the customer to the bank's screen and ends the payment with its answer: only in time (15 minutes at most), and if the order still owes it. An answer posted twice charges once.
+  - A card that can't be paid this way goes on to Redsys's page as a new try. So does every card after too many refused ones (`TYPED_CARD_LIMITS`): five in an hour for a customer, or forty in ten minutes at the event, for the next ten.
+- **A card comandes charges itself**, typed or kept: the payment is recorded first, then Redsys is asked, once per try.
+  - **While nobody knows what became of it** (`Payment.confirming`) no other phone payment starts on that order: not a card, Bizum, Redsys's page or Stripe (`conflict`). The apps say «Confirmant el pagament…». Members may still take cash or a card at the bar; what's too much goes back.
+  - **It's settled** by Redsys's answer, its notification, or its query: a charge Redsys hasn't finished after 75 seconds has failed. If the query can't say, the order is let go after 5 minutes, and a late success still counts.
+  - **What the order owes changed** before it was charged: `amountChanged`, and nothing is charged.
 
 ### Collaborators' allowances
 - A collaborator's `used` is the units of the give-away lines naming them, on orders placed, ready or handed over, without removed lines. A cancelled order gives them back.

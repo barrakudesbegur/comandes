@@ -76,6 +76,10 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
       setCardFormOutcome: (outcome: CardFormOutcome) => {
         server.setCardFormOutcome(outcome);
       },
+      /** A charge whose answer was lost (`pending`) never reached the bank: it fails, and no stream says so. */
+      loseCharge: () => {
+        server.loseCharge();
+      },
       /** The bank can't start payments: «Pagar» gets `paymentProviderChanged` (`unavailable`). */
       setPaycometDown: (down: boolean) => {
         server.setPaycometDown(down);

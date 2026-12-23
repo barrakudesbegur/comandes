@@ -1,4 +1,5 @@
 import type { CardForm, CardFormPayment, PublicEvent } from './api/index.ts';
+import type { Unresolved } from './charging.ts';
 
 /**
  * The card typed on our own page, in Redsys's frame (its inSite, ADR 0021; docs/spec/api.md › The card form). One frame with
@@ -126,7 +127,7 @@ export type CardFormNext =
   | { readonly kind: 'wait' }
   | { readonly kind: 'refused' };
 
-export function cardFormNext(answer: CardFormPayment): CardFormNext {
+export function cardFormNext(answer: CardFormPayment | Unresolved): CardFormNext {
   switch (answer.outcome) {
     case 'paid':
       return { kind: 'paid' };

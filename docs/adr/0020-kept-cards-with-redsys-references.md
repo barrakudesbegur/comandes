@@ -5,6 +5,7 @@ Typing a card on the bank's page for every round is slow, and the bank doesn't o
 So a customer paying by card on Redsys's page can tick **«Recorda-la per a la propera»** (`saveCard`, never ticked to start with). That payment asks Redsys for a reference (`DS_MERCHANT_IDENTIFIER` `REQUIRED`, as a stored credential's first use: `COF_INI` `S`, `COF_TYPE` `C`). The customer's bank checks it as it would anyway: storing a card needs strong authentication. Redsys's notification brings the reference, the card's expiry and, when the bank sends them, its brand and last four digits. comandes keeps them for that **customer**, which means that phone at that event.
 
 Their later payments are **«Pagar 3,00 € amb ···1234»**: `POST …/saved-card-payment` pays over Redsys's REST service with the reference.
+- **Recorded first** (since ADR 0021): the room writes the payment down as being charged before Redsys is asked, so a charge is never lost, nor made twice.
 - **Two calls:** `iniciaPeticionREST` gives the card's 3-D Secure version and the exemptions the terminal may ask for. `trataPeticionREST` then carries the browser's data (EMV 3-D Secure 2), plus the **low-value exemption** (`LWV`) up to 30 € where the terminal allows it.
 - **No check:** the payment is authorised there and then. The customer never leaves our page.
 - **The bank wants its check** (a challenge, or a refused exemption): the customer goes to Redsys's page with the reference. It shows no card form, only their bank's check, and they come back as from any bank page.

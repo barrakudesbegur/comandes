@@ -1,12 +1,6 @@
-import {
-  api,
-  ApiProblem,
-  type CardFormPayment,
-  isRetryable,
-  newIdempotencyKey,
-  type PayLinkCardFormInput,
-} from './api/index.ts';
-import { backoffDelay } from './api/sse.ts';
+import { api, ApiProblem, type CardFormPayment } from './api/index.ts';
+import { orderStands } from './charging.svelte.ts';
+import { sendCharge, type Unresolved } from './charging.ts';
 import { browserInfo } from './saved-card.ts';
 
 /** What CardForm.svelte gives its page to call. */
@@ -25,22 +19,7 @@ export interface TypedCard {
   readonly operationId: string;
 }
 
-/**
- * Pays with it. One key for the tap: a brief drop asks again with the same key, so the card is never charged twice. The
- * API may take a moment to answer the first one (`idempotencyKeyInUse`): that's waited for too.
- */
-async function pay(send: (body: PayLinkCardFormInput, key: string) => Promise<CardFormPayment>, card: TypedCard) {
-  const key = newIdempotencyKey();
-  const body = { ...card, browser: browserInfo() };
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return await send(body, key);
-    } catch (error) {
-      if (formRefusal(error) !== undefined || !isRetryable(error) || attempt >= 4) throw error;
-      await new Promise((resolve) => setTimeout(resolve, backoffDelay(attempt)));
-    }
-  }
-}
+type Answer = CardFormPayment | Unresolved;
 
 export function payOrderWithCard(
   eventId: string,
@@ -48,30 +27,38 @@ export function payOrderWithCard(
   card: TypedCard,
   saveCard: boolean,
   token: string,
-): Promise<CardFormPayment> {
-  return pay(
-    (body, key) => api.payCardForm(eventId, orderId, { ...body, ...(saveCard ? { saveCard: true } : {}) }, key, token),
-    card,
+): Promise<Answer> {
+  const body = { ...card, browser: browserInfo(), ...(saveCard ? { saveCard: true } : {}) };
+  return sendCharge(
+    (key) => api.payCardForm(eventId, orderId, body, key, token),
+    () => orderStands(eventId, orderId, token),
   );
 }
 
-export function payLinkWithCard(eventId: string, payToken: string, card: TypedCard): Promise<CardFormPayment> {
-  return pay((body, key) => api.payLinkCardForm(eventId, payToken, body, key), card);
+export function payLinkWithCard(eventId: string, payToken: string, card: TypedCard): Promise<Answer> {
+  const body = { ...card, browser: browserInfo() };
+  return sendCharge(
+    (key) => api.payLinkCardForm(eventId, payToken, body, key),
+    async () => {
+      const link = await api.payLink(eventId, payToken);
+      return link.confirming === true || link.balanceCents === 0;
+    },
+  );
 }
 
 /**
  * A refusal the card form answers for itself:
  * - `again`: this form can't pay any more (it was used), so a new one, and the card again;
- * - `wait`: the order is being paid with a card right now (another tab, or a tap whose answer was lost);
+ * - `changed`: what the order owes changed meanwhile, so nothing was charged: look at it again, and a new one;
  * - `off`: cards aren't typed here any more, so the bank's page takes them.
  */
-export function formRefusal(error: unknown): 'again' | 'wait' | 'off' | undefined {
+export function formRefusal(error: unknown): 'again' | 'changed' | 'off' | undefined {
   if (!(error instanceof ApiProblem)) return undefined;
   switch (error.code) {
     case 'validation':
       return 'again';
-    case 'conflict':
-      return 'wait';
+    case 'amountChanged':
+      return 'changed';
     case 'featureDisabled':
       return 'off';
     default:

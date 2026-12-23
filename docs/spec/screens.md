@@ -347,6 +347,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
   - "Activa el so": a tap that unlocks sounds and keeps the screen on while you wait;
   - "Avisa'm": asks for push where the browser can do it (Android, or the app on the Home Screen), and hides it where it can't.
   - **Back from the bank's page:**
+    - a card being charged that nobody knows about yet (`Payment.confirming`): «Confirmant el pagament…», with no other way to pay, on any phone and after a reload, until it's settled (a minute and a half, 5 at most). The page asks every 4 s, since the stream doesn't say when it fails.
     - paid (`payment=ok`): «Confirmant el pagament…» until the order's stream says it's paid, then the number. After 60 s: «Encara no ens ha arribat. Si t'han cobrat, no tornis a pagar: arribarà en uns minuts.» With the bank's reference for the payment under it, small, for a manager.
     - not paid (`payment=ko`, or Back from Redsys's page): «No s'ha pogut pagar» and «Tornar-ho a provar», a new try on the bank's page, or Stripe's form here if the event was switched meanwhile.
 - **Pay page:** opened from a member's pay QR. It shows the amount and pays the same way as the cart: Stripe's buttons and card form, the card form (never kept), or the bank's page, coming back to the pay page with the same states.

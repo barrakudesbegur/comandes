@@ -20,7 +20,7 @@ import {
   UpcomingEvents,
 } from '@comandes/contract';
 
-import { API_BASE, request } from './http.ts';
+import { API_BASE, CHARGE_TIMEOUT_MS, request } from './http.ts';
 import { openStream, type StreamHandle, type StreamState } from './sse.ts';
 import type {
   CardFormPaymentInput,
@@ -131,6 +131,7 @@ export const api = {
       method: 'POST',
       body,
       idempotencyKey,
+      timeoutMs: CHARGE_TIMEOUT_MS,
       token,
     }),
 
@@ -142,6 +143,7 @@ export const api = {
       method: 'POST',
       body,
       idempotencyKey,
+      timeoutMs: CHARGE_TIMEOUT_MS,
       token,
     }),
   /** The same for a member's pay QR. */
@@ -150,6 +152,7 @@ export const api = {
       method: 'POST',
       body,
       idempotencyKey,
+      timeoutMs: CHARGE_TIMEOUT_MS,
     }),
 
   /**

@@ -8,6 +8,7 @@
   import { type BizumNext, bizumHere, bizumNext, bizumRefusal } from '../../lib/bizum.ts';
   import { type CardFormRef, formRefusal, payOrderWithCard, type TypedCard } from '../../lib/card-form.svelte.ts';
   import { cardFormHere, type CardFormNext, cardFormNext, REFUSED_TEXT } from '../../lib/card-form.ts';
+  import { isAmountChanged, isBeingCharged } from '../../lib/charging.ts';
   import { customer } from '../../lib/customer.svelte.ts';
   import { errorMessage } from '../../lib/errors.ts';
   import { session } from '../../lib/event.svelte.ts';
@@ -38,9 +39,9 @@
     label?: string | undefined;
     /** Stripe's form, or the kept card, took the payment; the order's stream says the rest. */
     onpaid: () => void;
-    /** The kept card's payment is on its way (Redsys didn't answer in time): wait for the stream, never pay again. */
-    onpending?: () => void;
-    /** A Bizum request went out: the order has to be read again (its stream doesn't carry it). */
+    /** A card is being charged for it, and nobody knows yet: wait for the order, never pay again. */
+    onpending: () => void;
+    /** The order has to be read again: a Bizum request went out (its stream doesn't carry it), or what it owes changed. */
     onsent: () => void;
     /** While Stripe's form, or the kept card, is paying. */
     onbusy: (busy: boolean) => void;
@@ -65,8 +66,17 @@
   const keptCard = $derived(kept !== undefined && kept !== null && useKept ? kept : undefined);
   let bankButton: HTMLButtonElement | undefined = $state();
 
-  /** `paymentProviderChanged`: nothing was created, so this order pays with Stripe's form, here. */
+  /**
+   * A payment the API didn't take. A card being charged for the order already: the page waits for it. What it owes
+   * changed: the page reads it again. `paymentProviderChanged`: nothing was created, so this order pays with Stripe's
+   * form, here.
+   */
   function failed(error: unknown): void {
+    if (isBeingCharged(error)) {
+      onpending();
+      return;
+    }
+    if (isAmountChanged(error)) onsent();
     const fallback = providerFallback(error);
     if (fallback === undefined) {
       haptics.error();
@@ -140,7 +150,7 @@
         onpaid();
         return undefined;
       case 'wait':
-        onpending?.();
+        onpending();
         return undefined;
       case 'refused':
       case 'gone':
@@ -180,8 +190,9 @@
       next = cardFormNext(await payOrderWithCard(who.eventId, order.id, typedCard, saveCard, who.token));
     } catch (error) {
       const refusal = formRefusal(error);
-      if (refusal === undefined) {
+      if (refusal === undefined || refusal === 'changed') {
         failed(error);
+        if (refusal === 'changed') cardForm?.renew();
         return undefined;
       }
       if (refusal === 'off') {
@@ -190,12 +201,9 @@
         payOnBank();
         return undefined;
       }
-      if (refusal === 'again') {
-        haptics.error();
-        cardForm?.renew('Torna a escriure la targeta.');
-        return undefined;
-      }
-      next = { kind: 'wait' };
+      haptics.error();
+      cardForm?.renew('Torna a escriure la targeta.');
+      return undefined;
     }
     if (next.kind !== 'refused') rememberMethod('card');
     switch (next.kind) {
@@ -205,7 +213,7 @@
         onpaid();
         return undefined;
       case 'wait':
-        onpending?.();
+        onpending();
         return undefined;
       case 'refused':
         haptics.warning();
@@ -238,8 +246,7 @@
       rememberMethod('phone');
       return clientSecret;
     } catch (error) {
-      haptics.error();
-      toast(errorMessage(error, undefined, 'payment'), 'error');
+      failed(error);
       return undefined;
     }
   }

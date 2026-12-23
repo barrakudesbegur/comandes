@@ -119,7 +119,7 @@ With that, a client can mount the Express Checkout Element in `payment` mode wit
    - `confirm`: send the customer to `redirect.url`. Redsys's page with the kept card shows only their bank's check, and they come back with `payment=ok|ko` as from any bank page.
    - `pending`: Redsys's answer was lost. Wait for the stream; the room asks Redsys's query.
    - `refused` (`forgotten` when the card was dropped): offer the bank's page.
-   - No card kept: `notFound`. Kept cards off: `featureDisabled`. A second payment for the same order while one is on its way: `conflict`.
+   - No card kept: `notFound`. Kept cards off: `featureDisabled`. A second payment for the same order while one is on its way: `conflict` (below, «While a card is being charged»). What the order owes changed: `amountChanged`.
 4. **Forgetting it:** `DELETE …/customers/me/saved-card` answers 204, and drops it at Redsys too. Closing the event forgets every card.
 
 ### The card form
@@ -139,7 +139,10 @@ A card typed on your own page (ADR 0021), while the event has `redsys` with `car
    - `confirm`: send the customer to `redirect.url`: their bank's check, or Redsys's page for a card that can't be paid this way. They come back with `payment=ok|ko` as from any bank page.
    - `pending`: Redsys's answer was lost. Wait for the stream and don't pay again.
    - `refused`: ask for a new form and another card. The typed one is gone.
-   - A form already used, or not ours: `validation` (ask for a new form). Another card payment on its way: `conflict` (wait). Switched off, or five refused tries on the order: `featureDisabled` (go to the bank's page).
+   - A form already used, or not ours: `validation` (ask for a new form). Another card payment on its way: `conflict` (wait). What the order owes changed: `amountChanged` (read it again, and ask for a new form). Switched off, or too many refused cards: `featureDisabled` (go to the bank's page).
+6. **Give it time:** the answer may take 70 seconds. If it never comes, repeat the request with the same Idempotency-Key, and then read the order.
+
+**While a card is being charged** (typed or kept), its payment has `confirming: true`, and a pay QR's `PayLink` too. Every other phone payment for the order gets `conflict`: `…/payment-redirect`, `…/online-payment`, `…/bizum-request`, `…/saved-card-payment` and `…/card-form-payment`. Show it as being confirmed, offer no other way to pay, and read the order every few seconds: the stream says when it's paid, not when it fails.
 
 **The fallback.** A request for a bank's page after a manager switched to another provider (`reason: 'switched'`), or while that bank can't start a payment (`unavailable`), gets `paymentProviderChanged` (409) and nothing is created. The client pays with Stripe on the spot: it places the order without `paymentProvider`, or calls `…/online-payment` for an order it has. With `switched`, it reads the event again. It's a 409 and not a 503 because the client retries a 503 first, which is too slow at a bar.
 

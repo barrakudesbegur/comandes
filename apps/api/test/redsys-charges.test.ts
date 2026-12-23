@@ -270,6 +270,31 @@ describe('2 · While a charge is unresolved, nothing else is', () => {
     expect((await typed(night, order)).body).toMatchObject({ outcome: 'paid' });
   });
 
+  it('is a new version of the order each time it comes or goes: a phone keeps the copy it has of one it knows', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night);
+    const seen: { version: number; confirming: boolean }[] = [];
+    const look = async () => {
+      const now = await read(night, order);
+      const last = (await payments(night, order)).at(-1);
+      seen.push({ version: version(now), confirming: last?.['confirming'] === true });
+    };
+    await look();
+    redsys.whileCharging = look;
+    redsys.whileChecking = look;
+    const page = await atTheBank(night, redsys, order);
+    await look();
+    redsys.checkAnswers.push('unclear');
+    redsys.queryOff = true;
+    await bankAnswers(page.ref);
+    await later(night, 5 * MINUTE);
+    await look();
+    expect(seen.map((one) => one.confirming)).toEqual([false, true, false, true, false]);
+    const versions = seen.map((one) => one.version);
+    expect(versions).toEqual([...new Set(versions)].sort((a, b) => a - b));
+  });
+
   it('so do the pay QR’s ways, and its page knows', async () => {
     fakeStripe();
     const { night, redsys } = await redsysNight();

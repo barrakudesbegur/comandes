@@ -40,6 +40,7 @@
   } from '../lib/bizum.ts';
   import { type CardFormRef, formRefusal, payLinkWithCard, type TypedCard } from '../lib/card-form.svelte.ts';
   import { cardFormHere, cardFormNext, REFUSED_TEXT } from '../lib/card-form.ts';
+  import { isAmountChanged, isBeingCharged } from '../lib/charging.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
@@ -108,6 +109,8 @@
     try {
       link = await api.payLink(eventId, payToken);
       failed = false;
+      // Being paid with a card already, from the customer's own order or this very page: wait for it.
+      if (link.confirming === true) record ??= { outcome: 'ok', at: Date.now() };
     } catch {
       failed = true;
     }
@@ -121,12 +124,13 @@
 
   /**
    * Bumped to open the stream again: its snapshot is the order as it is now. The stream says when a Bizum request is
-   * paid, but not when it's rejected in the bank's app or lapses, so while it waits the page asks again every few
-   * seconds, and when it's shown again (back from the bank's app).
+   * paid, but not when it's rejected in the bank's app or lapses, nor when a card's payment fails, so while it waits the
+   * page asks again every few seconds, and when it's shown again (back from the bank's app).
    */
   let reopen = $state(0);
+  const waits = $derived(asked || back === 'confirming' || back === 'late');
   $effect(() => {
-    if (!asked) return;
+    if (!waits) return;
     const timer = setInterval(() => (reopen += 1), 5000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') reopen += 1;
@@ -233,7 +237,7 @@
     } catch (error) {
       const refusal = bizumRefusal(error);
       if (refusal !== undefined) return refusal;
-      if (!switched(error)) {
+      if (!answered(error)) {
         haptics.error();
         toast(errorMessage(error, undefined, 'payment'), 'error');
       }
@@ -247,7 +251,7 @@
     try {
       return (await api.payLinkRedirect(eventId, payToken, newIdempotencyKey())).url;
     } catch (error) {
-      if (!switched(error)) {
+      if (!answered(error)) {
         haptics.error();
         toast(errorMessage(error, undefined, 'payment'), 'error');
       }
@@ -290,20 +294,35 @@
       }
     } catch (error) {
       const refusal = formRefusal(error);
-      if (refusal === 'wait') record = { outcome: 'ok', at: Date.now() };
-      else if (refusal === 'again') {
+      if (refusal === 'again') {
         haptics.error();
         cardForm?.renew('Torna a escriure la targeta.');
       } else if (refusal === 'off') {
         cardForm?.fail();
         void session.refresh();
         payOnBank();
-      } else if (!switched(error)) {
-        haptics.error();
-        toast(errorMessage(error, undefined, 'payment'), 'error');
+      } else {
+        if (refusal === 'changed') cardForm?.renew();
+        if (!answered(error)) {
+          haptics.error();
+          toast(errorMessage(error, undefined, 'payment'), 'error');
+        }
       }
     }
     return undefined;
+  }
+
+  /**
+   * A refusal the page answers for itself: a card is being charged for it already (wait), what it owes changed (read it
+   * again, and say so), or the provider did.
+   */
+  function answered(error: unknown): boolean {
+    if (isBeingCharged(error)) {
+      record = { outcome: 'ok', at: Date.now() };
+      return true;
+    }
+    if (isAmountChanged(error) && eventId !== undefined) void load(eventId);
+    return switched(error);
   }
 
   /** `paymentProviderChanged`: nothing was created, so Stripe's form, here, takes it. */
@@ -323,8 +342,10 @@
       const payment = await api.payLinkPayment(eventId, payToken, key);
       return payment.clientSecret;
     } catch (error) {
-      haptics.error();
-      toast(errorMessage(error, undefined, 'payment'), 'error');
+      if (!answered(error)) {
+        haptics.error();
+        toast(errorMessage(error, undefined, 'payment'), 'error');
+      }
       return undefined;
     }
   }
