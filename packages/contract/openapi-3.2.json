@@ -27391,7 +27391,7 @@
       "post": {
         "operationId": "cancelPayment",
         "summary": "Cancel a pending payment",
-        "description": "A Tap to Pay the customer walked away from. Succeeded payments are refunded instead.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "description": "A Tap to Pay the customer walked away from. Succeeded payments are refunded instead. A phone payment whose card is being charged (`confirming`) can’t be cancelled: `conflict`.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Payments"],
         "parameters": [
           {
@@ -27504,11 +27504,21 @@
             }
           },
           "409": {
-            "description": "`invalidTransition`: The order can’t do that now",
+            "description": "`invalidTransition`: The order can’t do that now. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidTransitionProblem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
                 }
               }
             }

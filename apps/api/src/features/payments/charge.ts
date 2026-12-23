@@ -14,8 +14,9 @@ import type { RoomState } from '../../room/state.ts';
 import { commitOrder } from '../orders/emit.ts';
 import { findOrder, type OrderDoc, type PaymentDoc, putOrder } from '../orders/store.ts';
 import { ms } from '../orders/util.ts';
-import { isUnresolved, owes, stillToPay, withoutCharge } from './charging.ts';
+import { owes, stillToPay } from './charging.ts';
 import type { KeptCard } from './kept-cards.ts';
+import { isUnresolved, withoutCharge } from './lock.ts';
 import { customersOrder, onlineAmount, payLinkOrder, supersedePending } from './online.ts';
 import {
   applyOutcome,
@@ -72,8 +73,8 @@ export function recordStart(
   options: { readonly action: string; readonly viaPayLink: boolean; readonly typedCard: boolean },
 ) {
   const attempt = ctx.prepared;
-  if (onlineAmount(ctx.room, doc, options.action) !== attempt.amountCents) throw new ApiProblem('amountChanged');
-  const { payments, superseded } = supersedePending(doc);
+  if (onlineAmount(ctx, doc, options.action) !== attempt.amountCents) throw new ApiProblem('amountChanged');
+  const { payments, superseded } = supersedePending(doc, ctx.nowMs);
   const payment: PaymentDoc = {
     ...attemptPayment(ctx, doc, attempt, options.viaPayLink),
     chargingAt: ctx.now,
@@ -167,6 +168,16 @@ export async function chargeOnce(
   const known = theirPayment(ctx.room, ctx.caller, input, nowMs);
   // Redsys's notification paid it, and then the phone asked again because it never got our answer: the order says so.
   if (known.payment.status === 'succeeded') return { kind: 'unclear' };
+  if (known.payment.status === 'failed') {
+    // The bank refused it meanwhile (its notification said so), or it was let go before it was charged: start again.
+    const code = /^Redsys: (.+)$/u.exec(known.payment.failureReason ?? '')?.[1];
+    if (code !== undefined) return { kind: 'refused', code };
+    throw new ApiProblem('validation', {
+      issues: [
+        { path: ['headers', 'idempotency-key'], message: 'Let go before it was charged: start another payment' },
+      ],
+    });
+  }
   const gateway = await requireRedsys(ctx);
   const found = await findByRedsysOrder(ctx.env.DB, ctx.config.sessionPepper, known.payment.redsysOrder);
   if (found?.paymentId !== known.payment.id) throw new ApiProblem('notFound');
@@ -175,6 +186,8 @@ export async function chargeOnce(
   if (!stillToPay(doc, payment)) throw new ApiProblem('amountChanged');
   // Once per try, before any call: a retry after a lost answer waits for Redsys's word instead of charging again.
   if (!(await markOpened(ctx.env.DB, found.ref, ctx.now))) return { kind: 'unclear' };
+  // Redsys has it from now: the payment may have been recorded a while ago, by a request that got no further.
+  if (!askedNow(ctx.room, input)) return { kind: 'failed' };
   const { acceptHeader, userAgent, javaEnabled, ...screen } = input.browser;
   const base = {
     order: payment.redsysOrder,
@@ -192,6 +205,18 @@ export async function chargeOnce(
     console.warn('A card’s charge may have gone through: waiting for Redsys’s word', { ref: found.ref, error });
     return { kind: 'unclear' };
   }
+}
+
+/**
+ * Counts the charge from now, when Redsys is asked. Bookkeeping, that no customer sees: not a change of the order. `false`
+ * if the payment was settled, or let go, just now: then nobody may charge it.
+ */
+function askedNow(room: RoomState, input: Started): boolean {
+  const doc = findOrder(room, input.orderId);
+  const payment = doc?.payments.find((one) => one.id === input.paymentId);
+  if (doc === undefined || payment === undefined || !isUnresolved(payment)) return false;
+  putOrder(room, withPayment(doc, { ...payment, chargingAt: new Date().toISOString(), polls: 0 }));
+  return true;
 }
 
 /** Redsys's page for a card it can't charge this way, as a new try. Nothing was charged, whatever happens here. */
@@ -250,7 +275,7 @@ export function settleCharge(ctx: CommandContext<unknown>, input: Started, charg
       }
       // The bank asked for its check: it refused no card.
       const { refusedAt: _refusedAt, ...tried } = withoutCharge(payment);
-      const { payments } = supersedePending(withPayment(doc, tried));
+      const { payments } = supersedePending(withPayment(doc, tried), ctx.nowMs);
       const next = attemptPayment(ctx, doc, charged.page, payment.viaPayLink === true);
       commitOrder(ctx, {
         before: doc,

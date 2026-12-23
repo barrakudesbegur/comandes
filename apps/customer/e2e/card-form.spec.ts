@@ -164,6 +164,24 @@ test('the pay QR of an order being charged: waits, then offers to pay once it’
   await expect(page.getByRole('button', { name: /amb Bizum$/u })).toBeVisible();
 });
 
+test('a charge nobody could tell about is let go: the order can be paid again, here and after a reload', async ({
+  page,
+}) => {
+  await cardFrame(page);
+  await cartWithForm(page);
+  await mock(page, 'setCardFormOutcome', 'pending');
+  await typeCard(page);
+  await pay(page).click();
+  await expect(page).toHaveURL(/\/comanda\/ord_[0-9a-z]+$/u);
+  await expect(page.getByText('Confirmant el pagament…').first()).toBeVisible();
+  await mock(page, 'letGoCharge');
+  // The page asks every 4 s, and what the phone keeps about the charge counts for 10.
+  await expect(page.getByRole('heading', { name: 'Com pagues?' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Encara no ens ha arribat')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Com pagues?' })).toBeVisible();
+});
+
 for (const kind of ['notListed', 'blocked'] as const) {
   test(`goes back to the bank’s page by itself where the frame is ${kind}`, async ({ page }) => {
     await cardFrame(page, kind);

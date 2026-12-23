@@ -16,13 +16,13 @@
   import Success from '../components/Success.svelte';
   import { api, newIdempotencyKey, type Order, type PayLink, streamCustomerOrders } from '../lib/api/index.ts';
   import {
-    CONFIRM_TIMEOUT_MS,
     LATE_DETAIL,
     isBankProvider,
     onlineProvider,
     bankReference,
     paymentReturn,
     providerFallback,
+    recordTurnsAt,
     type ReturnRecord,
     returnState,
     withoutReturn,
@@ -40,7 +40,7 @@
   } from '../lib/bizum.ts';
   import { type CardFormRef, formRefusal, payLinkWithCard, type TypedCard } from '../lib/card-form.svelte.ts';
   import { cardFormHere, cardFormNext, REFUSED_TEXT } from '../lib/card-form.ts';
-  import { isAmountChanged, isBeingCharged } from '../lib/charging.ts';
+  import { beingCharged, isAmountChanged, isBeingCharged } from '../lib/charging.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
@@ -110,7 +110,7 @@
       link = await api.payLink(eventId, payToken);
       failed = false;
       // Being paid with a card already, from the customer's own order or this very page: wait for it.
-      if (link.confirming === true) record ??= { outcome: 'ok', at: Date.now() };
+      if (link.confirming === true) record ??= { outcome: 'ok', at: Date.now(), charge: true };
     } catch {
       failed = true;
     }
@@ -157,15 +157,20 @@
     };
   });
 
+  // A card is being charged for it: what the page keeps is about that, so it goes when the order stops saying so.
+  $effect(() => {
+    if (streamed === undefined || !beingCharged(streamed) || record?.outcome !== 'ok' || record.charge === true) return;
+    record = { ...record, charge: true };
+  });
+
   // After 60 s without it: «Encara no ens ha arribat».
   $effect(() => {
-    const at = record?.outcome === 'ok' ? record.at : undefined;
-    if (at === undefined) return;
+    if (record?.outcome !== 'ok') return;
     const timer = setTimeout(
       () => {
         now = Date.now();
       },
-      Math.max(0, at + CONFIRM_TIMEOUT_MS - Date.now()),
+      Math.max(0, recordTurnsAt(record) - Date.now()),
     );
     return () => {
       clearTimeout(timer);
@@ -286,7 +291,7 @@
       const next = cardFormNext(await payLinkWithCard(eventId, payToken, typedCard));
       if (next.kind === 'leave') return next.url;
       if (next.kind === 'paid') onPaid();
-      else if (next.kind === 'wait') record = { outcome: 'ok', at: Date.now() };
+      else if (next.kind === 'wait') record = { outcome: 'ok', at: Date.now(), charge: true };
       else {
         haptics.warning();
         toast(REFUSED_TEXT);
@@ -318,7 +323,7 @@
    */
   function answered(error: unknown): boolean {
     if (isBeingCharged(error)) {
-      record = { outcome: 'ok', at: Date.now() };
+      record = { outcome: 'ok', at: Date.now(), charge: true };
       return true;
     }
     if (isAmountChanged(error) && eventId !== undefined) void load(eventId);

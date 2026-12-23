@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { cents } from '@comandes/domain';
 
 import type { Order } from '../src/lib/api/index.ts';
-import { forgetReturn, rememberReturn, returnState, stripeReturn, withoutReturn } from '../src/lib/bank-page.ts';
+import {
+  CHARGE_RECORD_MS,
+  forgetReturn,
+  rememberReturn,
+  returnState,
+  stripeReturn,
+  withoutReturn,
+} from '../src/lib/bank-page.ts';
 import { listedView, offersPaying, payingView, payNote } from '../src/lib/paying.ts';
 import { id, order } from './fixtures.ts';
 
@@ -61,6 +68,14 @@ describe('an order left without paying', () => {
       expect(offersPaying(unresolved, state, undefined)).toBe(false);
     }
     expect(listedView(unresolved, AT).headline).toBe('Confirmant el pagament…');
+    // Let go without a word: what this phone keeps about the charge goes with it, and it can be paid again. A return from
+    // a bank's page still waits for its payment.
+    const kept = { outcome: 'ok', at: AT, charge: true } as const;
+    expect(returnState(kept, waiting(), AT + 1000)).toBe('confirming');
+    expect(returnState(kept, waiting(), AT + CHARGE_RECORD_MS)).toBeUndefined();
+    expect(returnState({ outcome: 'ok', at: AT }, waiting(), AT + CHARGE_RECORD_MS)).toBe('confirming');
+    rememberReturn(id('order', 1), kept);
+    expect(listedView(waiting(), AT + CHARGE_RECORD_MS).headline).toBe('Falta pagar-la');
     // Settled: it failed, so it can be paid another way.
     expect(returnState({ outcome: 'ok', at: AT }, waiting('failed'), AT)).toBe('failed');
   });

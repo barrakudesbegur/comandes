@@ -12,6 +12,7 @@ import { opt } from '../orders/util.ts';
 import { newCardForm } from './card-form.ts';
 import type { Started } from './charge.ts';
 import { checkReturnUrl } from './return-url.ts';
+import { tooManyRefused } from './typed-card-limits.ts';
 
 /**
  * The payments' oRPC procedures. Pay links are public: the pay token in the path is the only credential, so these
@@ -130,9 +131,14 @@ function browserOf<B extends object>(ctx: ApiContext, browser: B) {
 }
 
 /** Redsys's card form for a page of the app's own (ADR 0021). */
-const createCardForm = os.payments.createCardForm.handler(({ context: ctx, input }) =>
-  newCardForm(ctx.config, input.params.eventId),
-);
+const createCardForm = os.payments.createCardForm.handler(async ({ context: ctx, input }) => {
+  const { eventId } = input.params;
+  const form = await newCardForm(ctx.config, eventId);
+  // Typed cards paused at the event: nobody types one just to be sent elsewhere.
+  const { open } = await queryRoom(ctx.env, eventId, 'payments.cardFormOpen', {}, { kind: 'system' });
+  if (!open) throw tooManyRefused();
+  return form;
+});
 
 /** A payment with the card typed in it. */
 const payCardForm = os.payments.payCardForm.handler(async ({ context: ctx, input }) => {

@@ -162,18 +162,19 @@ export interface StatusOutcome {
   readonly failureReason?: string;
 }
 
-/** A final state from the query as an outcome, or `undefined` while it's unfinished (or says no amount). */
-export function outcomeOf(status: RedsysStatus): StatusOutcome | undefined {
+/**
+ * A final state from the query as an outcome, or `undefined` while it's unfinished. `askedCents` is what the try asked
+ * for: the amount of one that's paid when Redsys doesn't repeat it, since it charges no other.
+ */
+export function outcomeOf(status: RedsysStatus, askedCents: Cents): StatusOutcome | undefined {
   switch (status.state) {
     case 'succeeded':
-      return status.amountCents === undefined
-        ? undefined
-        : {
-            response: 'OK',
-            amountCents: status.amountCents,
-            currency: 'EUR',
-            ...(status.authCode === undefined ? {} : { authCode: status.authCode }),
-          };
+      return {
+        response: 'OK',
+        amountCents: status.amountCents ?? askedCents,
+        currency: 'EUR',
+        ...(status.authCode === undefined ? {} : { authCode: status.authCode }),
+      };
     case 'failed':
       return { response: 'KO', ...(status.failureReason === undefined ? {} : { failureReason: status.failureReason }) };
     case 'pending':

@@ -104,10 +104,23 @@ export function withoutReturn(href: string): string {
 /** How long «Confirmant el pagament…» waits for the stream before it says the payment hasn't arrived. */
 export const CONFIRM_TIMEOUT_MS = 60_000;
 
+/**
+ * How long a card's own record (`charge`) counts by itself: enough to read the order again. From then on the order says
+ * how the charge stands (`beingCharged`), and once it no longer does, the record has nothing left to say.
+ */
+export const CHARGE_RECORD_MS = 10_000;
+
 /** A return, and when it came: the 60 seconds count from there, across a reload. */
 export interface ReturnRecord {
   readonly outcome: 'ok' | 'ko';
   readonly at: number;
+  /** It's about a card the API is charging itself (`charging.ts`), not a return from a bank's page. */
+  readonly charge?: true;
+}
+
+/** When what a return says next changes by itself, if nothing is heard. */
+export function recordTurnsAt(record: ReturnRecord): number {
+  return record.at + (record.charge === true ? CHARGE_RECORD_MS : CONFIRM_TIMEOUT_MS);
 }
 
 /**
@@ -164,7 +177,9 @@ export function returnState(
   if (paidUp(order)) return record === undefined ? undefined : 'paid';
   if (beingCharged(order)) return 'confirming';
   const failed = latestBankPayment(order)?.status === 'failed';
-  if (record === undefined) return failed && order.status === 'awaitingPayment' ? 'failed' : undefined;
+  if (record === undefined || (record.charge === true && nowMs >= recordTurnsAt(record))) {
+    return failed && order.status === 'awaitingPayment' ? 'failed' : undefined;
+  }
   if (record.outcome === 'ko' || failed) return 'failed';
   return nowMs - record.at >= CONFIRM_TIMEOUT_MS ? 'late' : 'confirming';
 }
@@ -222,7 +237,11 @@ export function viewWithReturn(view: OrderView, state: ReturnState | undefined):
 
 // The record on the phone ------------------------------------------------------------------------------------------
 
-const StoredReturn = z.object({ outcome: z.enum(['ok', 'ko']), at: z.number() });
+const StoredReturn = z.object({
+  outcome: z.enum(['ok', 'ko']),
+  at: z.number(),
+  charge: z.literal(true).exactOptional(),
+});
 
 /** A return is worth keeping as long as its order could still be paid: 15 minutes, and some slack. */
 const RECORD_TTL_MS = 30 * 60_000;

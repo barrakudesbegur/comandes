@@ -21,8 +21,9 @@ import { targetOrder } from '../orders/commands.ts';
 import { commitOrder } from '../orders/emit.ts';
 import { decisionMoney, findOrder, type OrderDoc, orderView, type PaymentDoc } from '../orders/store.ts';
 import { ms, opt } from '../orders/util.ts';
-import { isUnresolved, refuseWhileCharging } from './charging.ts';
+import { refuseWhileCharging } from './charging.ts';
 import { eventProvider, paycometGateway, paymentsGateway, redsysAvailable } from './gateway.ts';
+import { isLocked, isUnresolved, withoutCharge } from './lock.ts';
 import {
   attemptDescription,
   attemptExpiry,
@@ -66,7 +67,11 @@ interface OnlinePlan {
 }
 
 /** What a payment on the customer's phone would be for now: what the order still owes. Every way of paying asks here. */
-export function onlineAmount(room: RoomState, doc: OrderDoc, command: string): Cents {
+export function onlineAmount(
+  { room, now }: { readonly room: RoomState; readonly now: string },
+  doc: OrderDoc,
+  command: string,
+): Cents {
   if (doc.status === 'cancelled' || doc.status === 'expired') {
     throw new ApiProblem('invalidTransition', { orderId: doc.id, orderStatus: doc.status, command });
   }
@@ -78,7 +83,7 @@ export function onlineAmount(room: RoomState, doc: OrderDoc, command: string): C
     throw new ApiProblem('invalidTransition', { orderId: doc.id, orderStatus: doc.status, command });
   }
   if (amountCents < ONLINE_MINIMUM_CENTS) throw new ApiProblem('amountTooLow', { minimumCents: ONLINE_MINIMUM_CENTS });
-  refuseWhileCharging(doc);
+  refuseWhileCharging(doc, ms(now));
   return amountCents;
 }
 
@@ -86,14 +91,17 @@ export function onlineAmount(room: RoomState, doc: OrderDoc, command: string): C
  * Marks the pending phone payments cancelled (a new attempt supersedes them); the outbox cancels Stripe's. One being
  * charged stays: a Bizum request already sent is recorded whatever happened meanwhile, and Redsys has yet to say.
  */
-export function supersedePending(doc: OrderDoc): { readonly payments: PaymentDoc[]; readonly superseded: boolean } {
+export function supersedePending(
+  doc: OrderDoc,
+  nowMs: number,
+): { readonly payments: PaymentDoc[]; readonly superseded: boolean } {
   const gives = (payment: PaymentDoc) =>
-    payment.method === 'customerPhone' && payment.status === 'pending' && !isUnresolved(payment);
+    payment.method === 'customerPhone' && payment.status === 'pending' && !isLocked(payment, nowMs);
   const superseded = doc.payments.some(gives);
   const payments = doc.payments.map((payment): PaymentDoc => {
     if (!gives(payment)) return payment;
     return {
-      ...payment,
+      ...(isUnresolved(payment) ? withoutCharge(payment) : payment),
       status: 'cancelled',
       ...(payment.stripePaymentIntentId === undefined ? {} : { stripeCancel: 'pending' }),
     };
@@ -102,8 +110,8 @@ export function supersedePending(doc: OrderDoc): { readonly payments: PaymentDoc
 }
 
 /** What an online payment would be for now. */
-function onlinePlan(room: RoomState, doc: OrderDoc): OnlinePlan {
-  const amountCents = onlineAmount(room, doc, 'payment.online');
+function onlinePlan(ctx: { readonly room: RoomState; readonly now: string }, doc: OrderDoc): OnlinePlan {
+  const amountCents = onlineAmount(ctx, doc, 'payment.online');
   const reuse = doc.payments.find(
     (payment) =>
       payment.method === 'customerPhone' &&
@@ -120,7 +128,7 @@ interface OnlinePrepared {
 }
 
 async function prepareOnline(ctx: PrepareContext, doc: OrderDoc): Promise<OnlinePrepared> {
-  const plan = onlinePlan(ctx.room, doc);
+  const plan = onlinePlan(ctx, doc);
   if (plan.reuse !== undefined) return { paymentId: plan.reuse.id };
   const gateway = paymentsGateway(ctx.env, ctx.config);
   if (gateway === undefined) {
@@ -141,7 +149,7 @@ async function prepareOnline(ctx: PrepareContext, doc: OrderDoc): Promise<Online
 
 /** Records the new PaymentIntent (cancelling older pending ones), or hands out the one to reuse. */
 function runOnline(ctx: CommandContext<OnlinePrepared>, doc: OrderDoc, viaPayLink: boolean) {
-  const plan = onlinePlan(ctx.room, doc);
+  const plan = onlinePlan(ctx, doc);
   const { prepared } = ctx;
   const reuse = plan.reuse;
   if (reuse?.clientSecret !== undefined && (prepared.intent === undefined || reuse.id === prepared.paymentId)) {
@@ -156,7 +164,7 @@ function runOnline(ctx: CommandContext<OnlinePrepared>, doc: OrderDoc, viaPayLin
   if (intent?.amountCents !== plan.amountCents) {
     throw new ApiProblem('amountChanged');
   }
-  const { payments, superseded: cancelledOthers } = supersedePending(doc);
+  const { payments, superseded: cancelledOthers } = supersedePending(doc, ctx.nowMs);
   const payment: PaymentDoc = {
     id: prepared.paymentId,
     orderId: doc.id,
@@ -222,7 +230,7 @@ async function prepareRedirect(
   /** The customer asked to keep the card they pay with (only their own order's, never a pay QR's). */
   saveCard = false,
 ): Promise<RedirectPrepared> {
-  const amountCents = onlineAmount(ctx.room, doc, 'payment.redirect');
+  const amountCents = onlineAmount(ctx, doc, 'payment.redirect');
   if (eventProvider(ctx.room.event, ctx.config) === 'redsys') {
     const gateway = await requireRedsys(ctx);
     const attempt = await startRedsysAttempt(ctx, gateway, {
@@ -253,7 +261,7 @@ async function prepareRedirect(
 
 /** Records the new attempt (superseding pending ones), or hands out the one to reuse. */
 function runRedirect(ctx: CommandContext<RedirectPrepared>, doc: OrderDoc, viaPayLink: boolean) {
-  const amountCents = onlineAmount(ctx.room, doc, 'payment.redirect');
+  const amountCents = onlineAmount(ctx, doc, 'payment.redirect');
   const { prepared } = ctx;
   const reuse = reusableAttempt(doc, amountCents, prepared.returnHash, ctx.nowMs);
   if (reuse !== undefined && (prepared.attempt === undefined || reuse.id === prepared.attempt.paymentId)) {
@@ -263,7 +271,7 @@ function runRedirect(ctx: CommandContext<RedirectPrepared>, doc: OrderDoc, viaPa
   if (attempt?.amountCents !== amountCents) {
     throw new ApiProblem('amountChanged');
   }
-  const { payments, superseded } = supersedePending(doc);
+  const { payments, superseded } = supersedePending(doc, ctx.nowMs);
   const payment = attemptPayment(ctx, doc, attempt, viaPayLink);
   commitOrder(ctx, {
     before: doc,
@@ -432,7 +440,7 @@ export const getPayLink = defineQuery({
       currency: 'eur',
       lines,
       expiresAt,
-      ...(doc.payments.some(isUnresolved) ? { confirming: true } : {}),
+      ...(doc.payments.some((payment) => isLocked(payment, ms(ctx.now))) ? { confirming: true } : {}),
     };
   },
 });

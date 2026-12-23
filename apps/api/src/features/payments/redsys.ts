@@ -15,17 +15,10 @@ import {
 import { alarmTasks } from '../../room/alarms.ts';
 import { type CommandContext, defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
 import { findOrder, type OrderDoc, type PaymentDoc } from '../orders/store.ts';
-import {
-  CHARGING_MS,
-  chargingFor,
-  HOLD_MS,
-  isUnresolved,
-  refusalIsFinal,
-  stillToPay,
-  withoutCharge,
-} from './charging.ts';
+import { refusalIsFinal, stillToPay } from './charging.ts';
 import { redsysGateway, redsysWorks, stripeOnlineAvailable } from './gateway.ts';
 import { KeptCard, keepCard, savedCardOf } from './kept-cards.ts';
+import { CHARGING_MS, chargingFor, HOLD_MS, isUnresolved, withoutCharge } from './lock.ts';
 import {
   applyOutcome,
   applyRefund,
@@ -36,7 +29,6 @@ import {
   type PageAttempt,
   pageFallback,
   type PageSpec,
-  pollsDue,
   pollTask,
   polledExtra,
   providerChanged,
@@ -262,12 +254,11 @@ export const redsysUpdated = defineCommand({
         // Redsys's query can't say anything, and the customer has waited long enough: they may pay another way. The try
         // keeps being asked about, at the usual times.
         if (outcome === undefined && (chargingFor(payment, ctx.nowMs) ?? 0) >= HOLD_MS) {
-          const released = withoutCharge(payment);
-          const freed = { ...released, polls: pollsDue(released, ctx.nowMs) };
-          changePayment(ctx, doc, freed, 'payment.redsys.released');
+          changePayment(ctx, doc, withoutCharge(payment), 'payment.redsys.released');
           return { changed: false };
         }
-        const extra = polledExtra(payment, ctx.nowMs);
+        // Settled: what comes next is asked at any payment's times, not a charge's (`withoutCharge`).
+        const extra = outcome !== undefined && isUnresolved(payment) ? {} : polledExtra(payment, ctx.nowMs);
         return { changed: applyOutcome(ctx, REDSYS, doc, payment, outcome, extra, 'poll') };
       }
       case 'refund':
@@ -332,7 +323,7 @@ alarmTasks.redsysPolls = pollTask(REDSYS, 'redsysPolls', REDSYS_COMMAND, async (
   const gateway = redsysGateway(host.env, host.config);
   if (gateway === undefined) return undefined;
   try {
-    return outcomeOf(await gateway.status(order)) ?? lapsed(payment, nowMs);
+    return outcomeOf(await gateway.status(order), payment.amountCents) ?? lapsed(payment, nowMs);
   } catch (error) {
     console.warn('The Redsys query failed while polling', { order, error });
     return undefined;

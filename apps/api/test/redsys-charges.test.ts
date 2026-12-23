@@ -1,9 +1,15 @@
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OrderId, PaymentId } from '@comandes/contract';
+import { cents } from '@comandes/domain';
+
+import { hashToken } from '../src/auth/crypto.ts';
+import { config } from '../src/env.ts';
 import { setPaycometGatewayForTests, setPaymentsGatewayForTests } from '../src/features/payments/gateway.ts';
 import { forgetRedsysProbes } from '../src/integrations/redsys/payments.ts';
-import { CUSTOMER_APP } from './event-fixtures.ts';
+import { callRoom } from '../src/room/stub.ts';
+import { CUSTOMER_APP, eventIdOf } from './event-fixtures.ts';
 import { call, type Call, expectStatus, field, idempotencyKey, text } from './helpers.ts';
 import {
   customerHeaders,
@@ -394,12 +400,14 @@ describe('4 · Too many refused cards', () => {
   it('forty in ten minutes at the event: nobody types one for the next ten', async () => {
     fakeStripe();
     const { night, redsys } = await redsysNight();
+    // Somebody has the form open already.
+    const next = await ordered(night);
+    const { form } = await newForm(night);
     for (let tried = 1; tried <= 40; tried += 1) {
       redsys.formAnswers.push({ kind: 'refused', code: '0190' });
       expect((await typed(night, await ordered(night))).body).toEqual({ outcome: 'refused' });
     }
-    const next = await ordered(night);
-    expectProblem(await typed(night, next), 503, 'featureDisabled');
+    expectProblem(await typed(night, next, { form }), 503, 'featureDisabled');
     moveClock(10 * MINUTE);
     expect((await typed(night, next)).body).toMatchObject({ outcome: 'paid' });
   }, 60_000);
@@ -429,7 +437,7 @@ describe('5 · A charge nobody hears of again', () => {
     redsys.formAnswers.push('unclear');
     const { form, order: number } = await newForm(night);
     await typed(night, order, { form });
-    redsys.statuses.set(number, { state: 'succeeded', amountCents: 300 as never, refundedCents: [] });
+    redsys.statuses.set(number, { state: 'succeeded', amountCents: cents(300), refundedCents: [] });
     await later(night, 21 * SECOND);
     expect(await read(night, order)).toMatchObject({ paymentState: 'paid' });
   });
@@ -452,6 +460,269 @@ describe('5 · A charge nobody hears of again', () => {
   });
 });
 
+// The second review (23 Dec 2026) -----------------------------------------------------------------------------------
+
+/** An order whose card is being charged, and whose answer was lost. */
+async function lostCharge(night: Night, redsys: FakeRedsys, order: Ordered): Promise<string> {
+  redsys.formAnswers.push('unclear');
+  const { form, order: number } = await newForm(night);
+  expect((await typed(night, order, { form })).body).toMatchObject({ outcome: 'pending' });
+  return number;
+}
+
+const cancelOrder = async (night: Night, order: Ordered) =>
+  call(`/events/${night.eventId}/orders/${order.orderId}/cancel`, {
+    method: 'POST',
+    headers: { ...customerHeaders(order.token), 'if-match': `"${String(version(await read(night, order)))}"` },
+  });
+
+describe('10 · An order that changes while its card is being charged', () => {
+  it('switched to pay at handover: still waits for the charge, and nothing else is paid by phone', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night, 'payNow');
+    const number = await lostCharge(night, redsys, order);
+    expectStatus(await post(night, order, 'pay-at-handover', {}), 200);
+    expect((await payments(night, order)).at(-1)).toMatchObject({ status: 'pending', confirming: true });
+    expectProblem(await post(night, order, 'payment-redirect'), 409, 'conflict');
+    await redsysPaid(number, 300, { payMethod: '3' });
+    expect(await read(night, order)).toMatchObject({ status: 'placed', paymentState: 'paid' });
+  });
+
+  it('cancelled: nobody waits for it, and money taken is found and given back, though nobody said for five minutes', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night, 'payNow');
+    const number = await lostCharge(night, redsys, order);
+    expectStatus(await cancelOrder(night, order), 200);
+    expect((await payments(night, order)).at(-1)).toMatchObject({ status: 'cancelled' });
+    redsys.queryOff = true;
+    for (const wait of [30 * SECOND, 90 * SECOND, 3 * MINUTE]) await later(night, wait);
+    // Redsys answers again, and it had been charged.
+    redsys.queryOff = false;
+    redsys.statuses.set(number, { state: 'succeeded', amountCents: cents(300), refundedCents: [] });
+    await later(night, 10 * MINUTE);
+    expect((await payments(night, order)).at(-1)).toMatchObject({ status: 'succeeded' });
+    expect(redsys.refunds).toEqual([expect.objectContaining({ order: number, amountCents: 300 })]);
+  });
+
+  it('closing the event doesn’t lose it either', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night, 'payNow');
+    const number = await lostCharge(night, redsys, order);
+    redsys.queryOff = true;
+    await later(night, 4 * MINUTE);
+    const closed = await call(`/events/${night.eventId}/close`, { method: 'POST', headers: night.owner.auth });
+    expectStatus(closed, 200);
+    redsys.queryOff = false;
+    redsys.statuses.set(number, { state: 'succeeded', amountCents: cents(300), refundedCents: [] });
+    await later(night, 11 * MINUTE);
+    expect(redsys.refunds).toEqual([expect.objectContaining({ order: number, amountCents: 300 })]);
+  });
+
+  it('a member can’t cancel the payment: only Redsys’s word settles it', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night);
+    await lostCharge(night, redsys, order);
+    const paymentId = text((await payments(night, order)).at(-1), 'id');
+    const cancel = await call(`/events/${night.eventId}/orders/${order.orderId}/payments/${paymentId}/cancel`, {
+      method: 'POST',
+      headers: night.owner.auth,
+    });
+    expectProblem(cancel, 409, 'conflict');
+    expect((await payments(night, order)).at(-1)).toMatchObject({ status: 'pending', confirming: true });
+  });
+});
+
+describe('11 · The 15 minutes of an order whose card is being charged', () => {
+  it('doesn’t expire until that’s settled, and then it’s paid', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night, 'payNow');
+    await later(night, 14 * MINUTE + 30 * SECOND);
+    const number = await lostCharge(night, redsys, order);
+    await later(night, 40 * SECOND);
+    expect(await read(night, order)).toMatchObject({ status: 'awaitingPayment' });
+    await redsysPaid(number, 300, { payMethod: '3' });
+    expect(await read(night, order)).toMatchObject({ status: 'placed', paymentState: 'paid' });
+    expect(redsys.refunds).toEqual([]);
+  });
+
+  it('and if it’s never settled, it expires all the same: no lock is left with nobody to end it', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night, 'payNow');
+    await later(night, 14 * MINUTE + 30 * SECOND);
+    await lostCharge(night, redsys, order);
+    redsys.queryOff = true;
+    await later(night, 4 * MINUTE);
+    expect(await read(night, order)).toMatchObject({ status: 'awaitingPayment' });
+    await later(night, 61 * SECOND);
+    expect(await read(night, order)).toMatchObject({ status: 'expired' });
+    expect((await payments(night, order)).at(-1)).not.toHaveProperty('confirming');
+  });
+});
+
+describe('12 · After a charge fails, it’s still asked about', () => {
+  it('two and five minutes on, as any payment: money found late counts', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night);
+    const number = await lostCharge(night, redsys, order);
+    await later(night, 81 * SECOND);
+    expect((await payments(night, order)).at(-1)).toMatchObject({ status: 'failed' });
+    // Its first word is «nothing» once more, a moment later; then it turns up.
+    await later(night, 10 * SECOND);
+    redsys.statuses.set(number, { state: 'succeeded', amountCents: cents(300), refundedCents: [] });
+    await later(night, 30 * SECOND);
+    expect(await read(night, order)).toMatchObject({ paymentState: 'paid' });
+  });
+});
+
+describe('13 · The lock and the clock', () => {
+  it('ends by itself a minute after the alarm should have ended it, and the payment is still found', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night);
+    const number = await lostCharge(night, redsys, order);
+    // The alarm never runs: it's busy with other payments.
+    moveClock(6 * MINUTE - 10 * SECOND);
+    expectProblem(await typed(night, order), 409, 'conflict');
+    moveClock(20 * SECOND);
+    expect((await payments(night, order)).at(-1)).not.toHaveProperty('confirming');
+    expect((await typed(night, order)).body).toMatchObject({ outcome: 'paid' });
+    // The first one had been taken after all: it goes back.
+    redsys.statuses.set(number, { state: 'succeeded', amountCents: cents(300), refundedCents: [] });
+    await runAlarm(night.eventId);
+    expect(redsys.refunds).toEqual([expect.objectContaining({ amountCents: 300 })]);
+    expect(field(await read(night, order), 'money', 'balanceCents')).toBe(0);
+  });
+
+  it('counts from when Redsys is asked, not from when the payment was recorded', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night);
+    const { pageUrl } = redsys;
+    // Seventy seconds go by between recording it and asking Redsys.
+    redsys.pageUrl = (ref) => {
+      forgetRedsysProbes();
+      redsys.whileProbing = () => {
+        delete redsys.whileProbing;
+        moveClock(70 * SECOND);
+        return Promise.resolve();
+      };
+      return pageUrl(ref);
+    };
+    let meanwhile: unknown;
+    redsys.whileCharging = async () => {
+      await later(night, 15 * SECOND);
+      meanwhile = (await payments(night, order)).at(-1);
+    };
+    expect((await typed(night, order)).body).toMatchObject({ outcome: 'paid' });
+    expect(meanwhile).toMatchObject({ status: 'pending', confirming: true });
+  });
+
+  it('paid, though the query doesn’t say how much', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night);
+    const number = await lostCharge(night, redsys, order);
+    redsys.statuses.set(number, { state: 'succeeded', refundedCents: [] });
+    await later(night, 81 * SECOND);
+    expect(await read(night, order)).toMatchObject({ paymentState: 'paid' });
+  });
+});
+
+describe('14 · While the event’s typed cards are paused', () => {
+  it('no form is handed out nor offered, and the log says when it starts', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const starts = () => warned.mock.calls.filter(([what]) => String(what).startsWith('Too many typed cards')).length;
+    const offered = async () => {
+      const event = await call(`/events/${night.eventId}`, { headers: CUSTOMER_APP });
+      return field(event.body, 'redsys', 'cardForm');
+    };
+    // Somebody is at their bank already.
+    const page = await atTheBank(night, redsys, await ordered(night));
+    for (let tried = 1; tried <= 40; tried += 1) {
+      expect([await offered(), starts()]).toEqual([true, 0]);
+      redsys.formAnswers.push({ kind: 'refused', code: '0190' });
+      expect((await typed(night, await ordered(night))).body).toEqual({ outcome: 'refused' });
+    }
+    expect([await offered(), starts()]).toEqual([false, 1]);
+    // Refused there, it's one more, and no other start.
+    redsys.checkAnswers.push({ kind: 'refused', code: '0190' });
+    expect(await bankAnswers(page.ref)).toContain('payment=ko');
+    expect(starts()).toBe(1);
+    const asked = await call(`/events/${night.eventId}/card-form`, { method: 'POST', headers: CUSTOMER_APP });
+    expectProblem(asked, 503, 'featureDisabled');
+    moveClock(10 * MINUTE);
+    expect(await offered()).toBe(true);
+    expect((await typed(night, await ordered(night))).body).toMatchObject({ outcome: 'paid' });
+    warned.mockRestore();
+  }, 60_000);
+});
+
+describe('15 · Asking again for a payment that was let go', () => {
+  it('says to start again, never that the amount changed', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const token = await customerWithCard(night);
+    const { pageUrl } = redsys;
+    for (const ask of [
+      (order: Ordered, form: string, key: string) => typed(night, order, { form, key }),
+      (order: Ordered, _form: string, key: string) => kept(night, order, key),
+    ]) {
+      const order = await ordered(night, 'atHandover', token);
+      const { form } = await newForm(night);
+      const key = idempotencyKey();
+      redsys.pageUrl = (ref) => {
+        rejectKey(redsys);
+        return pageUrl(ref);
+      };
+      expectStatus(await ask(order, form, key), 409);
+      redsys.pageUrl = pageUrl;
+      redsys.probeAnswer = 'ok';
+      forgetRedsysProbes();
+      expectProblem(await ask(order, form, key), 400, 'validation');
+      expect((await kept(night, order)).body).toMatchObject({ outcome: 'paid' });
+    }
+  });
+
+  it('refused by the bank before the phone heard: refused, as it was', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const order = await ordered(night);
+    const number = await lostCharge(night, redsys, order);
+    await redsysRefused(number, 300);
+    // The charge asked for once more, as after a crash that kept no answer to replay.
+    const again = await callRoom(
+      env,
+      eventIdOf(night.eventId),
+      'payments.chargeCardForm',
+      {
+        orderId: OrderId.parse(order.orderId),
+        paymentId: PaymentId.parse((await payments(night, order)).at(-1)?.['id']),
+        operationId: OPERATION,
+        browser: { ...BROWSER, acceptHeader: '*/*', userAgent: 'x' },
+      },
+      {
+        caller: {
+          kind: 'customer',
+          tokenHash: await hashToken(config(env).sessionPepper, order.token),
+          ip: '198.51.100.7',
+        },
+        idempotencyKey: idempotencyKey(),
+      },
+    );
+    expect(again.value).toEqual({ outcome: 'refused' });
+    expect(redsys.formPayments).toHaveLength(1);
+  });
+});
+
 describe('6 · What the order owes changed', () => {
   it('has its own code, on every way of paying', async () => {
     fakeStripe();
@@ -459,17 +730,18 @@ describe('6 · What the order owes changed', () => {
     const token = await customerWithCard(night);
     for (const ask of [
       (order: Ordered) => post(night, order, 'payment-redirect'),
-      (order: Ordered) => typed(night, order),
+      (order: Ordered, form: string) => typed(night, order, { form }),
       (order: Ordered) => kept(night, order),
     ]) {
       const order = await ordered(night, 'atHandover', token);
+      const { form } = await newForm(night);
       // Half of it is paid in cash after the amount was read, and before the payment is recorded.
       forgetRedsysProbes();
       redsys.whileProbing = async () => {
         delete redsys.whileProbing;
         expectStatus(await cash(night, order, 150), 201);
       };
-      expectProblem(await ask(order), 409, 'amountChanged');
+      expectProblem(await ask(order, form), 409, 'amountChanged');
     }
     expect([redsys.formPayments, redsys.cardPayments]).toEqual([[], []]);
   });
@@ -526,7 +798,7 @@ describe('9 · A kept card', () => {
     expectProblem(await kept(night, order), 409, 'conflict');
     expect(redsys.cardPayments).toHaveLength(1);
     const charged = redsys.cardPayments[0]?.order ?? '';
-    redsys.statuses.set(charged, { state: 'succeeded', amountCents: 300 as never, refundedCents: [] });
+    redsys.statuses.set(charged, { state: 'succeeded', amountCents: cents(300), refundedCents: [] });
     await later(night, 21 * SECOND);
     expect(field(await read(night, order), 'money')).toMatchObject({ paidCents: 300, balanceCents: 0 });
   });

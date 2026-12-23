@@ -11,9 +11,10 @@ import type { RoomState } from '../../room/state.ts';
 import { commitOrder } from '../orders/emit.ts';
 import { type OrderDoc, orders, type PaymentDoc, putOrder, type RefundDoc } from '../orders/store.ts';
 import { ms } from '../orders/util.ts';
-import { HOLD_MS, withoutCharge } from './charging.ts';
 import { eventProvider, stripeOnlineAvailable } from './gateway.ts';
+import { HOLD_MS, withoutCharge } from './lock.ts';
 import { commitSucceededPayment } from './settle.ts';
+import { cardFormPaused } from './typed-card-limits.ts';
 
 /**
  * Paying on a bank's page (ADR 0015, 0017): the rules PAYCOMET (`./paycomet.ts`) and Redsys (`./redsys.ts`) share.
@@ -296,12 +297,18 @@ export function applyOutcome(
     failureReason: outcome.failureReason ?? `${spec.label} refused the payment`,
     ...(payment.typedCard === true && outcome.lapsed !== true ? { refusedAt: ctx.now } : {}),
   };
+  const pausedBefore = cardFormPaused(ctx.room, ctx.nowMs);
   commitOrder(ctx, {
     before: doc,
     after: withPayment(doc, failed),
     types: ['payment.updated'],
     action: `payment.${spec.provider}.failed`,
   });
+  if (failed.refusedAt !== undefined && !pausedBefore && cardFormPaused(ctx.room, ctx.nowMs)) {
+    console.warn('Too many typed cards refused at this event: Redsys’s page takes them for now', {
+      eventId: ctx.room.eventId,
+    });
+  }
   return true;
 }
 

@@ -120,7 +120,7 @@ export const startSavedCard = defineCommand({
     const customer = customerOf({ caller: ctx.caller, sql: ctx.room.sql });
     if (ctx.caller.kind !== 'customer') throw new ApiProblem('unauthorized');
     const doc = customersOrder(ctx.room, ctx.caller.tokenHash, input.orderId);
-    const amountCents = onlineAmount(ctx.room, doc, 'payment.savedCard');
+    const amountCents = onlineAmount(ctx, doc, 'payment.savedCard');
     const gateway = await requireRedsys(ctx);
     requireCard(ctx, customer.id);
     const returnUrl = input.returnUrl ?? orderPageUrl(ctx.config.publicOrigin, ctx.room.event.slug, doc.id);

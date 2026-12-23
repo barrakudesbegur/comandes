@@ -683,11 +683,13 @@ export const cancelPayment = operation({
   path: '/events/{eventId}/orders/{orderId}/payments/{paymentId}/cancel',
   operationId: 'cancelPayment',
   summary: 'Cancel a pending payment',
-  description: 'A Tap to Pay the customer walked away from. Succeeded payments are refunded instead.',
+  description:
+    'A Tap to Pay the customer walked away from. Succeeded payments are refunded instead. A phone payment whose card is ' +
+    'being charged (`confirming`) can’t be cancelled: `conflict`.',
   tag: 'Payments',
   auth: ['member'],
   access: 'everyday',
-  problems: ['invalidTransition', 'paymentProviderUnavailable'],
+  problems: ['invalidTransition', 'conflict', 'paymentProviderUnavailable'],
 })
   .input(z.object({ params: orderParams.extend({ paymentId: unmatchedParams.shape.paymentId }), headers }))
   .output(Order);

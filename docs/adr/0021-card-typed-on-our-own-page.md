@@ -24,16 +24,26 @@ The check takes the whole page, not a frame: bank apps open from it and come bac
 
 Redsys may have taken the money, so nothing is assumed:
 - its notification settles it, usually within seconds;
-- the room asks Redsys's query at 20 and 45 seconds, then at 80, past the longest its two calls can take (75 s). If Redsys still doesn't have it finished by then, it never will, and the payment fails;
-- if the query can't be reached either, the order is let go after 5 minutes. A success that comes later still counts, and whatever is too much goes back (`overpaid`);
-- a charge that fails before Redsys is asked is let go at once.
+- the room asks Redsys's query at 20 and 45 seconds, then at 80, past the longest its two calls can take (75 s, counted from when Redsys is asked). If Redsys still doesn't have it finished by then, it never will, and the payment fails;
+- if the query can't be reached either, the order is let go after 5 minutes;
+- a charge that fails before Redsys is asked is let go at once. The same request sent again gets `validation`: start another payment.
+
+Failed or let go, it's still asked about as any payment, until 30 minutes. A success that comes late counts, and whatever is too much goes back (`overpaid`).
+
+**The lock runs out by the clock too**, at 6 minutes. The alarm is what settles a charge, but it asks Redsys about one payment at a time, up to 10 seconds each, and an order mustn't wait for an alarm that's late.
+
+**What happens to the order meanwhile:**
+- its 15 minutes don't end while its card is being charged. They end as soon as that's settled, or with the lock;
+- switched to pay at handover, it's placed, and still waits for the charge;
+- cancelled, or expired as the event closes, nobody waits any more and the lock goes. Money that was taken is found by the polls, and goes back;
+- a member can't cancel the payment itself (`conflict`): that wouldn't stop the charge.
 
 ## When it can't be used
 
 The app goes to Redsys's page by itself, as before this ADR, when:
 - the frame doesn't load or answer, or the bank doesn't list our site (`msg18`);
 - the card has no 3-D Secure 2, or its bank refuses the exemption (`0195`). Redsys drops the typed card with any refusal (`SIS0508` on sis-t), so typing it again can't be avoided there;
-- too many cards were refused: five in an hour for one customer, whatever the order, or forty in ten minutes at the event, which stops it for everybody for the next ten. A form that answers yes or no at once is what someone with stolen numbers looks for. There's no limit by address: everyone at the venue shares one.
+- too many cards were refused: five in an hour for one customer, whatever the order, or forty in ten minutes at the event, which stops it for everybody for the next ten. Meanwhile the event doesn't offer the form (`redsys.cardForm`) nor hand it out, so nobody types a card just to be sent elsewhere, and the log says when it starts. A form that answers yes or no at once is what someone with stolen numbers looks for. There's no limit by address: everyone at the venue shares one.
 
 ## Why not the alternatives
 

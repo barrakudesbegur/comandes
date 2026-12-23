@@ -22,15 +22,19 @@ export interface RefusedCard {
 
 /** Whether `customerKey` may pay with another card typed here, given the event's refusals (any order). */
 export function typedCardAllowed(refused: readonly RefusedCard[], customerKey: string, nowMs: number): boolean {
-  const { perCustomer, perEvent } = TYPED_CARD_LIMITS;
+  const { perCustomer } = TYPED_CARD_LIMITS;
   const theirs = refused.filter((card) => card.customerKey === customerKey && nowMs - card.atMs < perCustomer.windowMs);
-  if (theirs.length >= perCustomer.count) return false;
+  return theirs.length < perCustomer.count && !typedCardsPaused(refused, nowMs);
+}
+
+/** Whether nobody at the event may type a card here for now: paused from the refusal that made too many. */
+export function typedCardsPaused(refused: readonly RefusedCard[], nowMs: number): boolean {
+  const { perEvent } = TYPED_CARD_LIMITS;
   const times = refused
     .map((card) => card.atMs)
     .filter((at) => nowMs - at < perEvent.windowMs + perEvent.pauseMs)
     .sort((a, b) => a - b);
-  // Paused from the refusal that made it too many, for the pause's length.
-  return !times.some((at, index) => {
+  return times.some((at, index) => {
     const first = times[index - perEvent.count + 1];
     return first !== undefined && at - first < perEvent.windowMs && nowMs - at < perEvent.pauseMs;
   });

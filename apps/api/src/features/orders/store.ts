@@ -44,6 +44,7 @@ import {
 import { docColumn } from '../../room/sql.ts';
 import type { RoomState } from '../../room/state.ts';
 import { orderViews, type OrderView, type ReadyBoardView } from '../../room/views.ts';
+import { isLocked } from '../payments/lock.ts';
 import { byKey, opt } from './util.ts';
 
 /**
@@ -358,7 +359,7 @@ export function paymentView(payment: PaymentDoc): PaymentView {
         ...opt('paycometOrder', payment.paycometOrder),
         ...opt('redsysOrder', payment.redsysOrder),
         ...opt('bizumRequest', payment.bizumRequest),
-        ...(payment.status === 'pending' && payment.chargingAt !== undefined ? { confirming: true } : {}),
+        ...(isLocked(payment, Date.now()) ? { confirming: true } : {}),
       };
     case 'tapToPay':
       return {

@@ -69,7 +69,10 @@ async function askedOutcome(env: Env, found: RedsysRef): Promise<Final | undefin
   const gateway = redsysGateway(env, config(env));
   if (gateway === undefined) return undefined;
   try {
-    const outcome = outcomeOf(await gateway.status(found.redsysOrder, { timeoutMs: RETURN_WAIT_MS }));
+    const outcome = outcomeOf(
+      await gateway.status(found.redsysOrder, { timeoutMs: RETURN_WAIT_MS }),
+      found.amountCents,
+    );
     return outcome === undefined ? undefined : { ...outcome };
   } catch (error) {
     console.warn('The Redsys query failed on the return', { ref: found.ref, error });

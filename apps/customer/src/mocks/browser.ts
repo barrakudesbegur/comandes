@@ -80,6 +80,10 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
       loseCharge: () => {
         server.loseCharge();
       },
+      /** Nobody could say what became of it: it's let go, and the order can be paid again. */
+      letGoCharge: () => {
+        server.letGoCharge();
+      },
       /** The bank can't start payments: «Pagar» gets `paymentProviderChanged` (`unavailable`). */
       setPaycometDown: (down: boolean) => {
         server.setPaycometDown(down);

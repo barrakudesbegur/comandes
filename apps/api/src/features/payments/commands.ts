@@ -32,6 +32,7 @@ import {
 import { opt } from '../orders/util.ts';
 import { attachCardIntent } from './card-intents.ts';
 import { paymentsGateway } from './gateway.ts';
+import { isUnresolved } from './lock.ts';
 import { addRefunds, movesCash } from './refunds.ts';
 import { commitSucceededPayment } from './settle.ts';
 
@@ -200,6 +201,10 @@ export const cancel = defineCommand({
         orderStatus: doc.status,
         command: 'payment.cancel',
       });
+    }
+    // Redsys may have the money already, and only its word settles it.
+    if (isUnresolved(payment)) {
+      throw new ApiProblem('conflict', {}, 'A card is being charged for this payment: wait for it.');
     }
     const cancelled: PaymentDoc = {
       ...payment,

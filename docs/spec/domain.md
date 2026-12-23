@@ -383,10 +383,11 @@ stateDiagram-v2
 - **A card typed on our own page** (ADR 0021, Redsys only, while the environment's `REDSYS_CARD_FORM` is on: `PublicEvent.redsys.cardForm`): the fields are Redsys's frame, and the card's number never reaches comandes.
   - Up to 30 €, an unkept card asks for the low-value exemption where the terminal allows it. A card to keep always gets the bank's check.
   - When the bank wants its check, comandes sends the customer to the bank's screen and ends the payment with its answer: only in time (15 minutes at most), and if the order still owes it. An answer posted twice charges once.
-  - A card that can't be paid this way goes on to Redsys's page as a new try. So does every card after too many refused ones (`TYPED_CARD_LIMITS`): five in an hour for a customer, or forty in ten minutes at the event, for the next ten.
+  - A card that can't be paid this way goes on to Redsys's page as a new try. So does every card after too many refused ones (`TYPED_CARD_LIMITS`): five in an hour for a customer, or forty in ten minutes at the event, for the next ten. During that pause `redsys.cardForm` is off and no form is handed out.
 - **A card comandes charges itself**, typed or kept: the payment is recorded first, then Redsys is asked, once per try.
   - **While nobody knows what became of it** (`Payment.confirming`) no other phone payment starts on that order: not a card, Bizum, Redsys's page or Stripe (`conflict`). The apps say «Confirmant el pagament…». Members may still take cash or a card at the bar; what's too much goes back.
-  - **It's settled** by Redsys's answer, its notification, or its query: a charge Redsys hasn't finished after 75 seconds has failed. If the query can't say, the order is let go after 5 minutes, and a late success still counts.
+  - **It's settled** by Redsys's answer, its notification, or its query: a charge Redsys hasn't finished after 75 seconds has failed. If the query can't say, the order is let go after 5 minutes, or 6 by the clock if the alarm is late. It's still asked about for 30 minutes, and a late success counts.
+  - **The order meanwhile:** it doesn't expire until that's settled or the lock ends. Switched to pay at handover, it still waits for the charge. Cancelled, or closed with the event, nobody waits any more, and money that was taken goes back. A member can't cancel the payment itself.
   - **What the order owes changed** before it was charged: `amountChanged`, and nothing is charged.
 
 ### Collaborators' allowances

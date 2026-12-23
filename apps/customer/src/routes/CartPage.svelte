@@ -523,7 +523,7 @@
 
   /** A card is being charged for the order, and nobody knows yet: its page says «Confirmant el pagament…» until it's settled. */
   function waitFor(orderId: string): void {
-    rememberReturn(orderId, { outcome: 'ok', at: Date.now() });
+    rememberReturn(orderId, { outcome: 'ok', at: Date.now(), charge: true });
     router.navigate(paths.order(slug, orderId), { replace: true });
   }
 

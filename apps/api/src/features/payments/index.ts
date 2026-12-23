@@ -53,6 +53,7 @@ export const PAYMENT_QUERIES = {
   'payments.getPayLink': online.getPayLink,
   'payments.redsysTryCurrent': redsys.redsysTryCurrent,
   'payments.redsysTryState': redsys.redsysTryState,
+  'payments.cardFormOpen': cardForm.cardFormOpen,
   'payments.savedCard': savedCards.getSavedCard,
   'payments.listUnmatched': stripe.listUnmatched,
 } satisfies Record<string, AnyQuery>;

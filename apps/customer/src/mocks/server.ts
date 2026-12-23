@@ -1355,6 +1355,12 @@ export class MockServer {
     this.#settle(attempt, { status: 'failed', failureReason: 'Redsys no ha arribat a fer el cobrament' });
   }
 
+  /** Nobody could say what became of it for five minutes: it's let go, still pending, and the order can be paid again. */
+  letGoCharge(): void {
+    const attempt = this.state.attempts.at(-1);
+    if (attempt !== undefined) this.#settle(attempt, {});
+  }
+
   /** Changes the attempt's payment in place: the order is as new, and nobody's stream hears of it. */
   #settle(attempt: PaycometAttempt, change: { confirming?: true; status?: 'failed'; failureReason?: string }): void {
     this.state.orders = this.state.orders.map((order) =>

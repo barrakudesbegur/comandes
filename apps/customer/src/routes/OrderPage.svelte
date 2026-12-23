@@ -25,12 +25,12 @@
   import Success from '../components/Success.svelte';
   import { api } from '../lib/api/index.ts';
   import {
-    CONFIRM_TIMEOUT_MS,
     forgetReturn,
     onlineProvider,
     bankReference,
     paymentReturn,
     recallReturn,
+    recordTurnsAt,
     rememberReturn,
     returnIsFor,
     type ReturnRecord,
@@ -48,6 +48,7 @@
     rememberedPhone,
     secondsLeft,
   } from '../lib/bizum.ts';
+  import { beingCharged } from '../lib/charging.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
@@ -166,15 +167,21 @@
 
   const view = $derived(order === undefined ? undefined : payingView(order, back, bizum));
 
+  // A card is being charged for it: what the phone keeps is about that, so it goes when the order stops saying so.
+  $effect(() => {
+    if (order === undefined || !beingCharged(order) || record?.outcome !== 'ok' || record.charge === true) return;
+    record = { ...record, charge: true };
+    rememberReturn(orderId, record);
+  });
+
   // After 60 s without the payment: «Encara no ens ha arribat».
   $effect(() => {
-    const at = record?.outcome === 'ok' ? record.at : undefined;
-    if (at === undefined) return;
+    if (record?.outcome !== 'ok') return;
     const timer = setTimeout(
       () => {
         now = Date.now();
       },
-      Math.max(0, at + CONFIRM_TIMEOUT_MS - Date.now()),
+      Math.max(0, recordTurnsAt(record) - Date.now()),
     );
     return () => {
       clearTimeout(timer);
@@ -344,7 +351,7 @@
   /** A card is being charged for it (Redsys didn't answer in time): «Confirmant el pagament…» until it's settled. */
   function cardPending(): void {
     now = Date.now();
-    record = { outcome: 'ok', at: now };
+    record = { outcome: 'ok', at: now, charge: true };
     rememberReturn(orderId, record);
     refreshOrder();
   }

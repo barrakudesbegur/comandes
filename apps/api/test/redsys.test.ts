@@ -398,12 +398,14 @@ describe('Redsys’s answers', () => {
       authCode: '492541',
       refundedCents: [200],
     });
-    expect(outcomeOf(statusOf(operations))).toEqual({
+    expect(outcomeOf(statusOf(operations), cents(600))).toEqual({
       response: 'OK',
       amountCents: 600,
       currency: 'EUR',
       authCode: '492541',
     });
+    // Paid, though Redsys doesn't repeat how much: it's what the try asked for.
+    expect(outcomeOf({ state: 'succeeded', refundedCents: [] }, cents(600))).toMatchObject({ amountCents: 600 });
     expect(statusOf(operations.slice(0, 1))).toEqual({
       state: 'failed',
       failureReason: 'Redsys: 0190',

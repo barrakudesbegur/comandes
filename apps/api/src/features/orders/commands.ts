@@ -36,6 +36,7 @@ import { requireCustomer } from '../../room/handlers/customers.ts';
 import { lifecycleHooks } from '../../room/handlers/event.ts';
 import type { RoomState } from '../../room/state.ts';
 import { emitCashBoxChanged } from '../cash/boxes.ts';
+import { lockedUntil } from '../payments/lock.ts';
 import { movesCash } from '../payments/refunds.ts';
 import { applyCommand } from './apply.ts';
 import { openUnpaidBalances, resolveDestination } from './create.ts';
@@ -480,13 +481,22 @@ export const giveAwayLine = defineCommand({
 // The system ---------------------------------------------------------------------------------------------------------
 
 /** An order paid now that wasn't paid in 15 minutes: it expires and gives its stock back. Harmless if it's gone. */
+/**
+ * When an order paid now expires: at its 15 minutes, but never while a card is being charged for it. It'd be charged and
+ * given back, for an order that was about to be paid. The lock ends by itself (`lock.ts`), so this always comes.
+ */
+function expiryOf(doc: OrderDoc): number | undefined {
+  if (doc.status !== 'awaitingPayment' || doc.expiresAt === undefined) return undefined;
+  return Math.max(ms(doc.expiresAt), lockedUntil(doc.payments) ?? 0);
+}
+
 export const expire = defineCommand({
   input: z.object({ orderId: OrderIdSchema }),
   access: { callers: [] },
   run(ctx, input) {
     const doc = findOrder(ctx.room, input.orderId);
     if (doc?.status !== 'awaitingPayment') return { expired: false };
-    if (doc.expiresAt !== undefined && ms(doc.expiresAt) > ctx.nowMs) return { expired: false };
+    if ((expiryOf(doc) ?? 0) > ctx.nowMs) return { expired: false };
     runOrderCommand(ctx, doc, { kind: 'expire' }, { action: 'order.expire' });
     return { expired: true };
   },
@@ -535,16 +545,14 @@ const orderExpiry: AlarmTask = {
   nextAt(host) {
     let next: number | undefined;
     for (const doc of orders(host.room).values()) {
-      if (doc.status !== 'awaitingPayment' || doc.expiresAt === undefined) continue;
-      const at = ms(doc.expiresAt);
+      const at = expiryOf(doc);
+      if (at === undefined) continue;
       if (next === undefined || at < next) next = at;
     }
     return next;
   },
   async run(host, nowMs) {
-    const due = [...orders(host.room).values()].filter(
-      (doc) => doc.status === 'awaitingPayment' && doc.expiresAt !== undefined && ms(doc.expiresAt) <= nowMs,
-    );
+    const due = [...orders(host.room).values()].filter((doc) => (expiryOf(doc) ?? Infinity) <= nowMs);
     for (const doc of due) await host.system('orders.expire', { orderId: doc.id });
   },
 };

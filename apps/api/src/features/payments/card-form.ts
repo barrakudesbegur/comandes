@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { type CardForm, OrderId as OrderIdSchema, ReturnUrl } from '@comandes/contract';
-import { type EventId, type RefusedCard, typedCardAllowed } from '@comandes/domain';
+import type { EventId } from '@comandes/domain';
 
 import { seal, unseal } from '../../auth/sealed.ts';
 import type { Config } from '../../env.ts';
@@ -14,7 +14,7 @@ import {
   REDSYS_ORDER_PATTERN,
 } from '../../integrations/redsys/refs.ts';
 import { alarmTasks } from '../../room/alarms.ts';
-import { type CommandContext, defineCommand, type PrepareContext } from '../../room/framework.ts';
+import { type CommandContext, defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
 import { requireCustomer } from '../../room/handlers/customers.ts';
 import type { RoomState } from '../../room/state.ts';
 import { findOrder, type OrderDoc, orders, type PaymentDoc } from '../orders/store.ts';
@@ -28,11 +28,12 @@ import {
   recordStart,
   settleCharge,
 } from './charge.ts';
-import { isUnresolved } from './charging.ts';
 import { KeptCard } from './kept-cards.ts';
+import { isUnresolved } from './lock.ts';
 import { customersOrder, extendPayLink, onlineAmount, payLinkOrder } from './online.ts';
 import { attemptExpiry, orderPageUrl } from './page.ts';
 import { type RedsysAttempt, requireRedsys } from './redsys.ts';
+import { cardFormPaused, refuseTooMany } from './typed-card-limits.ts';
 
 /**
  * A card typed on our own page (Redsys's inSite, ADR 0021): the page shows Redsys's frame, which hands it an operation id
@@ -52,7 +53,7 @@ import { type RedsysAttempt, requireRedsys } from './redsys.ts';
 
 const formPurpose = (eventId: EventId): string => `card-form:${eventId}`;
 
-/** `POST /events/{eventId}/card-form`. Nothing is stored: the number is only taken when it pays. */
+/** `POST /events/{eventId}/card-form`, once the room says it's open. Nothing is stored: the number is taken when it pays. */
 export async function newCardForm(config: Config, eventId: EventId): Promise<z.output<typeof CardForm>> {
   const { redsys } = config;
   if (redsys?.cardForm !== true) throw new ApiProblem('featureDisabled', { feature: 'cardForm' });
@@ -77,21 +78,12 @@ async function orderOfForm(config: Config, eventId: EventId, form: string): Prom
   return order;
 }
 
-/** The event's refused typed cards, for the limits. A pay QR's order may have no customer: then it counts by itself. */
-function refusedCards(room: RoomState): RefusedCard[] {
-  return [...orders(room).values()].flatMap((doc) =>
-    doc.payments.flatMap((payment) =>
-      payment.refusedAt === undefined ? [] : [{ customerKey: doc.customerId ?? doc.id, atMs: ms(payment.refusedAt) }],
-    ),
-  );
-}
-
-/** After too many refused cards (the domain's `TYPED_CARD_LIMITS`), only Redsys's page takes one. */
-function refuseTooMany(room: RoomState, doc: OrderDoc, nowMs: number): void {
-  if (!typedCardAllowed(refusedCards(room), doc.customerId ?? doc.id, nowMs)) {
-    throw new ApiProblem('featureDisabled', { feature: 'cardForm' }, 'Too many refused cards: use Redsys’s page.');
-  }
-}
+/** Whether the form may be handed out at this event now: not while its typed cards are paused. */
+export const cardFormOpen = defineQuery({
+  input: z.object({}),
+  access: { callers: [] },
+  run: (ctx) => ({ open: !cardFormPaused(ctx.room, Date.parse(ctx.now)) }),
+});
 
 // Starting: the payment, before any money ---------------------------------------------------------------------------
 
@@ -102,7 +94,7 @@ interface StartInput {
 }
 
 async function prepare(ctx: PrepareContext, doc: OrderDoc, input: StartInput): Promise<RedsysAttempt> {
-  const amountCents = onlineAmount(ctx.room, doc, 'payment.cardForm');
+  const amountCents = onlineAmount(ctx, doc, 'payment.cardForm');
   const gateway = await requireRedsys(ctx);
   if (ctx.config.redsys?.cardForm !== true) throw new ApiProblem('featureDisabled', { feature: 'cardForm' });
   refuseTooMany(ctx.room, doc, Date.parse(ctx.now));
