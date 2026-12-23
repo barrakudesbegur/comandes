@@ -120,7 +120,11 @@ export async function startRedsysAttempt(
     } catch (clash) {
       if (input.redsysOrder !== undefined) {
         const used = await findByRedsysOrder(ctx.env.DB, ctx.config.sessionPepper, redsysOrder);
-        if (used !== undefined) throw new ApiProblem('conflict', {}, 'This card form was used already.');
+        if (used !== undefined) {
+          throw new ApiProblem('validation', {
+            issues: [{ path: ['body', 'form'], message: 'This card form was used already' }],
+          });
+        }
         throw clash;
       }
       // An order number already used (one in 2^54) breaks UNIQUE: once more with another.

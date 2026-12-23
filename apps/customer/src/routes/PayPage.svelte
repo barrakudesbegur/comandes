@@ -7,8 +7,10 @@
 
   import Icon from '../components/Icon.svelte';
   import BizumPay from '../components/payment/BizumPay.svelte';
+  import CardForm from '../components/payment/CardForm.svelte';
   import Payer from '../components/payment/Payer.svelte';
   import RedirectPay from '../components/payment/RedirectPay.svelte';
+  import SavedCardPay from '../components/payment/SavedCardPay.svelte';
   import SaleTerms from '../components/SaleTerms.svelte';
   import Sticker from '../components/Sticker.svelte';
   import Success from '../components/Success.svelte';
@@ -36,6 +38,8 @@
     rememberedPhone,
     secondsLeft,
   } from '../lib/bizum.ts';
+  import { type CardFormRef, formRefusal, payLinkWithCard, type TypedCard } from '../lib/card-form.svelte.ts';
+  import { cardFormHere, cardFormNext, REFUSED_TEXT } from '../lib/card-form.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
   import { haptics } from '../lib/feedback.ts';
@@ -229,16 +233,10 @@
     } catch (error) {
       const refusal = bizumRefusal(error);
       if (refusal !== undefined) return refusal;
-      const fallback = providerFallback(error);
-      if (fallback === undefined) {
+      if (!switched(error)) {
         haptics.error();
         toast(errorMessage(error, undefined, 'payment'), 'error');
-        return undefined;
       }
-      fellBack = true;
-      if (fallback.reason === 'switched') void session.refresh();
-      haptics.warning();
-      announce('Paga aquí mateix');
       return undefined;
     }
   }
@@ -249,19 +247,74 @@
     try {
       return (await api.payLinkRedirect(eventId, payToken, newIdempotencyKey())).url;
     } catch (error) {
-      const fallback = providerFallback(error);
-      if (fallback === undefined) {
+      if (!switched(error)) {
         haptics.error();
         toast(errorMessage(error, undefined, 'payment'), 'error');
-        return undefined;
       }
-      // Nothing was created: Stripe's form, here, takes it.
-      fellBack = true;
-      if (fallback.reason === 'switched') void session.refresh();
-      haptics.warning();
-      announce('Paga aquí mateix');
       return undefined;
     }
+  }
+
+  /**
+   * The card typed here, in Redsys's frame (lib/card-form.ts), under Bizum. A frame that can't work here says so, and
+   * «Pagar amb targeta» on the bank's page takes its place.
+   */
+  let cardForm: CardFormRef | undefined = $state();
+  let formPhase = $state<'loading' | 'ready' | 'failed'>('loading');
+  const formHere = $derived(bizumFirst && cardFormHere(event, fellBack) && formPhase !== 'failed');
+  let bankForm: { pay: () => Promise<void> } | undefined = $state();
+  let typedCard: TypedCard | undefined;
+
+  function payOnBank(): void {
+    setTimeout(() => void bankForm?.pay());
+  }
+
+  async function askForCard(): Promise<boolean> {
+    const card = cardForm === undefined ? 'bank' : await cardForm.typed();
+    typedCard = card === 'bank' ? undefined : card;
+    if (card === 'bank') payOnBank();
+    return typedCard !== undefined;
+  }
+
+  async function startTypedCard(): Promise<string | undefined> {
+    if (eventId === undefined || typedCard === undefined) return undefined;
+    try {
+      const next = cardFormNext(await payLinkWithCard(eventId, payToken, typedCard));
+      if (next.kind === 'leave') return next.url;
+      if (next.kind === 'paid') onPaid();
+      else if (next.kind === 'wait') record = { outcome: 'ok', at: Date.now() };
+      else {
+        haptics.warning();
+        toast(REFUSED_TEXT);
+        cardForm?.renew();
+      }
+    } catch (error) {
+      const refusal = formRefusal(error);
+      if (refusal === 'wait') record = { outcome: 'ok', at: Date.now() };
+      else if (refusal === 'again') {
+        haptics.error();
+        cardForm?.renew('Torna a escriure la targeta.');
+      } else if (refusal === 'off') {
+        cardForm?.fail();
+        void session.refresh();
+        payOnBank();
+      } else if (!switched(error)) {
+        haptics.error();
+        toast(errorMessage(error, undefined, 'payment'), 'error');
+      }
+    }
+    return undefined;
+  }
+
+  /** `paymentProviderChanged`: nothing was created, so Stripe's form, here, takes it. */
+  function switched(error: unknown): boolean {
+    const fallback = providerFallback(error);
+    if (fallback === undefined) return false;
+    fellBack = true;
+    if (fallback.reason === 'switched') void session.refresh();
+    haptics.warning();
+    announce('Paga aquí mateix');
+    return true;
   }
 
   async function createIntent(): Promise<string | undefined> {
@@ -402,15 +455,29 @@
             onbusy={(value: boolean) => (busy = value)}
           />
         </section>
-        <RedirectPay
-          bank="redsys"
-          variant="secondary"
-          label="Pagar amb targeta"
-          how="A la pàgina segura del Banc Sabadell."
-          amountCents={link.balanceCents}
-          start={startRedirect}
-          onbusy={(value: boolean) => (busy = value)}
-        />
+        {#if formHere}
+          <section class="card bizum-first" aria-label="Pagar amb targeta">
+            <CardForm bind:this={cardForm} eventId={event.id} bind:phase={formPhase} />
+            <SavedCardPay
+              amountCents={link.balanceCents}
+              lead="Pagar {eur(link.balanceCents)} amb targeta"
+              ready={askForCard}
+              start={startTypedCard}
+              onbusy={(value: boolean) => (busy = value)}
+            />
+          </section>
+        {:else}
+          <RedirectPay
+            bind:this={bankForm}
+            bank="redsys"
+            variant="secondary"
+            label="Pagar amb targeta"
+            how="A la pàgina segura del Banc Sabadell."
+            amountCents={link.balanceCents}
+            start={startRedirect}
+            onbusy={(value: boolean) => (busy = value)}
+          />
+        {/if}
       {:else}
         <RedirectPay
           bank={provider}

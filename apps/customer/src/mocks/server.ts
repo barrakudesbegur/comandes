@@ -48,6 +48,8 @@ import {
 } from '@comandes/domain';
 
 import type {
+  CardForm,
+  CardFormPayment,
   BizumRequest,
   CustomerStreamEvent,
   Menu,
@@ -89,6 +91,10 @@ import { EVENT_ID, EVENT_SLUG, icon, mockEvent, mockId, mockMenu, mockStockItems
  * for the customer, and the kept card then pays as `__mock.setSavedCardOutcome()` says (`paid` to start with;
  * `confirm` goes to the pretend page, `pending` lands a few seconds later, `refused` and `forgotten` fail).
  *
+ * With `?mock=bizum,form` or `__mock.setCardForm(true)`, cards are typed on the page (`redsys.cardForm`), in the real frame
+ * of Redsys's public test terminal, and pay as `__mock.setCardFormOutcome()` says. The end-to-end tests put their own
+ * frame there (e2e/card-frame.ts).
+ *
  * Orders paid at handover follow the event's `payFirst` (ADR 0018; `__mock.setPayFirst('always')`): one on hold waits
  * until the mock's member collects it, on a timer or with `__mock.collect(orderId)`, or it's paid here.
  */
@@ -96,6 +102,7 @@ import { EVENT_ID, EVENT_SLUG, icon, mockEvent, mockId, mockMenu, mockStockItems
 export type Problem =
   | DomainProblem
   | { readonly code: 'notFound' }
+  | { readonly code: 'featureDisabled'; readonly feature: string }
   | { readonly code: 'versionConflict'; readonly currentVersion: number }
   | {
       readonly code: 'paymentProviderChanged';
@@ -158,6 +165,9 @@ const SAVED_CARD_PENDING_MS = 6000;
 export const SAVED_CARD_OUTCOMES = ['paid', 'confirm', 'pending', 'refused', 'forgotten'] as const;
 export type SavedCardOutcome = (typeof SAVED_CARD_OUTCOMES)[number];
 
+const CARD_FORM_OUTCOMES = ['paid', 'confirm', 'pending', 'refused'] as const;
+export type CardFormOutcome = (typeof CARD_FORM_OUTCOMES)[number];
+
 /** The card Redsys's pretend page keeps. */
 const MOCK_SAVED_CARD: SavedCard = { brand: 'visa', last4: '4242', expiry: '2029-12' };
 
@@ -189,12 +199,21 @@ interface State {
   /** The cards customers kept, by customer. */
   savedCards: Record<string, SavedCard>;
   savedCardOutcome: SavedCardOutcome;
+  /** Cards are typed on the page, in Redsys's frame. */
+  cardForm: boolean;
+  cardFormOutcome: CardFormOutcome;
 }
 
 /** The mock event, with `redsys` or `paycomet` while it's on (never both, as the API). */
-function withBank(event: PublicEvent, paycomet: boolean, redsys: boolean, bizum: boolean): PublicEvent {
+function withBank(
+  event: PublicEvent,
+  paycomet: boolean,
+  redsys: boolean,
+  bizum: boolean,
+  cardForm: boolean,
+): PublicEvent {
   const { paycomet: _was, redsys: _wasRedsys, ...rest } = event;
-  if (redsys) return { ...rest, redsys: { livemode: false, bizumRequest: bizum, savedCards: true } };
+  if (redsys) return { ...rest, redsys: { livemode: false, bizumRequest: bizum, savedCards: true, cardForm } };
   return paycomet ? { ...rest, paycomet: { livemode: false } } : rest;
 }
 
@@ -223,6 +242,8 @@ function freshState(): State {
     attempts: [],
     savedCards: {},
     savedCardOutcome: 'paid',
+    cardForm: false,
+    cardFormOutcome: 'paid',
   };
 }
 
@@ -270,6 +291,8 @@ const SavedState = z.object({
   ),
   savedCards: z.record(z.string(), SavedCardSchema).default({}),
   savedCardOutcome: z.enum(SAVED_CARD_OUTCOMES).default('paid'),
+  cardForm: z.boolean().default(false),
+  cardFormOutcome: z.enum(CARD_FORM_OUTCOMES).default('paid'),
 });
 
 function load(): State {
@@ -285,7 +308,7 @@ function load(): State {
     ...freshState(),
     ...saved.data,
     menu: mockMenu(),
-    event: withBank(mockEvent(), saved.data.paycomet, saved.data.redsys, saved.data.bizum),
+    event: withBank(mockEvent(), saved.data.paycomet, saved.data.redsys, saved.data.bizum, saved.data.cardForm),
   };
 }
 
@@ -302,6 +325,7 @@ export class MockServer {
     if (this.manual) sessionStorage.setItem('comandes-mock-manual', '1');
     if (flags.has('paycomet') && !this.state.paycomet) this.setPaycomet(true);
     if (flags.has('redsys') && !this.state.redsys) this.setRedsys(true);
+    if (flags.has('form') && !this.state.cardForm) this.setCardForm(true);
     if (flags.has('bizum') && !this.state.bizum) this.setBizum(true);
     this.#restoreMenuStock();
     // «Pagar» on the pretend page came just before this page load: its notification lands now, in a moment.
@@ -973,7 +997,7 @@ export class MockServer {
    */
   setPaycomet(on: boolean, options: { readonly silent?: boolean } = {}): void {
     this.state.paycomet = on;
-    this.state.event = withBank(this.state.event, on, this.state.redsys, this.state.bizum);
+    this.state.event = withBank(this.state.event, on, this.state.redsys, this.state.bizum, this.state.cardForm);
     this.#save();
     if (options.silent !== true) this.#emitEventUpdated();
   }
@@ -981,7 +1005,7 @@ export class MockServer {
   /** The same for Redsys (`__mock.setRedsys(true)`), the API's default where it's set up (ADR 0017). */
   setRedsys(on: boolean, options: { readonly silent?: boolean } = {}): void {
     this.state.redsys = on;
-    this.state.event = withBank(this.state.event, this.state.paycomet, on, this.state.bizum);
+    this.state.event = withBank(this.state.event, this.state.paycomet, on, this.state.bizum, this.state.cardForm);
     this.#save();
     if (options.silent !== true) this.#emitEventUpdated();
   }
@@ -1056,6 +1080,67 @@ export class MockServer {
   setSavedCardOutcome(outcome: SavedCardOutcome): void {
     this.state.savedCardOutcome = outcome;
     this.#save();
+  }
+
+  /** Cards typed on the page, or only on the bank's. */
+  setCardForm(on: boolean): void {
+    this.state.cardForm = on;
+    this.setRedsys(this.state.redsys);
+  }
+
+  setCardFormOutcome(outcome: CardFormOutcome): void {
+    this.state.cardFormOutcome = outcome;
+    this.#save();
+  }
+
+  /** `POST …/card-form`: Redsys's public test terminal, whose frame any site may show. */
+  cardForm(): CardForm | Problem {
+    if (!this.state.cardForm) return { code: 'featureDisabled', feature: 'cardForm' };
+    const order = `${String(Date.now()).slice(-8)}MOCK`;
+    return {
+      frameUrl: 'https://sis-t.redsys.es:25443/sis/getInputNC',
+      merchantCode: '999008881',
+      terminal: '1',
+      order,
+      form: `mock-${order}`,
+    };
+  }
+
+  /** `POST …/card-form-payment`, for the customer's order or a pay QR: the card typed pays, as `setCardFormOutcome` says. */
+  payCardForm(order: Order | undefined, saveCard: boolean, payToken?: string): CardFormPayment | Problem {
+    const refused = this.#bankRefusal('redsys');
+    if (refused !== undefined) return refused;
+    if (order === undefined) return { code: 'notFound' };
+    const redirect = this.#redirectFor(order, payToken, saveCard);
+    if (!('url' in redirect)) return redirect;
+    const attempt = this.state.attempts.find((candidate) => candidate.paymentId === redirect.paymentId);
+    if (attempt === undefined) return { code: 'notFound' };
+    const payment = { paymentId: redirect.paymentId, amountCents: redirect.amountCents, currency: redirect.currency };
+    switch (this.state.cardFormOutcome) {
+      case 'paid':
+        attempt.outcome = 'ok';
+        this.#paycometNotify(attempt);
+        return { outcome: 'paid', ...payment };
+      case 'confirm':
+        // The pretend page is the customer's bank's.
+        return { outcome: 'confirm', redirect };
+      case 'pending':
+        attempt.outcome = 'ok';
+        attempt.notifyAt = Date.now() + SAVED_CARD_PENDING_MS;
+        this.#save();
+        if (!this.manual) this.#scheduleNotify(attempt);
+        return { outcome: 'pending', ...payment };
+      case 'refused':
+        attempt.outcome = 'ko';
+        this.#paycometNotify(attempt);
+        return { outcome: 'refused' };
+    }
+  }
+
+  /** The order a pay QR reaches. */
+  payLinkOrder(token: string): Order | undefined {
+    const link = this.state.payLinks.find((candidate) => candidate.token === token);
+    return link === undefined ? undefined : this.order(link.orderId);
   }
 
   /** `POST …/saved-card-payment`: the kept card pays what the order owes, as `setSavedCardOutcome` says. */

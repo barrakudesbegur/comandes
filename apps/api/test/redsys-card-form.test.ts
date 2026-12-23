@@ -193,7 +193,7 @@ describe('The card form: paying', () => {
     const first = await pay(night, order, { form, key });
     expect((await pay(night, order, { form, key })).body).toEqual(first.body);
     const next = await placed(night, order.token);
-    expectProblem(await pay(night, next, { form }), 409, 'conflict');
+    expectProblem(await pay(night, next, { form }), 400, 'validation');
     expect(redsys.formPayments).toHaveLength(1);
   });
 

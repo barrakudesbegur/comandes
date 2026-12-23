@@ -494,7 +494,8 @@ const CARD_FORM_PAYMENT =
   '- `pending`: Redsys didn’t answer in time. It may still be paid: wait for the order’s stream, and don’t charge ' +
   'again meanwhile.\n' +
   '- `refused`: the bank refused the card. Ask for another form, or offer Redsys’s page.\n\n' +
-  'A form already used, or another payment for the order on its way: `conflict`.';
+  'A form already used: `validation`, so ask for another. Another card payment for the order on its way: `conflict`; ' +
+  'wait for the order’s stream.';
 
 export const payCardForm = operation({
   method: 'POST',

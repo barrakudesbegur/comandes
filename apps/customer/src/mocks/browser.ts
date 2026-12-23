@@ -3,7 +3,7 @@ import { mount } from 'svelte';
 
 import { deploy, handlers, mockBuild } from './handlers.ts';
 import MockPaycometPage from './MockPaycometPage.svelte';
-import { MockServer, type SavedCardOutcome } from './server.ts';
+import { type CardFormOutcome, MockServer, type SavedCardOutcome } from './server.ts';
 
 const PAYCOMET_PAGE = /^\/__mock\/paycomet\/pagar\/([A-Za-z0-9]{1,20})$/u;
 
@@ -67,6 +67,14 @@ export async function startMock(target: HTMLElement): Promise<boolean> {
       /** What the kept card's next payment does: `setSavedCardOutcome('confirm')` (`paid` to start with). */
       setSavedCardOutcome: (outcome: SavedCardOutcome) => {
         server.setSavedCardOutcome(outcome);
+      },
+      /** Cards are typed on the page (lib/card-form.ts), or on the bank's: `setCardForm(true)`. */
+      setCardForm: (on: boolean) => {
+        server.setCardForm(on);
+      },
+      /** What the card typed does next: `setCardFormOutcome('confirm')` (`paid` to start with). */
+      setCardFormOutcome: (outcome: CardFormOutcome) => {
+        server.setCardFormOutcome(outcome);
       },
       /** The bank can't start payments: «Pagar» gets `paymentProviderChanged` (`unavailable`). */
       setPaycometDown: (down: boolean) => {
