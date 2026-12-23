@@ -39,6 +39,7 @@ const EXAMPLES: { readonly [C in ProblemCode]: ProblemData<C> } = {
   unknownTable: { tableId: table },
   amountTooHigh: { balanceCents: cents(750) },
   amountTooLow: { minimumCents: cents(50) },
+  amountChanged: {},
   refundTooHigh: { refundableCents: cents(400) },
   paymentFailed: { declineCode: 'insufficient_funds' },
   paymentProviderUnavailable: { retryAfterSeconds: 60 },

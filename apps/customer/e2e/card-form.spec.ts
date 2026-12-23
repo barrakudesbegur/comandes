@@ -159,7 +159,8 @@ test('the pay QR of an order being charged: waits, then offers to pay once it’
   await expect(page.getByRole('heading', { name: 'Confirmant el pagament…' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Pagar/u })).toHaveCount(0);
   await mock(page, 'loseCharge');
-  await expect(page.getByRole('main').getByText("No s'ha pogut pagar.")).toBeVisible();
+  // The page asks again every 5 s.
+  await expect(page.getByRole('main').getByText("No s'ha pogut pagar.")).toBeVisible({ timeout: 12_000 });
   await expect(page.getByRole('button', { name: /amb Bizum$/u })).toBeVisible();
 });
 

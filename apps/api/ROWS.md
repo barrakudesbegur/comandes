@@ -63,6 +63,8 @@ An order is ONE row with its lines, station tickets, payments and refunds embedd
 | `payments.create` cash / external terminal / Tap to Pay | 3 ✓ | order + log + idempotency; a member's first cash adds their box: 4 ✓. A payment that settles a taken delivery hands it over in the same row ✓ |
 | `payments.createOnline`, `payments.payPayLink` | 3, or 0 when the pending PaymentIntent is reused | |
 | `payments.createPayLink` | 1 | the pay token row, no log |
+| `payments.startCardForm`, `payLinkStartCardForm`, `startSavedCard`, then `chargeCardForm` or `chargeSavedCard` | 3 + 3 | a card comandes charges itself (ADR 0021): order + log + idempotency when it's recorded, and again when it's settled; an answer that was lost: 3 + 1 (idempotency only) |
+| `payments.checkAnswered`, `payments.checkExpired`, `payments.releaseCharge` | 2 each, or 0 when there's nothing to change | order + log |
 | `payments.stripeIntentUpdated` (W3's webhook) | 2 ✓ (+1 with W3's Idempotency-Key) | a replay: 0 ✓. Placing and numbering an order paid now is in the same row ✓ |
 | `payments.stripeRefundUpdated` | 2, or 0 when nothing changed ✓ | |
 | `payments.terminalAppPayment` | 2 matched, 2 unmatched (its row + log), 0 replayed ✓ | |
