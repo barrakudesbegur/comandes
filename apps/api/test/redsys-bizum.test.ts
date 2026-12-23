@@ -128,7 +128,12 @@ describe('Bizum from our page: the request goes out', () => {
     fakeStripe();
     const { night } = await redsysNight();
     const shown = await call(`/events/${night.eventId}`, { headers: CUSTOMER_APP });
-    expect(field(shown.body, 'redsys')).toEqual({ livemode: false, bizumRequest: true, savedCards: true, cardForm: true });
+    expect(field(shown.body, 'redsys')).toEqual({
+      livemode: false,
+      bizumRequest: true,
+      savedCards: true,
+      cardForm: true,
+    });
     const off: Record<string, string> = { REDSYS_BIZUM_REQUEST: 'off' };
     expect(config({ ...env, ...off }).redsys?.bizumRequest).toBe(false);
     expect(config(env).redsys?.bizumRequest).toBe(true);

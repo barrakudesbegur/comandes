@@ -90,6 +90,16 @@ export const Payment = component(
             '`true`: a Bizum request to pay, sent to the customer’s mobile (`POST …/bizum-request`). While it’s ' +
             '`pending`, the customer approves it in their bank’s app; Bizum waits 4 minutes from `createdAt`.',
         }),
+      confirming: z
+        .boolean()
+        .exactOptional()
+        .meta({
+          description:
+            '`true`: Redsys has been asked to charge a card for it and hasn’t said what became of it. Show it as being ' +
+            'confirmed and offer no other way to pay: every other phone payment for the order gets `conflict` ' +
+            'meanwhile. It’s settled within a minute and a half, or 5 if Redsys can’t be reached. The stream doesn’t carry ' +
+            'a payment that fails, so read the order again every few seconds.',
+        }),
     }),
     z.object({
       ...paymentBase,

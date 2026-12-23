@@ -1,48 +1,38 @@
 import { z } from 'zod';
 
-import {
-  BrowserInfo,
-  type CardForm,
-  type CardFormPayment,
-  OrderId as OrderIdSchema,
-  PaymentId,
-  ReturnUrl,
-} from '@comandes/contract';
-import type { Cents, EventId } from '@comandes/domain';
+import { type CardForm, OrderId as OrderIdSchema, ReturnUrl } from '@comandes/contract';
+import { type EventId, type RefusedCard, typedCardAllowed } from '@comandes/domain';
 
-import { newId } from '../../auth/crypto.ts';
 import { seal, unseal } from '../../auth/sealed.ts';
 import type { Config } from '../../env.ts';
 import { ApiProblem } from '../../http/problem.ts';
-import type { FormStart } from '../../integrations/redsys/cards.ts';
-import { RedsysApiError } from '../../integrations/redsys/client.ts';
 import { keptCardOf, RedsysResult } from '../../integrations/redsys/notification.ts';
 import {
-  findByRedsysOrder,
   forgetExpiredChecks,
   keepCheck,
-  markOpened,
   newRedsysOrder,
   REDSYS_ORDER_PATTERN,
 } from '../../integrations/redsys/refs.ts';
+import { alarmTasks } from '../../room/alarms.ts';
 import { type CommandContext, defineCommand, type PrepareContext } from '../../room/framework.ts';
 import { requireCustomer } from '../../room/handlers/customers.ts';
 import type { RoomState } from '../../room/state.ts';
-import { commitOrder } from '../orders/emit.ts';
-import { decisionMoney, findOrder, type OrderDoc, type PaymentDoc, putOrder } from '../orders/store.ts';
+import { findOrder, type OrderDoc, orders, type PaymentDoc } from '../orders/store.ts';
 import { ms } from '../orders/util.ts';
-import { KeptCard } from './kept-cards.ts';
-import { customersOrder, extendPayLink, onlineAmount, payLinkOrder, supersedePending } from './online.ts';
 import {
-  applyOutcome,
-  attemptDescription,
-  attemptExpiry,
-  attemptPayment,
-  orderPageUrl,
-  redirectView,
-  withPayment,
-} from './page.ts';
-import { keepPaidCard, REDSYS, type RedsysAttempt, requireRedsys, startRedsysAttempt } from './redsys.ts';
+  ChargeInput,
+  type Charged,
+  chargeOnce,
+  onRedsysPage,
+  prepareStart,
+  recordStart,
+  settleCharge,
+} from './charge.ts';
+import { isUnresolved } from './charging.ts';
+import { KeptCard } from './kept-cards.ts';
+import { customersOrder, extendPayLink, onlineAmount, payLinkOrder } from './online.ts';
+import { attemptExpiry, orderPageUrl } from './page.ts';
+import { type RedsysAttempt, requireRedsys } from './redsys.ts';
 
 /**
  * A card typed on our own page (Redsys's inSite, ADR 0021): the page shows Redsys's frame, which hands it an operation id
@@ -52,29 +42,13 @@ import { keepPaidCard, REDSYS, type RedsysAttempt, requireRedsys, startRedsysAtt
  * out, sealed with its event: only our own numbers come back, each good for one payment (`redsys_refs.redsys_order` is
  * UNIQUE).
  *
- * Paying is two commands, so a charge is never lost: `payments.startCardForm` first records the payment as pending, with
- * its try in D1, and only then `payments.chargeCardForm` asks Redsys. If the room or the phone goes in between, Redsys's
- * notification or the alarm's polling finds the payment and settles it. The charge itself runs once per try
- * (`markOpened`), whatever is retried.
+ * Paying is two commands (`charge.ts`): `payments.startCardForm` records the payment, and only then
+ * `payments.chargeCardForm` asks Redsys.
  *
  * The customer's bank may want its check. Redsys's page would ask for the card again, so comandes runs it: its page
  * (`/v1/redsys/pay/{ref}`) posts the customer to their bank, the bank posts its answer to `/v1/redsys/check/{ref}`
  * (`integrations/redsys/check.ts`), and that ends the payment.
  */
-
-const NOTIFICATIONS_PATH = '/v1/redsys/notifications';
-
-/**
- * How long a charge on its way keeps another from starting on the order: Redsys's two calls at their longest (15 s and
- * 45 s), and some slack. After that it counts as lost, and polling says what became of it.
- */
-export const CHARGING_MS = 75_000;
-
-/**
- * After this many refused tries on an order, only Redsys's page takes a card for it. A form that answers yes or no at once
- * is what someone with a list of stolen numbers looks for, and few people miss five times.
- */
-export const MAX_REFUSED_TRIES = 5;
 
 const formPurpose = (eventId: EventId): string => `card-form:${eventId}`;
 
@@ -103,17 +77,19 @@ async function orderOfForm(config: Config, eventId: EventId, form: string): Prom
   return order;
 }
 
-/** The card payment on its way to Redsys right now, if there's one. */
-function charging(doc: OrderDoc, nowMs: number): PaymentDoc | undefined {
-  return doc.payments.find(
-    (payment) =>
-      payment.status === 'pending' && payment.charging === true && nowMs - ms(payment.createdAt) < CHARGING_MS,
+/** The event's refused typed cards, for the limits. A pay QR's order may have no customer: then it counts by itself. */
+function refusedCards(room: RoomState): RefusedCard[] {
+  return [...orders(room).values()].flatMap((doc) =>
+    doc.payments.flatMap((payment) =>
+      payment.refusedAt === undefined ? [] : [{ customerKey: doc.customerId ?? doc.id, atMs: ms(payment.refusedAt) }],
+    ),
   );
 }
 
-function refuseWhileCharging(doc: OrderDoc, nowMs: number): void {
-  if (charging(doc, nowMs) !== undefined) {
-    throw new ApiProblem('conflict', {}, 'This order is being paid with a card already.');
+/** After too many refused cards (the domain's `TYPED_CARD_LIMITS`), only Redsys's page takes one. */
+function refuseTooMany(room: RoomState, doc: OrderDoc, nowMs: number): void {
+  if (!typedCardAllowed(refusedCards(room), doc.customerId ?? doc.id, nowMs)) {
+    throw new ApiProblem('featureDisabled', { feature: 'cardForm' }, 'Too many refused cards: use Redsys’s page.');
   }
 }
 
@@ -125,46 +101,22 @@ interface StartInput {
   readonly saveCard: boolean;
 }
 
-async function prepareStart(ctx: PrepareContext, doc: OrderDoc, input: StartInput): Promise<RedsysAttempt> {
+async function prepare(ctx: PrepareContext, doc: OrderDoc, input: StartInput): Promise<RedsysAttempt> {
   const amountCents = onlineAmount(ctx.room, doc, 'payment.cardForm');
   const gateway = await requireRedsys(ctx);
   if (ctx.config.redsys?.cardForm !== true) throw new ApiProblem('featureDisabled', { feature: 'cardForm' });
-  const refused = doc.payments.filter((payment) => payment.provider === REDSYS.provider && payment.status === 'failed');
-  if (refused.length >= MAX_REFUSED_TRIES) throw new ApiProblem('featureDisabled', { feature: 'cardForm' });
-  const nowMs = Date.parse(ctx.now);
-  refuseWhileCharging(doc, nowMs);
-  const redsysOrder = await orderOfForm(ctx.config, ctx.room.eventId, input.form);
-  await forgetExpiredChecks(ctx.env.DB, ctx.now).catch((error: unknown) => {
-    console.warn('Couldn’t clear the checks of expired card payments', { error });
-  });
-  return startRedsysAttempt(ctx, gateway, {
-    orderId: doc.id,
-    paymentId: newId('payment'),
+  refuseTooMany(ctx.room, doc, Date.parse(ctx.now));
+  return prepareStart(ctx, gateway, doc, {
     amountCents,
     returnUrl: input.returnUrl,
-    description: attemptDescription(ctx.room, doc.number),
-    expiresAt: attemptExpiry(doc, nowMs),
-    redsysOrder,
+    redsysOrder: await orderOfForm(ctx.config, ctx.room.eventId, input.form),
     ...(input.saveCard && ctx.config.redsys.savedCards ? { card: { kind: 'save' } } : {}),
   });
 }
 
-/** Records the payment, pending and charging. What it charges is what the order owes now. */
-function runStart(ctx: CommandContext<RedsysAttempt>, doc: OrderDoc, viaPayLink: boolean) {
-  const attempt = ctx.prepared;
-  if (onlineAmount(ctx.room, doc, 'payment.cardForm') !== attempt.amountCents) {
-    throw new ApiProblem('conflict', {}, 'What the order owes changed meanwhile. Try again.');
-  }
-  refuseWhileCharging(doc, ctx.nowMs);
-  const { payments, superseded } = supersedePending(doc);
-  const payment: PaymentDoc = { ...attemptPayment(ctx, doc, attempt, viaPayLink), charging: true };
-  commitOrder(ctx, {
-    before: doc,
-    after: { ...doc, payments: [...payments, payment] },
-    types: superseded ? ['payment.updated', 'payment.created'] : ['payment.created'],
-    action: 'payment.cardForm',
-  });
-  return { orderId: doc.id, paymentId: payment.id };
+function record(ctx: CommandContext<RedsysAttempt>, doc: OrderDoc, viaPayLink: boolean) {
+  refuseTooMany(ctx.room, doc, ctx.nowMs);
+  return recordStart(ctx, doc, { action: 'payment.cardForm', viaPayLink, typedCard: true });
 }
 
 export const startCardForm = defineCommand({
@@ -181,13 +133,13 @@ export const startCardForm = defineCommand({
     if (ctx.caller.kind !== 'customer') throw new ApiProblem('unauthorized');
     const doc = customersOrder(ctx.room, ctx.caller.tokenHash, input.orderId);
     const returnUrl = input.returnUrl ?? orderPageUrl(ctx.config.publicOrigin, ctx.room.event.slug, doc.id);
-    return prepareStart(ctx, doc, { form: input.form, saveCard: input.saveCard, returnUrl });
+    return prepare(ctx, doc, { form: input.form, saveCard: input.saveCard, returnUrl });
   },
   run(ctx, input) {
     const customer = requireCustomer(ctx);
     const doc = findOrder(ctx.room, input.orderId);
     if (doc?.customerId !== customer.id) throw new ApiProblem('notFound');
-    return runStart(ctx, doc, false);
+    return record(ctx, doc, false);
   },
 });
 
@@ -203,12 +155,12 @@ export const payLinkStartCardForm = defineCommand({
   prepare(ctx, input) {
     if (ctx.caller.kind !== 'pay') throw new ApiProblem('unauthorized');
     const { doc } = payLinkOrder(ctx.room, ctx.caller.tokenHash, Date.parse(ctx.now));
-    return prepareStart(ctx, doc, { ...input, saveCard: false });
+    return prepare(ctx, doc, { ...input, saveCard: false });
   },
   run(ctx) {
     if (ctx.caller.kind !== 'pay') throw new ApiProblem('unauthorized');
     const { doc } = payLinkOrder(ctx.room, ctx.caller.tokenHash, ctx.nowMs);
-    const started = runStart(ctx, doc, true);
+    const started = record(ctx, doc, true);
     // The customer may come back from their bank's screen after the token's time.
     extendPayLink(ctx, ctx.caller.tokenHash, attemptExpiry(doc, ctx.nowMs));
     return started;
@@ -217,180 +169,88 @@ export const payLinkStartCardForm = defineCommand({
 
 // Charging ----------------------------------------------------------------------------------------------------------
 
-interface Charged {
-  readonly amountCents: Cents;
-  /** The customer asked to keep the card. */
-  readonly saveCard?: boolean;
-  readonly result:
-    | FormStart
-    /** Redsys may have done it (its answer was lost), or this try was charged before: its word will come. */
-    | { readonly kind: 'unclear' };
-  /** Redsys's own page, for a card that can't be paid from here. */
-  readonly page?: RedsysAttempt;
-}
-
-const Browser = BrowserInfo.extend({
-  /** The request's own, added by the Worker. */
-  acceptHeader: z.string().max(2048),
-  userAgent: z.string().max(2048),
-});
-
-const ChargeInput = z.object({
-  orderId: OrderIdSchema,
-  paymentId: PaymentId,
-  operationId: z.string().max(64),
-  browser: Browser,
-});
-
-/** The order and payment this caller started. */
-function theirPayment(
-  room: RoomState,
-  caller: PrepareContext['caller'],
-  input: Pick<z.output<typeof ChargeInput>, 'orderId' | 'paymentId'>,
-  nowMs: number,
-): { readonly doc: OrderDoc; readonly payment: PaymentDoc & { readonly redsysOrder: string } } {
-  const doc =
-    caller.kind === 'customer'
-      ? customersOrder(room, caller.tokenHash, input.orderId)
-      : caller.kind === 'pay'
-        ? payLinkOrder(room, caller.tokenHash, nowMs).doc
-        : undefined;
-  const payment = doc?.payments.find((candidate) => candidate.id === input.paymentId);
-  if (doc?.id !== input.orderId || payment?.redsysOrder === undefined) throw new ApiProblem('notFound');
-  return { doc, payment: { ...payment, redsysOrder: payment.redsysOrder } };
-}
-
-async function prepareCharge(ctx: PrepareContext, input: z.output<typeof ChargeInput>): Promise<Charged> {
-  const nowMs = Date.parse(ctx.now);
-  const { doc, payment } = theirPayment(ctx.room, ctx.caller, input, nowMs);
-  const { amountCents } = payment;
-  const gateway = await requireRedsys(ctx);
-  const found = await findByRedsysOrder(ctx.env.DB, ctx.config.sessionPepper, payment.redsysOrder);
-  if (found?.paymentId !== payment.id) throw new ApiProblem('notFound');
-  // Redsys's notification paid it, and then the phone asked again because it never got our answer: the order says so.
-  if (payment.status === 'succeeded') return { amountCents, result: { kind: 'unclear' } };
-  // Superseded, or its order expired, since it was recorded: nothing is charged.
-  if (payment.status !== 'pending') return { amountCents, result: { kind: 'refused', code: 'superseded' } };
-  // Once per try, before any call: a retry after a lost answer waits for Redsys's word instead of charging again.
-  if (!(await markOpened(ctx.env.DB, found.ref, ctx.now))) return { amountCents, result: { kind: 'unclear' } };
-  const { acceptHeader, userAgent, javaEnabled, ...screen } = input.browser;
-  let result: FormStart;
-  try {
-    result = await gateway.formPayment({
-      order: payment.redsysOrder,
-      amountCents,
-      operationId: input.operationId,
-      saveCard: found.card?.kind === 'save',
-      description: found.description,
-      merchantData: payment.id,
-      merchantUrl: `${ctx.config.publicOrigin}${NOTIFICATIONS_PATH}`,
-      notificationUrl: `${ctx.config.publicOrigin}/v1/redsys/check/${found.ref}`,
-      browser: { ...screen, acceptHeader, userAgent, javaEnabled: javaEnabled ?? false },
-    });
-  } catch (error) {
-    if (!(error instanceof RedsysApiError) || !error.unclear) throw error;
-    console.warn('A typed card’s payment may have gone through: waiting for Redsys’s word', { error });
-    return { amountCents, result: { kind: 'unclear' } };
-  }
-  switch (result.kind) {
-    case 'check':
-      await keepCheck(ctx.env.DB, ctx.config.sessionPepper, found.ref, {
-        ...result.check,
-        operationId: input.operationId,
-      });
-      return { amountCents, result };
-    case 'bankPage': {
-      console.info('A typed card has to go to Redsys’s page', { why: result.why });
-      const page = await startRedsysAttempt(ctx, gateway, {
-        orderId: doc.id,
-        paymentId: newId('payment'),
-        amountCents,
-        returnUrl: found.returnUrl,
-        description: found.description,
-        expiresAt: attemptExpiry(doc, nowMs),
-        ...(found.card === undefined ? {} : { card: found.card }),
-      });
-      return { amountCents, result, page };
-    }
-    case 'refused':
-      console.warn('Redsys refused a typed card', { code: result.code });
-      return { amountCents, result };
-    case 'paid':
-      return { amountCents, result, saveCard: found.card?.kind === 'save' };
-  }
-}
-
-function owes(doc: OrderDoc, amountCents: Cents): boolean {
-  return doc.status !== 'cancelled' && doc.status !== 'expired' && decisionMoney(doc).balanceCents === amountCents;
-}
-
 /** The card Redsys kept, from its answer to a payment that asked for it. */
 export function keptCardIn(fields: Readonly<Record<string, string>>): KeptCard | undefined {
   const parsed = RedsysResult.safeParse(fields);
   return parsed.success ? KeptCard.safeParse(keptCardOf(parsed.data)).data : undefined;
 }
 
-type PayView = z.output<typeof CardFormPayment>;
-
 export const chargeCardForm = defineCommand({
-  input: ChargeInput,
+  input: ChargeInput.extend({ operationId: z.string().max(64) }),
   access: { callers: ['customer', 'pay'] },
   idempotent: true,
-  prepare: prepareCharge,
-  run(ctx, input): PayView {
+  prepare: (ctx, input) =>
+    chargeOnce(ctx, input, async (charge): Promise<Charged> => {
+      const { found, gateway, base } = charge;
+      const saveCard = found.card?.kind === 'save';
+      const result = await gateway.formPayment({
+        ...base,
+        operationId: input.operationId,
+        saveCard,
+        notificationUrl: `${ctx.config.publicOrigin}/v1/redsys/check/${found.ref}`,
+      });
+      switch (result.kind) {
+        case 'paid': {
+          const { amountCents, authCode } = result;
+          // Only a payment that asked to keep the card keeps it. Redsys's notification says it too.
+          const card = saveCard ? keptCardIn(result.fields) : undefined;
+          return {
+            kind: 'paid',
+            amountCents,
+            ...(authCode === undefined ? {} : { authCode }),
+            ...(card === undefined ? {} : { card }),
+          };
+        }
+        case 'check':
+          try {
+            const check = { ...result.check, operationId: input.operationId };
+            await keepCheck(ctx.env.DB, ctx.config.sessionPepper, found.ref, check);
+            return { kind: 'check' };
+          } catch (error) {
+            // Nothing is charged until the check ends it, and it can't without this.
+            console.error('Couldn’t keep a bank’s check', { ref: found.ref, error });
+            return { kind: 'failed' };
+          }
+        case 'bankPage':
+          console.info('A typed card has to go to Redsys’s page', { why: result.why });
+          return onRedsysPage(ctx, charge, found.card);
+        case 'refused':
+          console.warn('Redsys refused a typed card', { code: result.code });
+          return result;
+      }
+    }),
+  run(ctx, input) {
     if (ctx.caller.kind === 'customer') requireCustomer(ctx);
-    const { result, page, amountCents } = ctx.prepared;
-    const { doc, payment } = theirPayment(ctx.room, ctx.caller, input, ctx.nowMs);
-    const { charging: _charging, ...settled } = payment;
-    const outcome = { paymentId: payment.id, amountCents, currency: 'eur' as const };
-    switch (result.kind) {
-      case 'paid': {
-        // Taken: recorded whatever happened to the order meanwhile. Its rules give back what it doesn't owe (`overpaid`).
-        const paid = {
-          response: 'OK' as const,
-          amountCents: result.amountCents,
-          currency: 'EUR',
-          ...(result.authCode === undefined ? {} : { authCode: result.authCode }),
-        };
-        applyOutcome(ctx, REDSYS, doc, settled, paid, { payMethod: '3' }, 'return');
-        // Only a payment that asked to keep the card keeps it. Redsys's notification says it too.
-        if (ctx.prepared.saveCard === true) keepPaidCard(ctx, doc, payment.id, keptCardIn(result.fields));
-        return { outcome: 'paid', ...outcome };
-      }
-      case 'check':
-        // Superseded, or expired, while Redsys answered: nothing was charged, and nothing will be.
-        if (payment.status !== 'pending') return { outcome: 'refused' };
-        putOrder(ctx.room, withPayment(doc, settled));
-        return { outcome: 'confirm', redirect: redirectView(settled) };
-      case 'bankPage': {
-        // Redsys may notify its refusal (`0195`: the bank wants its check) before it answers us. The payment has failed by
-        // then, and the customer still goes on to Redsys's page, while the order owes the same.
-        const goesOn = payment.status === 'pending' || payment.status === 'failed';
-        if (page === undefined || !goesOn || !owes(doc, amountCents)) return { outcome: 'refused' };
-        const { payments } = supersedePending(withPayment(doc, settled));
-        const next = attemptPayment(ctx, doc, page, payment.viaPayLink === true);
-        commitOrder(ctx, {
-          before: doc,
-          after: { ...doc, payments: [...payments, next] },
-          types: ['payment.updated', 'payment.created'],
-          action: 'payment.cardForm',
-        });
-        return { outcome: 'confirm', redirect: redirectView(next) };
-      }
-      case 'unclear':
-        // Still charging, as far as anyone knows: no other payment starts until `CHARGING_MS` is over.
-        return { outcome: 'pending', ...outcome };
-      case 'refused':
-        applyOutcome(
-          ctx,
-          REDSYS,
-          doc,
-          settled,
-          { response: 'KO', failureReason: `Redsys: ${result.code}` },
-          {},
-          'return',
-        );
-        return { outcome: 'refused' };
-    }
+    return settleCharge(ctx, input, ctx.prepared);
   },
 });
+
+// Checks nobody came back from ---------------------------------------------------------------------------------------
+
+/** The payments whose bank's check is over by now, or will be: until their try expires. */
+function checks(room: RoomState): { readonly doc: OrderDoc; readonly payment: PaymentDoc; readonly until: number }[] {
+  return [...orders(room).values()].flatMap((doc) =>
+    doc.payments.flatMap((payment) =>
+      payment.checking === true && payment.expiresAt !== undefined && !isUnresolved(payment)
+        ? [{ doc, payment, until: ms(payment.expiresAt) }]
+        : [],
+    ),
+  );
+}
+
+alarmTasks.cardChecks = {
+  name: 'cardChecks',
+  nextAt(host) {
+    const times = checks(host.room).map((check) => check.until);
+    return times.length === 0 ? undefined : Math.min(...times);
+  },
+  async run(host, nowMs) {
+    // What the checks kept in D1, any event's: one that fails here goes with the next.
+    await forgetExpiredChecks(host.env.DB, new Date(nowMs).toISOString()).catch((error: unknown) => {
+      console.warn('Couldn’t clear the checks of expired card payments', { error });
+    });
+    for (const { doc, payment, until } of checks(host.room)) {
+      if (until <= nowMs) await host.system('payments.checkExpired', { orderId: doc.id, paymentId: payment.id });
+    }
+  },
+};

@@ -47,6 +47,7 @@ export const PROBLEM_CODES = [
   // Payments
   'amountTooHigh',
   'amountTooLow',
+  'amountChanged',
   'refundTooHigh',
   'paymentFailed',
   'paymentProviderUnavailable',

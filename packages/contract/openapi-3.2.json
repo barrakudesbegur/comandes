@@ -268,6 +268,35 @@
         "required": ["id", "at", "action", "summary", "identification"],
         "description": "Something done in my name on a shared device («Fet al teu nom»)."
       },
+      "AmountChangedProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "const": "https://comandes.barrakudesbegur.org/problems/amount-changed"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "const": 409
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "description": "The request path."
+          },
+          "requestId": {
+            "$ref": "#/components/schemas/RequestId"
+          },
+          "code": {
+            "const": "amountChanged"
+          }
+        },
+        "required": ["type", "title", "status", "code"],
+        "description": "What the order owes changed meanwhile. `type` is https://comandes.barrakudesbegur.org/problems/amount-changed."
+      },
       "AmountTooHighProblem": {
         "type": "object",
         "properties": {
@@ -6752,6 +6781,10 @@
           },
           "expiresAt": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "confirming": {
+            "type": "boolean",
+            "description": "`true`: a card is being charged for it already (`Payment.confirming`). Wait, and offer no way to pay."
           }
         },
         "required": ["eventId", "orderId", "status", "balanceCents", "currency", "lines", "expiresAt"],
@@ -6843,6 +6876,10 @@
               "bizumRequest": {
                 "type": "boolean",
                 "description": "`true`: a Bizum request to pay, sent to the customer’s mobile (`POST …/bizum-request`). While it’s `pending`, the customer approves it in their bank’s app; Bizum waits 4 minutes from `createdAt`."
+              },
+              "confirming": {
+                "type": "boolean",
+                "description": "`true`: Redsys has been asked to charge a card for it and hasn’t said what became of it. Show it as being confirmed and offer no other way to pay: every other phone payment for the order gets `conflict` meanwhile. It’s settled within a minute and a half, or 5 if Redsys can’t be reached. The stream doesn’t carry a payment that fails, so read the order again every few seconds."
               }
             },
             "required": ["id", "orderId", "amountCents", "status", "createdAt", "method"]
@@ -7704,6 +7741,9 @@
           },
           {
             "$ref": "#/components/schemas/AmountTooLowProblem"
+          },
+          {
+            "$ref": "#/components/schemas/AmountChangedProblem"
           },
           {
             "$ref": "#/components/schemas/RefundTooHighProblem"
@@ -25056,13 +25096,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -25269,13 +25315,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -25574,13 +25626,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -25771,13 +25829,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -25972,13 +26036,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -26179,13 +26249,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -26410,7 +26486,7 @@
       "post": {
         "operationId": "payCardForm",
         "summary": "Pay with the card typed in the form",
-        "description": "Pays what the order still owes with the card the customer typed in Redsys’s frame on your page (`POST …/card-form`), with the low-value exemption where the bank allows it. Call it from the customer’s own browser: comandes adds its `User-Agent` and `Accept` to `browser` for the bank’s 3-D Secure check. With `saveCard` (only when the customer ticked it, where the event has `savedCards`) the bank always asks for its check. Any other try is superseded, as with `POST …/payment-redirect`. The answer (`CardFormPayment`):\n\n- `paid`: done. The order’s stream says so too (`paymentState` `paid`).\n- `confirm`: send the customer to `redirect.url`, in the same tab: their bank’s own check (3-D Secure), or Redsys’s page for a card that can’t be paid this way. They come back to `returnUrl` with `payment=ok` or `payment=ko`.\n- `pending`: Redsys didn’t answer in time. It may still be paid: wait for the order’s stream, and don’t charge again meanwhile.\n- `refused`: the bank refused the card. Ask for another form, or offer Redsys’s page.\n\nA form already used: `validation`, so ask for another. Another card payment for the order on its way: `conflict`; wait for the order’s stream.\n\n**Auth:** a client key and a customer token.",
+        "description": "Pays what the order still owes with the card the customer typed in Redsys’s frame on your page (`POST …/card-form`), with the low-value exemption where the bank allows it. Call it from the customer’s own browser: comandes adds its `User-Agent` and `Accept` to `browser` for the bank’s 3-D Secure check. With `saveCard` (only when the customer ticked it, where the event has `savedCards`) the bank always asks for its check. Any other try is superseded, as with `POST …/payment-redirect`. The answer (`CardFormPayment`):\n\n- `paid`: done. The order’s stream says so too (`paymentState` `paid`).\n- `confirm`: send the customer to `redirect.url`, in the same tab: their bank’s own check (3-D Secure), or Redsys’s page for a card that can’t be paid this way. They come back to `returnUrl` with `payment=ok` or `payment=ko`.\n- `pending`: Redsys didn’t answer in time. It may still be paid: wait for the order’s stream, and don’t charge again meanwhile.\n- `refused`: the bank refused the card. Ask for another form, or offer Redsys’s page.\n\nA form already used: `validation`, so ask for another. Another card payment on its way: `conflict`, as for every way of paying it by phone; the payment is `confirming` meanwhile. What it owes changed: `amountChanged`; read the order again. After too many refused cards (5 for a customer in an hour), or while the form is off: `featureDisabled`; offer Redsys’s page.\n\n**Auth:** a client key and a customer token.",
         "tags": ["Payments"],
         "parameters": [
           {
@@ -26510,13 +26586,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -26526,9 +26608,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/PaymentProviderChangedProblem"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConflictProblem"
                     }
                   ],
                   "discriminator": {
@@ -26720,13 +26799,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -26736,9 +26821,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/PaymentProviderChangedProblem"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConflictProblem"
                     }
                   ],
                   "discriminator": {
@@ -26934,13 +27016,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"

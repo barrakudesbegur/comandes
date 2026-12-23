@@ -385,6 +385,7 @@ export const problemMessages: ProblemMessages = {
   unknownTable: () => 'Aquesta taula ja no hi és.',
   amountTooHigh: ({ balanceCents }) => `És més del que falta: ${formatEur(balanceCents)}.`,
   amountTooLow: ({ minimumCents }) => `Amb targeta, com a mínim ${formatEur(minimumCents)}.`,
+  amountChanged: () => t.errors.conflict,
   refundTooHigh: ({ refundableCents }) => `Com a molt es poden retornar ${formatEur(refundableCents)}.`,
   paymentFailed: ({ declineCode }) =>
     declineCode === undefined ? t.errors.payment : (declines[declineCode] ?? "Targeta rebutjada. Prova'n una altra."),

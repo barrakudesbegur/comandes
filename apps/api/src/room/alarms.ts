@@ -18,6 +18,7 @@ import type { RoomState } from './state.ts';
  * - `cardIntents`: Tap to Pay intents prepared ahead: expiring them, and their cancels and metadata at Stripe;
  * - `paycometPolls`: asks PAYCOMET about attempts it hasn't notified, at about 30 s, 2, 5, 15 and 30 min (ADR 0015);
  * - `redsysPolls`: the same for Redsys's tries, through its query service (ADR 0017);
+ * - `cardChecks`: ends the banks' checks of typed cards that nobody finished in time (ADR 0021);
  * - `bizumRequests`: forgets the Bizum requests the limits no longer read, a day on (docs/plan-bizum-rtp.md);
  * - `webhooks`: delivers the log to webhook endpoints, and retries with backoff (W3);
  * - `sheetRefresh`: rewrites the Google Sheet every 5 min while the event is open (W3);
@@ -73,6 +74,7 @@ export const alarmTasks: Record<
   | 'cardIntents'
   | 'paycometPolls'
   | 'redsysPolls'
+  | 'cardChecks'
   | 'bizumRequests'
   | 'webhooks'
   | 'sheetRefresh'
@@ -86,6 +88,7 @@ export const alarmTasks: Record<
   cardIntents: idle('cardIntents'),
   paycometPolls: idle('paycometPolls'),
   redsysPolls: idle('redsysPolls'),
+  cardChecks: idle('cardChecks'),
   bizumRequests: idle('bizumRequests'),
   webhooks: idle('webhooks'),
   sheetRefresh: idle('sheetRefresh'),

@@ -3,21 +3,23 @@ import { z } from 'zod';
 import { config } from '../../env.ts';
 import { keptCardIn } from '../../features/payments/card-form.ts';
 import { redsysGateway } from '../../features/payments/gateway.ts';
-import { queryRoom } from '../../room/stub.ts';
+import { callRoom } from '../../room/stub.ts';
 import { returnLocation } from '../paycomet/return.ts';
 import { dispatchToRoom, formFields } from './notification.ts';
-import { backUrl } from './pay-page.ts';
 import { findRedsysRef, type RedsysRef, takeCheck } from './refs.ts';
 
 /**
  * `POST /v1/redsys/check/{ref}`: the customer's bank sends them back here after its own check of a card typed in our form
  * (3-D Secure, ADR 0021), with its answer (`cres`). It's a form their browser posts, so it proves nothing by itself:
- * Redsys gets it and asks the bank. Only then is the card charged, once (`takeCheck`).
+ * Redsys gets it and asks the bank. Only then is the card charged.
  *
- * Before that, the payment must still be the order's: one superseded by another try, or whose order expired while the
- * customer was at their bank, is left uncharged. Afterwards the room hears the result as from a return, and the customer
- * goes on to the try's return URL with `payment=ok|ko`. If Redsys's answer is lost, that's `ok`: the order's page says
- * «Confirmant el pagament…» until the notification or the polling settles it.
+ * The room decides first, in one step (`payments.checkAnswered`): the payment must be in time and the order must still owe
+ * it, and then it's marked as being charged, so an answer posted twice ends it once. One the order no longer owes (another
+ * try, an expired order, cash at the bar) is left uncharged. If the room can't say, nothing is charged either.
+ *
+ * Afterwards the customer goes on to the try's return URL with `payment=ok|ko`. While it's being charged, or if Redsys's
+ * answer is lost, that's `ok`: the order's page says «Confirmant el pagament…» until the notification or the polling
+ * settles it.
  */
 
 /** How long the customer waits here for Redsys before going on to their order; the payment goes on in the background. */
@@ -36,23 +38,6 @@ const Answer = z.object({
 /** After a POST, a `303` always goes on with a GET. */
 function goTo(location: string): Response {
   return new Response(null, { status: 303, headers: { location, 'cache-control': 'no-store' } });
-}
-
-/** Whether the payment is still the one to pay. If the room can't say, it goes on: an excess is refunded. */
-async function stillCurrent(env: Env, found: RedsysRef): Promise<boolean> {
-  try {
-    const { current } = await queryRoom(
-      env,
-      found.eventId,
-      'payments.redsysTryCurrent',
-      { orderId: found.orderId, paymentId: found.paymentId, redsysOrder: found.redsysOrder },
-      { kind: 'system' },
-    );
-    return current;
-  } catch (error) {
-    console.warn('Couldn’t ask the room whether a checked payment is current', { ref: found.ref, error });
-    return true;
-  }
 }
 
 /** Ends the payment, and tells the room. `undefined`: Redsys's answer was lost, and it may be paid. */
@@ -81,7 +66,7 @@ async function finish(
     if (ended.kind === 'refused') {
       console.warn('A checked card payment was refused', { ref: found.ref, code: ended.code });
       const outcome = { response: 'KO', failureReason: `Redsys: ${ended.code}` };
-      await dispatchToRoom(env, found, { kind: 'returned', ...where, result: 'ko', outcome });
+      await dispatchToRoom(env, found, { kind: 'checked', ...where, outcome });
       return 'ko';
     }
     const card = save ? keptCardIn(ended.fields) : undefined;
@@ -92,9 +77,8 @@ async function finish(
       ...(ended.authCode === undefined ? {} : { authCode: ended.authCode }),
     };
     await dispatchToRoom(env, found, {
-      kind: 'returned',
+      kind: 'checked',
       ...where,
-      result: 'ok',
       outcome,
       ...(card === undefined ? {} : { card }),
     });
@@ -102,6 +86,21 @@ async function finish(
   } catch (error) {
     console.warn('A checked card payment may have gone through: waiting for Redsys’s word', { ref: found.ref, error });
     return undefined;
+  }
+}
+
+/** What the room says of the payment; with `answered`, it may say to charge it now, once. */
+async function askRoom(env: Env, found: RedsysRef, answered: boolean) {
+  const { orderId, paymentId, redsysOrder } = found;
+  try {
+    const input = { orderId, paymentId, redsysOrder, answered };
+    const { value } = await callRoom(env, found.eventId, 'payments.checkAnswered', input, {
+      caller: { kind: 'system' },
+    });
+    return value.state;
+  } catch (error) {
+    console.error('The room couldn’t say whether to charge a checked payment: it isn’t', { ref: found.ref, error });
+    return 'over';
   }
 }
 
@@ -114,13 +113,22 @@ export async function redsysCheckRoute(
   const cfg = config(env);
   const found = await findRedsysRef(env.DB, cfg.sessionPepper, ref);
   if (found === undefined) return goTo(cfg.publicOrigin);
-  const back = backUrl(cfg.publicOrigin, ref);
+  const back = (result: 'ok' | 'ko') => goTo(returnLocation(found.returnUrl, result, found.orderId));
   const { check } = found;
   const answer = Answer.safeParse(await formFields(request));
-  // A repeated answer (a reload of the bank's last page), or none: the return asks Redsys what became of it.
-  if (check === undefined || !answer.success) return goTo(back);
-  if (!(await stillCurrent(env, found))) return goTo(returnLocation(found.returnUrl, 'ko', found.orderId));
-  if (!(await takeCheck(env.DB, ref))) return goTo(back);
+  const state = await askRoom(env, found, check !== undefined && answer.success);
+  if (state !== 'charge' || check === undefined || !answer.success) return back(state === 'over' ? 'ko' : 'ok');
+  // Redsys's id for the card goes from D1 before it's used. If it can't, the payment is let go, uncharged.
+  const taken = await takeCheck(env.DB, ref).catch((error: unknown) => {
+    console.error('Couldn’t take a bank’s check to end it', { ref, error });
+    return false;
+  });
+  if (!taken) {
+    const { orderId, paymentId, redsysOrder } = found;
+    const outcome = { response: 'KO', lapsed: true, failureReason: 'No s’ha arribat a cobrar' };
+    await dispatchToRoom(env, found, { kind: 'checked', orderId, paymentId, redsysOrder, outcome });
+    return back('ko');
+  }
   const ending = finish(env, { ...found, check }, answer.data.cres);
   waitUntil(ending);
   const ended = await Promise.race([
@@ -129,5 +137,5 @@ export async function redsysCheckRoute(
       setTimeout(resolve, CHECK_WAIT_MS);
     }),
   ]);
-  return goTo(returnLocation(found.returnUrl, ended ?? 'ok', found.orderId));
+  return back(ended ?? 'ok');
 }

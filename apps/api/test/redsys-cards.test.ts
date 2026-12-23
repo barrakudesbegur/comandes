@@ -367,6 +367,26 @@ describe('paying with a card typed in our own form', () => {
     });
   });
 
+  it.each([
+    ['an address too long', { acsURL: `https://acs.example.org/${'a'.repeat(2100)}`, creq: 'eyJ9' }],
+    ['a request too long', { acsURL: 'https://acs.example.org/', creq: 'a'.repeat(20_000) }],
+    ['no address', { creq: 'eyJ9' }],
+    ['an address that isn’t https', { acsURL: 'http://acs.example.org/', creq: 'eyJ9' }],
+  ])('a check we can’t run (%s) goes to Redsys’s page, and a kept card’s is its page’s as ever', async (_what, odd) => {
+    const oddChallenge = () =>
+      answer({
+        Ds_Amount: '300',
+        Ds_EMV3DS: { threeDSInfo: 'ChallengeRequest', protocolVersion: '2.2.0', ...odd },
+      });
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(await started())
+      .mockResolvedValueOnce(await oddChallenge())
+      .mockResolvedValueOnce(await started())
+      .mockResolvedValueOnce(await oddChallenge());
+    expect(await payWithForm(REDSYS_TEST, FORM)).toMatchObject({ kind: 'bankPage' });
+    expect(await payWithCard(REDSYS_TEST, INPUT)).toEqual({ kind: 'confirm', why: 'challenge' });
+  });
+
   it('reads each other answer: refused, no 3-D Secure 2, a lost one', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch');
     // What sis-t says of an answer the bank never gave (23 Dec 2026).

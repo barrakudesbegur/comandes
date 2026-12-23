@@ -367,6 +367,8 @@ export const createOnlinePayment = operation({
   problems: [
     'invalidTransition',
     'amountTooLow',
+    'amountChanged',
+    'conflict',
     'eventNotOpen',
     'idempotencyKeyMissing',
     'idempotencyKeyReused',
@@ -380,6 +382,8 @@ export const createOnlinePayment = operation({
 const redirectProblems = [
   'invalidTransition',
   'amountTooLow',
+  'amountChanged',
+  'conflict',
   'eventNotOpen',
   'idempotencyKeyMissing',
   'idempotencyKeyReused',
@@ -494,8 +498,10 @@ const CARD_FORM_PAYMENT =
   '- `pending`: Redsys didn’t answer in time. It may still be paid: wait for the order’s stream, and don’t charge ' +
   'again meanwhile.\n' +
   '- `refused`: the bank refused the card. Ask for another form, or offer Redsys’s page.\n\n' +
-  'A form already used: `validation`, so ask for another. Another card payment for the order on its way: `conflict`; ' +
-  'wait for the order’s stream.';
+  'A form already used: `validation`, so ask for another. Another card payment on its way: `conflict`, as for every way ' +
+  'of paying it by phone; the payment is `confirming` meanwhile. What it owes changed: `amountChanged`; read the order ' +
+  'again. After too many refused cards (5 for a customer in an hour), or while the form is off: `featureDisabled`; ' +
+  'offer Redsys’s page.';
 
 export const payCardForm = operation({
   method: 'POST',
@@ -511,7 +517,7 @@ export const payCardForm = operation({
   tag: 'Payments',
   auth: ['customer'],
   quina: true,
-  problems: [...redirectProblems, 'validation', 'conflict'],
+  problems: [...redirectProblems, 'validation'],
 })
   .input(z.object({ params: orderParams, headers: z.object(idempotencyHeaders), body: CardFormPaymentInput }))
   .output(CardFormPayment);
@@ -703,6 +709,8 @@ export const createPayLinkPayment = operation({
   problems: [
     'invalidTransition',
     'amountTooLow',
+    'amountChanged',
+    'conflict',
     'eventNotOpen',
     'idempotencyKeyMissing',
     'idempotencyKeyReused',
@@ -738,7 +746,7 @@ export const payPayLinkCardForm = operation({
     'back to the pay page in comandes’ customer app.',
   tag: 'Payments',
   auth: ['public'],
-  problems: [...redirectProblems, 'validation', 'conflict'],
+  problems: [...redirectProblems, 'validation'],
 })
   .input(z.object({ params: payParams, headers: z.object(idempotencyHeaders), body: PayLinkCardFormInput }))
   .output(CardFormPayment);

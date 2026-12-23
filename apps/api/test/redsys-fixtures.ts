@@ -78,8 +78,12 @@ export interface FakeRedsys extends RedsysPayments {
   /** The payments with a card typed in our form it was asked for, and what the next answer (default paid). */
   readonly formPayments: FormPaymentInput[];
   readonly formAnswers: (FormStart | 'unclear')[];
-  /** What happens while Redsys has the card, before its answer. */
+  /** What happens while Redsys has the card (typed or kept), before its answer. */
   whileCharging?: () => Promise<unknown>;
+  /** What happens while Redsys ends a payment after the bank's check. */
+  whileChecking?: () => Promise<unknown>;
+  /** What happens while comandes asks whether Redsys takes our key, which it asks again once `forgetRedsysProbes`. */
+  whileProbing?: () => Promise<unknown>;
   /** The checks it was asked to end, and what the next answer (default paid). */
   readonly checks: Parameters<RedsysPayments['finishCheck']>[0][];
   readonly checkAnswers: (FormPaid | { kind: 'refused'; code: string } | 'unclear')[];
@@ -122,17 +126,15 @@ export function fakeRedsys(): FakeRedsys {
       await fake.whileCharging?.();
       return answered(fake.formAnswers.shift() ?? authorised(input.amountCents));
     },
-    finishCheck(input) {
+    async finishCheck(input) {
       fake.checks.push(input);
+      await fake.whileChecking?.();
       return answered(fake.checkAnswers.shift() ?? authorised(input.amountCents));
     },
-    cardPayment(input) {
+    async cardPayment(input) {
       fake.cardPayments.push(input);
-      const answer = fake.cardAnswers.shift() ?? { kind: 'paid', amountCents: input.amountCents, authCode: '149646' };
-      if (answer === 'unclear') {
-        return Promise.reject(new RedsysApiError(0, undefined, 'The operation was aborted due to timeout', true));
-      }
-      return Promise.resolve(answer);
+      await fake.whileCharging?.();
+      return answered(fake.cardAnswers.shift() ?? { kind: 'paid', amountCents: input.amountCents, authCode: '149646' });
     },
     dropCard(_order, reference) {
       fake.droppedCards.push(reference);
@@ -169,8 +171,9 @@ export function fakeRedsys(): FakeRedsys {
       fake.refunds.push(input);
       return Promise.resolve();
     },
-    probe() {
-      return Promise.resolve(fake.probeAnswer);
+    async probe() {
+      await fake.whileProbing?.();
+      return fake.probeAnswer;
     },
   };
   setRedsysGatewayForTests(fake);

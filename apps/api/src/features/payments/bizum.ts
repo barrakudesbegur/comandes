@@ -242,7 +242,7 @@ function runBizum(ctx: CommandContext<BizumPrepared>, doc: OrderDoc, viaPayLink:
   const { prepared } = ctx;
   const { result } = prepared;
   if (result.kind === 'redirect' && onlineAmount(ctx.room, doc, 'payment.bizum') !== result.attempt.amountCents) {
-    throw new ApiProblem('conflict', {}, 'What the order owes changed meanwhile. Try again.');
+    throw new ApiProblem('amountChanged');
   }
   const { record } = prepared;
   if (record !== undefined) {

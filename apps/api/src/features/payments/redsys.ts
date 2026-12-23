@@ -14,7 +14,16 @@ import {
 } from '../../integrations/redsys/refs.ts';
 import { alarmTasks } from '../../room/alarms.ts';
 import { type CommandContext, defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
-import { findOrder, type OrderDoc, type PaymentDoc } from '../orders/store.ts';
+import { findOrder, type OrderDoc, type PaymentDoc, putOrder } from '../orders/store.ts';
+import {
+  CHARGING_MS,
+  chargingFor,
+  HOLD_MS,
+  isUnresolved,
+  refusalIsFinal,
+  stillToPay,
+  withoutCharge,
+} from './charging.ts';
 import { redsysGateway, redsysWorks, stripeOnlineAvailable } from './gateway.ts';
 import { KeptCard, keepCard, savedCardOf } from './kept-cards.ts';
 import {
@@ -26,12 +35,14 @@ import {
   type PageAttempt,
   pageFallback,
   type PageSpec,
+  pollsDue,
   pollTask,
   polledExtra,
   providerChanged,
   requirePageProvider,
   returnedExtra,
   Where,
+  withPayment,
 } from './page.ts';
 
 /**
@@ -198,6 +209,8 @@ export const redsysUpdated = defineCommand({
     }),
     /** The alarm asked the query; with its answer when it was final. */
     z.object({ kind: z.literal('polled'), ...RedsysWhere, outcome: Outcome.exactOptional() }),
+    /** Redsys's answer to the call that ends a bank's check (`integrations/redsys/check.ts`): the last word on it. */
+    z.object({ kind: z.literal('checked'), ...RedsysWhere, outcome: Outcome, card: KeptCard.exactOptional() }),
   ]),
   access: { callers: [] },
   run(ctx, input) {
@@ -207,6 +220,9 @@ export const redsysUpdated = defineCommand({
       input.paymentId,
       input.redsysOrder,
     );
+    /** What Redsys told us, unless it's a refusal that isn't its last word (`refusalIsFinal`). */
+    const heard = (outcome: Outcome | undefined): Outcome | undefined =>
+      outcome?.response === 'KO' && !refusalIsFinal(payment, ctx.nowMs) ? undefined : outcome;
     switch (input.kind) {
       case 'authorization': {
         const {
@@ -219,7 +235,7 @@ export const redsysUpdated = defineCommand({
           ...outcome
         } = input;
         const extra = payMethod === undefined ? {} : { payMethod };
-        const changed = applyOutcome(ctx, REDSYS, doc, payment, outcome, extra, 'notification');
+        const changed = applyOutcome(ctx, REDSYS, doc, payment, heard(outcome), extra, 'notification');
         keepPaidCard(ctx, doc, payment.id, card);
         return { changed };
       }
@@ -229,17 +245,30 @@ export const redsysUpdated = defineCommand({
           REDSYS,
           doc,
           payment,
-          input.outcome,
+          heard(input.outcome),
           returnedExtra(payment, input.result),
           'return',
         );
         keepPaidCard(ctx, doc, payment.id, input.card);
         return { changed };
       }
-      case 'polled':
-        return {
-          changed: applyOutcome(ctx, REDSYS, doc, payment, input.outcome, polledExtra(payment, ctx.nowMs), 'poll'),
-        };
+      case 'checked': {
+        const changed = applyOutcome(ctx, REDSYS, doc, payment, input.outcome, { payMethod: '3' }, 'return');
+        keepPaidCard(ctx, doc, payment.id, input.card);
+        return { changed };
+      }
+      case 'polled': {
+        const outcome = heard(input.outcome);
+        // Redsys's query can't say anything, and the customer has waited long enough: they may pay another way. The try
+        // keeps being asked about, at the usual times.
+        if (outcome === undefined && (chargingFor(payment, ctx.nowMs) ?? 0) >= HOLD_MS) {
+          const released = withoutCharge(payment);
+          putOrder(ctx.room, withPayment(doc, { ...released, polls: pollsDue(released, ctx.nowMs) }));
+          return { changed: false };
+        }
+        const extra = polledExtra(payment, ctx.nowMs);
+        return { changed: applyOutcome(ctx, REDSYS, doc, payment, outcome, extra, 'poll') };
+      }
       case 'refund':
         return { changed: applyRefund(ctx, REDSYS, doc, payment, input) };
     }
@@ -260,8 +289,9 @@ export function keepPaidCard(
 
 /**
  * Whether a try is still the one to pay: its payment pending, not superseded by a newer try (any provider's), not
- * cancelled with an expired order. comandes' page asks before it posts a form, so a page left open in an old tab
- * can't send the customer to pay a try that's no longer current (it'd be refunded as `overpaid` if they did).
+ * cancelled with an expired order, and the order still owing it (`stillToPay`: a member may have taken cash meanwhile).
+ * comandes' page asks before it posts a form, so a page left open in an old tab can't send the customer to pay a try
+ * that's no longer current (it'd be refunded as `overpaid` if they did).
  */
 export const redsysTryCurrent = defineQuery({
   input: z.object({ ...RedsysWhere, savedAt: z.string().exactOptional() }),
@@ -271,14 +301,27 @@ export const redsysTryCurrent = defineQuery({
     const payment = order?.payments.find(
       (candidate) => candidate.id === input.paymentId && candidate.redsysOrder === input.redsysOrder,
     );
-    if (payment?.status !== 'pending') return { current: false };
+    if (order === undefined || payment === undefined || !stillToPay(order, payment) || isUnresolved(payment)) {
+      return { current: false };
+    }
     if (input.savedAt === undefined) return { current: true };
-    if (ctx.room.status !== 'open' || ctx.config.redsys?.savedCards !== true || order?.customerId === undefined) {
+    if (ctx.room.status !== 'open' || ctx.config.redsys?.savedCards !== true || order.customerId === undefined) {
       return { current: false };
     }
     const kept = savedCardOf(ctx.sql, order.customerId, Date.parse(ctx.now));
     if (kept?.savedAt !== input.savedAt) return { current: false };
     return { current: true, card: { kind: 'use' as const, reference: kept.reference, cofTxnid: kept.cofTxnid } };
+  },
+});
+
+/** Where a try stands for a customer coming back: `confirming` goes to «Confirmant…», never to «No s'ha pogut pagar». */
+export const redsysTryState = defineQuery({
+  input: z.object(RedsysWhere),
+  access: { callers: [] },
+  run(ctx, input): { readonly state: 'paid' | 'confirming' | 'open' } {
+    const payment = findOrder(ctx.room, input.orderId)?.payments.find((candidate) => candidate.id === input.paymentId);
+    if (payment?.status === 'succeeded') return { state: 'paid' };
+    return { state: payment !== undefined && isUnresolved(payment) ? 'confirming' : 'open' };
   },
 });
 
@@ -301,7 +344,12 @@ alarmTasks.redsysPolls = pollTask(REDSYS, 'redsysPolls', REDSYS_COMMAND, async (
  * says it was paid after all, that still counts (an OK wins over a KO).
  */
 function lapsed(payment: PaymentDoc, nowMs: number): Outcome | undefined {
+  // A charge Redsys still knows nothing of, or has left unfinished, long after we asked: it never got it, or its answer
+  // (a check we never saw) was lost. Nothing was taken, and nothing will be.
+  if ((chargingFor(payment, nowMs) ?? 0) >= CHARGING_MS) {
+    return { response: 'KO', lapsed: true, failureReason: 'Redsys no ha arribat a fer el cobrament' };
+  }
   if (payment.bizumRequest !== true || payment.status !== 'pending') return undefined;
   if (nowMs - Date.parse(payment.createdAt) < BIZUM_LAPSED_MS) return undefined;
-  return { response: 'KO', failureReason: "Bizum: no s'ha acceptat a temps" };
+  return { response: 'KO', lapsed: true, failureReason: "Bizum: no s'ha acceptat a temps" };
 }

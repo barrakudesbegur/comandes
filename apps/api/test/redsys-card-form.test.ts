@@ -295,7 +295,7 @@ describe('The card form: paying', () => {
       await redsysPaid(number, 300, { payMethod: '3' });
       throw new Error('The answer never came');
     };
-    expectStatus(await pay(night, order, { form, key }), 500);
+    expect((await pay(night, order, { form, key })).body).toMatchObject({ outcome: 'pending' });
     delete redsys.whileCharging;
     expect((await pay(night, order, { form, key })).body).toMatchObject({ outcome: 'pending' });
     expect(redsys.formPayments).toHaveLength(1);
@@ -354,7 +354,7 @@ describe('The card form: the bank’s check', () => {
     const { page } = await checking(night, redsys);
     await Promise.all([answerCheck(page.ref), answerCheck(page.ref)]);
     const again = await answerCheck(page.ref);
-    expect(again.headers.get('location')).toBe(`${ORIGIN}/v1/redsys/return/${page.ref}/back`);
+    expect(again.headers.get('location')).toContain('payment=ok');
     expect(redsys.checks).toHaveLength(1);
   });
 
@@ -397,7 +397,7 @@ describe('The card form: the bank’s check', () => {
     fakeStripe();
     const { night, redsys } = await redsysNight();
     const { page } = await checking(night, redsys);
-    expect((await answerCheck(page.ref, 'not base64 <script>')).headers.get('location')).toContain(`/${page.ref}/back`);
+    expect((await answerCheck(page.ref, 'not base64 <script>')).headers.get('location')).toContain('payment=ko');
     expect((await answerCheck('RDS00000000000000000')).headers.get('location')).toBe(ORIGIN);
     expect(redsys.checks).toEqual([]);
   });

@@ -45,5 +45,6 @@ export * from './result.ts';
 export * from './stock.ts';
 export * from './stock-items.ts';
 export * from './suggestions.ts';
+export * from './typed-cards.ts';
 export * from './vat.ts';
 export * from './venue.ts';

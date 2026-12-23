@@ -88,8 +88,10 @@ const Emv3ds = z
       threeDSInfo: z.string().optional(),
       protocolVersion: z.string().max(20).optional(),
       threeDSServerTransID: z.string().max(64).optional(),
-      acsURL: z.string().max(2048).optional(),
-      creq: z.string().max(16_384).optional(),
+      // Whatever they are, the answer is still a challenge: `Check` (a typed card's) decides whether we can run it. A
+      // kept card's is Redsys's page's to run, so it never looks at them.
+      acsURL: z.string().optional().catch(undefined),
+      creq: z.string().optional().catch(undefined),
     }),
   );
 
