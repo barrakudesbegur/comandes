@@ -112,6 +112,11 @@ export const PaymentDoc = z.object({
   payMethod: z.string().max(10).exactOptional(),
   /** A Bizum request to pay, sent to the customer's bank app (docs/plan-bizum-rtp.md): Bizum waits 4 minutes. */
   bizumRequest: z.boolean().exactOptional(),
+  /**
+   * A card typed in our own form is being charged right now (ADR 0021): no other payment starts on the order meanwhile.
+   * Gone once Redsys answers, or stale after `CHARGING_MS`.
+   */
+  charging: z.boolean().exactOptional(),
 });
 export type PaymentDoc = z.output<typeof PaymentDoc>;
 

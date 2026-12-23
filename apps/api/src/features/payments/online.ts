@@ -445,6 +445,16 @@ export const payPayLink = defineCommand({
   },
 });
 
+/** A page may outlive the token (made up to 15 minutes ago): keeps the token until after it, never shortens it. */
+export function extendPayLink(
+  ctx: Pick<CommandContext<unknown>, 'sql'>,
+  tokenHash: string,
+  pageExpiresAt: string,
+): void {
+  const until = new Date(ms(pageExpiresAt) + PAY_LINK_RETURN_GRACE_MS).toISOString();
+  ctx.sql.exec('UPDATE pay_tokens SET expires_at = ? WHERE token_hash = ? AND expires_at < ?', until, tokenHash, until);
+}
+
 /** `POST /events/{eventId}/pay/{payToken}/payment-redirect`: back to the customer app's pay page. */
 export const payLinkRedirect = defineCommand({
   input: z.object({
@@ -461,14 +471,7 @@ export const payLinkRedirect = defineCommand({
     if (ctx.caller.kind !== 'pay') throw new ApiProblem('unauthorized');
     const { doc } = payLinkOrder(ctx.room, ctx.caller.tokenHash, ctx.nowMs);
     const view = runRedirect(ctx, doc, true);
-    // The page may outlive the token (made up to 15 minutes ago): keep the token until after the page, never shorten it.
-    const until = new Date(ms(view.expiresAt) + PAY_LINK_RETURN_GRACE_MS).toISOString();
-    ctx.sql.exec(
-      'UPDATE pay_tokens SET expires_at = ? WHERE token_hash = ? AND expires_at < ?',
-      until,
-      ctx.caller.tokenHash,
-      until,
-    );
+    extendPayLink(ctx, ctx.caller.tokenHash, view.expiresAt);
     return view;
   },
 });

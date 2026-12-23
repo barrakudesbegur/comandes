@@ -9,6 +9,7 @@ import { ApiProblem } from '../../http/problem.ts';
 import { callRoom, queryRoom } from '../../room/stub.ts';
 import type { RoomCaller } from '../../room/types.ts';
 import { opt } from '../orders/util.ts';
+import { newCardForm } from './card-form.ts';
 import { checkReturnUrl } from './return-url.ts';
 
 /**
@@ -78,17 +79,86 @@ const paySavedCard = os.payments.paySavedCard.handler(async ({ context: ctx, inp
   const { eventId, orderId } = input.params;
   const { returnUrl, browser } = input.body;
   if (returnUrl !== undefined) checkReturnUrl(ctx, returnUrl);
-  const headers = ctx.request.headers;
   const { value } = await runInRoom(ctx, eventId, 'payments.paySavedCard', {
     orderId,
-    browser: {
-      ...browser,
-      acceptHeader: (headers.get('accept') ?? '*/*').slice(0, 2048),
-      userAgent: (headers.get('user-agent') ?? '').slice(0, 2048),
-    },
+    browser: browserOf(ctx, browser),
     ...opt('returnUrl', returnUrl),
   });
   return value;
+});
+
+/** What the bank's 3-D Secure check wants to know of the browser: what the page says, and the request's own headers. */
+function browserOf<B extends object>(ctx: ApiContext, browser: B) {
+  const headers = ctx.request.headers;
+  return {
+    ...browser,
+    acceptHeader: (headers.get('accept') ?? '*/*').slice(0, 2048),
+    userAgent: (headers.get('user-agent') ?? '').slice(0, 2048),
+  };
+}
+
+/** Redsys's card form for a page of the app's own (ADR 0021). */
+const createCardForm = os.payments.createCardForm.handler(({ context: ctx, input }) =>
+  newCardForm(ctx.config, input.params.eventId),
+);
+
+/**
+ * A payment with the card typed in it: recorded first, then charged (features/payments/card-form.ts). It goes on if the
+ * phone hangs up meanwhile: the money may be moving.
+ */
+const payCardForm = os.payments.payCardForm.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const { returnUrl, form, saveCard, operationId, browser } = input.body;
+  if (returnUrl !== undefined) checkReturnUrl(ctx, returnUrl);
+  const paying = (async () => {
+    const started = await runInRoom(ctx, eventId, 'payments.startCardForm', {
+      orderId,
+      form,
+      saveCard: saveCard === true,
+      ...opt('returnUrl', returnUrl),
+    });
+    const { value } = await runInRoom(ctx, eventId, 'payments.chargeCardForm', {
+      orderId,
+      paymentId: started.value.paymentId,
+      operationId,
+      browser: browserOf(ctx, browser),
+    });
+    return value;
+  })();
+  ctx.waitUntil(paying.catch(() => undefined));
+  return paying;
+});
+
+/** The same for a member's pay QR. */
+const payPayLinkCardForm = os.payments.payPayLinkCardForm.handler(async ({ context: ctx, input }) => {
+  const { eventId, payToken } = input.params;
+  const event = await getEvent(ctx.env.DB, eventId);
+  if (event === undefined) throw new ApiProblem('notFound');
+  const { form, operationId, browser } = input.body;
+  const options = {
+    caller: await payCaller(ctx, payToken),
+    requestId: ctx.requestId,
+    ...opt('idempotencyKey', idempotencyKeyOf(ctx)),
+  };
+  const paying = (async () => {
+    const started = await callRoom(
+      ctx.env,
+      eventId,
+      'payments.payLinkStartCardForm',
+      { form, returnUrl: `${ctx.config.publicOrigin}/${event.slug}/pagar/${payToken}` },
+      options,
+    );
+    const { value } = await callRoom(
+      ctx.env,
+      eventId,
+      'payments.chargeCardForm',
+      { ...started.value, operationId, browser: browserOf(ctx, browser) },
+      options,
+    );
+    return value;
+  })();
+  ctx.waitUntil(paying.catch(() => undefined));
+  return paying;
 });
 
 /** The same for a pay QR: Redsys's page, if it comes to that, comes back to the pay page. */
@@ -216,6 +286,9 @@ export const PAYMENT_PROCEDURES = {
   requestBizum,
   requestPayLinkBizum,
   paySavedCard,
+  createCardForm,
+  payCardForm,
+  payPayLinkCardForm,
   create,
   cancel,
   refund,

@@ -73,10 +73,24 @@ export interface RedsysRef {
   readonly bizumIdOper?: string;
   /** A kept card's part (migration 0015): keep the card paid with, or pay with one kept. */
   readonly card?: CardIntent;
+  /** The customer's bank's check, waiting for its answer (migration 0016, ADR 0021). */
+  readonly check?: StoredCheck;
+  /** When comandes' page posted that check to the bank: once. */
+  readonly checkOpenedAt?: string;
 }
+
+/** A check waiting for the bank's answer: what our page posts, and Redsys's id for the card, to end the payment with. */
+export const StoredCheck = z.object({
+  acsUrl: z.url({ protocol: /^https$/u }),
+  creq: z.string().min(1),
+  protocolVersion: z.string().min(1),
+  operationId: z.string().min(1),
+});
+export type StoredCheck = z.output<typeof StoredCheck>;
 
 const purpose = (ref: string): string => `redsys-return:${ref}`;
 const phonePurpose = (ref: string): string => `redsys-bizum-phone:${ref}`;
+const checkPurpose = (ref: string): string => `redsys-card-check:${ref}`;
 
 /** Old sealed challenge rows cannot select a card. Return through the order instead of charging another card. */
 function cardOf(column: string | null): CardIntent | undefined {
@@ -89,7 +103,7 @@ function cardOf(column: string | null): CardIntent | undefined {
 export async function insertRedsysRef(
   db: D1Database,
   pepper: string,
-  value: Omit<RedsysRef, 'openedAt' | 'bizumIdOper'>,
+  value: Omit<RedsysRef, 'openedAt' | 'bizumIdOper' | 'check' | 'checkOpenedAt'>,
 ): Promise<void> {
   await run(
     db,
@@ -134,6 +148,38 @@ export async function markOpened(db: D1Database, ref: string, at: string): Promi
   return changed > 0;
 }
 
+/** Keeps the bank's check of a try until its answer comes, sealed. */
+export async function keepCheck(db: D1Database, pepper: string, ref: string, check: StoredCheck): Promise<void> {
+  const sealed = await seal(pepper, checkPurpose(ref), JSON.stringify(check));
+  await run(db, 'UPDATE redsys_refs SET card_check = ?, check_opened_at = NULL WHERE ref = ?', [sealed, ref]);
+}
+
+/** Marks a check posted to the bank, once: `true` the first time (`markOpened`'s rule). */
+export async function markCheckOpened(db: D1Database, ref: string, at: string): Promise<boolean> {
+  const changed = await run(
+    db,
+    'UPDATE redsys_refs SET check_opened_at = ? WHERE ref = ? AND card_check IS NOT NULL AND check_opened_at IS NULL',
+    [at, ref],
+  );
+  return changed > 0;
+}
+
+/**
+ * Takes a check to end its payment, once: `true` for the one caller that may, `false` for a repeated answer (a reload of
+ * the bank's last page). What it needed goes from the row with it.
+ */
+export async function takeCheck(db: D1Database, ref: string): Promise<boolean> {
+  const changed = await run(db, 'UPDATE redsys_refs SET card_check = NULL WHERE ref = ? AND card_check IS NOT NULL', [
+    ref,
+  ]);
+  return changed > 0;
+}
+
+/** Clears the checks nobody came back from before their tries expired: kept no longer than needed. */
+export async function forgetExpiredChecks(db: D1Database, now: string): Promise<void> {
+  await run(db, 'UPDATE redsys_refs SET card_check = NULL WHERE card_check IS NOT NULL AND expires_at <= ?', [now]);
+}
+
 /** Clears the mobiles of Bizum tries whose page was never opened before they expired: kept no longer than needed. */
 export async function forgetExpiredBizumPhones(db: D1Database, now: string): Promise<void> {
   await run(db, 'UPDATE redsys_refs SET bizum_phone = NULL WHERE bizum_phone IS NOT NULL AND expires_at <= ?', [now]);
@@ -158,11 +204,13 @@ const RefRow = z.object({
   bizum_phone: z.string().nullable(),
   bizum_id_oper: z.string().nullable(),
   card: z.string().nullable(),
+  card_check: z.string().nullable(),
+  check_opened_at: z.string().nullable(),
 });
 
 const COLUMNS =
   'ref, redsys_order, event_id, order_id, payment_id, amount_cents, description, return_url, expires_at, opened_at, ' +
-  'created_at, bizum, bizum_phone, bizum_id_oper, card';
+  'created_at, bizum, bizum_phone, bizum_id_oper, card, card_check, check_opened_at';
 
 async function open(pepper: string, row: z.output<typeof RefRow>): Promise<RedsysRef | undefined> {
   const returnUrl = await unseal(pepper, purpose(row.ref), row.return_url);
@@ -174,6 +222,8 @@ async function open(pepper: string, row: z.output<typeof RefRow>): Promise<Redsy
   const bizumPhone =
     row.bizum_phone === null ? undefined : await unseal(pepper, phonePurpose(row.ref), row.bizum_phone);
   const card = cardOf(row.card);
+  const checkText = row.card_check === null ? undefined : await unseal(pepper, checkPurpose(row.ref), row.card_check);
+  const check = checkText === undefined ? undefined : StoredCheck.safeParse(JSON.parse(checkText)).data;
   return {
     ref: row.ref,
     redsysOrder: row.redsys_order,
@@ -190,6 +240,8 @@ async function open(pepper: string, row: z.output<typeof RefRow>): Promise<Redsy
     ...(bizumPhone === undefined ? {} : { bizumPhone }),
     ...(row.bizum_id_oper === null ? {} : { bizumIdOper: row.bizum_id_oper }),
     ...(card === undefined ? {} : { card }),
+    ...(check === undefined ? {} : { check }),
+    ...(row.check_opened_at === null ? {} : { checkOpenedAt: row.check_opened_at }),
   };
 }
 

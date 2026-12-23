@@ -5,6 +5,7 @@ import type { Config } from '../env.ts';
 import { fakePageRoute, fakePayRoute } from './paycomet/fake-page.ts';
 import { paycometNotificationRoute } from './paycomet/notification.ts';
 import { paycometReturnRoute } from './paycomet/return.ts';
+import { redsysCheckRoute } from './redsys/check.ts';
 import { fakeRedsysPageRoute, fakeRedsysResultRoute } from './redsys/fake-page.ts';
 import { redsysNotificationRoute } from './redsys/notification.ts';
 import { redsysPayPageRoute } from './redsys/pay-page.ts';
@@ -43,6 +44,13 @@ integrationRoutes.post('/redsys/notifications', (c) => redsysNotificationRoute(c
 
 integrationRoutes.get('/redsys/return/:ref/:result', (c) =>
   redsysReturnRoute(c.env, c.req.raw, c.req.param('ref'), c.req.param('result'), (promise) => {
+    c.executionCtx.waitUntil(promise);
+  }),
+);
+
+// The customer's bank, back from its check of a card typed in our own form (ADR 0021): their browser posts it.
+integrationRoutes.post('/redsys/check/:ref', (c) =>
+  redsysCheckRoute(c.env, c.req.raw, c.req.param('ref'), (promise) => {
     c.executionCtx.waitUntil(promise);
   }),
 );

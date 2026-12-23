@@ -1,5 +1,6 @@
 import type { AnyCommand, AnyQuery } from '../../room/framework.ts';
 import * as bizum from './bizum.ts';
+import * as cardForm from './card-form.ts';
 import * as cardIntents from './card-intents.ts';
 import * as commands from './commands.ts';
 import * as online from './online.ts';
@@ -28,6 +29,9 @@ export const PAYMENT_COMMANDS = {
   'payments.payLinkBizum': bizum.payLinkBizum,
   'payments.paySavedCard': savedCards.paySavedCard,
   'payments.forgetSavedCard': savedCards.forgetSavedCard,
+  'payments.startCardForm': cardForm.startCardForm,
+  'payments.payLinkStartCardForm': cardForm.payLinkStartCardForm,
+  'payments.chargeCardForm': cardForm.chargeCardForm,
   'payments.paycometUpdated': paycomet.paycometUpdated,
   'payments.redsysUpdated': redsys.redsysUpdated,
   'payments.stripeIntentUpdated': stripe.stripeIntentUpdated,

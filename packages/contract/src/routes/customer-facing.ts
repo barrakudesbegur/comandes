@@ -23,7 +23,11 @@ import {
 import {
   BizumRequest,
   BizumRequestInput,
+  CardForm,
+  CardFormPayment,
+  CardFormPaymentInput,
   OnlinePayment,
+  PayLinkCardFormInput,
   PaymentRedirect,
   PaymentRedirectInput,
   PaymentState,
@@ -463,6 +467,54 @@ export const paySavedCard = operation({
   .input(z.object({ params: orderParams, headers: z.object(idempotencyHeaders), body: SavedCardPaymentInput }))
   .output(SavedCardPayment);
 
+export const createCardForm = operation({
+  method: 'POST',
+  path: '/events/{eventId}/card-form',
+  operationId: 'createCardForm',
+  summary: 'Get a card form for your own page',
+  description:
+    'What a page needs to show Redsys’s card form in a frame of its own (ADR 0021), so the customer types their card ' +
+    'without leaving it. Each form pays once: ask for another after a payment, whatever became of it. Nothing is ' +
+    'stored until it pays, so asking and not using it is fine. Only while the event has `redsys` with `cardForm`; ' +
+    'otherwise `featureDisabled`. The frame answers only on the sites the bank lists: if it doesn’t, use Redsys’s page ' +
+    '(`POST …/payment-redirect`). No card number ever reaches your page or comandes.',
+  tag: 'Payments',
+  auth: ['client'],
+  quina: true,
+  problems: ['featureDisabled'],
+})
+  .input(z.object({ params: eventParams }))
+  .output(CardForm);
+
+const CARD_FORM_PAYMENT =
+  'The answer (`CardFormPayment`):\n\n' +
+  '- `paid`: done. The order’s stream says so too (`paymentState` `paid`).\n' +
+  '- `confirm`: send the customer to `redirect.url`, in the same tab: their bank’s own check (3-D Secure), or Redsys’s ' +
+  'page for a card that can’t be paid this way. They come back to `returnUrl` with `payment=ok` or `payment=ko`.\n' +
+  '- `pending`: Redsys didn’t answer in time. It may still be paid: wait for the order’s stream, and don’t charge ' +
+  'again meanwhile.\n' +
+  '- `refused`: the bank refused the card. Ask for another form, or offer Redsys’s page.\n\n' +
+  'A form already used, or another payment for the order on its way: `conflict`.';
+
+export const payCardForm = operation({
+  method: 'POST',
+  path: '/events/{eventId}/orders/{orderId}/card-form-payment',
+  operationId: 'payCardForm',
+  summary: 'Pay with the card typed in the form',
+  description:
+    'Pays what the order still owes with the card the customer typed in Redsys’s frame on your page ' +
+    '(`POST …/card-form`), with the low-value exemption where the bank allows it. Call it from the customer’s own ' +
+    'browser: comandes adds its `User-Agent` and `Accept` to `browser` for the bank’s 3-D Secure check. With ' +
+    '`saveCard` (only when the customer ticked it, where the event has `savedCards`) the bank always asks for its ' +
+    `check. Any other try is superseded, as with \`POST …/payment-redirect\`. ${CARD_FORM_PAYMENT}`,
+  tag: 'Payments',
+  auth: ['customer'],
+  quina: true,
+  problems: [...redirectProblems, 'validation', 'conflict'],
+})
+  .input(z.object({ params: orderParams, headers: z.object(idempotencyHeaders), body: CardFormPaymentInput }))
+  .output(CardFormPayment);
+
 export const getSavedCard = operation({
   method: 'GET',
   path: '/events/{eventId}/customers/me/saved-card',
@@ -674,6 +726,21 @@ export const createPayLinkRedirect = operation({
 })
   .input(z.object({ params: payParams, headers: z.object(idempotencyHeaders) }))
   .output(PaymentRedirect);
+
+export const payPayLinkCardForm = operation({
+  method: 'POST',
+  path: '/events/{eventId}/pay/{payToken}/card-form-payment',
+  operationId: 'payPayLinkCardForm',
+  summary: 'Pay a pay link with the card typed in the form',
+  description:
+    'As `POST …/orders/{orderId}/card-form-payment`, for a member’s pay QR: the card is never kept. A `confirm` comes ' +
+    'back to the pay page in comandes’ customer app.',
+  tag: 'Payments',
+  auth: ['public'],
+  problems: [...redirectProblems, 'validation', 'conflict'],
+})
+  .input(z.object({ params: payParams, headers: z.object(idempotencyHeaders), body: PayLinkCardFormInput }))
+  .output(CardFormPayment);
 
 export const requestPayLinkBizumPayment = operation({
   method: 'POST',

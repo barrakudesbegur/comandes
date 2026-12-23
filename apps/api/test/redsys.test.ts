@@ -73,6 +73,7 @@ describe('the config', () => {
       bizumRequest: true,
       savedCards: true,
       lowValueExemption: true,
+      cardForm: true,
       fake: false,
     });
     // Off unless a var says `on`: the bank allows exemptions per terminal.

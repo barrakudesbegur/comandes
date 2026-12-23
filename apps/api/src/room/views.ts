@@ -207,6 +207,7 @@ export function publicEventView(room: RoomState, config: Config): PublicEventVie
         livemode: config.redsys?.livemode ?? false,
         bizumRequest: config.redsys?.bizumRequest ?? false,
         savedCards: config.redsys?.savedCards ?? false,
+        cardForm: config.redsys?.cardForm ?? false,
       },
     };
   }

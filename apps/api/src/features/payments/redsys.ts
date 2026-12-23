@@ -5,7 +5,13 @@ import type { Cents, OrderId, PaymentId } from '@comandes/domain';
 import { sha256Hex } from '../../auth/crypto.ts';
 import { ApiProblem } from '../../http/problem.ts';
 import { outcomeOf, type RedsysPayments } from '../../integrations/redsys/payments.ts';
-import { type CardIntent, insertRedsysRef, newRedsysOrder, newRedsysRef } from '../../integrations/redsys/refs.ts';
+import {
+  type CardIntent,
+  findByRedsysOrder,
+  insertRedsysRef,
+  newRedsysOrder,
+  newRedsysRef,
+} from '../../integrations/redsys/refs.ts';
 import { alarmTasks } from '../../room/alarms.ts';
 import { type CommandContext, defineCommand, defineQuery, type PrepareContext } from '../../room/framework.ts';
 import { findOrder, type OrderDoc, type PaymentDoc } from '../orders/store.ts';
@@ -81,6 +87,8 @@ export async function startRedsysAttempt(
     readonly bizum?: { readonly kind: 'page' | 'request'; readonly phone?: string };
     /** A kept card's part (migration 0015): keep the card paid with, or pay with one kept. */
     readonly card?: CardIntent;
+    /** The order number the card form was opened with (ADR 0021): it must be this one, and never used before. */
+    readonly redsysOrder?: string;
   },
 ): Promise<RedsysAttempt> {
   const ref = newRedsysRef();
@@ -103,19 +111,25 @@ export async function startRedsysAttempt(
         }),
     ...(input.card === undefined ? {} : { card: input.card }),
   };
-  let redsysOrder = newRedsysOrder();
+  let redsysOrder = input.redsysOrder ?? newRedsysOrder();
   let url: string;
   try {
     url = gateway.pageUrl(ref);
     try {
       await insertRedsysRef(ctx.env.DB, ctx.config.sessionPepper, { ...row, redsysOrder });
     } catch (clash) {
+      if (input.redsysOrder !== undefined) {
+        const used = await findByRedsysOrder(ctx.env.DB, ctx.config.sessionPepper, redsysOrder);
+        if (used !== undefined) throw new ApiProblem('conflict', {}, 'This card form was used already.');
+        throw clash;
+      }
       // An order number already used (one in 2^54) breaks UNIQUE: once more with another.
       console.warn('A Redsys try couldn’t be written; trying another order number', { ref, clash });
       redsysOrder = newRedsysOrder();
       await insertRedsysRef(ctx.env.DB, ctx.config.sessionPepper, { ...row, redsysOrder });
     }
   } catch (error) {
+    if (error instanceof ApiProblem) throw error;
     console.error('A Redsys try couldn’t be written', { ref, error });
     if (stripeOnlineAvailable(ctx.config)) throw providerChanged('unavailable');
     throw new ApiProblem(
@@ -229,7 +243,7 @@ export const redsysUpdated = defineCommand({
 });
 
 /** Keeps the card a paid try asked to keep, for the order's customer. */
-function keepPaidCard(
+export function keepPaidCard(
   ctx: CommandContext<unknown>,
   before: OrderDoc,
   paymentId: PaymentId,
