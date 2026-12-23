@@ -1,6 +1,6 @@
 import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cents } from '@comandes/domain';
 
@@ -260,6 +260,22 @@ describe('Kept cards: paying with one', () => {
     const asked = await paySaved(night.eventId, orderId, token);
     expect(asked.body).toMatchObject({ outcome: 'pending', amountCents: 300 });
     await redsysPaid(redsys.cardPayments.at(-1)?.order ?? '', 300, { payMethod: '3' });
+    expect(await customerRead(night.eventId, orderId, token)).toMatchObject({ paymentState: 'paid' });
+  });
+
+  it('never charges again after an error it can’t read: the first try waits for Redsys’s word', async () => {
+    fakeStripe();
+    const { night, redsys } = await redsysNight();
+    const { token } = await keptCard(night);
+    const { orderId } = await placed(night, { token });
+    const charge = vi.spyOn(redsys, 'cardPayment').mockRejectedValueOnce(new DOMException('cut', 'TimeoutError'));
+    const key = idempotencyKey();
+    const first = await paySaved(night.eventId, orderId, token, key);
+    expect(first.body).toMatchObject({ outcome: 'pending', amountCents: 300 });
+    // The app repeats the request by itself, with the same key.
+    expect((await paySaved(night.eventId, orderId, token, key)).body).toEqual(first.body);
+    expect(charge).toHaveBeenCalledTimes(1);
+    await redsysPaid(charge.mock.calls[0]?.[0].order ?? '', 300, { payMethod: '3' });
     expect(await customerRead(night.eventId, orderId, token)).toMatchObject({ paymentState: 'paid' });
   });
 
