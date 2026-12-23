@@ -12,7 +12,7 @@ A customer types the card in the app, in our own look, and pays without leaving 
 - **To turn it off:** the same var to `off` and a deploy. Both apps go back to Redsys's page.
 - **Checked against sis-t** (Redsys's public test terminal) with both real apps, on a local API: an unsaved card pays in the page, in light and dark; a wrong number is caught before ordering; a card to keep goes to the bank's check and back; a check with a made-up answer charges nothing.
 - **Not seen yet:** a check finished at a real bank (sis-t's simulated bank doesn't answer from here), the frame on the live terminal, and one-tap filling of the compact layout on an iPhone.
-- **On staging since 23 Dec** (API a737fb58 with the review's fixes, migration 0016). The frame is always refused there, as Sabadell's test terminal lists no sites, so the bank's page takes over by itself, 2.8 s after «Targeta» opens.
+- **On staging since 23 Dec** (API 1b4daae3 with both reviews' fixes, migration 0016). The frame is always refused there, as Sabadell's test terminal lists no sites, so the bank's page takes over by itself, 2.8 s after «Targeta» opens.
 - **Reviewed independently twice on 23 Dec**, and the seventeen findings fixed, each with a test that fails without it (`apps/api/test/redsys-charges.test.ts`). The biggest: a typed card is no longer charged for an order paid in cash meanwhile, and a kept card is recorded before it's charged. **Kept cards are on in production**, so they get this with the next deploy, card form on or not.
 
 ## Skipping the bank's check on unsaved cards (23 Dec): on staging, off in production
