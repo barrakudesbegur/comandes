@@ -4,10 +4,10 @@
 
 A card payment of 30 € or less on Redsys's page that doesn't keep the card asks the customer's bank to skip its check (`LWV`; plan.md › 23 Dec, spec: domain.md). On staging since 23 Dec (API e9fa1ca2). The API signs the form, so quina's player and the pay QR have it too, with nothing to release there.
 
-- **To turn it on in production:** Sabadell confirms `LWV` on the live terminal (asked of the branch on 18 Dec; serviciotpv@paycomet.com sets exemptions up). Then `REDSYS_LOW_VALUE_EXEMPTION` to `on` in `apps/api/wrangler.jsonc`, a deploy, and one real payment with an unsaved card, refunded.
+- **To turn it on in production:** Sabadell confirms `LWV` on the live terminal (asked of the branch on 18 Dec, and of serviciotpv@paycomet.com on 23 Dec, with both sites' domains for the card form below). Then `REDSYS_LOW_VALUE_EXEMPTION` to `on` in `apps/api/wrangler.jsonc`, a deploy, and one real payment with an unsaved card, refunded.
 - **Checked:** on staging, only an unsaved 1,50 € order sends `LWV`, on «Assaig» and on «quina-prova»; one to keep the card and one of 31,50 € don't. One paid end to end through Sabadell's test terminal (order 13 on «Assaig»).
 - **Not seen yet:** a real bank skipping its check. sis-t approves unsaved test cards with no check either way.
-- **The card form on our own page** (Redsys inSite) works on sis-t. Not built: docs/research/2026-12-23-card-form-on-our-page.md.
+- **The card form on our own page** (Redsys inSite) works on sis-t, in our own style. Not built: docs/research/2026-12-23-card-form-on-our-page.md.
 
 ## Saved cards in production (22 Dec)
 
