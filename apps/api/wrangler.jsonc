@@ -210,9 +210,9 @@
         // The low-value exemption on Redsys's page, for unsaved cards up to 30 € (docs/plan.md, 23 Dec): "off" until
         // Sabadell confirms it switched «LWV» on for the live terminal. Then "on" and a deploy.
         "REDSYS_LOW_VALUE_EXEMPTION": "off",
-        // The card form on our own page (Redsys's inSite, ADR 0021): "off" until Sabadell lists comandes' and quina's
-        // addresses in the live terminal's «Dominios inSite permitidos» and answers on PCI. Then "on" and a deploy.
-        "REDSYS_CARD_FORM": "off",
+        // The card form on our own page (Redsys's inSite, ADR 0021): on since 24 Dec, when the bank listed comandes' and
+        // quina's addresses in the live terminal's «Dominios inSite permitidos». `off` sends everyone to Redsys's page.
+        "REDSYS_CARD_FORM": "on",
         // As in staging.
         "APNS_TEAM_ID": "QWUV9H4A3G",
         "APNS_KEY_ID": "VDYG8U4D2F",
