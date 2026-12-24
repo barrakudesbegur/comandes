@@ -57,7 +57,7 @@ The main Worker doesn't read any `ZERO_TRUST_*`: those belong to `comandes-acces
 
 `REDSYS_LOW_VALUE_EXEMPTION` is a var there too: `on` on staging, `off` on production until Sabadell confirms it switched the low-value exemption (`LWV`) on for the live terminal. A payment with a kept card logs what the terminal may ask for («Redsys’s exemptions for this terminal»).
 
-`REDSYS_CARD_FORM` is a var there too: `on` locally and on staging, `off` on production until Sabadell lists `https://comandes.barrakudesbegur.org` and `https://quina.barrakudesbegur.org` in the live terminal's «Dominios inSite permitidos» (ADR 0021). Clients get it as `redsys.cardForm`.
+`REDSYS_CARD_FORM` is a var there too: `on` everywhere, in production since 24 Dec, when the bank listed `https://comandes.barrakudesbegur.org` and `https://quina.barrakudesbegur.org` in the live terminal's «Dominios inSite permitidos» (ADR 0021). A new address for either app needs the bank to list it first. `off` and a deploy bring back Redsys's page. Clients get it as `redsys.cardForm`.
 
 `APNS_TEAM_ID` (`QWUV9H4A3G`) and `APNS_KEY_ID` (`VDYG8U4D2F`) are vars in `apps/api/wrangler.jsonc` too: Apple's ids aren't secret.
 

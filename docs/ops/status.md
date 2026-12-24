@@ -1,25 +1,23 @@
 # Where comandes stands
 
-## The card form on our own page (23 Dec): built on a branch, off in production
+## The card form on our own page (23 Dec): on in production since 24 Dec
 
-A customer types the card in the app, in our own look, and pays without leaving it (ADR 0021; branch `card-form-on-our-page`, and quina's `claude/card-form`, its draft PR 43). Cart, order page and pay page. Both apps follow `redsys.cardForm`.
+A customer types the card in the app, in our own look, and pays without leaving it (ADR 0021). Cart, order page and pay page. Both apps follow `redsys.cardForm`.
 
-- **To turn it on in production:**
-  1. Sabadell lists `https://comandes.barrakudesbegur.org` and `https://quina.barrakudesbegur.org` in the live terminal's «Dominios inSite permitidos» (asked by email on 23 Dec), and says which PCI questionnaire it asks for.
-  2. Merge this branch, then quina's: its contract can only pin what's on our main (`npm run comandes:sync -- --commit <sha>` there, and its contract test says which two `AHEAD` lines and one `DIFFERENCES` line go). Release quina's player whenever: without `cardForm` it's as before.
-  3. `REDSYS_CARD_FORM` to `on` under production in `apps/api/wrangler.jsonc`, and a deploy (it applies migration 0016).
-  4. Two small real payments, then refunded: an unsaved card, and one with «Recorda-la», which shows a real bank's check.
-- **To turn it off:** the same var to `off` and a deploy. Both apps go back to Redsys's page.
+- **On in production since 24 Dec**, with no event open. The bank listed both sites in the live terminal's «Dominios inSite permitidos» that morning and asks for no PCI validation. Both apps are on their main (comandes #6; quina's PR 43, which follows `redsys.cardForm` with nothing to release).
+- **Seen on the live terminal:** the frame draws its three fields on both sites and answers. The first minutes some of Redsys's servers still sent the empty list; a customer who gets one goes to the bank's page by themselves.
+- **Still to do, real payments, each refunded with the user's yes:** reopen «Assaig 17 desembre» and pay from its customer app, 1,50 € each: a card typed with «Recorda-la» (the bank's check, never seen with a real bank; best on an iPhone, to see one tap fill the box), then the kept card (charged the new way, recorded first). For each: the order is paid, the refund goes through. The guard refuses deploys while it's open.
+- **To turn it off:** `REDSYS_CARD_FORM` to `off` in `apps/api/wrangler.jsonc` and a deploy (with an event open, the guard needs its override). Both apps go back to Redsys's page.
 - **Checked against sis-t** (Redsys's public test terminal) with both real apps, on a local API: an unsaved card pays in the page, in light and dark; a wrong number is caught before ordering; a card to keep goes to the bank's check and back; a check with a made-up answer charges nothing.
-- **Not seen yet:** a check finished at a real bank (sis-t's simulated bank doesn't answer from here), the frame on the live terminal, and one-tap filling of the compact layout on an iPhone.
+- **Not seen yet:** a check finished at a real bank (sis-t's simulated bank doesn't answer from here), and one-tap filling of the compact layout on an iPhone.
 - **On staging since 23 Dec** (API 1b4daae3 with both reviews' fixes, migration 0016). The frame is always refused there, as Sabadell's test terminal lists no sites, so the bank's page takes over by itself, 2.8 s after «Targeta» opens.
-- **Reviewed independently twice on 23 Dec**, and the seventeen findings fixed, each with a test that fails without it (`apps/api/test/redsys-charges.test.ts`). The biggest: a typed card is no longer charged for an order paid in cash meanwhile, and a kept card is recorded before it's charged. **Kept cards are on in production**, so they get this with the next deploy, card form on or not.
+- **Reviewed independently twice on 23 Dec**, and the seventeen findings fixed, each with a test that fails without it (`apps/api/test/redsys-charges.test.ts`). The biggest: a typed card is no longer charged for an order paid in cash meanwhile, and a kept card is recorded before it's charged. Kept cards are charged this way in production since 24 Dec, ~2 am, and not yet with a real one.
 
 ## Skipping the bank's check on unsaved cards (23 Dec): on staging, off in production
 
 A card payment of 30 € or less on Redsys's page that doesn't keep the card asks the customer's bank to skip its check (`LWV`; plan.md › 23 Dec, spec: domain.md). On staging since 23 Dec (API e9fa1ca2). The API signs the form, so quina's player and the pay QR have it too, with nothing to release there.
 
-- **To turn it on in production:** Sabadell confirms `LWV` on the live terminal (asked of the branch on 18 Dec, and of serviciotpv@paycomet.com on 23 Dec, with both sites' domains for the card form below). Then `REDSYS_LOW_VALUE_EXEMPTION` to `on` in `apps/api/wrangler.jsonc`, a deploy, and one real payment with an unsaved card, refunded.
+- **To turn it on in production:** support said on 24 Dec that `LWV` was already active on the live terminal. It waits for the card form's first real payments (above), so a failure has one possible cause. Then `REDSYS_LOW_VALUE_EXEMPTION` to `on` in `apps/api/wrangler.jsonc`, a deploy with the event closed, and one real payment with an unsaved card, refunded.
 - **Checked:** on staging, only an unsaved 1,50 € order sends `LWV`, on «Assaig» and on «quina-prova»; one to keep the card and one of 31,50 € don't. One paid end to end through Sabadell's test terminal (order 13 on «Assaig»).
 - **Not seen yet:** a real bank skipping its check. sis-t approves unsaved test cards with no check either way.
 

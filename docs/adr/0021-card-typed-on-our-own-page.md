@@ -54,8 +54,8 @@ The app goes to Redsys's page by itself, as before this ADR, when:
 
 ## Consequences
 
-- **Production is off until the bank says yes:** `REDSYS_CARD_FORM` is `off` in production, `on` on staging and locally. Sabadell has to list both sites, comandes' and quina's, in the terminal's «Dominios inSite permitidos». On Sabadell's test terminal the list is empty, so staging always falls back to Redsys's page.
-- **PCI is a question for the bank.** A form in the processor's frame is usually SAQ A, like a redirect, but sources disagree. Ask before turning it on.
+- **The bank lists the sites:** `REDSYS_CARD_FORM` is `on` in production since 24 Dec 2026, when both sites, comandes' and quina's, went into the live terminal's «Dominios inSite permitidos». A new address needs listing first. On Sabadell's test terminal the list is empty, so staging always falls back to Redsys's page.
+- **PCI:** a form in the processor's frame is usually SAQ A, like a redirect, but sources disagree. Asked, the terminal's support said on 24 Dec 2026 that listing the sites needs no PCI validation from us.
 - **Our box crops Redsys's layout** (its empty header and its footer), so a change of theirs could shift the fields. Turning `REDSYS_CARD_FORM` off brings back Redsys's page in both apps, with a deploy and no release.
 - **quina's player** gets the same operations in its subset, additively, and its own box.
 
