@@ -6,6 +6,9 @@
   import { api, newIdempotencyKey, type Order } from '../../lib/api/index.ts';
   import { type BankProvider, isBankProvider, onlineProvider, providerFallback } from '../../lib/bank-page.ts';
   import { type BizumNext, bizumHere, bizumNext, bizumRefusal } from '../../lib/bizum.ts';
+  import { type CardFormRef, formRefusal, payOrderWithCard, type TypedCard } from '../../lib/card-form.svelte.ts';
+  import { cardFormHere, type CardFormNext, cardFormNext, REFUSED_TEXT } from '../../lib/card-form.ts';
+  import { isAmountChanged, isBeingCharged } from '../../lib/charging.ts';
   import { customer } from '../../lib/customer.svelte.ts';
   import { errorMessage } from '../../lib/errors.ts';
   import { session } from '../../lib/event.svelte.ts';
@@ -17,6 +20,7 @@
   import { announce, toast } from '../../lib/toasts.svelte.ts';
   import Icon from '../Icon.svelte';
   import BizumPay from './BizumPay.svelte';
+  import CardForm from './CardForm.svelte';
   import Payer from './Payer.svelte';
   import RedirectPay from './RedirectPay.svelte';
   import SavedCardChoice from './SavedCardChoice.svelte';
@@ -25,7 +29,7 @@
   /**
    * Every way to pay an order already placed, for what it still owes: another try after one that didn't go, one left
    * half-way, or paying now an order that was to be paid later. Bizum from our own page and the card under it, the
-   * bank's page, or Stripe's form here, whichever the event has now; each try is a new one (a new key), and the API
+   * card typed here or on the bank's page, or Stripe's form, whichever the event has now; each try is a new one (a new key), and the API
    * supersedes the one before. On Redsys's events that keep cards, the card kept before pays in one tap
    * (SavedCardChoice, SavedCardPay), and the bank's page offers to keep the next one.
    */
@@ -35,9 +39,9 @@
     label?: string | undefined;
     /** Stripe's form, or the kept card, took the payment; the order's stream says the rest. */
     onpaid: () => void;
-    /** The kept card's payment is on its way (Redsys didn't answer in time): wait for the stream, never pay again. */
-    onpending?: () => void;
-    /** A Bizum request went out: the order has to be read again (its stream doesn't carry it). */
+    /** A card is being charged for it, and nobody knows yet: wait for the order, never pay again. */
+    onpending: () => void;
+    /** The order has to be read again: a Bizum request went out (its stream doesn't carry it), or what it owes changed. */
     onsent: () => void;
     /** While Stripe's form, or the kept card, is paying. */
     onbusy: (busy: boolean) => void;
@@ -62,8 +66,17 @@
   const keptCard = $derived(kept !== undefined && kept !== null && useKept ? kept : undefined);
   let bankButton: HTMLButtonElement | undefined = $state();
 
-  /** `paymentProviderChanged`: nothing was created, so this order pays with Stripe's form, here. */
+  /**
+   * A payment the API didn't take. A card being charged for the order already: the page waits for it. What it owes
+   * changed: the page reads it again. `paymentProviderChanged`: nothing was created, so this order pays with Stripe's
+   * form, here.
+   */
   function failed(error: unknown): void {
+    if (isBeingCharged(error)) {
+      onpending();
+      return;
+    }
+    if (isAmountChanged(error)) onsent();
     const fallback = providerFallback(error);
     if (fallback === undefined) {
       haptics.error();
@@ -137,11 +150,75 @@
         onpaid();
         return undefined;
       case 'wait':
-        onpending?.();
+        onpending();
         return undefined;
       case 'refused':
       case 'gone':
         cardFailed(next, who);
+        return undefined;
+    }
+  }
+
+  /**
+   * The card typed here, in Redsys's frame (lib/card-form.ts), where «Targeta» is the way picked. A frame that can't work
+   * here says so, and the bank's page takes the card, as before.
+   */
+  let cardForm: CardFormRef | undefined = $state();
+  let formPhase = $state<'loading' | 'ready' | 'failed'>('loading');
+  const formHere = $derived(only === 'card' && cardFormHere(session.event, fellBack) && formPhase !== 'failed');
+  let bankForm: { pay: () => Promise<void> } | undefined = $state();
+  let typedCard: TypedCard | undefined;
+
+  function payOnBank(): void {
+    setTimeout(() => void bankForm?.pay());
+  }
+
+  async function askForCard(): Promise<boolean> {
+    const card = cardForm === undefined ? 'bank' : await cardForm.typed();
+    typedCard = card === 'bank' ? undefined : card;
+    if (card === 'bank') payOnBank();
+    return typedCard !== undefined;
+  }
+
+  /** «Pagar … amb targeta» with the card typed here: as the kept card, but a refusal only empties the form. */
+  async function startTypedCard(): Promise<string | undefined> {
+    const who = credentials();
+    if (who === undefined || typedCard === undefined) return undefined;
+    let next: CardFormNext;
+    try {
+      const saveCard = savedHere && kept === null && save;
+      next = cardFormNext(await payOrderWithCard(who.eventId, order.id, typedCard, saveCard, who.token));
+    } catch (error) {
+      const refusal = formRefusal(error);
+      if (refusal === undefined || refusal === 'changed') {
+        failed(error);
+        if (refusal === 'changed') cardForm?.renew();
+        return undefined;
+      }
+      if (refusal === 'off') {
+        cardForm?.fail();
+        void session.refresh();
+        payOnBank();
+        return undefined;
+      }
+      haptics.error();
+      cardForm?.renew('Torna a escriure la targeta.');
+      return undefined;
+    }
+    if (next.kind !== 'refused') rememberMethod('card');
+    switch (next.kind) {
+      case 'leave':
+        return next.url;
+      case 'paid':
+        onpaid();
+        return undefined;
+      case 'wait':
+        onpending();
+        return undefined;
+      case 'refused':
+        haptics.warning();
+        toast(REFUSED_TEXT);
+        cardForm?.renew();
         return undefined;
     }
   }
@@ -169,22 +246,39 @@
       rememberMethod('phone');
       return clientSecret;
     } catch (error) {
-      haptics.error();
-      toast(errorMessage(error, undefined, 'payment'), 'error');
+      failed(error);
       return undefined;
     }
   }
 </script>
 
-<!-- The bank's page, or the card kept before where the event keeps them. -->
+{#snippet typedHere()}
+  {#if session.event !== undefined}
+    <CardForm bind:this={cardForm} eventId={session.event.id} bind:phase={formPhase} />
+  {/if}
+{/snippet}
+
+<!-- The card typed here or on the bank's page, or the one kept before where the event keeps them. -->
 {#snippet bankPage(bank: BankProvider, bankLabel: string | undefined, how: string | undefined)}
   {#if savedHere}
-    <SavedCardChoice card={kept} bind:useKept bind:save />
+    <SavedCardChoice card={kept} bind:useKept bind:save form={formHere ? typedHere : undefined} />
+  {:else if formHere}
+    {@render typedHere()}
   {/if}
   {#if keptCard !== undefined}
     <SavedCardPay card={keptCard} {amountCents} start={startSavedCard} {onbusy} />
+  {:else if formHere}
+    <SavedCardPay {amountCents} ready={askForCard} start={startTypedCard} {onbusy} bind:button={bankButton} />
   {:else}
-    <RedirectPay {bank} {amountCents} label={bankLabel} {how} start={startRedirect} bind:button={bankButton} />
+    <RedirectPay
+      {bank}
+      {amountCents}
+      label={bankLabel}
+      {how}
+      start={startRedirect}
+      bind:this={bankForm}
+      bind:button={bankButton}
+    />
   {/if}
 {/snippet}
 

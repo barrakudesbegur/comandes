@@ -38,6 +38,7 @@
   --note-5: #6e7681;  --note-10: #c8424f;  --note-20: #2e66b8;  --note-50: #d2691a;  --on-note: #ffffff;
   --coin-gold: #e0b64a;  --coin-silver: #c9ccd3;  --on-coin: #3b2d0b;
   --card-face: #ffffff;     /* a kept card's little picture */
+  --on-card-face: #2a2140;  /* the card typed on it, in Redsys's frame */
   /* depth */
   --shadow: 0 6px 18px rgb(91 63 214 / .12);
   --shadow-sm: 0 2px 6px rgb(42 33 64 / .10);
@@ -81,6 +82,7 @@
   --note-5: #6e7681;  --note-10: #c8424f;  --note-20: #2e66b8;  --note-50: #d2691a;  --on-note: #ffffff;
   --coin-gold: #e0b64a;  --coin-silver: #c9ccd3;  --on-coin: #3b2d0b;
   --card-face: #f4f2f8;     /* light in dark too, so the brand's colours read */
+  --on-card-face: #2a2140;  /* the card typed on it, in Redsys's frame */
   --shadow: 0 6px 18px rgb(0 0 0 / .45);
   --shadow-sm: 0 2px 6px rgb(0 0 0 / .45);
   --sticker-shadow: drop-shadow(0 3px 6px rgb(0 0 0 / .55));

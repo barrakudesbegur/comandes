@@ -1,5 +1,7 @@
 import {
   BizumRequest,
+  CardForm,
+  CardFormPayment,
   CustomerStreamEvent,
   Menu,
   OnlinePayment,
@@ -18,12 +20,14 @@ import {
   UpcomingEvents,
 } from '@comandes/contract';
 
-import { API_BASE, request } from './http.ts';
+import { API_BASE, CHARGE_TIMEOUT_MS, request } from './http.ts';
 import { openStream, type StreamHandle, type StreamState } from './sse.ts';
 import type {
+  CardFormPaymentInput,
   CustomerStreamEvent as CustomerStreamEventType,
   HandoverPayment,
   OrderCreateInput,
+  PayLinkCardFormInput,
   PublicStreamEvent as PublicStreamEventType,
   PushSubscriptionInput,
   SavedCardPaymentInput,
@@ -127,7 +131,28 @@ export const api = {
       method: 'POST',
       body,
       idempotencyKey,
+      timeoutMs: CHARGE_TIMEOUT_MS,
       token,
+    }),
+
+  /** What Redsys's card form on our own page needs, for one payment (lib/card-form.ts). */
+  cardForm: (eventId: string) => request(CardForm, `/events/${enc(eventId)}/card-form`, { method: 'POST' }),
+  /** Pays what the order owes with the card typed in it. No `returnUrl`: back to the order page, as above. */
+  payCardForm: (eventId: string, orderId: string, body: CardFormPaymentInput, idempotencyKey: string, token: string) =>
+    request(CardFormPayment, `/events/${enc(eventId)}/orders/${enc(orderId)}/card-form-payment`, {
+      method: 'POST',
+      body,
+      idempotencyKey,
+      timeoutMs: CHARGE_TIMEOUT_MS,
+      token,
+    }),
+  /** The same for a member's pay QR. */
+  payLinkCardForm: (eventId: string, payToken: string, body: PayLinkCardFormInput, idempotencyKey: string) =>
+    request(CardFormPayment, `/events/${enc(eventId)}/pay/${enc(payToken)}/card-form-payment`, {
+      method: 'POST',
+      body,
+      idempotencyKey,
+      timeoutMs: CHARGE_TIMEOUT_MS,
     }),
 
   /**

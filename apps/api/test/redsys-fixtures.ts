@@ -10,6 +10,9 @@ import {
   type BizumStartInput,
   type CardPaymentInput,
   type CardStart,
+  type FormPaid,
+  type FormPaymentInput,
+  type FormStart,
   forgetRedsysProbes,
   type RedsysPayments,
   type RedsysProbe,
@@ -38,6 +41,7 @@ export const REDSYS_TEST: RedsysConfig = {
   bizumRequest: true,
   savedCards: true,
   lowValueExemption: true,
+  cardForm: true,
   fake: false,
 };
 
@@ -71,8 +75,31 @@ export interface FakeRedsys extends RedsysPayments {
   readonly cardPayments: CardPaymentInput[];
   /** What the next ones answer, one each (default paid): a `CardStart`, or `unclear` (a timeout: it may be paid). */
   readonly cardAnswers: (CardStart | 'unclear')[];
+  /** The payments with a card typed in our form it was asked for, and what the next answer (default paid). */
+  readonly formPayments: FormPaymentInput[];
+  readonly formAnswers: (FormStart | 'unclear')[];
+  /** What happens while Redsys has the card (typed or kept), before its answer. */
+  whileCharging?: () => Promise<unknown>;
+  /** What happens while Redsys ends a payment after the bank's check. */
+  whileChecking?: () => Promise<unknown>;
+  /** What happens while comandes asks whether Redsys takes our key, which it asks again once `forgetRedsysProbes`. */
+  whileProbing?: () => Promise<unknown>;
+  /** The checks it was asked to end, and what the next answer (default paid). */
+  readonly checks: Parameters<RedsysPayments['finishCheck']>[0][];
+  readonly checkAnswers: (FormPaid | { kind: 'refused'; code: string } | 'unclear')[];
   /** The references it was asked to drop. */
   readonly droppedCards: string[];
+}
+
+function authorised(amountCents: FormPaid['amountCents']): FormPaid {
+  return { kind: 'paid', amountCents, authCode: '702110', fields: {} };
+}
+
+/** An answer, or the timeout that loses it. */
+function answered<A extends object>(answer: A | 'unclear'): Promise<A> {
+  return answer === 'unclear'
+    ? Promise.reject(new RedsysApiError(0, undefined, 'The operation was aborted due to timeout', true))
+    : Promise.resolve(answer);
 }
 
 export function fakeRedsys(): FakeRedsys {
@@ -90,13 +117,24 @@ export function fakeRedsys(): FakeRedsys {
     cardPayments: [],
     cardAnswers: [],
     droppedCards: [],
-    cardPayment(input) {
+    formPayments: [],
+    formAnswers: [],
+    checks: [],
+    checkAnswers: [],
+    async formPayment(input) {
+      fake.formPayments.push(input);
+      await fake.whileCharging?.();
+      return answered(fake.formAnswers.shift() ?? authorised(input.amountCents));
+    },
+    async finishCheck(input) {
+      fake.checks.push(input);
+      await fake.whileChecking?.();
+      return answered(fake.checkAnswers.shift() ?? authorised(input.amountCents));
+    },
+    async cardPayment(input) {
       fake.cardPayments.push(input);
-      const answer = fake.cardAnswers.shift() ?? { kind: 'paid', amountCents: input.amountCents, authCode: '149646' };
-      if (answer === 'unclear') {
-        return Promise.reject(new RedsysApiError(0, undefined, 'The operation was aborted due to timeout', true));
-      }
-      return Promise.resolve(answer);
+      await fake.whileCharging?.();
+      return answered(fake.cardAnswers.shift() ?? { kind: 'paid', amountCents: input.amountCents, authCode: '149646' });
     },
     dropCard(_order, reference) {
       fake.droppedCards.push(reference);
@@ -133,8 +171,9 @@ export function fakeRedsys(): FakeRedsys {
       fake.refunds.push(input);
       return Promise.resolve();
     },
-    probe() {
-      return Promise.resolve(fake.probeAnswer);
+    async probe() {
+      await fake.whileProbing?.();
+      return fake.probeAnswer;
     },
   };
   setRedsysGatewayForTests(fake);

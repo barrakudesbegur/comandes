@@ -128,6 +128,8 @@ test('an order left on the bank’s page is paid when they get it instead, and s
   await page.getByRole('button', { name: 'Pagar quan me la portin' }).click();
   await expect(page.getByText('Comanda enviada!').first()).toBeVisible();
   await expect(page.getByRole('main').getByText(/La barra ja la prepara/u)).toBeVisible();
+  // The way it was left with slides out as the new one comes in: for a moment there are two.
+  await expect(page.getByRole('region', { name: 'Com pagues?' })).toHaveCount(1);
   await expect(page.getByRole('region', { name: 'Com pagues?' }).getByRole('radio', { name: 'Efectiu' })).toBeChecked();
   await expect.poll(() => orders(page)).toBe(1);
   await page.goto('/quina-2026/cistella');

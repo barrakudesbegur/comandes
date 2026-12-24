@@ -129,6 +129,7 @@ const PROBLEM_MESSAGES: ProblemMessages = {
   unknownTable: () => 'Aquesta taula ja no hi és. Tria on ets.',
   amountTooHigh: ({ balanceCents }) => `Només falten ${eur(balanceCents)}.`,
   amountTooLow: ({ minimumCents }) => `Amb targeta, com a mínim ${eur(minimumCents)}.`,
+  amountChanged: () => "L'import de la comanda ha canviat. Revisa-la.",
   refundTooHigh: () => GENERIC,
   paymentFailed: ({ declineCode }) => declineText(declineCode),
   paymentProviderUnavailable: ({ retryAfterSeconds }) =>

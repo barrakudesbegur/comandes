@@ -4,6 +4,9 @@ import type { z } from 'zod';
 import {
   BizumRequest,
   BizumRequestInput,
+  CardForm,
+  CardFormPayment,
+  CardFormPaymentInput,
   HandoverPaymentInput,
   isProblemCode,
   Menu,
@@ -14,6 +17,7 @@ import {
   Organization,
   PayAtHandoverInput,
   PayLink,
+  PayLinkCardFormInput,
   PaymentRedirect,
   PaymentRedirectInput,
   PROBLEMS,
@@ -274,6 +278,32 @@ export function handlers(server: MockServer) {
       if (customer === undefined) return problem({ code: 'notFound' });
       const result = server.paySavedCard(String(params['orderId']), customer.id);
       return 'outcome' in result ? checked(SavedCardPayment, result) : problem(result);
+    }),
+    http.post(`${BASE}/events/:eventId/card-form`, async () => {
+      await network();
+      const result = server.cardForm();
+      return 'frameUrl' in result ? checked(CardForm, result) : problem(result);
+    }),
+    http.post(`${BASE}/events/:eventId/orders/:orderId/card-form-payment`, async ({ request, params }) => {
+      await network();
+      await delay(900);
+      if (request.headers.get('Idempotency-Key') === null) return problem({ code: 'idempotencyKeyMissing' });
+      const customer = server.customerByToken(bearer(request));
+      const body = CardFormPaymentInput.safeParse(await request.json());
+      if (!body.success) return problem({ code: 'validation', issues: [] });
+      const order = server.order(String(params['orderId']));
+      if (customer === undefined || order?.customerId !== customer.id) return problem({ code: 'notFound' });
+      const result = server.payCardForm(order, body.data.saveCard === true);
+      return 'outcome' in result ? checked(CardFormPayment, result) : problem(result);
+    }),
+    http.post(`${BASE}/events/:eventId/pay/:payToken/card-form-payment`, async ({ request, params }) => {
+      await network();
+      await delay(900);
+      const body = PayLinkCardFormInput.safeParse(await request.json());
+      if (!body.success) return problem({ code: 'validation', issues: [] });
+      const token = String(params['payToken']);
+      const result = server.payCardForm(server.payLinkOrder(token), false, token);
+      return 'outcome' in result ? checked(CardFormPayment, result) : problem(result);
     }),
     http.get(`${BASE}/events/:eventId/customers/me/saved-card`, async ({ request }) => {
       await network();

@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { cents } from '@comandes/domain';
 
-import { colorDepth, dropCard, payWithCard } from '../src/integrations/redsys/cards.ts';
+import { colorDepth, dropCard, finishCheck, payWithCard, payWithForm } from '../src/integrations/redsys/cards.ts';
 import { RedsysApiError } from '../src/integrations/redsys/client.ts';
 import { cardFields, signedForm } from '../src/integrations/redsys/form.ts';
 import { keptCardOf, RedsysResult } from '../src/integrations/redsys/notification.ts';
@@ -277,5 +277,132 @@ describe('kept cards on the form and in notifications', () => {
     expect(keptCardOf({ ...result, ds_response: '0190' })).toBeUndefined();
     expect(keptCardOf({ ...result, ds_merchant_identifier: 'REQUIRED' })).toBeUndefined();
     expect(keptCardOf({ ...result, ds_expirydate: undefined })).toBeUndefined();
+  });
+});
+
+describe('paying with a card typed in our own form', () => {
+  const { reference: _reference, cofTxnid: _cofTxnid, ...common } = INPUT;
+  const FORM = { ...common, operationId: 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0', saveCard: false };
+  /** What sis-t answered on 23 Dec 2026 for a card that needs its bank's check. */
+  const challenge = () =>
+    answer({
+      Ds_Amount: '300',
+      Ds_Currency: '978',
+      Ds_EMV3DS: {
+        threeDSInfo: 'ChallengeRequest',
+        protocolVersion: '2.2.0',
+        acsURL: 'https://sis-d.redsys.es/sis-simulador-web/authenticationRequest.jsp',
+        creq: 'eyJ0aHJlZURTU2VydmVyVHJhbnNJRCI6ImM3NjFhY2JmIn0',
+      },
+    });
+
+  it('sends Redsys’s id for the card in its place, and asks for the low-value exemption the terminal lists', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(await started())
+      .mockResolvedValueOnce(await answer({ Ds_Amount: '300', Ds_Response: '0000', Ds_AuthorisationCode: '149646' }));
+    expect(await payWithForm(REDSYS_TEST, FORM)).toMatchObject({ kind: 'paid', amountCents: 300, authCode: '149646' });
+    expect(sent(fetchMock, 0).raw).toMatchObject({
+      DS_MERCHANT_IDOPER: FORM.operationId,
+      DS_MERCHANT_EXCEP_SCA: 'Y',
+      DS_MERCHANT_EMV3DS: { threeDSInfo: 'CardData' },
+    });
+    const { raw } = sent(fetchMock, 1);
+    expect(raw).toMatchObject({
+      DS_MERCHANT_ORDER: ORDER,
+      DS_MERCHANT_IDOPER: FORM.operationId,
+      DS_MERCHANT_EXCEP_SCA: 'LWV',
+      DS_MERCHANT_EMV3DS: { threeDSInfo: 'AuthenticationData', notificationURL: FORM.notificationUrl },
+    });
+    expect(raw).not.toHaveProperty('DS_MERCHANT_IDENTIFIER');
+  });
+
+  it.each([
+    ['above 30 €', { amountCents: cents(3001) }, undefined],
+    ['when the terminal doesn’t list it', {}, 'TRA[30.0];COR'],
+    ['when keeping the card', { saveCard: true }, undefined],
+  ])('asks for no exemption %s', async (_when, change, exemptions) => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(await started(exemptions))
+      .mockResolvedValueOnce(await answer({ Ds_Response: '0000' }));
+    await payWithForm(REDSYS_TEST, { ...FORM, ...change });
+    expect(sent(fetchMock, 1).raw).not.toHaveProperty('DS_MERCHANT_EXCEP_SCA');
+  });
+
+  it('asks Redsys to keep the card when the customer ticked it, and hands over the bank’s check', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(await started())
+      .mockResolvedValueOnce(await challenge());
+    expect(await payWithForm(REDSYS_TEST, { ...FORM, saveCard: true })).toEqual({
+      kind: 'check',
+      check: {
+        acsUrl: 'https://sis-d.redsys.es/sis-simulador-web/authenticationRequest.jsp',
+        creq: 'eyJ0aHJlZURTU2VydmVyVHJhbnNJRCI6ImM3NjFhY2JmIn0',
+        protocolVersion: '2.2.0',
+      },
+    });
+    expect(sent(fetchMock, 1).raw).toMatchObject({
+      DS_MERCHANT_IDENTIFIER: 'REQUIRED',
+      DS_MERCHANT_COF_INI: 'S',
+      DS_MERCHANT_COF_TYPE: 'C',
+    });
+  });
+
+  it('ends the payment with the bank’s answer, on the same number and id', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(await answer({ Ds_Amount: '300', Ds_Response: '0000', Ds_AuthorisationCode: '5' }));
+    const { browser: _browser, notificationUrl: _notificationUrl, ...rest } = FORM;
+    const ended = await finishCheck(REDSYS_TEST, { ...rest, protocolVersion: '2.2.0', cres: 'eyJ9' });
+    expect(ended).toMatchObject({ kind: 'paid', amountCents: 300, authCode: '5' });
+    const only = sent(fetchMock, 0);
+    expect(only.url).toBe('https://sis-t.redsys.es:25443/sis/rest/trataPeticionREST');
+    expect(only.raw).toMatchObject({
+      DS_MERCHANT_ORDER: ORDER,
+      DS_MERCHANT_AMOUNT: '300',
+      DS_MERCHANT_IDOPER: FORM.operationId,
+      DS_MERCHANT_EMV3DS: { threeDSInfo: 'ChallengeResponse', protocolVersion: '2.2.0', cres: 'eyJ9' },
+    });
+  });
+
+  it.each([
+    ['an address too long', { acsURL: `https://acs.example.org/${'a'.repeat(2100)}`, creq: 'eyJ9' }],
+    ['a request too long', { acsURL: 'https://acs.example.org/', creq: 'a'.repeat(20_000) }],
+    ['no address', { creq: 'eyJ9' }],
+    ['an address that isn’t https', { acsURL: 'http://acs.example.org/', creq: 'eyJ9' }],
+  ])('a check we can’t run (%s) goes to Redsys’s page, and a kept card’s is its page’s as ever', async (_what, odd) => {
+    const oddChallenge = () =>
+      answer({
+        Ds_Amount: '300',
+        Ds_EMV3DS: { threeDSInfo: 'ChallengeRequest', protocolVersion: '2.2.0', ...odd },
+      });
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(await started())
+      .mockResolvedValueOnce(await oddChallenge())
+      .mockResolvedValueOnce(await started())
+      .mockResolvedValueOnce(await oddChallenge());
+    expect(await payWithForm(REDSYS_TEST, FORM)).toMatchObject({ kind: 'bankPage' });
+    expect(await payWithCard(REDSYS_TEST, INPUT)).toEqual({ kind: 'confirm', why: 'challenge' });
+  });
+
+  it('reads each other answer: refused, no 3-D Secure 2, a lost one', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    // What sis-t says of an answer the bank never gave (23 Dec 2026).
+    fetchMock.mockResolvedValueOnce(Response.json({ errorCode: 'SIS0593' }));
+    const { browser: _browser, notificationUrl: _notificationUrl, ...rest } = FORM;
+    expect(await finishCheck(REDSYS_TEST, { ...rest, protocolVersion: '2.2.0', cres: 'eyJ9' })).toEqual({
+      kind: 'refused',
+      code: 'SIS0593',
+    });
+    fetchMock.mockResolvedValueOnce(await answer({ Ds_EMV3DS: { protocolVersion: 'NO_3DS_v2' } }));
+    expect(await payWithForm(REDSYS_TEST, FORM)).toMatchObject({ kind: 'bankPage' });
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    expect(await payWithForm(REDSYS_TEST, FORM)).toMatchObject({ kind: 'bankPage' });
+    fetchMock.mockResolvedValueOnce(await started()).mockRejectedValueOnce(new Error('timeout'));
+    await expect(payWithForm(REDSYS_TEST, FORM)).rejects.toMatchObject({ unclear: true });
+    fetchMock.mockResolvedValueOnce(await started()).mockResolvedValueOnce(await answer({ Ds_Response: '0190' }));
+    expect(await payWithForm(REDSYS_TEST, FORM)).toEqual({ kind: 'refused', code: '0190' });
   });
 });

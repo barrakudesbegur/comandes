@@ -282,7 +282,7 @@ export function privacyPolicy(seller: LegalSeller | undefined): LegalDocument {
       [
         strong('Banc Sabadell'),
         span(
-          ', quan pagues a la seva pàgina segura (Redsys) o amb Bizum aquí, que fa el pagament com a responsable independent.',
+          ', quan pagues amb targeta (Redsys: a la seva pàgina segura o al seu formulari, aquí mateix) o amb Bizum aquí, que fa el pagament com a responsable independent.',
         ),
       ],
       [

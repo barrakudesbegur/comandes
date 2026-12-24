@@ -151,7 +151,7 @@ async function prepareBizum(
   doc: OrderDoc,
   input: { readonly phone: string; readonly returnUrl: string; readonly customerKey: string },
 ): Promise<BizumPrepared> {
-  const amountCents = onlineAmount(ctx.room, doc, 'payment.bizum');
+  const amountCents = onlineAmount(ctx, doc, 'payment.bizum');
   const gateway = await requireRedsys(ctx);
   const phone = bizumPhone(input.phone);
   if (phone === undefined) {
@@ -242,8 +242,8 @@ async function prepareBizum(
 function runBizum(ctx: CommandContext<BizumPrepared>, doc: OrderDoc, viaPayLink: boolean): BizumView {
   const { prepared } = ctx;
   const { result } = prepared;
-  if (result.kind === 'redirect' && onlineAmount(ctx.room, doc, 'payment.bizum') !== result.attempt.amountCents) {
-    throw new ApiProblem('conflict', {}, 'What the order owes changed meanwhile. Try again.');
+  if (result.kind === 'redirect' && onlineAmount(ctx, doc, 'payment.bizum') !== result.attempt.amountCents) {
+    throw new ApiProblem('amountChanged');
   }
   const { record } = prepared;
   if (record !== undefined) {
@@ -259,7 +259,7 @@ function runBizum(ctx: CommandContext<BizumPrepared>, doc: OrderDoc, viaPayLink:
     oldest.set(ctx.room, known === null ? atMs : Math.min(known, atMs));
   }
   if (result.kind === 'notBizum') return { outcome: 'notBizum' };
-  const { payments, superseded } = supersedePending(doc);
+  const { payments, superseded } = supersedePending(doc, ctx.nowMs);
   const tried = attemptPayment(ctx, doc, result.attempt, viaPayLink);
   const payment: PaymentDoc =
     result.kind === 'sent'

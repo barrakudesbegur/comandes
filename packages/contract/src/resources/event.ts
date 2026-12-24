@@ -180,6 +180,15 @@ export const RedsysPublic = component(
     savedCards: z.boolean().exactOptional().meta({
       description: 'Whether customers may keep their card here: `saveCard`, then `POST …/saved-card-payment`.',
     }),
+    cardForm: z
+      .boolean()
+      .exactOptional()
+      .meta({
+        description:
+          'Whether customers may type their card on your own page, in Redsys’s frame: `POST …/card-form`, then ' +
+          '`POST …/orders/{orderId}/card-form-payment` (ADR 0021). False or absent, or if the frame doesn’t answer: the ' +
+          'card on Redsys’s page (`POST …/payment-redirect`).',
+      }),
   }),
   {
     description:

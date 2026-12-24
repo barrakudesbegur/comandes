@@ -160,6 +160,7 @@ All of these versions were checked at the end of Nov 2026. Pin exact versions, a
 - **Notifications:** a signed form POST to `/v1/redsys/notifications`. It's the source of truth; the return's signed fields are an early copy; tries whose notification doesn't come are polled through the query service (Consulta SOAP).
 - **Refunds:** REST (`trataPeticionREST`, type 3). No idempotency key, so a refund is recorded as being tried and the query is asked before any retry.
 - **Kept cards** (ADR 0020, `REDSYS_SAVED_CARDS`): a customer may keep the card they pay with on Redsys's page (pay-by-reference). Their later payments are one tap over REST with the reference, plus their bank's 3-D Secure check on Redsys's page when it asks. Both the customer app and Quina use the event’s `redsys.savedCards` flag. Saving a card requires an explicit opt-in.
+- **The card form on our own page** (ADR 0021, `REDSYS_CARD_FORM`): the customer types the card in Redsys's frame inside our page (inSite), and comandes pays over REST with the operation id it gives. comandes runs the bank's check itself (`/v1/redsys/check/{ref}`). Both apps follow the event's `redsys.cardForm`, and go to Redsys's page where the frame can't be shown.
 - **A key that doesn't work** (the probe, at most every 10 minutes) makes Redsys unavailable: Stripe takes the payments.
 - **Terminals:** Redsys's public test terminal or Sabadell's test one on staging, Sabadell's live one on production. Secrets and settings: `docs/ops/` (secrets.md, infra.md). Plan: `docs/plan-redsys.md`.
 

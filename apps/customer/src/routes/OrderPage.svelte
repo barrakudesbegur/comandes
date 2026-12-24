@@ -25,12 +25,12 @@
   import Success from '../components/Success.svelte';
   import { api } from '../lib/api/index.ts';
   import {
-    CONFIRM_TIMEOUT_MS,
     forgetReturn,
     onlineProvider,
     bankReference,
     paymentReturn,
     recallReturn,
+    recordTurnsAt,
     rememberReturn,
     returnIsFor,
     type ReturnRecord,
@@ -48,6 +48,7 @@
     rememberedPhone,
     secondsLeft,
   } from '../lib/bizum.ts';
+  import { beingCharged } from '../lib/charging.ts';
   import { customer } from '../lib/customer.svelte.ts';
   import { errorMessage } from '../lib/errors.ts';
   import { session } from '../lib/event.svelte.ts';
@@ -146,10 +147,12 @@
       .catch(() => undefined);
   }
 
-  // The stream says when the order is paid, but not when the request is rejected in the bank's app or lapses: while
-  // it waits, the page asks every few seconds, and at once when it's shown again (back from the bank's app).
+  // The stream says when the order is paid, but not when the request is rejected in the bank's app or lapses, nor when a
+  // card's payment fails: while it waits, the page asks every few seconds, and at once when it's shown again (back from
+  // the bank's app).
+  const waits = $derived(bizum === 'waiting' || bizum === 'lapsed' || back === 'confirming' || back === 'late');
   $effect(() => {
-    if (bizum !== 'waiting' && bizum !== 'lapsed') return;
+    if (!waits) return;
     const timer = setInterval(refreshOrder, 4000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') refreshOrder();
@@ -164,15 +167,21 @@
 
   const view = $derived(order === undefined ? undefined : payingView(order, back, bizum));
 
+  // A card is being charged for it: what the phone keeps is about that, so it goes when the order stops saying so.
+  $effect(() => {
+    if (order === undefined || !beingCharged(order) || record?.outcome !== 'ok' || record.charge === true) return;
+    record = { ...record, charge: true };
+    rememberReturn(orderId, record);
+  });
+
   // After 60 s without the payment: «Encara no ens ha arribat».
   $effect(() => {
-    const at = record?.outcome === 'ok' ? record.at : undefined;
-    if (at === undefined) return;
+    if (record?.outcome !== 'ok') return;
     const timer = setTimeout(
       () => {
         now = Date.now();
       },
-      Math.max(0, at + CONFIRM_TIMEOUT_MS - Date.now()),
+      Math.max(0, recordTurnsAt(record) - Date.now()),
     );
     return () => {
       clearTimeout(timer);
@@ -339,11 +348,12 @@
     celebrating = true;
     haptics.success();
   }
-  /** The kept card's payment is on its way (Redsys didn't answer in time): «Confirmant el pagament…» until it lands. */
+  /** A card is being charged for it (Redsys didn't answer in time): «Confirmant el pagament…» until it's settled. */
   function cardPending(): void {
     now = Date.now();
-    record = { outcome: 'ok', at: now };
+    record = { outcome: 'ok', at: now, charge: true };
     rememberReturn(orderId, record);
+    refreshOrder();
   }
   /** A Bizum request went out: what the bank's page said before is history. */
   function bizumSent(): void {
@@ -644,6 +654,7 @@
               {order}
               label="Tornar a enviar"
               onpaid={stripePaid}
+              onpending={cardPending}
               onsent={bizumSent}
               onbusy={(value: boolean) => (paying = value)}
             />

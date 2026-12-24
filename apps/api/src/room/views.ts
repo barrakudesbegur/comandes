@@ -48,6 +48,8 @@ export interface OrderViews {
   readyBoard: (room: RoomState) => ReadyBoardView;
   /** The order a pay token reaches while it's valid, as customers see it: a pay token's stream. */
   payLinkOrder: (room: RoomState, tokenHash: string, nowMs: number) => OrderView | undefined;
+  /** Typed cards are paused at the event after too many refused ones (ADR 0021): the form isn't offered. */
+  cardFormPaused: (room: RoomState, nowMs: number) => boolean;
 }
 
 export const orderViews: OrderViews = {
@@ -55,6 +57,7 @@ export const orderViews: OrderViews = {
   customerOrders: () => [],
   readyBoard: () => ({ ready: [], preparing: [] }),
   payLinkOrder: () => undefined,
+  cardFormPaused: () => false,
 };
 
 export type MenuSuggestionView = z.output<typeof MenuSuggestion>;
@@ -207,6 +210,7 @@ export function publicEventView(room: RoomState, config: Config): PublicEventVie
         livemode: config.redsys?.livemode ?? false,
         bizumRequest: config.redsys?.bizumRequest ?? false,
         savedCards: config.redsys?.savedCards ?? false,
+        cardForm: config.redsys?.cardForm === true && !orderViews.cardFormPaused(room, Date.now()),
       },
     };
   }

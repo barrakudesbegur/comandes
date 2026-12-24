@@ -4,7 +4,17 @@ import type { Cents } from '@comandes/domain';
 
 import type { Config, RedsysConfig } from '../../env.ts';
 import { type BizumStart, type BizumStartInput, startBizumRequest } from './bizum.ts';
-import { type CardPaymentInput, type CardStart, dropCard, payWithCard } from './cards.ts';
+import {
+  type CardPaymentInput,
+  type CardStart,
+  dropCard,
+  finishCheck,
+  type FormPaid,
+  type FormPaymentInput,
+  type FormStart,
+  payWithCard,
+  payWithForm,
+} from './cards.ts';
 import {
   authorised,
   monitor,
@@ -20,7 +30,15 @@ import { EURO, type FormInput, type RedsysForm, signedForm } from './form.ts';
 export { authorised, responseCode } from './client.ts';
 export type { FormInput, RedsysForm } from './form.ts';
 export type { BizumStart, BizumStartInput } from './bizum.ts';
-export type { CardBrowser, CardPaymentInput, CardStart } from './cards.ts';
+export type {
+  CardBrowser,
+  CardCheck,
+  CardPaymentInput,
+  CardStart,
+  FormPaid,
+  FormPaymentInput,
+  FormStart,
+} from './cards.ts';
 
 /**
  * The Redsys calls the payments make (ADR 0017):
@@ -72,6 +90,10 @@ export interface RedsysPayments {
    * paid: the query will tell.
    */
   cardPayment: (input: CardPaymentInput) => Promise<CardStart>;
+  /** A payment with a card typed in our own form (./cards.ts, ADR 0021). `unclear` as for `cardPayment`. */
+  formPayment: (input: FormPaymentInput) => Promise<FormStart>;
+  /** Ends one after the customer's bank's check. `unclear` as for `cardPayment`. */
+  finishCheck: (input: Parameters<typeof finishCheck>[1]) => Promise<FormPaid | { kind: 'refused'; code: string }>;
   /** Drops a kept card's reference at Redsys, with an order number of its own. */
   dropCard: (order: string, reference: string) => Promise<void>;
   probe: () => Promise<RedsysProbe>;
@@ -140,18 +162,19 @@ export interface StatusOutcome {
   readonly failureReason?: string;
 }
 
-/** A final state from the query as an outcome, or `undefined` while it's unfinished (or says no amount). */
-export function outcomeOf(status: RedsysStatus): StatusOutcome | undefined {
+/**
+ * A final state from the query as an outcome, or `undefined` while it's unfinished. `askedCents` is what the try asked
+ * for: the amount of one that's paid when Redsys doesn't repeat it, since it charges no other.
+ */
+export function outcomeOf(status: RedsysStatus, askedCents: Cents): StatusOutcome | undefined {
   switch (status.state) {
     case 'succeeded':
-      return status.amountCents === undefined
-        ? undefined
-        : {
-            response: 'OK',
-            amountCents: status.amountCents,
-            currency: 'EUR',
-            ...(status.authCode === undefined ? {} : { authCode: status.authCode }),
-          };
+      return {
+        response: 'OK',
+        amountCents: status.amountCents ?? askedCents,
+        currency: 'EUR',
+        ...(status.authCode === undefined ? {} : { authCode: status.authCode }),
+      };
     case 'failed':
       return { response: 'KO', ...(status.failureReason === undefined ? {} : { failureReason: status.failureReason }) };
     case 'pending':
@@ -247,6 +270,8 @@ export function redsysWith(redsys: RedsysConfig, publicOrigin: string): RedsysPa
 
     bizumRequest: (input) => startBizumRequest(redsys, input),
     cardPayment: (input) => payWithCard(redsys, input),
+    formPayment: (input) => payWithForm(redsys, input),
+    finishCheck: (input) => finishCheck(redsys, input),
     dropCard: (order, reference) => dropCard(redsys, order, reference),
 
     probe: () =>

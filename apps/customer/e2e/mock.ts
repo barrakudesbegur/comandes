@@ -10,6 +10,10 @@ interface MockControls {
   setAskCashAmount: (askCashAmount: 'always' | 'afterOrdering' | 'never') => void;
   setBizum: (on: boolean) => void;
   setSavedCardOutcome: (outcome: 'paid' | 'confirm' | 'pending' | 'refused' | 'forgotten') => void;
+  setCardForm: (on: boolean) => void;
+  setCardFormOutcome: (outcome: 'paid' | 'confirm' | 'pending' | 'refused') => void;
+  loseCharge: () => void;
+  letGoCharge: () => void;
   setPaused: (paused: boolean) => void;
   crowdReady: () => void;
   crowdCollect: () => void;

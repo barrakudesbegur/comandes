@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ApiProblem, type Order } from './api/index.ts';
+import { isBeingCharged } from './charging.ts';
 import { readJson, writeJson } from './storage.ts';
 
 /**
@@ -120,9 +121,11 @@ export function nextCheckoutStep<O extends Pick<Order, 'status'>>(
 
 /**
  * After `invalidTransition` on another try: `place` if the order expired or was cancelled meanwhile (a new order is
- * fine), `paid` if it moved on because it was paid, `stop` when the answer doesn't say.
+ * fine), `paid` if it moved on because it was paid, `stop` when the answer doesn't say. `wait`: a card is being charged
+ * for it already.
  */
-export function afterRefusedRetry(error: unknown): 'place' | 'paid' | 'stop' {
+export function afterRefusedRetry(error: unknown): 'place' | 'paid' | 'wait' | 'stop' {
+  if (isBeingCharged(error)) return 'wait';
   if (!(error instanceof ApiProblem) || error.problem?.code !== 'invalidTransition') return 'stop';
   const status = error.problem.orderStatus;
   if (status === 'expired' || status === 'cancelled') return 'place';

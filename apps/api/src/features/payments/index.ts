@@ -1,6 +1,8 @@
 import type { AnyCommand, AnyQuery } from '../../room/framework.ts';
 import * as bizum from './bizum.ts';
+import * as cardForm from './card-form.ts';
 import * as cardIntents from './card-intents.ts';
+import * as charge from './charge.ts';
 import * as commands from './commands.ts';
 import * as online from './online.ts';
 import { outboxResult } from './outbox.ts';
@@ -26,8 +28,15 @@ export const PAYMENT_COMMANDS = {
   'payments.payLinkRedirect': online.payLinkRedirect,
   'payments.requestBizum': bizum.requestBizum,
   'payments.payLinkBizum': bizum.payLinkBizum,
-  'payments.paySavedCard': savedCards.paySavedCard,
+  'payments.startSavedCard': savedCards.startSavedCard,
+  'payments.chargeSavedCard': savedCards.chargeSavedCard,
   'payments.forgetSavedCard': savedCards.forgetSavedCard,
+  'payments.startCardForm': cardForm.startCardForm,
+  'payments.payLinkStartCardForm': cardForm.payLinkStartCardForm,
+  'payments.chargeCardForm': cardForm.chargeCardForm,
+  'payments.releaseCharge': charge.releaseCharge,
+  'payments.checkAnswered': charge.checkAnswered,
+  'payments.checkExpired': charge.checkExpired,
   'payments.paycometUpdated': paycomet.paycometUpdated,
   'payments.redsysUpdated': redsys.redsysUpdated,
   'payments.stripeIntentUpdated': stripe.stripeIntentUpdated,
@@ -43,6 +52,8 @@ export const PAYMENT_COMMANDS = {
 export const PAYMENT_QUERIES = {
   'payments.getPayLink': online.getPayLink,
   'payments.redsysTryCurrent': redsys.redsysTryCurrent,
+  'payments.redsysTryState': redsys.redsysTryState,
+  'payments.cardFormOpen': cardForm.cardFormOpen,
   'payments.savedCard': savedCards.getSavedCard,
   'payments.listUnmatched': stripe.listUnmatched,
 } satisfies Record<string, AnyQuery>;

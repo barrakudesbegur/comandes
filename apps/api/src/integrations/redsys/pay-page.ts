@@ -5,8 +5,8 @@ import { getOrganization } from '../../db/organization.ts';
 import { config } from '../../env.ts';
 import { redsysGateway } from '../../features/payments/gateway.ts';
 import { queryRoom } from '../../room/stub.ts';
-import type { FormInput, RedsysForm } from './form.ts';
-import { findRedsysRef, markOpened, type RedsysRef } from './refs.ts';
+import type { FormInput } from './form.ts';
+import { findRedsysRef, markCheckOpened, markOpened, type RedsysRef } from './refs.ts';
 
 /**
  * `GET /v1/redsys/pay/{ref}`: comandes' page that opens Redsys's (ADR 0017). Redsys's page opens only from a form POST
@@ -89,9 +89,15 @@ function sellerLine(seller: PayPageSeller): string {
   return `<p class="seller">Ven: ${parts.map(attribute).join(' · ')}</p>`;
 }
 
+/** A form the page posts at once: Redsys's, or a customer's bank's for its check. */
+export interface PostedForm {
+  readonly action: string;
+  readonly fields: Readonly<Record<string, string>>;
+}
+
 /** The page's HTML, for a form, the amount and who sells. */
 export function payPageHtml(
-  form: RedsysForm,
+  form: PostedForm,
   amountCents: Cents,
   backUrl: string,
   seller: PayPageSeller | undefined,
@@ -183,6 +189,7 @@ export async function redsysPayPageRoute(env: Env, ref: string): Promise<Respons
   if (gateway === undefined || Date.parse(found.expiresAt) <= now.getTime()) return redirect(back);
   // A request to pay posts nothing, unless Bizum asked to back it up: then its page confirms it, same order number.
   if (found.bizum === 'request' && found.bizumIdOper === undefined) return redirect(back);
+  if (found.check !== undefined) return checkPage(env, found, back, now);
   if (found.openedAt !== undefined) return redirect(back);
   const attempt = await currentAttempt(env, found);
   if (!attempt.current || (found.card?.kind === 'use' && attempt.card === undefined)) return redirect(back);
@@ -206,7 +213,11 @@ export async function redsysPayPageRoute(env: Env, ref: string): Promise<Respons
   });
   if (!(await markOpened(env.DB, ref, now.toISOString()))) return redirect(back);
   const heading = found.bizum === undefined ? undefined : 'Obrint Bizum…';
-  return new Response(payPageHtml(form, found.amountCents, back, seller, heading), {
+  return page(payPageHtml(form, found.amountCents, back, seller, heading));
+}
+
+async function page(html: string): Promise<Response> {
+  return new Response(html, {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'content-security-policy': await payPageCsp(),
@@ -216,4 +227,19 @@ export async function redsysPayPageRoute(env: Env, ref: string): Promise<Respons
       'x-robots-tag': 'noindex',
     },
   });
+}
+
+/**
+ * The customer's bank's check of a card typed in our own form (ADR 0021): the page posts them to their bank's screen
+ * (`creq`), once. The bank posts its answer to `/v1/redsys/check/{ref}`. Opened again, or for a payment that's no longer
+ * the order's, it goes back to the order: nothing has been charged.
+ */
+async function checkPage(env: Env, found: RedsysRef, back: string, now: Date): Promise<Response> {
+  const { check } = found;
+  if (check === undefined || found.checkOpenedAt !== undefined) return redirect(back);
+  const attempt = await currentAttempt(env, found);
+  if (!attempt.current) return redirect(back);
+  if (!(await markCheckOpened(env.DB, found.ref, now.toISOString()))) return redirect(back);
+  const form = { action: check.acsUrl, fields: { creq: check.creq } };
+  return page(payPageHtml(form, found.amountCents, back, undefined, 'Obrint el teu banc…'));
 }

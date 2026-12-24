@@ -13,6 +13,8 @@ import { PROBLEM_CODES, type ProblemCode } from '@comandes/domain';
 
 export const API_BASE = '/v1';
 const TIMEOUT_MS = 15_000;
+/** For a card the API charges itself: the bank's two calls at their longest (the API's `CHARGING_MS`). */
+export const CHARGE_TIMEOUT_MS = 70_000;
 
 /** The problem's base members: enough to log it and to tell its code, whatever its extension members are. */
 const ProblemBody = z.looseObject({
@@ -99,6 +101,8 @@ export interface RequestOptions {
   readonly idempotencyKey?: string;
   readonly ifMatch?: number;
   readonly signal?: AbortSignal;
+  /** Longer than usual, for an answer that waits for a bank. */
+  readonly timeoutMs?: number;
 }
 
 async function problemFrom(response: Response): Promise<Error> {
@@ -146,7 +150,7 @@ async function send<S extends z.ZodType>(
   if (options.token !== undefined) headers.set('Authorization', `Bearer ${options.token}`);
   if (options.idempotencyKey !== undefined) headers.set('Idempotency-Key', options.idempotencyKey);
   if (options.ifMatch !== undefined) headers.set('If-Match', `"${String(options.ifMatch)}"`);
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS);
   const signal = options.signal === undefined ? timeout : AbortSignal.any([options.signal, timeout]);
 
   let response: Response;

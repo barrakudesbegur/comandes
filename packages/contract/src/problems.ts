@@ -215,6 +215,7 @@ export const PROBLEMS = {
     extra: { balanceCents: NonNegativeCents.meta({ description: 'What the order still owes.' }) },
   },
   amountTooLow: { status: 422, title: 'Below the minimum for card payments', extra: { minimumCents: Cents } },
+  amountChanged: { status: 409, title: 'What the order owes changed meanwhile', extra: {} },
   refundTooHigh: {
     status: 422,
     title: 'More than can be refunded',

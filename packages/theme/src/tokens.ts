@@ -96,6 +96,8 @@ export interface Colors {
   readonly onCoin: string;
   /** A kept card's little picture: a light card face in both themes, so the brand's own colours read on it. */
   readonly cardFace: string;
+  /** What's typed on it, in the card form (ADR 0021): dark ink in both themes. */
+  readonly onCardFace: string;
 }
 
 export type ColorName = keyof Colors;
@@ -168,6 +170,7 @@ export const light: Theme = {
     coinSilver: '#c9ccd3',
     onCoin: '#3b2d0b',
     cardFace: '#ffffff',
+    onCardFace: '#2a2140',
   },
   shadows: {
     card: { x: 0, y: 6, blur: 18, color: { r: 91, g: 63, b: 214, a: 0.12 } },
@@ -225,6 +228,7 @@ export const dark: Theme = {
     coinSilver: '#c9ccd3',
     onCoin: '#3b2d0b',
     cardFace: '#f4f2f8',
+    onCardFace: '#2a2140',
   },
   shadows: {
     card: { x: 0, y: 6, blur: 18, color: { r: 0, g: 0, b: 0, a: 0.45 } },

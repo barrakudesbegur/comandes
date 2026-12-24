@@ -12,12 +12,14 @@
   import Icon from '../Icon.svelte';
 
   /**
-   * «Pagar 3,00 € amb ···1234»: one tap with the kept card (lib/saved-card.ts), on our own page, where RedirectPay sits
-   * otherwise. `start` does the API's part, says what happened itself (paid, waiting, refused), and returns Redsys's
-   * page only when the bank wants the customer to confirm: then this goes there, as RedirectPay does.
+   * Paying by card on our own page, where RedirectPay sits otherwise: one tap with the kept card (lib/saved-card.ts), or
+   * with the card typed in our form (lib/card-form.ts), without `card`. `start` does the API's part, says what happened
+   * itself (paid, waiting, refused), and returns a page only when the bank wants the customer to confirm, or the card
+   * has to go to Redsys's page: then this goes there, as RedirectPay does.
    */
   interface Props {
-    card: SavedCard;
+    /** The kept card. Without it, the one typed in the form. */
+    card?: SavedCard | undefined;
     amountCents: number;
     /** What it says: «Pagar 3,00 €» unless said («Demanar i pagar 3,00 €»); screen readers hear the card after it. */
     lead?: string | undefined;
@@ -25,7 +27,9 @@
     label?: string | undefined;
     /** Paying isn't possible now: a tap calls `onblocked` (which says why) and nothing else. */
     disabled?: boolean;
-    /** Pays; Redsys's page when the bank wants them to confirm, else `undefined` (and it said what happened). */
+    /** Before anything else: whether there's a card to pay with. `false`: the form says what's wrong with it. */
+    ready?: () => Promise<boolean>;
+    /** Pays; the bank's page when it wants them to confirm, else `undefined` (and it said what happened). */
     start: () => Promise<string | undefined>;
     onblocked?: () => void;
     /** While it's busy, until the answer is in (or Redsys's page replaces this one). */
@@ -40,15 +44,18 @@
     lead,
     label,
     disabled = false,
+    ready,
     start,
     onblocked,
     onbusy,
     button = $bindable(),
   }: Props = $props();
-  const words = $derived(cardWords(card));
+  const words = $derived(card === undefined ? undefined : cardWords(card));
   const reduced = $derived(prefersReducedMotion.current);
   /** Paying with the card, then on the way to Redsys's page if the bank wants them to confirm. */
   let phase = $state<'paying' | 'leaving'>();
+  /** Asking the form for its card: a moment, without covering the page, since it may say something's missing. */
+  let asking = $state(false);
 
   function setBusy(value: 'paying' | 'leaving' | undefined): void {
     const was = phase !== undefined;
@@ -58,12 +65,20 @@
 
   /** The button's action. */
   export async function pay(): Promise<void> {
-    if (phase !== undefined) return;
+    if (phase !== undefined || asking) return;
     if (disabled) {
       onblocked?.();
       return;
     }
     haptics.tick();
+    if (ready !== undefined) {
+      asking = true;
+      try {
+        if (!(await ready())) return;
+      } finally {
+        asking = false;
+      }
+    }
     setBusy('paying');
     announce('Pagant amb la targeta…');
     let url: string | undefined;
@@ -97,7 +112,7 @@
 <button
   type="button"
   class="btn btn-primary pay"
-  aria-disabled={disabled || phase !== undefined}
+  aria-disabled={disabled || asking || phase !== undefined}
   bind:this={button}
   onclick={() => void pay()}
 >
@@ -108,7 +123,11 @@
     {label}
   {:else}
     <!-- The card is on the row picked above it: the button says only the amount (the user, 18 Dec: too much text). -->
-    <span>{lead ?? `Pagar ${eur(amountCents)}`}<span class="visually-hidden"> amb {words.spoken}</span></span>
+    <span>
+      {lead ?? `Pagar ${eur(amountCents)}`}<span class="visually-hidden">
+        amb {words === undefined ? 'targeta' : words.spoken}
+      </span>
+    </span>
   {/if}
 </button>
 
@@ -121,7 +140,7 @@
       </span>
     {/key}
     <span class="disp busy-title">{phase === 'paying' ? 'Pagant…' : 'Obrint la pàgina del banc…'}</span>
-    <span class="sub">{eur(amountCents)} · {words.shown}</span>
+    <span class="sub">{eur(amountCents)}{words === undefined ? '' : ` · ${words.shown}`}</span>
   </div>
 {/if}
 

@@ -39,6 +39,7 @@
   import Icon from '../components/Icon.svelte';
   import PausedBanner from '../components/PausedBanner.svelte';
   import BizumPay from '../components/payment/BizumPay.svelte';
+  import CardForm from '../components/payment/CardForm.svelte';
   import Payer from '../components/payment/Payer.svelte';
   import PayMethodCards from '../components/payment/PayMethodCards.svelte';
   import RedirectPay from '../components/payment/RedirectPay.svelte';
@@ -65,6 +66,8 @@
     rememberReturn,
   } from '../lib/bank-page.ts';
   import { type BizumNext, bizumHere, bizumNext, bizumRefusal, rememberPhone } from '../lib/bizum.ts';
+  import { type CardFormRef, formRefusal, payOrderWithCard, type TypedCard } from '../lib/card-form.svelte.ts';
+  import { cardFormHere, type CardFormNext, cardFormNext, REFUSED_TEXT } from '../lib/card-form.ts';
   import { cart } from '../lib/cart.svelte.ts';
   import { cartLineName, orderLines, priceCart, repricedLines } from '../lib/cart.ts';
   import {
@@ -197,7 +200,17 @@
   const hasKept = $derived(cardHere && kept !== undefined && kept !== null);
   /** Paying with the kept card, in one tap: its button instead of the bank's page. */
   const keptCard = $derived(cardHere && useKept && kept !== undefined && kept !== null ? kept : undefined);
-  /** The bank's page is to keep the card it's paid with. */
+  /**
+   * «Targeta» typed here, in Redsys's frame (lib/card-form.ts), unless the kept card pays. If the frame can't work here it
+   * says so (`failed`), and everything goes back to the bank's page.
+   */
+  let cardForm: CardFormRef | undefined = $state();
+  let formPhase = $state<'loading' | 'ready' | 'failed'>('loading');
+  const formHere = $derived(
+    provider === 'redsys' && method === 'card' && cardFormHere(event, fellBack) && formPhase !== 'failed',
+  );
+  const typesHere = $derived(formHere && keptCard === undefined);
+  /** The card is to be kept: by the bank's page, or typed here. */
   const savesCard = $derived(cardHere && kept === null && saveCard);
   /** Paid later, and collected before it's prepared (ADR 0018): said before they order. */
   const firstNote = $derived(
@@ -416,7 +429,8 @@
         return (await api.paymentRedirect(current.id, step.order.id, newIdempotencyKey(), token, save)).url;
       } catch (error) {
         const next = afterRefusedRetry(error);
-        if (next === 'paid') alreadyPaid(step.order.id);
+        if (next === 'wait') waitFor(step.order.id);
+        else if (next === 'paid') alreadyPaid(step.order.id);
         else if (next === 'stop') redirectFailed(error);
         // Expired or cancelled just now: a new order, below, with a new key.
         if (next !== 'place') return undefined;
@@ -498,12 +512,84 @@
         alreadyPaid(placed.orderId);
         return undefined;
       case 'wait':
-        rememberReturn(placed.orderId, { outcome: 'ok', at: Date.now() });
-        router.navigate(paths.order(slug, placed.orderId), { replace: true });
+        waitFor(placed.orderId);
         return undefined;
       case 'refused':
       case 'gone':
         cardFailed(next, current.id, token);
+        return undefined;
+    }
+  }
+
+  /** A card is being charged for the order, and nobody knows yet: its page says «Confirmant el pagament…» until it's settled. */
+  function waitFor(orderId: string): void {
+    rememberReturn(orderId, { outcome: 'ok', at: Date.now(), charge: true });
+    router.navigate(paths.order(slug, orderId), { replace: true });
+  }
+
+  /** The card typed here, for the tap that's paying: asked for before the page is covered, since it may be incomplete. */
+  let typedCard: TypedCard | undefined;
+  let bankForm: { pay: () => Promise<void> } | undefined = $state();
+  async function askForCard(): Promise<boolean> {
+    const card = cardForm === undefined ? 'bank' : await cardForm.typed();
+    typedCard = card === 'bank' ? undefined : card;
+    if (card === 'bank') payOnBank();
+    return typedCard !== undefined;
+  }
+
+  /** The frame can't take the card: its place is the bank's page's button now, and this tap goes on with it. */
+  function payOnBank(): void {
+    setTimeout(() => void bankForm?.pay());
+  }
+
+  /**
+   * «Demanar i pagar …» with the card typed here (lib/card-form.ts): places the order on Redsys as the kept card does,
+   * then pays it.
+   */
+  async function startTypedCard(again = true): Promise<string | undefined> {
+    const current = session.event;
+    if (!canOrder || current === undefined || typedCard === undefined) return undefined;
+    remember();
+    const save = savesCard;
+    const placed = await redsysOrder();
+    const token = customer.token;
+    if (placed === undefined || token === undefined) return undefined;
+    let next: CardFormNext;
+    try {
+      next = cardFormNext(await payOrderWithCard(current.id, placed.orderId, typedCard, save, token));
+    } catch (error) {
+      const refusal = formRefusal(error);
+      if (refusal === undefined) return againAfter(error, placed, again) ? startTypedCard(false) : undefined;
+      if (refusal === 'changed') {
+        redirectFailed(error);
+        cardForm?.renew();
+        return undefined;
+      }
+      if (refusal === 'off') {
+        cardForm?.fail();
+        void session.refresh();
+        payOnBank();
+        return undefined;
+      }
+      haptics.error();
+      cardForm?.renew('Torna a escriure la targeta.');
+      return undefined;
+    }
+    switch (next.kind) {
+      case 'leave':
+        return next.url;
+      case 'paid':
+        rememberReturn(placed.orderId, { outcome: 'ok', at: Date.now() });
+        alreadyPaid(placed.orderId);
+        return undefined;
+      case 'wait':
+        waitFor(placed.orderId);
+        return undefined;
+      case 'refused':
+        // The order waits for another card: the form is empty again, for the same one.
+        haptics.warning();
+        toast(REFUSED_TEXT);
+        cardForm?.renew();
         return undefined;
     }
   }
@@ -559,7 +645,8 @@
    */
   function againAfter(error: unknown, placed: { readonly orderId: string; readonly retried: boolean }, again: boolean) {
     const after = placed.retried ? afterRefusedRetry(error) : 'stop';
-    if (after === 'paid') alreadyPaid(placed.orderId);
+    if (after === 'wait') waitFor(placed.orderId);
+    else if (after === 'paid') alreadyPaid(placed.orderId);
     else if (after === 'place' && again) {
       keepRedirect(undefined);
       return true;
@@ -752,6 +839,13 @@
     }
   });
 </script>
+
+<!-- The card typed here (ADR 0021): under the kept card's rows, or over «Recorda-la». -->
+{#snippet typedHere()}
+  {#if event !== undefined}
+    <CardForm bind:this={cardForm} eventId={event.id} bind:phase={formPhase} />
+  {/if}
+{/snippet}
 
 <!-- While the card is being confirmed, the overlay is all there is: the page behind can't be reached. -->
 <main class="page" inert={busy && payment === 'payNow'}>
@@ -946,7 +1040,7 @@
         picked={method}
         name="pay"
         labelledby="pay-title"
-        describedby={pickedNote === '' || hasKept ? undefined : 'pay-note'}
+        describedby={pickedNote === '' || hasKept || formHere ? undefined : 'pay-note'}
         {comesToYou}
         onpick={(way: PayMethod) => {
           choice = way;
@@ -968,13 +1062,15 @@
               void tick().then(() => orderButton?.focus());
             }}
           />
-        {:else if pickedNote !== '' && !hasKept}
+        {:else if pickedNote !== '' && !hasKept && !formHere}
           {#key method}
             <p class="pay-note" id="pay-note" in:fade={{ duration: reduced ? 0 : 160 }}>{pickedNote}</p>
           {/key}
         {/if}
         {#if cardHere}
-          <SavedCardChoice card={kept} bind:useKept bind:save={saveCard} />
+          <SavedCardChoice card={kept} bind:useKept bind:save={saveCard} form={formHere ? typedHere : undefined} />
+        {:else if formHere}
+          {@render typedHere()}
         {/if}
         {#if isLater(method) && firstNote !== undefined}
           <p class="first-note" transition:slide={{ duration: reduced ? 0 : 200 }}>{firstNote}</p>
@@ -1033,20 +1129,22 @@
       <SaleTerms {event} />
     {/if}
 
-    {#if keptCard !== undefined}
+    {#if keptCard !== undefined || typesHere}
       <SavedCardPay
         bind:button={orderButton}
         card={keptCard}
+        {...keptCard === undefined ? { ready: askForCard } : {}}
         amountCents={priced.totalCents}
         lead="Demanar i pagar {eur(priced.totalCents)}"
         label={session.orderingOpen ? undefined : 'Ara no es pot demanar'}
         disabled={!canOrder}
-        start={() => startSavedCard()}
+        start={() => (keptCard === undefined ? startTypedCard() : startSavedCard())}
         onblocked={blocked}
         onbusy={setBusy}
       />
     {:else if (method === 'card' || method === 'phone') && isBankProvider(provider)}
       <RedirectPay
+        bind:this={bankForm}
         bind:button={orderButton}
         bank={provider}
         amountCents={priced.totalCents}

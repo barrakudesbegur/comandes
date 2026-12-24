@@ -268,6 +268,35 @@
         "required": ["id", "at", "action", "summary", "identification"],
         "description": "Something done in my name on a shared device («Fet al teu nom»)."
       },
+      "AmountChangedProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "const": "https://comandes.barrakudesbegur.org/problems/amount-changed"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "const": 409
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "description": "The request path."
+          },
+          "requestId": {
+            "$ref": "#/components/schemas/RequestId"
+          },
+          "code": {
+            "const": "amountChanged"
+          }
+        },
+        "required": ["type", "title", "status", "code"],
+        "description": "What the order owes changed meanwhile. `type` is https://comandes.barrakudesbegur.org/problems/amount-changed."
+      },
       "AmountTooHighProblem": {
         "type": "object",
         "properties": {
@@ -1284,6 +1313,140 @@
         },
         "required": ["type", "title", "status", "code"],
         "description": "Part of it was paid at the bar: ask there to cancel it. `type` is https://comandes.barrakudesbegur.org/problems/cancel-needs-bar."
+      },
+      "CardForm": {
+        "type": "object",
+        "properties": {
+          "frameUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Redsys’s frame, without its query: the page adds the rest and its look (docs/spec/api.md › The card form).",
+            "examples": ["https://sis.redsys.es/sis/getInputNC"]
+          },
+          "merchantCode": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "For the frame’s `fuc`.",
+            "examples": ["999008881"]
+          },
+          "terminal": {
+            "type": "string",
+            "maxLength": 3,
+            "description": "For the frame’s `terminal`.",
+            "examples": ["1"]
+          },
+          "order": {
+            "type": "string",
+            "maxLength": 12,
+            "description": "For the frame’s `order`: Redsys’s number for the payment this form will make, good for one.",
+            "examples": ["0412ABCDEFGH"]
+          },
+          "form": {
+            "type": "string",
+            "maxLength": 400,
+            "description": "The form itself: send it back with the payment. Opaque."
+          }
+        },
+        "required": ["frameUrl", "merchantCode", "terminal", "order", "form"],
+        "description": "What a page needs to show Redsys’s card form, for one payment."
+      },
+      "CardFormPayment": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "const": "paid"
+              },
+              "paymentId": {
+                "$ref": "#/components/schemas/PaymentId"
+              },
+              "amountCents": {
+                "$ref": "#/components/schemas/PositiveCents"
+              },
+              "currency": {
+                "const": "eur",
+                "description": "Always `eur`."
+              }
+            },
+            "required": ["outcome", "paymentId", "amountCents", "currency"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "const": "confirm"
+              },
+              "redirect": {
+                "$ref": "#/components/schemas/PaymentRedirect"
+              }
+            },
+            "required": ["outcome", "redirect"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "const": "pending"
+              },
+              "paymentId": {
+                "$ref": "#/components/schemas/PaymentId"
+              },
+              "amountCents": {
+                "$ref": "#/components/schemas/PositiveCents"
+              },
+              "currency": {
+                "const": "eur",
+                "description": "Always `eur`."
+              }
+            },
+            "required": ["outcome", "paymentId", "amountCents", "currency"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "const": "refused"
+              }
+            },
+            "required": ["outcome"]
+          }
+        ],
+        "discriminator": {
+          "propertyName": "outcome"
+        },
+        "description": "What became of a payment with a card typed in the form: see `POST …/card-form-payment`."
+      },
+      "CardFormPaymentInput": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": "`CardForm.form`, of the frame the card was typed in."
+          },
+          "operationId": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{8,64}$",
+            "description": "What the frame answered for the card typed (`idOper`): good for this payment only."
+          },
+          "browser": {
+            "$ref": "#/components/schemas/BrowserInfo"
+          },
+          "returnUrl": {
+            "type": "string",
+            "maxLength": 2000,
+            "format": "uri",
+            "description": "Where the bank’s page (PAYCOMET or Redsys) sends the customer back, in your own app: on one of your API client’s `allowedOrigins`, or it’s refused with `validation`. comandes adds `payment=ok` or `payment=ko` and `orderId` to its query. Left out, the customer lands on the order in comandes’ customer app, so a client with its own app always sends it.",
+            "examples": ["https://quina.barrakudesbegur.org/comanda"]
+          },
+          "saveCard": {
+            "type": "boolean",
+            "description": "Keep the card paid with on Redsys’s page (`redsys.savedCards`). Only when the customer ticked it."
+          }
+        },
+        "required": ["form", "operationId", "browser"]
       },
       "CardIntent": {
         "type": "object",
@@ -6618,10 +6781,34 @@
           },
           "expiresAt": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "confirming": {
+            "type": "boolean",
+            "description": "`true`: a card is being charged for it already (`Payment.confirming`). Wait, and offer no way to pay."
           }
         },
         "required": ["eventId", "orderId", "status", "balanceCents", "currency", "lines", "expiresAt"],
         "description": "What a member’s pay QR shows on the customer’s phone."
+      },
+      "PayLinkCardFormInput": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": "`CardForm.form`, of the frame the card was typed in."
+          },
+          "operationId": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{8,64}$",
+            "description": "What the frame answered for the card typed (`idOper`): good for this payment only."
+          },
+          "browser": {
+            "$ref": "#/components/schemas/BrowserInfo"
+          }
+        },
+        "required": ["form", "operationId", "browser"]
       },
       "PayLinkIssued": {
         "type": "object",
@@ -6689,6 +6876,10 @@
               "bizumRequest": {
                 "type": "boolean",
                 "description": "`true`: a Bizum request to pay, sent to the customer’s mobile (`POST …/bizum-request`). While it’s `pending`, the customer approves it in their bank’s app; Bizum waits 4 minutes from `createdAt`."
+              },
+              "confirming": {
+                "type": "boolean",
+                "description": "`true`: Redsys has been asked to charge a card for it and hasn’t said what became of it. Show it as being confirmed and offer no other way to pay: every other phone payment for the order gets `conflict` meanwhile. It’s settled within a minute and a half, or 5 if Redsys can’t be reached. The stream doesn’t carry a payment that fails, so read the order again every few seconds."
               }
             },
             "required": ["id", "orderId", "amountCents", "status", "createdAt", "method"]
@@ -7552,6 +7743,9 @@
             "$ref": "#/components/schemas/AmountTooLowProblem"
           },
           {
+            "$ref": "#/components/schemas/AmountChangedProblem"
+          },
+          {
             "$ref": "#/components/schemas/RefundTooHighProblem"
           },
           {
@@ -8399,6 +8593,10 @@
           "savedCards": {
             "type": "boolean",
             "description": "Whether customers may keep their card here: `saveCard`, then `POST …/saved-card-payment`."
+          },
+          "cardForm": {
+            "type": "boolean",
+            "description": "Whether customers may type their card on your own page, in Redsys’s frame: `POST …/card-form`, then `POST …/orders/{orderId}/card-form-payment` (ADR 0021). False or absent, or if the frame doesn’t answer: the card on Redsys’s page (`POST …/payment-redirect`)."
           }
         },
         "required": ["livemode"],
@@ -24898,13 +25096,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -25111,13 +25315,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -25416,13 +25626,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -25613,13 +25829,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -25814,13 +26036,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -26021,13 +26249,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -26122,6 +26356,550 @@
           }
         ],
         "x-comandes-quina": true
+      }
+    },
+    "/events/{eventId}/card-form": {
+      "post": {
+        "operationId": "createCardForm",
+        "summary": "Get a card form for your own page",
+        "description": "What a page needs to show Redsys’s card form in a frame of its own (ADR 0021), so the customer types their card without leaving it. Each form pays once: ask for another after a payment, whatever became of it. Nothing is stored until it pays, so asking and not using it is fine. Only while the event has `redsys` with `cardForm`; otherwise `featureDisabled`. The frame answers only on the sites the bank lists: if it doesn’t, use Redsys’s page (`POST …/payment-redirect`). No card number ever reaches your page or comandes.\n\n**Auth:** a client key.",
+        "tags": ["Payments"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional here. Accepted on every POST, PUT, PATCH and DELETE: a retry with the same key gets the stored response replayed instead of doing it twice.",
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardForm"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`featureDisabled`: That feature is switched off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureDisabledProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "x-comandes-quina": true
+      }
+    },
+    "/events/{eventId}/orders/{orderId}/card-form-payment": {
+      "post": {
+        "operationId": "payCardForm",
+        "summary": "Pay with the card typed in the form",
+        "description": "Pays what the order still owes with the card the customer typed in Redsys’s frame on your page (`POST …/card-form`), with the low-value exemption where the bank allows it. Call it from the customer’s own browser: comandes adds its `User-Agent` and `Accept` to `browser` for the bank’s 3-D Secure check. With `saveCard` (only when the customer ticked it, where the event has `savedCards`) the bank always asks for its check. Any other try is superseded, as with `POST …/payment-redirect`. The answer (`CardFormPayment`):\n\n- `paid`: done. The order’s stream says so too (`paymentState` `paid`).\n- `confirm`: send the customer to `redirect.url`, in the same tab: their bank’s own check (3-D Secure), or Redsys’s page for a card that can’t be paid this way. They come back to `returnUrl` with `payment=ok` or `payment=ko`.\n- `pending`: Redsys didn’t answer in time. It may still be paid: wait for the order’s stream, and don’t charge again meanwhile.\n- `refused`: the bank refused the card. Ask for another form, or offer Redsys’s page.\n\nA form already used: `validation`, so ask for another. Another card payment on its way: `conflict`, as for every way of paying it by phone; the payment is `confirming` meanwhile. What it owes changed: `amountChanged`; read the order again. After too many refused cards (5 for a customer in an hour), or while the form is off: `featureDisabled`; offer Redsys’s page.\n\n**Auth:** a client key and a customer token.",
+        "tags": ["Payments"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OrderId"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardFormPaymentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardFormPayment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventNotOpenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PaymentProviderChangedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request. `amountTooLow`: Below the minimum for card payments",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AmountTooLowProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`featureDisabled`: That feature is switched off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureDisabledProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "clientKey": [],
+            "customerToken": []
+          }
+        ],
+        "x-comandes-quina": true
+      }
+    },
+    "/events/{eventId}/pay/{payToken}/card-form-payment": {
+      "post": {
+        "operationId": "payPayLinkCardForm",
+        "summary": "Pay a pay link with the card typed in the form",
+        "description": "As `POST …/orders/{orderId}/card-form-payment`, for a member’s pay QR: the card is never kept. A `confirm` comes back to the pay page in comandes’ customer app.\n\n**Auth:** no credentials.",
+        "tags": ["Payments"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "payToken",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PayToken"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayLinkCardFormInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardFormPayment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventNotOpenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PaymentProviderChangedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request. `amountTooLow`: Below the minimum for card payments",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AmountTooLowProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`featureDisabled`: That feature is switched off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureDisabledProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [{}]
       }
     },
     "/events/{eventId}/pay/{payToken}/bizum-request": {
@@ -26238,13 +27016,19 @@
             }
           },
           "409": {
-            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `paymentProviderChanged`: Pay with the other provider",
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now. `amountChanged`: What the order owes changed meanwhile. `paymentProviderChanged`: Pay with the other provider. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AmountChangedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
                     },
                     {
                       "$ref": "#/components/schemas/EventNotOpenProblem"
@@ -26607,7 +27391,7 @@
       "post": {
         "operationId": "cancelPayment",
         "summary": "Cancel a pending payment",
-        "description": "A Tap to Pay the customer walked away from. Succeeded payments are refunded instead.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "description": "A Tap to Pay the customer walked away from. Succeeded payments are refunded instead. A phone payment whose card is being charged (`confirming`) can’t be cancelled: `conflict`.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Payments"],
         "parameters": [
           {
@@ -26720,11 +27504,21 @@
             }
           },
           "409": {
-            "description": "`invalidTransition`: The order can’t do that now",
+            "description": "`invalidTransition`: The order can’t do that now. `conflict`: Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidTransitionProblem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConflictProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
                 }
               }
             }

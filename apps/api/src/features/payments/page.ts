@@ -12,7 +12,9 @@ import { commitOrder } from '../orders/emit.ts';
 import { type OrderDoc, orders, type PaymentDoc, putOrder, type RefundDoc } from '../orders/store.ts';
 import { ms } from '../orders/util.ts';
 import { eventProvider, stripeOnlineAvailable } from './gateway.ts';
+import { HOLD_MS, withoutCharge } from './lock.ts';
 import { commitSucceededPayment } from './settle.ts';
+import { cardFormPaused } from './typed-card-limits.ts';
 
 /**
  * Paying on a bank's page (ADR 0015, 0017): the rules PAYCOMET (`./paycomet.ts`) and Redsys (`./redsys.ts`) share.
@@ -56,9 +58,29 @@ export const BIZUM_POLL_DELAYS_MS: readonly number[] = [
 /** When a Bizum request nobody answered counts as lapsed: Bizum's 4 minutes, and 30 seconds for the answer to land. */
 export const BIZUM_LAPSED_MS = 4.5 * 60_000;
 
-/** A try's poll times. */
-export function pollDelaysOf(payment: Pick<PaymentDoc, 'bizumRequest'>): readonly number[] {
-  return payment.bizumRequest === true ? BIZUM_POLL_DELAYS_MS : POLL_DELAYS_MS;
+/**
+ * The same for a card Redsys was asked to charge and hasn't answered for (`charging.ts`), from when it was asked. The
+ * third is the first one past `CHARGING_MS`, when a charge Redsys knows nothing of has failed; the last is `HOLD_MS`.
+ */
+export const CHARGE_POLL_DELAYS_MS: readonly number[] = [
+  20_000,
+  45_000,
+  80_000,
+  2 * 60_000,
+  3 * 60_000,
+  4 * 60_000,
+  HOLD_MS,
+];
+
+type Polled = Pick<PaymentDoc, 'bizumRequest' | 'createdAt' | 'chargingAt'>;
+
+/** A try's poll times, and what they count from. */
+export function pollTimesOf(payment: Polled): { readonly from: number; readonly delays: readonly number[] } {
+  if (payment.chargingAt !== undefined) return { from: ms(payment.chargingAt), delays: CHARGE_POLL_DELAYS_MS };
+  return {
+    from: ms(payment.createdAt),
+    delays: payment.bizumRequest === true ? BIZUM_POLL_DELAYS_MS : POLL_DELAYS_MS,
+  };
 }
 
 /** What a bank brings to the shared rules. */
@@ -191,11 +213,26 @@ export const Outcome = z.object({
   currency: z.string().max(10).exactOptional(),
   authCode: z.string().max(64).exactOptional(),
   failureReason: z.string().max(500).exactOptional(),
+  /** With `KO`: the bank refused nothing, it just never got it (or nobody answered in time). */
+  lapsed: z.boolean().exactOptional(),
 });
 export type Outcome = z.output<typeof Outcome>;
 
 export function withPayment(doc: OrderDoc, payment: PaymentDoc): OrderDoc {
   return { ...doc, payments: doc.payments.map((candidate) => (candidate.id === payment.id ? payment : candidate)) };
+}
+
+/**
+ * Writes a change of a payment that its customer sees (`Payment.confirming` coming or going). It's a change of the order
+ * like any other, with a new version: the apps keep the copy they have of a version they know.
+ */
+export function changePayment(
+  ctx: CommandContext<unknown>,
+  before: OrderDoc,
+  payment: PaymentDoc,
+  action: string,
+): void {
+  commitOrder(ctx, { before, after: withPayment(before, payment), types: ['payment.updated'], action });
 }
 
 export function withRefund(doc: OrderDoc, refund: RefundDoc): OrderDoc {
@@ -233,7 +270,7 @@ export function applyOutcome(
       console.error(message);
       return bookkeeping();
     }
-    const { failureReason: _failureReason, ...rest } = payment;
+    const { failureReason: _failureReason, ...rest } = withoutCharge(payment);
     const authCode = outcome.authCode ?? payment.authCode;
     const succeeded: PaymentDoc = {
       ...rest,
@@ -254,17 +291,24 @@ export function applyOutcome(
   }
   if (payment.status !== 'pending') return bookkeeping();
   const failed: PaymentDoc = {
-    ...payment,
+    ...withoutCharge(payment),
     ...extra,
     status: 'failed',
     failureReason: outcome.failureReason ?? `${spec.label} refused the payment`,
+    ...(payment.typedCard === true && outcome.lapsed !== true ? { refusedAt: ctx.now } : {}),
   };
+  const pausedBefore = cardFormPaused(ctx.room, ctx.nowMs);
   commitOrder(ctx, {
     before: doc,
     after: withPayment(doc, failed),
     types: ['payment.updated'],
     action: `payment.${spec.provider}.failed`,
   });
+  if (failed.refusedAt !== undefined && !pausedBefore && cardFormPaused(ctx.room, ctx.nowMs)) {
+    console.warn('Too many typed cards refused at this event: Redsys’s page takes them for now', {
+      eventId: ctx.room.eventId,
+    });
+  }
   return true;
 }
 
@@ -328,9 +372,9 @@ export function applyRefund(
 }
 
 /** How many of the poll times have passed for a try. */
-export function pollsDue(payment: Pick<PaymentDoc, 'createdAt' | 'bizumRequest'>, nowMs: number): number {
-  const age = nowMs - ms(payment.createdAt);
-  return pollDelaysOf(payment).filter((delay) => delay <= age).length;
+export function pollsDue(payment: Polled, nowMs: number): number {
+  const { from, delays } = pollTimesOf(payment);
+  return delays.filter((delay) => delay <= nowMs - from).length;
 }
 
 /** The `returned` bookkeeping: the first return from a pending try. */
@@ -364,9 +408,10 @@ function polls(spec: PageSpec, room: RoomState): Poll[] {
       const ref = pageOrderOf(spec, payment);
       if (payment.provider !== spec.provider || ref === undefined) continue;
       if (payment.status === 'succeeded') continue;
-      const delay = pollDelaysOf(payment)[payment.polls ?? 0];
+      const { from, delays } = pollTimesOf(payment);
+      const delay = delays[payment.polls ?? 0];
       if (delay === undefined) continue;
-      found.push({ order, payment, ref, dueAt: ms(payment.createdAt) + delay });
+      found.push({ order, payment, ref, dueAt: from + delay });
     }
   }
   return found;

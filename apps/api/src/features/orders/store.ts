@@ -44,6 +44,7 @@ import {
 import { docColumn } from '../../room/sql.ts';
 import type { RoomState } from '../../room/state.ts';
 import { orderViews, type OrderView, type ReadyBoardView } from '../../room/views.ts';
+import { isLocked } from '../payments/lock.ts';
 import { byKey, opt } from './util.ts';
 
 /**
@@ -112,6 +113,17 @@ export const PaymentDoc = z.object({
   payMethod: z.string().max(10).exactOptional(),
   /** A Bizum request to pay, sent to the customer's bank app (docs/plan-bizum-rtp.md): Bizum waits 4 minutes. */
   bizumRequest: z.boolean().exactOptional(),
+  /**
+   * When Redsys was asked to charge a card for it (typed here or kept), while nobody knows what became of it: no other
+   * phone payment starts on the order (`features/payments/charging.ts`). Gone once it's settled.
+   */
+  chargingAt: Timestamp.exactOptional(),
+  /** Its customer has their bank's check to pass (ADR 0021): what the check needs waits in `redsys_refs`. */
+  checking: z.boolean().exactOptional(),
+  /** Paid with a card typed on our own page. */
+  typedCard: z.boolean().exactOptional(),
+  /** When the bank refused that card, for the limits on refused ones (the domain's `TYPED_CARD_LIMITS`). */
+  refusedAt: Timestamp.exactOptional(),
 });
 export type PaymentDoc = z.output<typeof PaymentDoc>;
 
@@ -347,6 +359,7 @@ export function paymentView(payment: PaymentDoc): PaymentView {
         ...opt('paycometOrder', payment.paycometOrder),
         ...opt('redsysOrder', payment.redsysOrder),
         ...opt('bizumRequest', payment.bizumRequest),
+        ...(isLocked(payment, Date.now()) ? { confirming: true } : {}),
       };
     case 'tapToPay':
       return {

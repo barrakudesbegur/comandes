@@ -90,6 +90,16 @@ export const Payment = component(
             '`true`: a Bizum request to pay, sent to the customer’s mobile (`POST …/bizum-request`). While it’s ' +
             '`pending`, the customer approves it in their bank’s app; Bizum waits 4 minutes from `createdAt`.',
         }),
+      confirming: z
+        .boolean()
+        .exactOptional()
+        .meta({
+          description:
+            '`true`: Redsys has been asked to charge a card for it and hasn’t said what became of it. Show it as being ' +
+            'confirmed and offer no other way to pay: every other phone payment for the order gets `conflict` ' +
+            'meanwhile. It’s settled within a minute and a half, or 5 if Redsys can’t be reached. The stream doesn’t carry ' +
+            'a payment that fails, so read the order again every few seconds.',
+        }),
     }),
     z.object({
       ...paymentBase,
@@ -359,6 +369,62 @@ export const SavedCardPayment = component(
     }),
   ]),
   { description: 'What became of a payment with the kept card: see `POST …/saved-card-payment`.' },
+);
+
+export const CardForm = component(
+  'CardForm',
+  z.object({
+    frameUrl: z.url({ protocol: /^https$/u }).meta({
+      description:
+        'Redsys’s frame, without its query: the page adds the rest and its look (docs/spec/api.md › The card form).',
+      examples: ['https://sis.redsys.es/sis/getInputNC'],
+    }),
+    merchantCode: z
+      .string()
+      .max(20)
+      .meta({ description: 'For the frame’s `fuc`.', examples: ['999008881'] }),
+    terminal: z
+      .string()
+      .max(3)
+      .meta({ description: 'For the frame’s `terminal`.', examples: ['1'] }),
+    order: z
+      .string()
+      .max(12)
+      .meta({
+        description: 'For the frame’s `order`: Redsys’s number for the payment this form will make, good for one.',
+        examples: ['0412ABCDEFGH'],
+      }),
+    form: z.string().max(400).meta({ description: 'The form itself: send it back with the payment. Opaque.' }),
+  }),
+  { description: 'What a page needs to show Redsys’s card form, for one payment.' },
+);
+
+const typedCard = {
+  form: z.string().min(1).max(400).meta({ description: '`CardForm.form`, of the frame the card was typed in.' }),
+  operationId: z
+    .string()
+    .regex(/^[0-9A-Za-z]{8,64}$/u)
+    .meta({ description: 'What the frame answered for the card typed (`idOper`): good for this payment only.' }),
+  browser: BrowserInfo,
+};
+
+export const CardFormPaymentInput = component(
+  'CardFormPaymentInput',
+  z.object({ ...typedCard, returnUrl: ReturnUrl.exactOptional(), saveCard: SaveCard.exactOptional() }),
+  { strategy: 'input' },
+);
+
+export const PayLinkCardFormInput = component('PayLinkCardFormInput', z.object(typedCard), { strategy: 'input' });
+
+export const CardFormPayment = component(
+  'CardFormPayment',
+  z.discriminatedUnion('outcome', [
+    z.object({ outcome: z.literal('paid'), paymentId: PaymentId, amountCents: PositiveCents, currency: Currency }),
+    z.object({ outcome: z.literal('confirm'), redirect: PaymentRedirect }),
+    z.object({ outcome: z.literal('pending'), paymentId: PaymentId, amountCents: PositiveCents, currency: Currency }),
+    z.object({ outcome: z.literal('refused') }),
+  ]),
+  { description: 'What became of a payment with a card typed in the form: see `POST …/card-form-payment`.' },
 );
 
 export const CashPaymentInput = z.object({

@@ -1,5 +1,6 @@
 import { config } from '../../env.ts';
 import { redsysGateway } from '../../features/payments/gateway.ts';
+import { queryRoom } from '../../room/stub.ts';
 import { returnLocation } from '../paycomet/return.ts';
 import {
   dispatchToRoom,
@@ -68,7 +69,10 @@ async function askedOutcome(env: Env, found: RedsysRef): Promise<Final | undefin
   const gateway = redsysGateway(env, config(env));
   if (gateway === undefined) return undefined;
   try {
-    const outcome = outcomeOf(await gateway.status(found.redsysOrder, { timeoutMs: RETURN_WAIT_MS }));
+    const outcome = outcomeOf(
+      await gateway.status(found.redsysOrder, { timeoutMs: RETURN_WAIT_MS }),
+      found.amountCents,
+    );
     return outcome === undefined ? undefined : { ...outcome };
   } catch (error) {
     console.warn('The Redsys query failed on the return', { ref: found.ref, error });
@@ -91,6 +95,19 @@ async function check(env: Env, request: Request, found: RedsysRef, result: 'ok' 
     ...(card === undefined ? {} : { card }),
   });
   return outcome;
+}
+
+/** Whether the room has it paid, or being charged. */
+async function settledElsewhere(env: Env, found: RedsysRef): Promise<boolean> {
+  const { orderId, paymentId, redsysOrder } = found;
+  try {
+    const input = { orderId, paymentId, redsysOrder };
+    const { state } = await queryRoom(env, found.eventId, 'payments.redsysTryState', input, { kind: 'system' });
+    return state !== 'open';
+  } catch (error) {
+    console.warn('Couldn’t ask the room where a Redsys try stands', { ref: found.ref, error });
+    return false;
+  }
 }
 
 export async function redsysReturnRoute(
@@ -117,6 +134,8 @@ export async function redsysReturnRoute(
       setTimeout(resolve, RETURN_WAIT_MS + 500);
     }),
   ]);
-  const shown = outcome === undefined ? result : outcome.response === 'OK' ? 'ok' : 'ko';
+  const told = outcome === undefined ? result : outcome.response === 'OK' ? 'ok' : 'ko';
+  // One being charged right now (its page opened again meanwhile) is confirmed, not refused.
+  const shown = told === 'ko' && (await settledElsewhere(env, found)) ? 'ok' : told;
   return redirect(returnLocation(found.returnUrl, shown, found.orderId));
 }

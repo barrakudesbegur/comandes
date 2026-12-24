@@ -1,9 +1,9 @@
-import { cents } from '@comandes/domain';
+import { type Cents, cents } from '@comandes/domain';
 
 import type { RedsysConfig } from '../../env.ts';
 import type { BizumStart } from './bizum.ts';
 import { signedForm } from './form.ts';
-import type { RedsysPayments, RedsysStatus } from './payments.ts';
+import type { FormPaid, RedsysPayments, RedsysStatus } from './payments.ts';
 
 /** comandes' page for a try. https only, as `PaymentRedirect.url` is. */
 function pageUrl(publicOrigin: string, ref: string): string {
@@ -74,6 +74,12 @@ function fakeBizumStatus(order: string, nowMs: number): RedsysStatus | undefined
     : { state: 'failed', failureReason: 'Redsys: 0184', refundedCents: [] };
 }
 
+/** A card payment the fake authorises at once, which its query remembers. */
+function fakePaid(order: string, amountCents: Cents): FormPaid {
+  outcomes.set(order, { state: 'succeeded', amountCents, authCode: 'FAKE21', refundedCents: [] });
+  return { kind: 'paid', amountCents, authCode: 'FAKE21', fields: {} };
+}
+
 export function recordFakeRedsysOutcome(order: string, status: RedsysStatus): void {
   outcomes.set(order, status);
 }
@@ -110,6 +116,16 @@ export function fakeRedsysPayments(redsys: RedsysConfig, publicOrigin: string): 
         refundedCents: [],
       });
       return Promise.resolve({ kind: 'paid', amountCents: input.amountCents, authCode: 'FAKE02' });
+    },
+    // A card typed in our own form (Redsys's real test frame), the same way: 2,02 € goes to the fake's page instead of a
+    // bank's check, and 3,03 € is refused. A card to keep needs Redsys's own word for it, so the fake keeps none here.
+    formPayment(input) {
+      if (input.amountCents === 202) return Promise.resolve({ kind: 'bankPage', why: 'fake' });
+      if (input.amountCents === 303) return Promise.resolve({ kind: 'refused', code: '0190' });
+      return Promise.resolve(fakePaid(input.order, input.amountCents));
+    },
+    finishCheck(input) {
+      return Promise.resolve(fakePaid(input.order, input.amountCents));
     },
     dropCard() {
       return Promise.resolve();

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { type Snippet, tick } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import { fade } from 'svelte/transition';
 
@@ -31,9 +31,11 @@
     useKept?: boolean;
     /** «Recorda-la per a la propera» is ticked. */
     save?: boolean;
+    /** Where another card is typed on our own page (CardForm): under the rows, or over «Recorda-la». */
+    form?: Snippet | undefined;
   }
 
-  let { card, useKept = $bindable(true), save = $bindable(false) }: Props = $props();
+  let { card, useKept = $bindable(true), save = $bindable(false), form }: Props = $props();
   const id = $props.id();
   const reduced = $derived(prefersReducedMotion.current);
   const title = $derived(card === undefined || card === null ? undefined : keptTitle(card));
@@ -107,11 +109,16 @@
       <span class="blank" aria-hidden="true"><Icon name="card" size={20} stroke={2.2} /></span>
       <span class="stack">
         <span class="name">Una altra targeta</span>
-        <span class="sub">A la pàgina segura del banc</span>
+        <span class="sub">{form === undefined ? 'A la pàgina segura del banc' : 'Escriu-la aquí mateix'}</span>
       </span>
     </label>
   </fieldset>
-{:else if card === null}
+{/if}
+<!-- One place for it whatever the card says, so reading it again never empties what they're typing. -->
+{#if form !== undefined && (card === undefined || card === null || !useKept)}
+  {@render form()}
+{/if}
+{#if card === null}
   <label class="save" in:fade={{ duration: reduced ? 0 : 160 }}>
     <input
       type="checkbox"

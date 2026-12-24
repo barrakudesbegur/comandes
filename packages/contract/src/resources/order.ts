@@ -733,6 +733,10 @@ export const PayLink = component(
     currency: z.literal('eur'),
     lines: z.array(OrderLineSummary).meta({ description: 'The lines still on the order.' }),
     expiresAt: Timestamp,
+    confirming: z.boolean().exactOptional().meta({
+      description:
+        '`true`: a card is being charged for it already (`Payment.confirming`). Wait, and offer no way to pay.',
+    }),
   }),
   { description: 'What a member’s pay QR shows on the customer’s phone.' },
 );

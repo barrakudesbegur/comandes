@@ -145,7 +145,12 @@ describe('the default and the switch', () => {
       available: ['redsys', 'stripe', 'paycomet'],
     });
     const shown = await call(`/events/${night.eventId}`, { headers: CUSTOMER_APP });
-    expect(field(shown.body, 'redsys')).toEqual({ livemode: false, bizumRequest: true, savedCards: true });
+    expect(field(shown.body, 'redsys')).toEqual({
+      livemode: false,
+      bizumRequest: true,
+      savedCards: true,
+      cardForm: true,
+    });
     expect(shown.body).not.toHaveProperty('paycomet');
   });
 
@@ -162,7 +167,7 @@ describe('the default and the switch', () => {
       room.load();
       return publicEventView(room, withStripe);
     });
-    expect(view.redsys).toEqual({ livemode: false, bizumRequest: true, savedCards: true });
+    expect(view.redsys).toEqual({ livemode: false, bizumRequest: true, savedCards: true, cardForm: true });
     expect(view.stripe).toMatchObject({
       publishableKey: 'pk_test_comandes',
       paymentMethodConfiguration: 'pmc_TestSandbox1',
@@ -185,7 +190,12 @@ describe('the default and the switch', () => {
     const chosen = await useProvider(night, 'redsys');
     expectStatus(chosen, 200);
     expect(field(chosen.body, 'onlinePayments', 'provider')).toBe('redsys');
-    expect(field(await publicEvent(), 'redsys')).toEqual({ livemode: false, bizumRequest: true, savedCards: true });
+    expect(field(await publicEvent(), 'redsys')).toEqual({
+      livemode: false,
+      bizumRequest: true,
+      savedCards: true,
+      cardForm: true,
+    });
   });
 
   it('is Stripe where Redsys isn’t set up, refuses choosing it, and shows no `redsys`', async () => {
@@ -243,7 +253,12 @@ describe('a request that names no provider pays with Stripe (quina’s player to
       const { night, redsys } = await redsysNight();
       if (how === 'by a manager’s stored choice') expectStatus(await useProvider(night, 'redsys'), 200);
       const shown = await call(`/events/${night.eventId}`, { headers: CUSTOMER_APP });
-      expect(field(shown.body, 'redsys')).toEqual({ livemode: false, bizumRequest: true, savedCards: true });
+      expect(field(shown.body, 'redsys')).toEqual({
+        livemode: false,
+        bizumRequest: true,
+        savedCards: true,
+        cardForm: true,
+      });
 
       const placed = await customerOrder(night.eventId, {
         lines: [line(night.cervesa, 2)],

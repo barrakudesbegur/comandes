@@ -380,6 +380,15 @@ stateDiagram-v2
   - **When it's refused:** the bank's page is offered. A card the bank no longer knows, or an expired one, is forgotten.
   - **Forgetting it:** the customer can forget it at any moment, and it's dropped at Redsys too. Closing the event forgets every card.
   - **What it costs:** nothing beyond the bank's fees. A payment made with the exemption leaves fraud with us, not with the card's bank.
+- **A card typed on our own page** (ADR 0021, Redsys only, while the environment's `REDSYS_CARD_FORM` is on: `PublicEvent.redsys.cardForm`): the fields are Redsys's frame, and the card's number never reaches comandes.
+  - Up to 30 €, an unkept card asks for the low-value exemption where the terminal allows it. A card to keep always gets the bank's check.
+  - When the bank wants its check, comandes sends the customer to the bank's screen and ends the payment with its answer: only in time (15 minutes at most), and if the order still owes it. An answer posted twice charges once.
+  - A card that can't be paid this way goes on to Redsys's page as a new try. So does every card after too many refused ones (`TYPED_CARD_LIMITS`): five in an hour for a customer, or forty in ten minutes at the event, for the next ten. During that pause `redsys.cardForm` is off and no form is handed out.
+- **A card comandes charges itself**, typed or kept: the payment is recorded first, then Redsys is asked, once per try.
+  - **While nobody knows what became of it** (`Payment.confirming`) no other phone payment starts on that order: not a card, Bizum, Redsys's page or Stripe (`conflict`). The apps say «Confirmant el pagament…». Members may still take cash or a card at the bar; what's too much goes back.
+  - **It's settled** by Redsys's answer, its notification, or its query: a charge Redsys hasn't finished after 75 seconds has failed. If the query can't say, the order is let go after 5 minutes, or 6 by the clock if the alarm is late. It's still asked about for 30 minutes, and a late success counts.
+  - **The order meanwhile:** it doesn't expire until that's settled or the lock ends. Switched to pay at handover, it still waits for the charge. Cancelled, or closed with the event, nobody waits any more, and money that was taken goes back. A member can't cancel the payment itself.
+  - **What the order owes changed** before it was charged: `amountChanged`, and nothing is charged.
 
 ### Collaborators' allowances
 - A collaborator's `used` is the units of the give-away lines naming them, on orders placed, ready or handed over, without removed lines. A cancelled order gives them back.
@@ -495,6 +504,6 @@ stateDiagram-v2
   The purchase-price history on products is the first piece.
 - **Invoices:** Verifactu-compliant simplified invoices (ADR 0008).
 - **Bizum in person** (PAYCOMET's request-to-pay), tips, combos, and moving cash between boxes. Bizum on the customer's phone is on the bank's page.
-- **Our own Apple Pay and Google Pay buttons**, with a provider that allows them on our page at a low fee (Sabadell doesn't, 18 Dec: docs/plan.md › Later). Redsys inSite and Redsys's per-payment links (PayGold).
+- **Our own Apple Pay and Google Pay buttons**, with a provider that allows them on our page at a low fee (Sabadell doesn't, 18 Dec: docs/plan.md › Later). Redsys's per-payment links (PayGold).
 - **Kept cards across events**, which needs customers who are more than one phone at one event.
 - **Recording token swaps at the bar**, by a tap per type or by scanning the token's NFC tag, linked with Fitxes' scan log. The report would then show tokens sold against tokens swapped for each type. For now, tokens are only sold (see Catalog).

@@ -94,6 +94,9 @@ const EnvSchema = z.object({
   // The low-value exemption (`LWV`) on Redsys's page, for card payments of 30 € or less that don't keep the card: off
   // unless a var says `on`, since the bank allows exemptions per terminal, and fraud on an exempted payment is ours.
   REDSYS_LOW_VALUE_EXEMPTION: z.enum(['on', 'off']).default('off'),
+  // The card form on our own page (Redsys's inSite, ADR 0021): off unless a var says `on`, since the bank lists the
+  // sites that may show it, per terminal. Off: cards are typed on Redsys's page, as before.
+  REDSYS_CARD_FORM: z.enum(['on', 'off']).default('off'),
   VAPID_PUBLIC_KEY: optionalSecret,
   VAPID_PRIVATE_KEY: optionalSecret,
   VAPID_SUBJECT: optionalSecret,
@@ -159,8 +162,10 @@ export interface RedsysHosts {
   readonly form: string;
   /** REST operations (refunds, payments with a kept card): `trataPeticionREST`. */
   readonly rest: string;
-  /** REST's first step for a kept card's payment: the card's 3-D Secure version and exemptions (`iniciaPeticionREST`). */
+  /** REST's first step for a card's payment: its 3-D Secure version and exemptions (`iniciaPeticionREST`). */
   readonly restStart: string;
+  /** The card form's frame, which our page shows (inSite's `getInputNC`). */
+  readonly cardForm: string;
   /** Bizum's request to pay over REST (RTP's own `trataPeticionREST`). */
   readonly rtp: string;
   /** The query service (Consulta SOAP). */
@@ -210,6 +215,11 @@ export interface RedsysConfig {
    * card (`REDSYS_LOW_VALUE_EXEMPTION`, off unless `on`). Needs the exemption switched on by the bank for the terminal.
    */
   readonly lowValueExemption: boolean;
+  /**
+   * The card form on our own page (`REDSYS_CARD_FORM`, off unless `on`, ADR 0021). Needs each site's address in the
+   * terminal's «Dominios inSite permitidos»; without it the frame stays blank and the apps use Redsys's page.
+   */
+  readonly cardForm: boolean;
   /**
    * Local only (`REDSYS_SECRET_KEY=fake`): a pretend Redsys whose page is `/v1/redsys/fake/realizarPago`, signing with
    * Redsys's public test key. Never on staging or production.
@@ -404,6 +414,7 @@ export const REDSYS_LIVE_HOSTS: RedsysHosts = {
   form: 'https://sis.redsys.es/sis/realizarPago',
   rest: 'https://sis.redsys.es/sis/rest/trataPeticionREST',
   restStart: 'https://sis.redsys.es/sis/rest/iniciaPeticionREST',
+  cardForm: 'https://sis.redsys.es/sis/getInputNC',
   rtp: 'https://sis.redsys.es/sis/rest/RTP/trataPeticionREST',
   soap: 'https://sis.redsys.es/apl02/services/SerClsWSConsulta',
 };
@@ -412,6 +423,7 @@ export const REDSYS_TEST_HOSTS: RedsysHosts = {
   form: 'https://sis-t.redsys.es:25443/sis/realizarPago',
   rest: 'https://sis-t.redsys.es:25443/sis/rest/trataPeticionREST',
   restStart: 'https://sis-t.redsys.es:25443/sis/rest/iniciaPeticionREST',
+  cardForm: 'https://sis-t.redsys.es:25443/sis/getInputNC',
   rtp: 'https://sis-t.redsys.es:25443/sis/rest/RTP/trataPeticionREST',
   soap: 'https://sis-t.redsys.es:25443/apl02/services/SerClsWSConsulta',
 };
@@ -493,6 +505,7 @@ function redsysConfig(value: z.output<typeof EnvSchema>): RedsysConfig | undefin
     bizumRequest: value.REDSYS_BIZUM_REQUEST === 'on',
     savedCards: value.REDSYS_SAVED_CARDS === 'on',
     lowValueExemption: value.REDSYS_LOW_VALUE_EXEMPTION === 'on',
+    cardForm: value.REDSYS_CARD_FORM === 'on',
     fake,
   };
 }

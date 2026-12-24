@@ -146,7 +146,7 @@ function text(status: number, body: string): Response {
 }
 
 /** The form's fields, url-encoded or multipart. */
-async function formFields(request: Request): Promise<Record<string, string> | undefined> {
+export async function formFields(request: Request): Promise<Record<string, string> | undefined> {
   const type = request.headers.get('content-type') ?? '';
   try {
     if (type.includes('multipart/form-data')) {

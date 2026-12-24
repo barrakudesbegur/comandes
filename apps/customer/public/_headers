@@ -25,6 +25,7 @@
 # - scripts: our own bundle and Stripe.js only, never inline (the built index.html has no inline script);
 # - Stripe, as Stripe's security guide lists for Stripe.js (Payment Element and Express Checkout): its frames
 #   (js.stripe.com and *.js.stripe.com) and 3D Secure's (hooks.stripe.com), and api.stripe.com;
+# - Redsys's card form (ADR 0021), only as a frame, never its script: the live host, and its test one for staging;
 # - styles allow 'unsafe-inline': the pages use style attributes, and the fonts' @font-face is a <style> the app
 #   writes (src/lib/fonts.ts). Styles can't run code;
 # - images: ours (the illustrations are served under /v1 on this origin) and data: (the inlined placeholder);
@@ -37,6 +38,6 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://sis.redsys.es https://sis-t.redsys.es:25443; connect-src 'self' https://api.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
   X-Frame-Options: DENY

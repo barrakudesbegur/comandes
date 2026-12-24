@@ -20,6 +20,7 @@ import {
 } from './routes/auth.ts';
 import {
   cancelOrder,
+  createCardForm,
   createCustomer,
   createOnlinePayment,
   createOrder,
@@ -42,7 +43,9 @@ import {
   listUpcomingEvents,
   listOrders,
   listTables,
+  payCardForm,
   payOrderAtHandover,
+  payPayLinkCardForm,
   paySavedCard,
   requestBizumPayment,
   requestPayLinkBizumPayment,
@@ -166,6 +169,9 @@ export const contract = {
     createPayLinkRedirect,
     requestBizum: requestBizumPayment,
     paySavedCard,
+    createCardForm,
+    payCardForm,
+    payPayLinkCardForm,
     requestPayLinkBizum: requestPayLinkBizumPayment,
     create: features.createPayment,
     cancel: features.cancelPayment,

@@ -11,9 +11,10 @@ import {
 import { fromDomainProblem } from '../../http/problem.ts';
 import type { CommandContext } from '../../room/framework.ts';
 import type { RoomState } from '../../room/state.ts';
+import { isLocked, isUnresolved, withoutCharge } from '../payments/lock.ts';
 import { addRefunds } from '../payments/refunds.ts';
 import { giveBackStock } from './stock.ts';
-import { decisionContext, OrderDoc, orders, type RefundDoc } from './store.ts';
+import { decisionContext, OrderDoc, orders, type PaymentDoc, type RefundDoc } from './store.ts';
 import { opt } from './util.ts';
 
 /**
@@ -82,14 +83,22 @@ export function nextOrderNumber(room: RoomState, except: OrderId): number {
   return allocateOrderNumber(last?.number, held);
 }
 
-/** Marks the pending PaymentIntents cancelled; the outbox cancels them at Stripe once the command commits. */
-export function cancelPendingPayments(doc: OrderDoc): { doc: OrderDoc; cancelled: boolean } {
-  if (!doc.payments.some((payment) => payment.status === 'pending')) return { doc, cancelled: false };
+/**
+ * Marks the pending payments cancelled; the outbox cancels the PaymentIntents at Stripe once the command commits. A card
+ * being charged (`payments/lock.ts`) can't be cancelled, only heard of:
+ * - on an order that goes on (it'll be paid at handover instead) it stays as it is, still locked, until it's settled;
+ * - on one that's over (cancelled, expired) nobody waits for it any more, so its lock goes. It's asked about at any
+ *   payment's times, for 30 minutes, and if it was taken the money goes back (`overpaid`).
+ */
+function cancelPendingPayments(doc: OrderDoc, nowMs: number): { doc: OrderDoc; cancelled: boolean } {
+  const goesOn = doc.status !== 'cancelled' && doc.status !== 'expired';
+  const cancels = (payment: PaymentDoc) => payment.status === 'pending' && !(goesOn && isLocked(payment, nowMs));
+  if (!doc.payments.some(cancels)) return { doc, cancelled: false };
   const payments = doc.payments.map((payment) =>
-    payment.status !== 'pending'
+    !cancels(payment)
       ? payment
       : {
-          ...payment,
+          ...(isUnresolved(payment) ? withoutCharge(payment) : payment),
           status: 'cancelled' as const,
           ...(payment.stripePaymentIntentId === undefined ? {} : { stripeCancel: 'pending' as const }),
         },
@@ -135,7 +144,7 @@ export function applyCommand(
         break;
       }
       case 'cancelPendingPayments': {
-        const outcome = cancelPendingPayments(next);
+        const outcome = cancelPendingPayments(next, ctx.nowMs);
         next = outcome.doc;
         if (outcome.cancelled) types.push('payment.updated');
         break;
