@@ -190,6 +190,12 @@ describe('the ready shelf', () => {
     expect(sixteen?.waitingStations).toEqual([DEMO_CUINA]);
     expect(sixteen?.collectable).toBe(false);
   });
+
+  it('says what each order costs, and what is still to charge of it', () => {
+    const [ten, , thirteen] = readyShelf(demoOrders(NOW), DEMO_BARRA);
+    expect(ten).toMatchObject({ dueCents: 400, owedCents: 0, paymentState: 'paid' });
+    expect(thirteen).toMatchObject({ dueCents: 400, owedCents: 400, paymentState: 'unpaid' });
+  });
 });
 
 describe('all-day counts', () => {

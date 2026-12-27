@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import type { MemberId, StationId } from '@comandes/domain';
+import { formatEur, type MemberId, type StationId } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
 import { arrival, fade, listItem } from '@/motion';
@@ -17,9 +17,9 @@ import { ticketLabel } from './TicketCard.tsx';
 
 /**
  * The bar view's sidebar (BarView › `.side`): what's left to prepare, all day, by entry («Cervesa ×14»), and the
- * ready shelf: pickups to hand over with «Recollida», and deliveries waiting for a member to take them, which the bar
- * can mark on their way for a runner («De camí», DeliveryState below). A pickup says
- * how long it has waited; once nobody seems to be coming (ADR 0014) it offers «Portar-la» too. What no station
+ * ready shelf: pickups to hand over with «Recollida», and deliveries to mark delivered with «Lliurar», in one tap; the
+ * bar can also mark them on their way for a runner («De camí», DeliveryState below). A row's first line is what the bar
+ * looks for: the number, the table or name, and the price; everything else goes under it. A pickup says how long it has waited; once nobody seems to be coming (ADR 0014) it offers «Portar-la» too. What no station
  * prepares (a bingo card) isn't on the counter, so each row lists it, in the cards' rose, to give with the order.
  */
 export interface SidebarProps {
@@ -28,6 +28,7 @@ export interface SidebarProps {
   readonly stickerFor: (row: CountRow) => StickerSource | { readonly url: string } | undefined;
   readonly stationName: (stationId: StationId) => string;
   readonly memberName: (memberId: MemberId) => string | undefined;
+  /** «Recollida» on a pickup, «Lliurar» on a delivery: handed over, charged first if it still owes. */
   readonly onCollect: (item: ShelfItem) => void;
   /** «Portar-la» on a pickup nobody came for: brought where the customer said they'd be, or «On és?» first. */
   readonly onBring?: (item: ShelfItem) => void;
@@ -225,10 +226,19 @@ function ShelfRow({
         : item.handover.destination.kind === 'table'
           ? colors.catBeer
           : colors.catMix;
-  const unpaid = item.paymentState === 'unpaid' || item.paymentState === 'partlyPaid';
+  const owed =
+    item.owedCents === 0
+      ? undefined
+      : item.paymentState === 'partlyPaid'
+        ? tb.ticket.partlyPaid(item.owedCents)
+        : tb.ticket.unpaid(item.owedCents);
+  // A free order (all give-aways) has no price to show.
+  const price = item.dueCents === 0 ? undefined : formatEur(item.dueCents);
+  const paid = item.paymentState === 'paid' ? tb.ticket.paid : undefined;
+  const title = shelfTitle(item, memberName);
   const taker = item.takenBy === undefined ? undefined : memberName(item.takenBy);
-  // What can be done goes on a row of its own, under the order, so its words never get cut; a state stays beside it.
-  const canTake = item.handover.kind === 'delivery' && item.takeable && take !== undefined;
+  // Under the order, on a row of its own that wraps: what can be done, then the state. Beside the order they'd squeeze
+  // its table and its price.
   const actions: ReactNode = item.collectable ? (
     <>
       <Button
@@ -258,85 +268,106 @@ function ShelfRow({
         </Animated.View>
       ) : null}
     </>
-  ) : canTake ? (
-    <DeliveryState item={item} taker={taker} fill take={take} />
-  ) : undefined;
-  const status: ReactNode =
-    item.collectable || canTake ? null : item.handover.kind === 'delivery' ? (
+  ) : item.deliverable ? (
+    <>
+      <Button
+        label={tb.sidebar.deliver}
+        variant="primary"
+        size="sm"
+        haptic={false}
+        accessibilityLabel={tb.sidebar.deliverAria(item.number)}
+        onPress={() => {
+          onCollect(item);
+        }}
+        style={{ flexGrow: 1 }}
+      />
       <DeliveryState
         item={item}
         taker={taker}
         {...(take === undefined ? {} : { take })}
         {...(onChangeRunner === undefined ? {} : { onChangeRunner })}
       />
-    ) : item.waitingStations.length > 0 ? (
-      <Pill label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))} tone="neutral" />
-    ) : null;
+    </>
+  ) : undefined;
   return (
-    <View style={{ paddingVertical: 9, gap: 8 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={tb.ticket.openAria(ticketLabel(item.number))}
-          disabled={onOpen === undefined}
-          onPress={() => {
-            haptics.selection();
-            onOpen?.(item);
-          }}
-          style={({ pressed }) => ({
-            flex: 1,
-            minWidth: 0,
-            flexDirection: 'row',
+    <View style={{ paddingVertical: 11, gap: 8 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={tb.sidebar.rowAria(
+          tb.ticket.openAria(ticketLabel(item.number)),
+          title,
+          price,
+          owed ?? paid,
+        )}
+        disabled={onOpen === undefined}
+        onPress={() => {
+          haptics.selection();
+          onOpen?.(item);
+        }}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          minHeight: 54,
+          borderRadius: 16,
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        <View
+          style={{
+            width: 54,
+            height: 54,
+            borderRadius: 27,
             alignItems: 'center',
-            gap: 10,
-            minHeight: 54,
-            borderRadius: 16,
-            opacity: pressed ? 0.7 : 1,
-          })}
+            justifyContent: 'center',
+            backgroundColor: ground,
+          }}
         >
-          <View
-            style={{
-              width: 54,
-              height: 54,
-              borderRadius: 27,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: ground,
-            }}
+          <Text
+            variant="number"
+            size={26}
+            style={{ fontFamily: fontFamily('display', 800), lineHeight: 30 }}
+            numberOfLines={1}
+            adjustsFontSizeToFit
           >
-            <Text
-              variant="number"
-              size={26}
-              style={{ fontFamily: fontFamily('display', 800), lineHeight: 30 }}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {item.number === undefined ? tb.ticket.onTheSpot : String(item.number)}
+            {item.number === undefined ? tb.ticket.onTheSpot : String(item.number)}
+          </Text>
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+            <Text variant="heading" size={20} numberOfLines={2} style={{ flex: 1, minWidth: 0 }}>
+              {title}
             </Text>
+            {price === undefined ? null : (
+              <Text
+                variant="amount"
+                size={20}
+                numberOfLines={1}
+                style={{ flexShrink: 0, fontVariant: ['tabular-nums'] }}
+                {...(owed === undefined ? {} : { color: colors.badText })}
+              >
+                {price}
+              </Text>
+            )}
           </View>
-          <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start', gap: 2 }}>
-            <Text variant="bodyStrong" numberOfLines={1}>
-              {shelfTitle(item, memberName)}
-            </Text>
-            <Text variant="sub" numberOfLines={1} {...(late ? { color: colors.warnText } : {})}>
-              {spot === undefined ? since : `${since} · ${spot}`}
-            </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-              {pickup && unpaid ? <Pill label={tb.ticket.unpaid(item.owedCents)} tone="bad" /> : null}
-              {item.alcohol && pickup ? <AgeSign size={22} /> : null}
-              {(item.collectable || item.handover.kind === 'delivery') && item.waitingStations.length > 0 ? (
-                <Pill
-                  label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))}
-                  tone="neutral"
-                />
-              ) : null}
-            </View>
+          <Text variant="sub" numberOfLines={2} {...(late ? { color: colors.warnText } : {})}>
+            {spot === undefined ? since : `${since} · ${spot}`}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+            {owed === undefined ? null : <Pill label={owed} tone="bad" />}
+            {paid === undefined ? null : <Pill label={paid} tone="ok" glyph="check" />}
+            {item.alcohol && pickup ? <AgeSign size={22} /> : null}
+            {item.waitingStations.length > 0 ? (
+              <Pill
+                label={tb.sidebar.waitingStations(item.waitingStations.map(stationName).join(', '))}
+                tone="neutral"
+              />
+            ) : null}
           </View>
-        </Pressable>
-        {status}
-      </View>
+        </View>
+      </Pressable>
       {actions === undefined ? null : (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 64 }}>{actions}</View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>{actions}</View>
       )}
       {item.toGive.length === 0 ? null : (
         <View style={{ gap: 6 }}>
@@ -386,7 +417,7 @@ function GiveLine({ line }: { readonly line: TicketLine }): ReactNode {
 }
 
 /**
- * A delivery's side of the shelf row: what nobody carries yet can be marked on its way («De camí» or «M'ho emporto»);
+ * A delivery's state, quieter than «Lliurar» and beside it: what nobody carries yet can be marked on its way («De camí» or «M'ho emporto»);
  * once one member carries it, «De camí · Marta», which a shared tablet can tap to change who carries it. Several
  * carriers read «De camí». Without the means to take (the demo), what's left waits for a member.
  */
@@ -395,12 +426,9 @@ function DeliveryState({
   taker,
   take,
   onChangeRunner,
-  fill = false,
 }: {
   readonly item: ShelfItem;
   readonly taker: string | undefined;
-  /** On the actions' row: as wide as it can. */
-  readonly fill?: boolean;
   readonly take?: SidebarProps['take'];
   readonly onChangeRunner?: (item: ShelfItem) => void;
 }): ReactNode {
@@ -408,11 +436,11 @@ function DeliveryState({
     if (take === undefined) return <Pill label={tb.sidebar.waitingMember} tone="warn" />;
     const runner = take.as === 'runner';
     return (
-      <Animated.View entering={arrival.entering} exiting={arrival.exiting} style={fill ? { flexGrow: 1 } : undefined}>
+      <Animated.View entering={arrival.entering} exiting={arrival.exiting}>
         <Button
           label={runner ? tb.sidebar.onItsWay : tb.sidebar.takeMine}
           accessibilityLabel={runner ? tb.sidebar.onItsWayAria(item.number) : tb.sidebar.takeMineAria(item.number)}
-          variant="tint"
+          variant="soft"
           size="sm"
           icon="take"
           // The take plays its own success haptic; opening «Qui se l'emporta?» is a selection.
@@ -427,7 +455,7 @@ function DeliveryState({
   const label = item.takenBy === undefined || taker === undefined ? tb.sidebar.takenSomeone : tb.sidebar.taken(taker);
   if (item.takenBy !== undefined && onChangeRunner !== undefined) {
     return (
-      <Animated.View entering={fade.entering}>
+      <Animated.View entering={fade.entering} style={{ flexShrink: 1 }}>
         <Chip
           label={label}
           glyph="take"
@@ -440,7 +468,7 @@ function DeliveryState({
     );
   }
   return (
-    <Animated.View entering={fade.entering}>
+    <Animated.View entering={fade.entering} style={{ flexShrink: 1 }}>
       <Pill label={label} tone="info" />
     </Animated.View>
   );

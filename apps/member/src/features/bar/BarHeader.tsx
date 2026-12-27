@@ -110,7 +110,15 @@ export function BarHeader({
         {left}
       </View>
       <View
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          flexWrap: 'wrap',
+          justifyContent: 'flex-end',
+          // On a small tablet the actions go on a second row rather than run off the edge, as «Venda» did.
+          ...(compact ? { maxWidth: '100%' } : {}),
+        }}
       >
         {ordering === undefined ? null : (
           <OrderingSwitch paused={ordering.paused} onPress={ordering.onPress} compact={compact} />

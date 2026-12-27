@@ -7,6 +7,7 @@ import {
   isOnHold,
   latest,
   lineNameFor,
+  linesToBring,
   linesToTake,
   orderLineName,
   PICKUP_WAIT_BEFORE_BRINGING_MS,
@@ -110,13 +111,20 @@ export interface ShelfItem {
   readonly customerName: string | undefined;
   readonly readyAt: string;
   readonly paymentState: PaymentState;
+  /** What the order costs now (less removed lines, give-aways and refunds), paid or not: the row's price. */
+  readonly dueCents: Cents;
+  /** What is still to charge of it. */
   readonly owedCents: Cents;
   readonly takenBy: MemberId | undefined;
   /** Who is waiting at the bar for an on-the-spot order. */
   readonly placedBy: MemberId | undefined;
   /** Other stations the order still waits for; empty once the whole order is ready. */
   readonly waitingStations: readonly StationId[];
-  /** The ready lines here and the lines to give with them (`toGive`): what «Recollida» hands over. */
+  /**
+   * What the row's button hands over. «Recollida»: the ready lines here and the lines to give with them (`toGive`).
+   * «Lliurar»: every ready line of the delivery still to hand over, whoever carries it and whatever its station, as
+   * one take carries them all (ADR 0012).
+   */
   readonly lineIds: readonly LineId[];
   /**
    * What no station prepares (a bingo card), to give with the order: it isn't on the counter, so the shelf lists it.
@@ -126,6 +134,8 @@ export interface ShelfItem {
   readonly toGive: readonly TicketLine[];
   /** A pickup with something ready here: the station hands it over («Recollida»). */
   readonly collectable: boolean;
+  /** A delivery with something ready: the bar can mark it delivered («Lliurar»), whether or not somebody carries it. */
+  readonly deliverable: boolean;
   /**
    * A delivery with ready lines nobody carries: the bar can mark it on its way, as a runner's («De camí» on a shared
    * tablet, «M'ho emporto» on someone's own device). Taking marks every ready line nobody carries (ADR 0012).
@@ -350,6 +360,7 @@ export function readyShelf(
     const toGive = handOut.filter((line) => line.taken === undefined);
     if (ready.length === 0 && toGive.length === 0) continue;
     const collected = [...ready, ...toGive];
+    const handsOver = order.handover.kind === 'delivery' ? linesToBring(order) : collected;
     const live = liveStations(order);
     const waitingStations =
       order.status === 'ready'
@@ -366,14 +377,16 @@ export function readyShelf(
       handover: order.handover,
       customerName: order.customerName,
       readyAt: latest(collected.map((line) => line.readyAt)) ?? order.readyAt ?? order.updatedAt,
-      lineIds: collected.map((line) => line.id),
+      lineIds: handsOver.map((line) => line.id),
       toGive: toGive.map((line) => ticketLine(order.id, line)),
       paymentState: order.paymentState,
+      dueCents: order.money.dueCents,
       owedCents: order.money.balanceCents,
       takenBy: carrierOf([...ready, ...handOut]),
       placedBy: order.placedBy?.memberId,
       waitingStations,
       collectable: order.handover.kind === 'pickup',
+      deliverable: order.handover.kind === 'delivery' && handsOver.length > 0,
       takeable: order.handover.kind === 'delivery' && linesToTake(order).length > 0,
       waitingSince: pickupWaitingSince(order),
       alcohol: order.lines.some((line) => line.removed === undefined && line.alcohol),
@@ -466,6 +479,22 @@ export function applyIntent(order: Order, intent: TicketIntent, now: string): Or
     case 'handOver':
       return withHandedOver(order, now, intent.lineIds);
   }
+}
+
+/**
+ * Which of `lineIds` are still to hand over, by the open orders as the cache has them now. A payment can have handed a
+ * delivery over by itself (domain › handsOverOnPayment), or another device did, while «Lliurar» waited for «Desfer»:
+ * naming those lines again would be refused.
+ */
+export function stillToHandOver(
+  orders: readonly Order[],
+  orderId: OrderId,
+  lineIds: readonly LineId[],
+): readonly LineId[] {
+  const order = orders.find((candidate) => candidate.id === orderId);
+  if (order === undefined) return [];
+  const left = new Set(linesToBring(order).map((line) => line.id));
+  return lineIds.filter((lineId) => left.has(lineId));
 }
 
 /**

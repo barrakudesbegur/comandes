@@ -4,12 +4,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { LineId, MemberId, OrderId, StationId } from '@comandes/domain';
+import { handsOverOnPayment, type LineId, type MemberId, type OrderId, type StationId } from '@comandes/domain';
 
 import {
   eventQuery,
   menuQuery,
   openOrdersQuery,
+  queryClient,
   reconnectLive,
   useOptimisticMutation,
   useUnreadableOrders,
@@ -18,7 +19,7 @@ import {
 import { useBring } from '@/features/orders/bring';
 import { holdOrder, releaseOrder, takeOrders } from '@/features/orders/mutations';
 import { assignmentsQuery } from '@/features/orders/queries';
-import { ChargeSheet } from '@/features/selling';
+import { ChargeSheet, type ChargeResult } from '@/features/selling';
 import { haptics } from '@/platform/haptics';
 import { sounds } from '@/platform/sounds';
 import { t } from '@/strings';
@@ -64,6 +65,7 @@ import {
   heldOrders,
   readyShelf,
   stationQueue,
+  stillToHandOver,
   type CountRow,
   type HeldItem,
   type ShelfItem,
@@ -166,7 +168,7 @@ export function BarView(): ReactNode {
   const [finishing, setFinishing] = useState<ReadonlySet<string>>(() => new Set());
   // An order on hold charged at the bar (ADR 0018): the payment that settles it sends it to the queue.
   const [heldCharging, setHeldCharging] = useState<{ readonly order: Order; readonly actor: Actor } | undefined>();
-  // A pickup the customer pays at the bar: charged first, then handed over, both by whoever tapped «Recollida».
+  // An order that owes, handed over from the shelf: charged first, both by whoever tapped «Recollida» or «Lliurar».
   const [charging, setCharging] = useState<
     { readonly order: Order; readonly item: ShelfItem; readonly actor: Actor } | undefined
   >();
@@ -376,18 +378,37 @@ export function BarView(): ReactNode {
     });
   };
 
-  // «Recollida» on a pickup that still owes (the customer chose to pay at the bar) charges it first: the charge sheet
-  // opens, and the order is handed over once nothing is left to pay. Handing it over unpaid would lose that money.
+  // «Recollida» or «Lliurar» on an order that still owes charges it first: the charge sheet opens, and the order is
+  // handed over once nothing is left to pay. Handing it over unpaid would lose that money.
   const onCollect = (item: ShelfItem): void => {
     act(({ actor }) => {
       const order = effective.find((candidate) => candidate.id === item.orderId);
-      if (item.handover.kind === 'pickup' && item.owedCents > 0 && order !== undefined) {
+      if (item.owedCents > 0 && order !== undefined) {
         haptics.selection();
         setCharging({ order, item, actor });
         return;
       }
       collect(item, actor);
     });
+  };
+
+  const handedOverToast = (item: ShelfItem): string =>
+    item.handover.kind === 'delivery' ? tb.sidebar.deliveredToast(item.number) : tb.sidebar.collectedToast(item.number);
+
+  // Charged from the shelf: the order goes with its customer. The payment that settles a delivery members carry whole
+  // hands it over by itself (domain › handsOverOnPayment), so it's only said, never sent a second time.
+  const onShelfCharged = (item: ShelfItem, order: Order, actor: Actor, result: ChargeResult): void => {
+    if (!result.settled) return;
+    const live = effective.find((candidate) => candidate.id === order.id) ?? order;
+    if (
+      result.method !== 'giveAway' &&
+      handsOverOnPayment(live, { paymentState: order.paymentState }, { paymentState: 'paid' })
+    ) {
+      haptics.success();
+      toast.show({ message: handedOverToast(item) });
+      return;
+    }
+    collect(item, actor);
   };
 
   const collect = (item: ShelfItem, actor: Actor): void => {
@@ -402,12 +423,14 @@ export function BarView(): ReactNode {
       });
     };
     const timer = setTimeout(() => {
-      // The part that's ready here (ADR 0010): what the customer collects at this station.
-      handOver.mutate({ eventId, orderId: item.orderId, ...actor, lineIds: item.lineIds });
+      // The part that's ready (ADR 0010), less what got handed over meanwhile (by its payment, or another device).
+      const open = queryClient.getQueryData(openOrdersQuery(eventId).queryKey) ?? [];
+      const lineIds = stillToHandOver(open, item.orderId, item.lineIds);
+      if (lineIds.length > 0) handOver.mutate({ eventId, orderId: item.orderId, ...actor, lineIds });
       release();
     }, HANDOVER_UNDO_MS);
     toast.show({
-      message: tb.sidebar.collectedToast(item.number),
+      message: handedOverToast(item),
       duration: HANDOVER_UNDO_MS,
       action: {
         label: t.common.undo,
@@ -533,7 +556,8 @@ export function BarView(): ReactNode {
   // A shared tablet's or a manager's header also holds «Estoc» and «Menú» (and the acting member): below 1440 its
   // full row would squeeze the station's name to «B…», as on an iPad in landscape.
   const compact = windowWidth < (shared || device.manager ? 1440 : 1100);
-  const sidebarWidth = windowWidth >= 1100 ? 322 : 276;
+  // As wide as the shelf needs without costing the queue a column (three on an 11" tablet, two on a small one).
+  const sidebarWidth = windowWidth >= 1100 ? 340 : 316;
   const showSidebar = windowWidth >= SIDEBAR_MIN_WIDTH;
   // A phone (or a narrow window): one column, the header in two rows, the sidebar's sections as tabs.
   const narrow = !showSidebar;
@@ -899,7 +923,7 @@ export function BarView(): ReactNode {
             setCharging(undefined);
           }}
           onCharged={(result) => {
-            if (result.settled) collect(charging.item, charging.actor);
+            onShelfCharged(charging.item, charging.order, charging.actor, result);
           }}
         />
       )}
