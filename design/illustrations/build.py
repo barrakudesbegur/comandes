@@ -1273,19 +1273,25 @@ def fuet_slice(pic, cx, cy, rx, ry, rot):
         pic.shape(blob(cx + dx * rx, cy + dy * ry, rx * 0.12, rx * 0.1, rot), SNOW)
 
 
-def plate_palitos():
+def plate_palitos(with_fuet=True):
     pic = Pic(T(0, -4))
     # The plate: a low side, a purple rim and a white well, seen from the front and above.
     pic.path("M24 166 C24 196 68 220 120 220 C172 220 216 196 216 166 Z", fill=PURPLE, sw=MAIN)
     pic.path(blob(120, 164, 96, 40, 0, (0.0, 0.02, 0.0, 0.0)), fill=PURPLE, sw=MAIN)
     pic.path(blob(120, 167, 74, 29, 0, (0.01, 0.03, 0.0, 0.0)), fill=SNOW)
     # A fan of thin breadsticks at the back.
-    for a in (-124, -106, -88, -70):
+    angles = (-124, -106, -88, -70)
+    if not with_fuet:
+        angles += (-52,)
+    for a in angles:
         u = (math.cos(math.radians(a)), math.sin(math.radians(a)))
         pic.path(capsule(124 + u[0] * 60, 150 + u[1] * 60, 124, 14, a), fill=GOLD)
-    # Fuet slices shingled on the right, cheese cubes piled on the left.
-    for x, y, r in ((146, 146, -14), (166, 140, -8), (186, 134, -2)):
-        fuet_slice(pic, x, y, 21, 17, r)
+    if with_fuet:
+        for x, y, r in ((146, 146, -14), (166, 140, -8), (186, 134, -2)):
+            fuet_slice(pic, x, y, 21, 17, r)
+    else:
+        for x, y, s, r in ((147, 147, 30, -10), (179, 144, 30, 12), (164, 120, 29, 17)):
+            pic.path(cube(x, y, s, r), fill=PALE)
     for x, y, s, r in ((62, 145, 30, -8), (92, 147, 30, 10), (76, 121, 28, -18)):
         pic.path(cube(x, y, s, r), fill=PALE)
     eyes(pic, 120, 184, s=0.9)
@@ -1546,6 +1552,7 @@ FILES = {
     "product-fruits-secs": bowl_fruits_secs,
     "product-crispetes": box_crispetes,
     "product-palitos-fuet-formatge": plate_palitos,
+    "product-palitos-formatge": lambda: plate_palitos(with_fuet=False),
     "product-bikini": sandwich_bikini,
     "variant-bikini-pernil": sandwich_variant("pernil"),
     "variant-bikini-formatge": sandwich_variant("formatge"),

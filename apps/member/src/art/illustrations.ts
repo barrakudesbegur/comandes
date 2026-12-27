@@ -33,6 +33,7 @@ import productCombinat from '../../assets/illustrations/product-combinat.svg';
 import productCrispetes from '../../assets/illustrations/product-crispetes.svg';
 import productFreeDamm from '../../assets/illustrations/product-free-damm.svg';
 import productFruitsSecs from '../../assets/illustrations/product-fruits-secs.svg';
+import productPalitosFormatge from '../../assets/illustrations/product-palitos-formatge.svg';
 import productPalitosFuetFormatge from '../../assets/illustrations/product-palitos-fuet-formatge.svg';
 import productPatatesXips from '../../assets/illustrations/product-patates-xips.svg';
 import productRatafia from '../../assets/illustrations/product-ratafia.svg';
@@ -93,6 +94,7 @@ export const illustrations = {
   'product-crispetes': productCrispetes,
   'product-free-damm': productFreeDamm,
   'product-fruits-secs': productFruitsSecs,
+  'product-palitos-formatge': productPalitosFormatge,
   'product-palitos-fuet-formatge': productPalitosFuetFormatge,
   'product-patates-xips': productPatatesXips,
   'product-ratafia': productRatafia,
@@ -155,6 +157,7 @@ export const ILLUSTRATION_KEYS: readonly IllustrationKey[] = [
   'product-crispetes',
   'product-free-damm',
   'product-fruits-secs',
+  'product-palitos-formatge',
   'product-palitos-fuet-formatge',
   'product-patates-xips',
   'product-ratafia',
