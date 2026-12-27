@@ -669,6 +669,12 @@ export interface HandoverPlan {
   readonly owes: boolean;
   /** Handing these over leaves the rest of the order for later. */
   readonly partial: boolean;
+  /**
+   * The lines to name in the command. Left out only when it's everything left and all of it is ready: without names the
+   * server hands over just what's ready, so an order nobody marked «Llest» would be refused, and one half ready would
+   * leave the rest behind.
+   */
+  readonly lineIds: readonly LineId[] | undefined;
 }
 
 /**
@@ -696,6 +702,10 @@ export function handoverPlan(order: Order, picked: readonly LineId[] = defaultPi
     canHandOver: open && handing.length > 0,
     owes: owes(order),
     partial: handing.length > 0 && handing.length < left.length,
+    lineIds:
+      handing.length === left.length && linesToBring(order).length === left.length
+        ? undefined
+        : handing.map((line) => line.id),
   };
 }
 

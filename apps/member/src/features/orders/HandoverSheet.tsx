@@ -209,8 +209,7 @@ export function HandoverSheet({ orderId, open, onClose, onCharge, actor = {} }: 
   };
 
   const finish = (then?: () => void): void => {
-    const lineIds = plan.partial ? picked : undefined;
-    deliver.mutate({ eventId, orderId: order.id, lineIds, memberId: who, ...actor });
+    deliver.mutate({ eventId, orderId: order.id, lineIds: plan.lineIds, memberId: who, ...actor });
     haptics.success();
     const message =
       left.length === 0
