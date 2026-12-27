@@ -143,6 +143,8 @@ describe('cards at the bar', () => {
     const taken = optimisticTake(placed, MARC, NOW);
     const [carried] = readyShelf([taken], BAR, QUINA);
     expect(carried).toMatchObject({ takenBy: MARC, toGive: [] });
+    // «Lliurar» still names the cards he carries: they're delivered with the rest.
+    expect(carried?.lineIds).toEqual(taken.lines.map((line) => line.id));
     // A card-only delivery that a member carries has nothing left at the bar.
     const cardsOnly = optimisticTake(order(37, table, [card]), MARC, NOW);
     expect(readyShelf([cardsOnly], BAR, QUINA)).toEqual([]);

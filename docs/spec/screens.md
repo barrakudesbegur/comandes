@@ -196,12 +196,13 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 
 **Sidebar**
 - **All-day counts:** units of each entry still to prepare, such as "Cervesa ×14".
-- **Ready shelf:** each order's number, title and state in full, and what can be done on a row of its own below. Ready pickups with "Recollida", which hands over the part ready here, and ready deliveries waiting for a member. A pickup shows how long it has waited, and «Portar-la» (ADR 0014).
-- **«De camí» on a delivery:** a delivery with ready lines nobody carries can be marked on its way from the bar, for a runner whose phone is away.
+- **Ready shelf:** each row's first line is the order's number, its table, place or name, and its price; nothing else goes beside them. Under it, how long it has been ready, what's still to charge («Per cobrar 7,50 €», with the price in the same tone) or «Pagada», and then what can be done and who carries it, on a row of their own. Ready pickups with "Recollida", which hands over the part ready here, and ready deliveries with «Lliurar». A pickup shows how long it has waited, and «Portar-la» (ADR 0014).
+- **«Lliurar» on a delivery:** its main action, in one tap, whether or not somebody carries it. It hands over every ready line, in the name of the member using the tablet, with a «Desfer» toast. «Recollida» and «Lliurar» on an order that still owes open the charge sheet first, and hand it over once it's paid.
+- **«De camí» on a delivery**, the quieter choice: a delivery with ready lines nobody carries can be marked on its way from the bar, for a runner whose phone is away.
   - On a shared tablet the button reads «De camí» and asks «Qui se l'emporta?»: the same name grid, with whoever has the delivery's table first, marked «La seva taula». It picks the runner, not who uses the tablet, and the take goes in the runner's name (not verified, as any pick on a tablet).
   - On someone's own phone or tablet it reads «M'ho emporto» and takes it as them, as their «Per portar» does.
   - The row reads «De camí · Marta» at once, with the success haptic and a «Desfer» toast: the take is sent five seconds later, as «Recollida» is. Once sent there's no undo, only another take: on a shared tablet, tapping «De camí · Marta» asks «Qui se l'emporta?» again, and the new runner's take moves it to them (as a take on another phone would).
-  - The runner's phone then has it under «Les que portes», to hand over at the table. With no phone at hand, the row opens the order, and its «Lliurar» at the bar hands everything ready over, whoever carries it.
+  - The runner's phone then has it under «Les que portes», to hand over at the table. With no phone at hand, «Lliurar» on the row hands everything ready over, whoever carries it.
   - Pickups never get it: one waiting five minutes has «Portar-la», which takes it too.
 - **What no station prepares** (a bingo card, from «Cartrons») isn't on the counter, so the shelf lists it under its order's row: each line with its sticker and line name on the cards' rose («2 Cartrons normals»), read as «Per donar: …».
   - It's ready from placing, so a pickup whose only ready part is cards is on the shelf at once (its number is on the ready board), and «Recollida» hands the cards over with whatever is ready here.

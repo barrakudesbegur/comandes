@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Order } from '../src/api/types.ts';
-import { readyShelf } from '../src/features/bar/model.ts';
+import { readyShelf, stillToHandOver } from '../src/features/bar/model.ts';
 import { runnerOrder, runnersFor } from '../src/features/bar/runner.ts';
 import {
   assignments,
@@ -86,6 +86,30 @@ describe('«De camí» on the shelf', () => {
     const handed = optimisticHandOver(taken, NOW, undefined, LAIA);
     expect(handed.status).toBe('handedOver');
     expect(readyShelf([handed], BAR)).toEqual([]);
+  });
+});
+
+describe('«Lliurar» on the shelf', () => {
+  const ids = delivery.lines.map((line) => line.id);
+
+  it('is offered on a delivery, carried or not, naming its ready lines; never on a pickup', () => {
+    expect(shelfItem(delivery)).toMatchObject({ deliverable: true, lineIds: ids });
+    expect(shelfItem(optimisticTake(delivery, MARC, NOW))).toMatchObject({ deliverable: true, lineIds: ids });
+    expect(shelfItem(pickup)).toMatchObject({ deliverable: false, collectable: true });
+  });
+
+  it('hands over what another member carries, and the row goes', () => {
+    const taken = optimisticTake(delivery, MARC, NOW);
+    const handed = optimisticHandOver(taken, NOW, shelfItem(taken).lineIds, LAIA);
+    expect(handed.status).toBe('handedOver');
+    expect(readyShelf([handed], BAR)).toEqual([]);
+  });
+
+  it('names nothing twice: lines a payment or another device handed over are left out', () => {
+    expect(stillToHandOver([delivery], delivery.id, ids)).toEqual(ids);
+    expect(stillToHandOver([optimisticHandOver(delivery, NOW, ids, LAIA)], delivery.id, ids)).toEqual([]);
+    // Handed over whole, it has left the open orders.
+    expect(stillToHandOver([], delivery.id, ids)).toEqual([]);
   });
 });
 

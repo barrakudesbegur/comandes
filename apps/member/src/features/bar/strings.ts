@@ -187,6 +187,14 @@ export const tb = {
     collectAria: (n: number | undefined) =>
       n === undefined ? 'Marcar com a recollida' : `Comanda ${count(n)} recollida`,
     collectedToast: (n: number | undefined) => (n === undefined ? 'Recollida' : `Comanda ${count(n)} recollida`),
+    /** A delivery is with its table: marked from the bar, whoever carried it. */
+    deliver: 'Lliurar',
+    deliverAria: (n: number | undefined) =>
+      n === undefined ? 'Marcar com a lliurada' : `Comanda ${count(n)} lliurada`,
+    deliveredToast: (n: number | undefined) => (n === undefined ? 'Lliurada' : `Comanda ${count(n)} lliurada`),
+    /** A row read out: what opens, then who or where it's for, its price and what's still to charge. */
+    rowAria: (open: string, title: string, price: string | undefined, owed: string | undefined) =>
+      [open, title, price, owed].filter((part) => part !== undefined).join('. '),
     pickupTitle: 'Per recollir',
     readyAgo: (minutes: number) => `Llesta fa ${count(minutes)} min`,
     /** A pickup: how long it has waited to be collected (ADR 0014). */
