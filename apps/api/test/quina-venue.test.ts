@@ -39,9 +39,9 @@ describe('the Quina venue', () => {
     expect(validateVenueMap(map).ok).toBe(true);
     expect([map.width, map.height]).toEqual([360, 485]);
     expect(map.tables.map((table) => table.label).join(' ')).toBe(
-      'A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 C1 C2 C3 C4 D1 D2 D3 D4 D5 D6 E1 E2 E3 E4 E5 E6 F1 F2 F3 F4 F5 F6 F7',
+      'A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 C1 C2 C3 C4 C5 D1 D2 D3 D4 D5 D6 E1 E2 E3 E4 E5 E6 F1 F2 F3 F4 F5 F6 F7',
     );
-    expect(new Set(map.tables.map((table) => table.id)).size).toBe(33);
+    expect(new Set(map.tables.map((table) => table.id)).size).toBe(34);
     expect(map.tables[0]).toMatchObject({
       label: 'A1',
       shape: 'rect',
@@ -69,7 +69,7 @@ describe('the Quina venue', () => {
     expect(ends).toEqual([
       [421, 123.5],
       [421, 123.5],
-      [421, 183],
+      [421, 123.5],
       [421, 64],
       [421, 64],
       [421, 64],
@@ -80,7 +80,28 @@ describe('the Quina venue', () => {
       { label: 'Barra', x: 180, y: 457, width: 350, height: 40, icon: 'bar' },
     ]);
     expect(map.areas).toEqual([]);
-    expect([added.length, kept.length, removedTables, unchanged]).toEqual([33, 0, [], false]);
+    expect([added.length, kept.length, removedTables, unchanged]).toEqual([34, 0, [], false]);
+  });
+
+  it('restores only C5, using the printed id directly above C4 and level with B5 and D5', () => {
+    const full = quinaVenueMap(undefined, counting().ids).map;
+    const previous = { ...full, tables: full.tables.filter((table) => table.label !== 'C5') };
+    const plan = quinaVenueMap(previous, counting().ids);
+    expect(plan.added).toEqual(['C5']);
+    expect(plan.kept).toHaveLength(33);
+    expect(plan.removedTables).toEqual([]);
+    expect(plan.removedOthers).toEqual([]);
+    expect(plan.map).toEqual(full);
+    expect(plan.map.tables.find((table) => table.label === 'C5')).toEqual({
+      id: 'ktjck',
+      label: 'C5',
+      x: 150,
+      y: 153.25,
+      shape: 'rect',
+      width: 50,
+      height: 59.5,
+      rotation: 0,
+    });
   });
 
   it('gives a new table the id on its printed card, unless another table of the map has it already', () => {
@@ -122,8 +143,8 @@ describe('the Quina venue', () => {
     expect(plan.map.tables.some((table) => table.id === stray.id)).toBe(false);
     expect(plan.map.landmarks.map((landmark) => landmark.id)).toEqual(first.landmarks.map((landmark) => landmark.id));
     expect(plan.kept).toEqual(['A1']);
-    expect(plan.added).toHaveLength(32);
-    expect(made).toEqual({ tables: 32, landmarks: 0 });
+    expect(plan.added).toHaveLength(33);
+    expect(made).toEqual({ tables: 33, landmarks: 0 });
     expect(plan.removedTables).toEqual([{ id: stray.id, label: '🌵' }]);
     expect(plan.removedOthers).toEqual(['Carpa']);
     expect(plan.unchanged).toBe(false);
@@ -161,9 +182,9 @@ describe('the Quina venue', () => {
     expectStatus(resaved, 200);
     expect(field(resaved.body, 'version')).toBe(version);
 
-    // What quina's table picker reads: 33 tables by label, and the map with the bands.
+    // What quina's table picker reads: 34 tables by label, and the map with the bands.
     const tables = await call(`/events/${event.id}/tables`, { headers: owner.auth });
-    expect(field(tables.body, 'tables')).toHaveLength(33);
+    expect(field(tables.body, 'tables')).toHaveLength(34);
     expect(field(tables.body, 'map', 'landmarks', 1)).toMatchObject({ label: 'Escenari', width: 170, height: 40 });
   });
 });

@@ -119,9 +119,9 @@ let state: State | undefined;
 
 /**
  * The venue the fake serves is the Quina's own map (packages/domain › quina-venue.ts), the one production has, never a
- * copy: 33 tables in six uneven columns, A1–F7, and «Premis», «Escenari» and «Barra». Its tables take the fixtures' ids,
- * column by column (A1 is `tb001`, A2 `tb002`… F7 `tb033`), never the printed ones, so the fixtures' 30 tables land on
- * A1–F4, and «🌵» on F7, by the stage. Each order's table label is the map's, so «taula C2» finds them and a table's
+ * copy: 34 tables in six uneven columns, A1–F7, and «Premis», «Escenari» and «Barra». Its tables take the fixtures' ids,
+ * column by column (A1 is `tb001`, A2 `tb002`… F7 `tb034`), never the printed ones, so the fixtures' 30 tables land on
+ * A1–F3, and «🌵» on F7, by the stage. Each order's table label is the map's, so «taula C2» finds them and a table's
  * sheet reads as at the Quina.
  */
 function venueMap(): VenueMap {
@@ -160,7 +160,7 @@ function tables(): Tables {
 
 /** The Quina table a fixture's table becomes. */
 function quinaTable(tableId: TableId): TableId {
-  return tableId === CACTUS ? table(33) : tableId;
+  return tableId === CACTUS ? table(34) : tableId;
 }
 
 /** An order with its table (or the one its pickup's customer said) on the Quina map, by the map's label. */
