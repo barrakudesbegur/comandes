@@ -567,7 +567,7 @@ function Tickets({ order }: { readonly order: Order }): ReactNode {
                   <Pill label={label} tone={isReady ? 'ok' : readyCount > 0 ? 'info' : held ? 'warn' : 'neutral'} />
                 </Animated.View>
               </View>
-              {isReady || readyCount > 0 ? (
+              {readyCount > 0 ? (
                 <Button
                   label={s.detail.undoReady}
                   variant="soft"
@@ -575,7 +575,14 @@ function Tickets({ order }: { readonly order: Order }): ReactNode {
                   accessibilityLabel={s.detail.undoReadyAria(name)}
                   onPress={() => {
                     act(({ actor }) => {
-                      unready.mutate({ eventId, orderId: order.id, stationId: ticket.stationId, ...actor });
+                      unready.mutate({
+                        eventId,
+                        orderId: order.id,
+                        stationId: ticket.stationId,
+                        version: order.version,
+                        lineIds: lines.filter((line) => lineProgress(order, line) === 'ready').map((line) => line.id),
+                        ...actor,
+                      });
                       toast.show({ message: s.detail.unreadyToast(name) });
                     });
                   }}

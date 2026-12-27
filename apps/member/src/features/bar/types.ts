@@ -34,6 +34,8 @@ export interface Acted {
 }
 
 export interface TicketInput extends Acted {
+  /** An undo applies to the specific ready revision shown, even if it is replayed offline. */
+  readonly version?: number;
   readonly eventId: EventId;
   readonly orderId: OrderId;
   readonly stationId: StationId;

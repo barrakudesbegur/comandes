@@ -447,7 +447,13 @@ export type TicketIntent =
       readonly lineIds?: readonly LineId[];
     }
   | { readonly kind: 'dispatch'; readonly orderId: OrderId }
-  | { readonly kind: 'unready'; readonly orderId: OrderId; readonly stationId: StationId }
+  | {
+      readonly kind: 'unready';
+      readonly orderId: OrderId;
+      readonly stationId: StationId;
+      readonly version?: number;
+      readonly lineIds?: readonly LineId[];
+    }
   | { readonly kind: 'handOver'; readonly orderId: OrderId; readonly lineIds?: readonly LineId[] };
 
 /** Whether «Llest» at this station would finish the order: everything else left is ready already. */
@@ -467,8 +473,13 @@ export function withTicketReady(order: Order, stationId: StationId, now: string,
 }
 
 /** «Desfer»: the ticket's ready lines are being prepared again, and a ready order goes back to placed. */
-export function withTicketUnready(order: Order, stationId: StationId, now = new Date().toISOString()): Order {
-  return optimisticTicketUnready(order, stationId, now);
+export function withTicketUnready(
+  order: Order,
+  stationId: StationId,
+  now = new Date().toISOString(),
+  lineIds?: readonly LineId[],
+): Order {
+  return optimisticTicketUnready(order, stationId, now, lineIds);
 }
 
 /** «Recollida»: the ready part (or all of it) is handed over; the order leaves the open ones once nothing is left. */
@@ -485,7 +496,9 @@ export function applyIntent(order: Order, intent: TicketIntent, now: string): Or
     case 'ready':
       return withTicketReady(order, intent.stationId, now, intent.lineIds);
     case 'unready':
-      return withTicketUnready(order, intent.stationId, now);
+      // A newer change (especially a dispatch from another tablet) wins even during a queued undo.
+      if (intent.version !== undefined && intent.version !== order.version) return order;
+      return withTicketUnready(order, intent.stationId, now, intent.lineIds);
     case 'handOver':
       return withHandedOver(order, now, intent.lineIds);
   }

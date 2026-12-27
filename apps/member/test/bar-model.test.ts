@@ -147,6 +147,29 @@ describe('ticket state', () => {
     expect(readyShelf([done], DEMO_BARRA)).toEqual([]);
   });
 
+  it('undoes only this tap’s lines and never projects a stale undo over a later change', () => {
+    const original = order({
+      n: 41,
+      lines: [
+        { product: 'Aigua', quantity: 1 },
+        { product: 'Cervesa', quantity: 1 },
+      ],
+    });
+    const ready = withTicketReady(original, DEMO_BARRA, at);
+    const lineIds = original.lines.slice(0, 1).map((line) => line.id);
+    const undo = {
+      kind: 'unready' as const,
+      orderId: original.id,
+      stationId: DEMO_BARRA,
+      lineIds,
+      version: ready.version,
+    };
+    const updated = applyIntents([ready], [undo], at);
+    expect(stationQueue(updated, DEMO_BARRA)[0]?.lines.map((line) => line.id)).toEqual(lineIds);
+    const changed = { ...ready, version: ready.version + 1 };
+    expect(applyIntents([changed], [undo], at)[0]).toBe(changed);
+  });
+
   it('ignores changes that don’t apply', () => {
     expect(withTicketUnready(two, DEMO_BARRA)).toBe(two);
     expect(withHandedOver(two, at)).toBe(two);

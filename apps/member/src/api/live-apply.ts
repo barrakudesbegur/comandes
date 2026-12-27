@@ -53,6 +53,9 @@ function orderTime(order: Order): string {
  */
 export function upsertOrder(client: QueryClient, order: Order): void {
   const isNewer = (current: Order | undefined): boolean => current === undefined || order.seq >= current.seq;
+  // Once another tablet closes an order there is no open row left to compare with a late HTTP reply.
+  const detailKey = keys.orders.detail(order.eventId, order.id);
+  if (!isNewer(client.getQueryData<Order>(detailKey))) return;
   client.setQueryData<Order[]>(keys.orders.open(order.eventId), (orders) => {
     if (orders === undefined) return isOpenOrder(order) ? [order] : undefined;
     const index = orders.findIndex((candidate) => candidate.id === order.id);
@@ -63,9 +66,7 @@ export function upsertOrder(client: QueryClient, order: Order): void {
     next.sort((a, b) => orderTime(a).localeCompare(orderTime(b)));
     return next;
   });
-  const detailKey = keys.orders.detail(order.eventId, order.id);
-  const current = client.getQueryData<Order>(detailKey);
-  if (isNewer(current)) client.setQueryData<Order>(detailKey, order);
+  client.setQueryData<Order>(detailKey, order);
   forgetUnreadableOrder(order.eventId, order.id);
 }
 

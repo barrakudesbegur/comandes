@@ -905,8 +905,18 @@ export function optimisticTicketReady(
 }
 
 /** «Desfer» on one station's ticket. */
-export function optimisticTicketUnready(order: Order, stationId: StationId, now: Timestamp): Order {
-  return optimisticCommand(order, { kind: 'undoTicketReady', stationId }, undefined, now);
+export function optimisticTicketUnready(
+  order: Order,
+  stationId: StationId,
+  now: Timestamp,
+  lineIds?: readonly LineId[],
+): Order {
+  return optimisticCommand(
+    order,
+    { kind: 'undoTicketReady', stationId, ...(lineIds === undefined ? {} : { lineIds }) },
+    undefined,
+    now,
+  );
 }
 
 /**

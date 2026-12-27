@@ -12,7 +12,9 @@ import { BAR_MUTATION_PREFIX, DISPATCH_KEY, HAND_OVER_KEY, TICKET_READY_KEY, TIC
  * storage after a restart, so they're checked with Zod like any other storage read.
  */
 const LineIds = z.array(LineId).optional();
-const TicketVariables = z.object({ input: z.object({ orderId: OrderId, stationId: StationId, lineIds: LineIds }) });
+const TicketVariables = z.object({
+  input: z.object({ orderId: OrderId, stationId: StationId, lineIds: LineIds, version: z.int().positive().optional() }),
+});
 const OrderVariables = z.object({ input: z.object({ orderId: OrderId, lineIds: LineIds }) });
 
 function sameKey(a: readonly unknown[] | undefined, b: readonly string[]): boolean {
@@ -30,8 +32,17 @@ function intentOf(mutation: MutationLike): TicketIntent | undefined {
   if (sameKey(key, TICKET_READY_KEY) || sameKey(key, TICKET_UNREADY_KEY)) {
     const parsed = TicketVariables.safeParse(variables);
     if (!parsed.success) return undefined;
-    const { orderId, stationId, lineIds } = parsed.data.input;
-    if (sameKey(key, TICKET_UNREADY_KEY)) return { kind: 'unready', orderId, stationId };
+    const { orderId, stationId, lineIds, version } = parsed.data.input;
+    if (sameKey(key, TICKET_UNREADY_KEY)) {
+      if (version === undefined) return undefined;
+      return {
+        kind: 'unready',
+        orderId,
+        stationId,
+        ...(lineIds === undefined ? {} : { lineIds }),
+        version,
+      };
+    }
     return { kind: 'ready', orderId, stationId, ...(lineIds === undefined ? {} : { lineIds }) };
   }
   if (sameKey(key, DISPATCH_KEY)) {

@@ -109,6 +109,9 @@ export const tb = {
     nothingDue: 'Res a cobrar',
     alsoAt: (stations: string) => `També a ${stations}`,
     ready: 'Llest',
+    updatedElsewhere: 'La comanda ha canviat en un altre dispositiu.',
+    alreadyMoved: (n: number | undefined, done: boolean) =>
+      `${n === undefined ? 'La comanda' : `La comanda ${count(n)}`} ${done ? 'ja està lliurada' : 'ja és de camí'}.`,
     /** Part of the ticket ready (ADR 0010): only the lines struck through, the rest stays in the queue. */
     readyStruck: (n: number) => `Llestes les ratllades (${count(n)})`,
     readyStruckAria: (label: string, n: number) =>

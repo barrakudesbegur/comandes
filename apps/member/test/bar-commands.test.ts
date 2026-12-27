@@ -77,9 +77,14 @@ describe('acting-member headers', () => {
 
   it('send the member kept with the change, not whoever is picked now', async () => {
     const { client, requests } = harness(order);
-    await markTicketReady(client, { ...ticket, actingMember: laia }, { idempotencyKey: 'key-0000000000000001' });
+    await markTicketReady(
+      client,
+      { ...ticket, actingMember: laia, version: 7 },
+      { idempotencyKey: 'key-0000000000000001' },
+    );
     const [request] = requests;
     expect(request?.method).toBe('POST');
+    expect(request?.headers.get('if-match')).toBe('"7"');
     expect(new URL(request?.url ?? '').pathname).toBe(
       `/v1/events/${DEMO_EVENT_ID}/orders/${order.id}/tickets/${DEMO_BARRA}/ready`,
     );
@@ -98,6 +103,14 @@ describe('acting-member headers', () => {
       { idempotencyKey: 'key-0000000000000003' },
     );
     expect(requests[1]?.headers.has('comandes-acting-member')).toBe(false);
+  });
+
+  it('guards a ready undo by the version and the exact lines the tablet made ready', async () => {
+    const { client, requests } = harness(order);
+    const lineIds = order.lines.slice(0, 1).map((line) => line.id);
+    await undoTicketReady(client, { ...ticket, version: 8, lineIds }, { idempotencyKey: 'key-0000000000000090' });
+    expect(requests[0]?.headers.get('if-match')).toBe('"8"');
+    expect(await requests[0]?.json()).toEqual({ lineIds });
   });
 
   it('keep the same Idempotency-Key when a queued change is sent again', async () => {

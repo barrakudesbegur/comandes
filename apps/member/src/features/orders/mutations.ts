@@ -191,6 +191,7 @@ export const handOver = defineMutation({
 });
 
 export interface TicketTarget extends OrderTarget {
+  readonly version?: number;
   readonly stationId: StationId;
   /** Only these lines: part of the ticket. Left out, all of it. */
   readonly lineIds?: readonly LineId[] | undefined;
@@ -221,12 +222,17 @@ export const markTicketReady = defineMutation({
 export const undoTicketReady = defineMutation({
   key: ['orders', 'ticketUnready'],
   run: (input: TicketTarget, { idempotencyKey }) =>
-    api.orders.undoTicketReady(
-      { params: { eventId: input.eventId, orderId: input.orderId, stationId: input.stationId } },
-      sendAs(idempotencyKey, input, {}),
-    ),
+    input.version === undefined
+      ? api.orders.get({ params: { eventId: input.eventId, orderId: input.orderId } })
+      : api.orders.undoTicketReady(
+          {
+            params: { eventId: input.eventId, orderId: input.orderId, stationId: input.stationId },
+            ...linesBody(input.lineIds),
+          },
+          sendAs(idempotencyKey, input, { ifMatch: input.version }),
+        ),
   optimistic: (client, input) =>
-    changeOrder(client, input, (order) => optimisticTicketUnready(order, input.stationId, now())),
+    changeOrder(client, input, (order) => optimisticTicketUnready(order, input.stationId, now(), input.lineIds)),
   onSuccess: applyOrder,
   errorMessage: (error, input) => orderError(input)(error),
 });
