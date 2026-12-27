@@ -6,9 +6,8 @@ import { labelKey, type VenueMapContent } from './venue.ts';
  * prizes («Premis», left) and the stage («Escenari», right); the bar («Barra») along the whole bottom; and between them
  * six columns of tables touching end to end, A to F from the left. A table's number counts from the bar: 1 is the
  * nearest to it, and they grow towards the stage. Every column ends on the same line at the bar (`barEnd`), and they
- * reach as far as they have tables: 33 in all. C has two fewer than D because a projector stands at its stage end, so
- * nobody may sit there. F's tables are shorter, so more fit. Every table stays 44 px or more on a 360 px phone without
- * scrolling sideways.
+ * reach as far as they have tables, 34 in all. C5 lines up with A5, B5 and D5. F's tables are shorter, so more fit.
+ * Every table stays 44 px or more on a 360 px phone without scrolling sideways.
  *
  * `apps/api/scripts/quina-venue.ts` saves it to an event through the API; `quinaVenueMap` builds it over the map the
  * event already has, so a rerun keeps every id. Here in the domain (it was the API's seed) so the member app's dev
@@ -24,7 +23,7 @@ export const QUINA_VENUE = {
   columns: [
     { letter: 'A', x: 30, tables: 5, tableHeight: 59.5 },
     { letter: 'B', x: 90, tables: 5, tableHeight: 59.5 },
-    { letter: 'C', x: 150, tables: 4, tableHeight: 59.5 },
+    { letter: 'C', x: 150, tables: 5, tableHeight: 59.5 },
     { letter: 'D', x: 210, tables: 6, tableHeight: 59.5 },
     { letter: 'E', x: 270, tables: 6, tableHeight: 59.5 },
     { letter: 'F', x: 330, tables: 7, tableHeight: 51 },
@@ -42,8 +41,8 @@ export const QUINA_VENUE = {
  * The table ids of the QR cards printed on 27 Dec, by label: quina's `data/editions/2026.qr.json` has the same ones, and
  * its app takes a card's code to that comandes id, so a new table gets exactly the id its card points to. They're for
  * labels that aren't on the event's map yet: a table that's there keeps the id it has. Several are backup cards, for
- * tables that aren't placed, in case the room is rearranged. C5 is here because its first id is retired once C5 leaves
- * the map, and the API refuses a retired id.
+ * tables that aren't placed, in case the room is rearranged. C5 uses the id reserved for its printed card after the first
+ * id was retired. The API refuses a retired id.
  */
 export const PRINTED_TABLE_IDS: Readonly<Record<string, string>> = {
   C5: 'ktjck',
