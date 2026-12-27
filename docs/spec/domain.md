@@ -33,7 +33,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 **Device**
 - `kind` is `personal` or `shared`.
 - A personal device belongs to its member's session.
-- A shared device is enrolled by a manager for one event and one station, and expires when that event closes. It can be revoked at any time: by a manager from another device, or on the device itself with a manager's PIN («Sortir del mode tauleta»).
+- A shared device is enrolled by any member, on their own signed-in device, for one event and one station, and expires when that event closes. It can be revoked at any time: by a manager from another device, or on the device itself with a manager's PIN («Sortir del mode tauleta»).
 - It can hold its own push token, from Apple (APNs) or Google (FCM) (ADR 0016).
 
 **Event** (the registry entry; its contents live in its Durable Object)
@@ -415,7 +415,8 @@ stateDiagram-v2
   - put an unpaid order on hold, go to collect it, and let it through;
   - take payments;
   - remove alcohol lines when an ID check fails;
-  - cancel an unpaid order before it's ready.
+  - cancel an unpaid order before it's ready;
+  - make their own device a station's shared device, while the event is a draft too.
 - **Managers of the event:**
   - refunds, and cancelling paid or ready orders;
   - the menu, prices, availability and stock;
@@ -426,7 +427,6 @@ stateDiagram-v2
   - cash counts;
   - opening and closing the event;
   - naming managers and inviting external members to the event;
-  - enrolling shared devices;
   - reading the event's metrics with money figures.
 - **Admins:** everything managers can do at every event, plus members, invitations to any event, the catalog, events, API clients and the audit log.
 - **On a shared device:**

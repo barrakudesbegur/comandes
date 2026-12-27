@@ -27,8 +27,8 @@ import { clearActingMember } from './stores.ts';
 import { tb } from './strings.ts';
 
 /**
- * Making this tablet the station's shared device (SharedDevice › (c), domain.md › Devices). A manager signs in on it
- * as themself, opens the bar view and taps «Fer-la compartida»: they pick the station and a name, and
+ * Making this tablet the station's shared device (SharedDevice › (c), domain.md › Devices). Any member signs in on
+ * it as themself and opens Perfil › «Mode tauleta»: they pick the station and a name, and
  * `POST /events/{id}/shared-devices` gives the device a session of its own (theirs on it ends). From then on the
  * tablet opens on its bar view with nobody picked, and each action names the acting member («Qui ets?» asks for one
  * when nobody is). It expires when the event closes; a manager takes it out of tablet mode on the tablet itself (the
@@ -55,7 +55,7 @@ export function EnrolScreen(): ReactNode {
   const deviceName = name ?? (picked === undefined ? '' : tb.enrol.defaultName(picked.name));
   const status = event.data?.status ?? current.status;
   const closed = status === 'closed';
-  const allowed = current.manager && me?.device.kind !== 'shared';
+  const allowed = me?.device.kind !== 'shared';
   const eventName = event.data?.name ?? current.name ?? '';
 
   const submit = (): void => {
@@ -247,7 +247,7 @@ export function EnrolScreen(): ReactNode {
               </View>
               {!allowed ? (
                 <Text variant="bodyStrong" tone="bad">
-                  {tb.enrol.managersOnly}
+                  {tb.enrol.alreadyShared}
                 </Text>
               ) : closed ? (
                 <Text variant="bodyStrong" tone="bad">

@@ -315,13 +315,23 @@ describe('PINs, shared devices and approvals', () => {
     expectStatus(await call('/me/pin', { method: 'PUT', headers: manager.auth, json: { pin: '4826' } }), 204);
 
     const tablet = await devLogin(`${unique('tablet')}@barrakudesbegur.org`);
-    // Only a manager can enroll; here the manager enrolls a device they signed in on.
-    const managerTablet = await devLogin(`${unique('mt')}@barrakudesbegur.org`);
+    // Any member can enroll a device they signed in on, once: a shared one can't be enrolled again, whoever is acting.
+    const memberTablet = await devLogin(`${unique('mt')}@barrakudesbegur.org`);
+    const byMember = await call(`/events/${event.id}/shared-devices`, {
+      method: 'POST',
+      headers: memberTablet.auth,
+      json: { stationId, name: 'Tauleta' },
+    });
+    expectStatus(byMember, 201);
+    expect(field(byMember.body, 'device')).toMatchObject({ kind: 'shared', eventId: event.id, stationId });
     expectStatus(
       await call(`/events/${event.id}/shared-devices`, {
         method: 'POST',
-        headers: managerTablet.auth,
-        json: { stationId, name: 'Tauleta' },
+        headers: {
+          authorization: `Bearer ${text(byMember.body, 'session', 'accessToken')}`,
+          'comandes-acting-member': memberTablet.id,
+        },
+        json: { stationId, name: 'Una altra' },
       }),
       403,
     );

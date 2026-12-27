@@ -51,6 +51,8 @@ export const ACTION_RULES = {
   'cashBox.readOwn': { level: 'member', eventStatuses: ANY },
   // The charge sheet's quick «+ Nou»: a name and a kind, nothing that gives more than «Altres» with a note
   'collaborator.add': { level: 'member', eventStatuses: PREPARING },
+  // «Mode tauleta»: whoever is setting up the bar. It gives nothing more: manager actions there still ask for a PIN
+  'device.enrollShared': { level: 'member', eventStatuses: PREPARING },
 
   // Managers of the event
   'refund.create': { level: 'manager', eventStatuses: OPEN_OR_CLOSED },
@@ -75,7 +77,6 @@ export const ACTION_RULES = {
   // Everyone comandes knows, to pick who to add: a manager, an invitation, someone's tables
   'members.read': { level: 'manager', eventStatuses: ANY },
   'invitation.createForEvent': { level: 'manager', eventStatuses: PREPARING },
-  'device.enrollShared': { level: 'manager', eventStatuses: PREPARING },
   'device.revoke': { level: 'manager', eventStatuses: ANY },
   'metrics.readMoney': { level: 'manager', eventStatuses: ANY },
   'report.read': { level: 'manager', eventStatuses: ANY },

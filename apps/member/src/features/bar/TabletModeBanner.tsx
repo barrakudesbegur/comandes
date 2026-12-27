@@ -15,14 +15,14 @@ import { tb } from './strings.ts';
 
 /**
  * Whether this device could become a station's tablet now: a wide screen, signed in as the member themself (not
- * already shared), who manages the event (or is an admin), at an event that isn't closed. `device.enrollShared` is a
- * manager's action, for a draft or open event; the enrolment screen checks it again.
+ * already shared), at an event that isn't closed. Any member may (`device.enrollShared`), for a draft or open event; the
+ * enrolment screen checks it again.
  */
 export function useCanBeTablet(): boolean {
   const layout = useDeviceLayout();
   const { me } = useMe();
   const event = useCurrentEvent();
-  return layout === 'tablet' && me?.device.kind === 'personal' && event.manager && event.status !== 'closed';
+  return layout === 'tablet' && me?.device.kind === 'personal' && event.status !== 'closed';
 }
 
 function goEnrol(eventId: string): void {

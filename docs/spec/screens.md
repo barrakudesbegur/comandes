@@ -157,12 +157,12 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - Pushed like any other screen, with «‹» back to the tab it was opened from.
 - Who I am: photo, name and email. On a shared device, the acting member's chip, which opens the name picker.
 - My cash box: expected cash so far.
-- **Eines:** «Barra» (the bar view, where it can open), metrics, the manager tools (below) for managers, «Mode tauleta» for managers on a wide screen (make this device a station's tablet, the enrolment below), «Administració» for admins.
+- **Eines:** «Barra» (the bar view, where it can open), metrics, the manager tools (below) for managers, «Mode tauleta» on a wide screen (make this device a station's tablet, the enrolment below), «Administració» for admins.
 - "Fet al teu nom", the actions done in my name on shared devices (on a shared device, only while someone is picked).
 - **Aquest dispositiu:** the theme, notifications, Tap to Pay's settings (native builds).
 - **Compte:** my PIN (not on a shared device), switching events, logging out (on a shared device, «Sortir del mode tauleta», with a manager's PIN).
 
-**Tablet mode offer:** on a wide screen, a manager (or an admin) signed in on their own device sees a banner in «Nova» while the event isn't closed: «Aquesta pantalla pot ser la tauleta de la barra», with «Activar» (the enrolment) and «Ara no». «Ara no» hides it on that device for good, and a toast says where it lives: «Ho trobaràs a Perfil › Mode tauleta».
+**Tablet mode offer:** on a wide screen, any member signed in on their own device sees a banner in «Nova» while the event isn't closed: «Aquesta pantalla pot ser la tauleta de la barra», with «Activar» (the enrolment) and «Ara no». «Ara no» hides it on that device for good, and a toast says where it lives: «Ho trobaràs a Perfil › Mode tauleta».
 
 ## Bar view (the member app at a station: a tablet, or anyone's phone)
 

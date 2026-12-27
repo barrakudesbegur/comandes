@@ -183,6 +183,7 @@
           "metrics.read",
           "cashBox.readOwn",
           "collaborator.add",
+          "device.enrollShared",
           "refund.create",
           "order.cancelPaidOrReady",
           "order.removePaidLine",
@@ -204,7 +205,6 @@
           "manager.revoke",
           "members.read",
           "invitation.createForEvent",
-          "device.enrollShared",
           "device.revoke",
           "metrics.readMoney",
           "report.read",
@@ -12121,7 +12121,7 @@
       "post": {
         "operationId": "enrollSharedDevice",
         "summary": "Make this device a shared device",
-        "description": "Enrolls the calling device as a shared device for one station of the event, such as the bar’s tablet. It gets a session of its own, which expires when the event closes and can be revoked at any time.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "description": "Enrolls the calling device as a shared device for one station of the event, such as the bar’s tablet. It gets a session of its own, which expires when the event closes and can be revoked at any time.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Devices"],
         "parameters": [
           {
@@ -12285,7 +12285,7 @@
             "memberCookie": []
           }
         ],
-        "x-comandes-access": "manager"
+        "x-comandes-access": "everyday"
       }
     },
     "/organization": {
