@@ -104,6 +104,16 @@ const take = os.orders.take.handler(async ({ context: ctx, input }) => {
   return value;
 });
 
+const dispatch = os.orders.dispatch.handler(async ({ context: ctx, input }) => {
+  const { eventId, orderId } = input.params;
+  const { value } = await runInRoom(ctx, eventId, 'orders.dispatch', {
+    orderId,
+    ...opt('undo', input.body?.undo),
+    ifMatch: versionFromIfMatch(input.headers['if-match']),
+  });
+  return value;
+});
+
 const bring = os.orders.bring.handler(async ({ context: ctx, input }) => {
   const { eventId, orderId } = input.params;
   const header = input.headers['if-match'];
@@ -251,6 +261,7 @@ export const ORDER_PROCEDURES = {
   markTicketReady,
   undoTicketReady,
   take,
+  dispatch,
   bring,
   changeHandover,
   hold,

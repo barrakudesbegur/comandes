@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { handsOverOnPayment, type LineId, type MemberId, type OrderId, type StationId } from '@comandes/domain';
+import { UNNAMED_MEMBER_ID, type LineId, type OrderId, type StationId } from '@comandes/domain';
 
 import {
   eventQuery,
@@ -17,8 +17,7 @@ import {
   type Order,
 } from '@/api';
 import { useBring } from '@/features/orders/bring';
-import { holdOrder, releaseOrder, takeOrders } from '@/features/orders/mutations';
-import { assignmentsQuery } from '@/features/orders/queries';
+import { holdOrder, releaseOrder } from '@/features/orders/mutations';
 import { ChargeSheet, type ChargeResult } from '@/features/selling';
 import { haptics } from '@/platform/haptics';
 import { sounds } from '@/platform/sounds';
@@ -38,14 +37,7 @@ import {
 } from '@/ui';
 
 import type { Actor, ActorTurn } from './acting-gate.ts';
-import {
-  ActingChip,
-  announceNobody,
-  announcePick,
-  NamePickerDialog,
-  RunnerPickerDialog,
-  withActor,
-} from './ActingMember.tsx';
+import { ActingChip, announceNobody, announcePick, NamePickerDialog, withActor } from './ActingMember.tsx';
 import { requestApproval } from './Approval.tsx';
 import { useScreenAwake } from './awake.ts';
 import { BarHeader } from './BarHeader.tsx';
@@ -71,11 +63,10 @@ import {
   type ShelfItem,
   type StationTicket,
 } from './model.ts';
-import { handOverOrder, markTicketReady, setCustomerOrdering, undoTicketReady } from './mutations.ts';
+import { dispatchOrder, handOverOrder, markTicketReady, setCustomerOrdering, undoTicketReady } from './mutations.ts';
 import { PaidOrders, RefundFromBar } from './PaidOrders.tsx';
 import { rosterQuery, stationsQuery } from './queries.ts';
 import { QueueHead } from './QueueHead.tsx';
-import { runnersFor } from './runner.ts';
 import { SalePanel } from './SalePanel.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { StationPicker } from './StationPicker.tsx';
@@ -146,7 +137,7 @@ export function BarView(): ReactNode {
   const device = useBarDevice();
   const { eventId, shared } = device;
   useScreenAwake();
-  // A shared tablet left untouched for five minutes goes back to «Ningú» (idle.ts).
+  // An optional name expires after five minutes idle.
   useActingIdle(device.eventId, device.shared);
   useClockOnForeground();
   const theme = useTheme();
@@ -157,8 +148,7 @@ export function BarView(): ReactNode {
   useEffect(() => {
     restoreActingMember(eventId, shared);
   }, [eventId, shared]);
-  // Who is using a shared device. Nobody («Ningú») is a normal state: the bar stays in view, and a change asks
-  // «Qui ets?» first, then goes on with the same tap (`act`).
+  // The tablet can work unnamed. A voluntary pick still travels with each change.
   const acting = useActingMember(eventId);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saleOpen, setSaleOpen] = useState(false);
@@ -168,7 +158,7 @@ export function BarView(): ReactNode {
   const [finishing, setFinishing] = useState<ReadonlySet<string>>(() => new Set());
   // An order on hold charged at the bar (ADR 0018): the payment that settles it sends it to the queue.
   const [heldCharging, setHeldCharging] = useState<{ readonly order: Order; readonly actor: Actor } | undefined>();
-  // An order that owes, handed over from the shelf: charged first, both by whoever tapped «Recollida» or «Lliurar».
+  // An unpaid pickup still needs collecting at the counter.
   const [charging, setCharging] = useState<
     { readonly order: Order; readonly item: ShelfItem; readonly actor: Actor } | undefined
   >();
@@ -177,10 +167,6 @@ export function BarView(): ReactNode {
   const [refunding, setRefunding] = useState<{ readonly order: Order; readonly actor: Actor } | undefined>();
   // On a phone, the queue, the counts and the shelf take turns (a tablet shows them side by side).
   const [phoneTab, setPhoneTab] = useState<PhoneTab>('queue');
-  // A delivery the bar marks on its way: whose runner to ask for, and the takes held back for «Desfer».
-  const [runnerFor, setRunnerFor] = useState<ShelfItem | undefined>();
-  const [taking, setTaking] = useState<ReadonlyMap<OrderId, MemberId>>(() => new Map());
-
   const event = useQuery(eventQuery(eventId));
   const orders = useQuery(openOrdersQuery(eventId));
   const stations = useQuery(stationsQuery(eventId));
@@ -204,13 +190,13 @@ export function BarView(): ReactNode {
   const shelf =
     stationId === undefined
       ? []
-      : readyShelf(effective, stationId, stations.data)
-          .filter((item) => !collecting.has(item.orderId))
-          // A take held back for «Desfer» already reads «De camí · Marta».
-          .map((item) => {
-            const runner = taking.get(item.orderId);
-            return runner === undefined ? item : { ...item, takenBy: runner, takeable: false };
-          });
+      : readyShelf(effective, stationId, stations.data).filter(
+          (item) =>
+            // Once it leaves the counter, it remains in search and on the customer’s screen, off the ready shelf.
+            !(item.handover.kind === 'delivery' && !item.takeable && item.waitingStations.length === 0) &&
+            !collecting.has(item.orderId) &&
+            !intents.some((intent) => intent.kind === 'dispatch' && intent.orderId === item.orderId),
+        );
   const held = stationId === undefined ? [] : heldOrders(effective, stationId, now);
   const counts = allDayCounts(queue, strikes.struck);
 
@@ -240,15 +226,13 @@ export function BarView(): ReactNode {
   const unready = useOptimisticMutation(undoTicketReady);
   const handOver = useOptimisticMutation(handOverOrder);
   const ordering = useOptimisticMutation(setCustomerOrdering);
-  const take = useOptimisticMutation(takeOrders);
+  const dispatch = useOptimisticMutation(dispatchOrder);
   const hold = useOptimisticMutation(holdOrder);
   const release = useOptimisticMutation(releaseOrder);
-  const assignments = useQuery(assignmentsQuery(eventId)).data?.assignments ?? [];
+  const stationActor: Actor = shared ? { actingMember: acting?.memberId ?? UNNAMED_MEMBER_ID } : {};
 
   /**
-   * Runs a change with who does it: at once, or after «Qui ets?» when nobody is picked on a shared device. Every
-   * change below takes its actor from here, never from a value read before the tap (the picker may have just set it),
-   * and keeps it in its input, so a change queued by Laia is still Laia's when it's sent.
+   * Management actions still use the name picker and their usual approval checks.
    */
   const act = (run: (turn: ActorTurn<ActingMember>) => void): void => {
     withActor(eventId, shared, run);
@@ -264,9 +248,7 @@ export function BarView(): ReactNode {
   };
 
   const onReady = (ticket: StationTicket, lineIds?: readonly LineId[]): void => {
-    act(({ actor }) => {
-      markReady(ticket, actor, lineIds);
-    });
+    markReady(ticket, stationActor, lineIds);
   };
 
   const markReady = (ticket: StationTicket, actor: Actor, lineIds?: readonly LineId[]): void => {
@@ -336,79 +318,82 @@ export function BarView(): ReactNode {
   // «Cobrar abans» and «Preparar igualment» (ADR 0018): each undoes the other. Not in the demo, whose orders aren't the
   // API's.
   const payFirst = (ticket: { readonly orderId: OrderId; readonly number: number | undefined }): void => {
-    act(({ actor }) => {
-      const input = { eventId, orderId: ticket.orderId, memberId: actor.actingMember ?? device.member?.id, ...actor };
-      hold.mutate(input);
-      haptics.warning();
-      toast.show({
-        message: tb.ticket.payFirstToast(ticket.number),
-        duration: READY_UNDO_MS,
-        action: {
-          label: t.common.undo,
-          onPress: () => {
-            haptics.selection();
-            release.mutate(input);
-          },
+    const actor = stationActor;
+    const input = { eventId, orderId: ticket.orderId, memberId: actor.actingMember ?? device.member?.id, ...actor };
+    hold.mutate(input);
+    haptics.warning();
+    toast.show({
+      message: tb.ticket.payFirstToast(ticket.number),
+      duration: READY_UNDO_MS,
+      action: {
+        label: t.common.undo,
+        onPress: () => {
+          haptics.selection();
+          release.mutate(input);
         },
-      });
+      },
     });
   };
   const prepareAnyway = (item: HeldItem): void => {
-    act(({ actor }) => {
-      const input = { eventId, orderId: item.orderId, memberId: actor.actingMember ?? device.member?.id, ...actor };
-      haptics.success();
-      release.mutate(input);
-      toast.show({
-        message: tb.held.preparedToast(item.number),
-        duration: READY_UNDO_MS,
-        action: {
-          label: t.common.undo,
-          onPress: () => {
-            haptics.selection();
-            hold.mutate(input);
-          },
+    const actor = stationActor;
+    const input = { eventId, orderId: item.orderId, memberId: actor.actingMember ?? device.member?.id, ...actor };
+    haptics.success();
+    release.mutate(input);
+    toast.show({
+      message: tb.held.preparedToast(item.number),
+      duration: READY_UNDO_MS,
+      action: {
+        label: t.common.undo,
+        onPress: () => {
+          haptics.selection();
+          hold.mutate(input);
         },
-      });
+      },
     });
   };
   const chargeHeld = (item: HeldItem): void => {
-    act(({ actor }) => {
-      const order = effective.find((candidate) => candidate.id === item.orderId);
-      if (order !== undefined) setHeldCharging({ order, actor });
-    });
+    const actor = stationActor;
+    const order = effective.find((candidate) => candidate.id === item.orderId);
+    if (order !== undefined) setHeldCharging({ order, actor });
   };
 
-  // «Recollida» or «Lliurar» on an order that still owes charges it first: the charge sheet opens, and the order is
-  // handed over once nothing is left to pay. Handing it over unpaid would lose that money.
+  // Only a pickup collects money at the bar. A delivery sends the waiter with the balance and method shown.
   const onCollect = (item: ShelfItem): void => {
-    act(({ actor }) => {
-      const order = effective.find((candidate) => candidate.id === item.orderId);
-      if (item.owedCents > 0 && order !== undefined) {
-        haptics.selection();
-        setCharging({ order, item, actor });
-        return;
-      }
-      collect(item, actor);
-    });
-  };
-
-  const handedOverToast = (item: ShelfItem): string =>
-    item.handover.kind === 'delivery' ? tb.sidebar.deliveredToast(item.number) : tb.sidebar.collectedToast(item.number);
-
-  // Charged from the shelf: the order goes with its customer. The payment that settles a delivery members carry whole
-  // hands it over by itself (domain › handsOverOnPayment), so it's only said, never sent a second time.
-  const onShelfCharged = (item: ShelfItem, order: Order, actor: Actor, result: ChargeResult): void => {
-    if (!result.settled) return;
-    const live = effective.find((candidate) => candidate.id === order.id) ?? order;
-    if (
-      result.method !== 'giveAway' &&
-      handsOverOnPayment(live, { paymentState: order.paymentState }, { paymentState: 'paid' })
-    ) {
+    const order = effective.find((candidate) => candidate.id === item.orderId);
+    if (order === undefined || (!item.collectable && !item.dispatchable)) return;
+    if (item.dispatchable) {
       haptics.success();
-      toast.show({ message: handedOverToast(item) });
+      const input = { eventId, orderId: item.orderId, version: item.version, ...stationActor };
+      void dispatch.mutateAsync(input).then(
+        (sent) => {
+          toast.show({
+            message: tb.sidebar.sentToast(item.number),
+            duration: HANDOVER_UNDO_MS,
+            action: {
+              label: t.common.undo,
+              onPress: () => {
+                haptics.selection();
+                dispatch.mutate({ ...input, version: sent.version, undo: true });
+              },
+            },
+          });
+        },
+        () => {
+          // The mutation rolls the shelf back and shows the error.
+        },
+      );
       return;
     }
-    collect(item, actor);
+    if (item.owedCents > 0) {
+      haptics.selection();
+      setCharging({ order, item, actor: stationActor });
+      return;
+    }
+    collect(item, stationActor);
+  };
+
+  const onShelfCharged = (item: ShelfItem, actor: Actor, result: ChargeResult): void => {
+    if (result.settled) collect(item, actor);
   };
 
   const collect = (item: ShelfItem, actor: Actor): void => {
@@ -430,7 +415,7 @@ export function BarView(): ReactNode {
       release();
     }, HANDOVER_UNDO_MS);
     toast.show({
-      message: handedOverToast(item),
+      message: tb.sidebar.collectedToast(item.number),
       duration: HANDOVER_UNDO_MS,
       action: {
         label: t.common.undo,
@@ -452,61 +437,6 @@ export function BarView(): ReactNode {
             const order = effective.find((candidate) => candidate.id === item.orderId);
             if (order !== undefined) bring(order, actor);
           });
-        }
-      : undefined;
-
-  // «De camí» on a delivery nobody carries (screens.md › Sidebar): marked as taken by the member who carries it. On a
-  // shared tablet that's a runner picked in «Qui se l'emporta?» (sent as them: the take marks its caller), and who
-  // uses the tablet doesn't change; on someone's own device, themselves («M'ho emporto», as on their phone). Held back
-  // for «Desfer» as «Recollida» is: the API has no way back from a take, only another take, which moves it.
-  const sendTake = (item: ShelfItem, runner: { readonly id: MemberId; readonly name: string }, actor: Actor): void => {
-    haptics.success();
-    setTaking((current) => new Map(current).set(item.orderId, runner.id));
-    const release = (): void => {
-      setTaking((current) => {
-        const next = new Map(current);
-        next.delete(item.orderId);
-        return next;
-      });
-    };
-    const timer = setTimeout(() => {
-      take.mutate(
-        { eventId, orderIds: [item.orderId], memberId: runner.id, ...actor },
-        // Until the cache has it, the row keeps reading «De camí · Marta».
-        { onSettled: release },
-      );
-    }, HANDOVER_UNDO_MS);
-    toast.show({
-      message: tb.sidebar.takenToast(item.number, runner.name),
-      duration: HANDOVER_UNDO_MS,
-      action: {
-        label: t.common.undo,
-        onPress: () => {
-          haptics.selection();
-          clearTimeout(timer);
-          release();
-        },
-      },
-    });
-  };
-  const takeOnShelf =
-    device.demo === undefined
-      ? {
-          as: shared ? ('runner' as const) : ('mine' as const),
-          onTake: (item: ShelfItem): void => {
-            if (shared) {
-              setRunnerFor(item);
-              return;
-            }
-            const me = device.member;
-            if (me !== undefined) sendTake(item, { id: me.id, name: me.shortName }, {});
-          },
-        }
-      : undefined;
-  const onChangeRunner =
-    shared && device.demo === undefined
-      ? (item: ShelfItem): void => {
-          setRunnerFor(item);
         }
       : undefined;
 
@@ -586,8 +516,6 @@ export function BarView(): ReactNode {
           memberName={memberName}
           onCollect={onCollect}
           {...(onBring === undefined ? {} : { onBring })}
-          {...(takeOnShelf === undefined ? {} : { take: takeOnShelf })}
-          {...(onChangeRunner === undefined ? {} : { onChangeRunner })}
           onOpen={openOrder}
           width="fill"
           sections={phoneTab}
@@ -687,8 +615,6 @@ export function BarView(): ReactNode {
             memberName={memberName}
             onCollect={onCollect}
             {...(onBring === undefined ? {} : { onBring })}
-            {...(takeOnShelf === undefined ? {} : { take: takeOnShelf })}
-            {...(onChangeRunner === undefined ? {} : { onChangeRunner })}
             onOpen={openOrder}
             width={sidebarWidth}
           />
@@ -769,13 +695,10 @@ export function BarView(): ReactNode {
                 }
               : undefined
           }
-          // «Venda» asks who sells as it opens: the sale, its cash and its give-aways go in their name.
           onSale={
             working
               ? () => {
-                  act(() => {
-                    setSaleOpen(true);
-                  });
+                  setSaleOpen(true);
                 }
               : undefined
           }
@@ -883,27 +806,6 @@ export function BarView(): ReactNode {
         />
       )}
       {bringPicker}
-      {runnerFor === undefined ? null : (
-        <RunnerPickerDialog
-          eventId={eventId}
-          open
-          first={runnersFor(
-            runnerFor.handover.kind === 'delivery' ? runnerFor.handover.destination : { kind: 'place' },
-            assignments,
-          )}
-          carrier={runnerFor.takenBy}
-          onClose={() => {
-            setRunnerFor(undefined);
-          }}
-          onPick={(runner) => {
-            const item = runnerFor;
-            setRunnerFor(undefined);
-            // Taking it again as its carrier changes nothing.
-            if (runner.id === item.takenBy) return;
-            sendTake(item, { id: runner.id, name: runner.shortName }, { actingMember: runner.id });
-          }}
-        />
-      )}
       {heldCharging === undefined ? null : (
         <ChargeSheet
           open
@@ -923,7 +825,7 @@ export function BarView(): ReactNode {
             setCharging(undefined);
           }}
           onCharged={(result) => {
-            onShelfCharged(charging.item, charging.order, charging.actor, result);
+            onShelfCharged(charging.item, charging.actor, result);
           }}
         />
       )}

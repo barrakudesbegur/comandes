@@ -7,6 +7,7 @@ import type {
   ApprovalRequest,
   BarClient,
   CustomerOrderingInput,
+  DispatchInput,
   EnrolInput,
   HandOverInput,
   LeaveInput,
@@ -63,6 +64,14 @@ export function handOverOrder(client: BarClient, input: HandOverInput, options: 
   return client.orders.handOver(
     { params: { eventId, orderId }, ...linesBody(input.lineIds) },
     headersFor(input, options),
+  );
+}
+
+export function dispatchOrder(client: BarClient, input: DispatchInput, options: SendOptions): Promise<Order> {
+  const { eventId, orderId, version } = input;
+  return client.orders.dispatch(
+    { params: { eventId, orderId }, ...(input.undo === true ? { body: { undo: true as const } } : {}) },
+    { ...headersFor(input, options), ifMatch: version },
   );
 }
 

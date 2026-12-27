@@ -22,7 +22,7 @@ export type SharedDeviceEnrolled = z.output<typeof SharedDeviceEnrolledSchema>;
  */
 export interface BarClient {
   readonly menu: Pick<Api['menu'], 'updateEntry' | 'setBoard'>;
-  readonly orders: Pick<Api['orders'], 'markTicketReady' | 'undoTicketReady' | 'handOver'>;
+  readonly orders: Pick<Api['orders'], 'markTicketReady' | 'undoTicketReady' | 'handOver' | 'dispatch'>;
   readonly events: Pick<Api['events'], 'setCustomerOrdering'>;
   readonly approvals: Pick<Api['approvals'], 'create'>;
   readonly devices: Pick<Api['devices'], 'enrollShared' | 'revoke'>;
@@ -46,6 +46,13 @@ export interface HandOverInput extends Acted {
   readonly orderId: OrderId;
   /** Only these lines: the part that's ready here. Left out, everything ready. */
   readonly lineIds?: readonly LineId[];
+}
+
+export interface DispatchInput extends Acted {
+  readonly undo?: true;
+  readonly eventId: EventId;
+  readonly orderId: OrderId;
+  readonly version: number;
 }
 
 export interface CustomerOrderingInput extends Acted {

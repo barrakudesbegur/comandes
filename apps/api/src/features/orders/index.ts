@@ -1,6 +1,7 @@
 import type { AnyCommand, AnyQuery } from '../../room/framework.ts';
 import * as commands from './commands.ts';
 import { create } from './create.ts';
+import { dispatch, finishDispatch } from './dispatch.ts';
 import * as queries from './queries.ts';
 
 /** W2a's order commands and queries, by room name. Registered in src/features/index.ts. */
@@ -9,6 +10,8 @@ export const ORDER_COMMANDS = {
   'orders.markTicketReady': commands.markTicketReady,
   'orders.undoTicketReady': commands.undoTicketReady,
   'orders.take': commands.take,
+  'orders.dispatch': dispatch,
+  'orders.finishDispatch': finishDispatch,
   'orders.bring': commands.bring,
   'orders.changeHandover': commands.changeHandover,
   'orders.hold': commands.hold,

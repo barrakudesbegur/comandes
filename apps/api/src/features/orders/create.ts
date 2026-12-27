@@ -21,6 +21,7 @@ import {
   priceOrder,
   startsOnHold,
   type StationId,
+  UNNAMED_MEMBER_ID,
   UNPAID_ORDER_CEILING,
   ZERO_CENTS,
 } from '@comandes/domain';
@@ -307,6 +308,13 @@ export const create = defineCommand({
   access: { callers: ['member', 'customer', 'client'], action: 'order.place' },
   idempotent: true,
   async prepare(ctx, input): Promise<Prepared> {
+    if (
+      ctx.caller.kind === 'member' &&
+      ctx.caller.member.id === UNNAMED_MEMBER_ID &&
+      input.lines.some((line) => line.giveAway !== undefined)
+    ) {
+      throw new ApiProblem('forbidden');
+    }
     const orderId = newId('order');
     const channel = channelOf(ctx.caller);
     const customer =

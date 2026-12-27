@@ -11,13 +11,21 @@ import { defineMutation, keys, optimisticUpdate, upsertOrder, type Event, type O
 
 import * as commands from './commands.ts';
 import { barClient } from './source.ts';
-import type { CustomerOrderingInput, EnrolInput, HandOverInput, SharedDeviceEnrolled, TicketInput } from './types.ts';
+import type {
+  CustomerOrderingInput,
+  DispatchInput,
+  EnrolInput,
+  HandOverInput,
+  SharedDeviceEnrolled,
+  TicketInput,
+} from './types.ts';
 
 /** Every bar mutation's key starts with this, so the queue can find the pending ones. */
 export const BAR_MUTATION_PREFIX = 'bar';
 
 export const TICKET_READY_KEY = [BAR_MUTATION_PREFIX, 'ticketReady'] as const;
 export const TICKET_UNREADY_KEY = [BAR_MUTATION_PREFIX, 'ticketUnready'] as const;
+export const DISPATCH_KEY = [BAR_MUTATION_PREFIX, 'dispatch'] as const;
 export const HAND_OVER_KEY = [BAR_MUTATION_PREFIX, 'handOver'] as const;
 
 export const markTicketReady = defineMutation<TicketInput, Order>({
@@ -33,6 +41,16 @@ export const undoTicketReady = defineMutation<TicketInput, Order>({
   run: (input, request) => commands.undoTicketReady(barClient(), input, request),
   onSuccess: (client, order) => {
     upsertOrder(client, order);
+  },
+});
+
+export const dispatchOrder = defineMutation<DispatchInput, Order>({
+  key: [...DISPATCH_KEY],
+  run: (input, request) => commands.dispatchOrder(barClient(), input, request),
+  onSuccess: (client, order) => {
+    // An idempotent retry may replay the original take after the live stream already closed it.
+    const current = client.getQueryData<Order>(keys.orders.detail(order.eventId, order.id));
+    if (current === undefined || order.seq >= current.seq) upsertOrder(client, order);
   },
 });
 

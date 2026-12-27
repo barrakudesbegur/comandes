@@ -4,6 +4,7 @@ import { ScrollView, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import {
+  UNNAMED_MEMBER_ID,
   formatEur,
   multiplyCents,
   type Cents,
@@ -114,6 +115,7 @@ export function SalePanel({
   const [picking, setPicking] = useState<MenuEntry | undefined>(undefined);
   const [menuLayout, setMenuLayout] = useMenuLayout();
   const device = useBarDevice();
+  const seller = actingMember?.memberId ?? (shared ? UNNAMED_MEMBER_ID : undefined);
   const unlocked = useManagerUnlocked(eventId, actingMember?.memberId);
   const { arranging, button, finish } = useBoardOrder(
     isBoard(menuLayout) && (device.demo !== undefined || (shared ? unlocked : device.manager)),
@@ -187,7 +189,7 @@ export function SalePanel({
       {
         sale: saleOrder(made),
         reserve: true,
-        ...(actingMember === undefined ? {} : { actingMember: actingMember.memberId }),
+        ...(seller === undefined ? {} : { actingMember: seller }),
       },
       {
         // What to tell the customer: the number they'll be called by, or the table it goes to.
@@ -315,8 +317,10 @@ export function SalePanel({
                 {tb.sale.cart}
               </Text>
               <Text variant="body" tone="secondary">
-                {shared && actingMember !== undefined
-                  ? tb.sale.chargedByShared(actingMember.shortName, station)
+                {shared
+                  ? actingMember === undefined
+                    ? tb.enrol.cash(station)
+                    : tb.sale.chargedByShared(actingMember.shortName, station)
                   : tb.sale.chargedByOwn}
               </Text>
             </View>
@@ -454,7 +458,7 @@ export function SalePanel({
           open
           sale={sale.sale}
           {...(sale.title === undefined ? {} : { title: sale.title })}
-          {...(actingMember === undefined ? {} : { actingMember: actingMember.memberId })}
+          {...(seller === undefined ? {} : { actingMember: seller })}
           onClose={() => {
             setSale(undefined);
           }}

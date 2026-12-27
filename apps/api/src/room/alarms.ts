@@ -69,6 +69,7 @@ const idle = (name: string): AlarmTask => ({ name, nextAt: () => undefined, run:
 export const alarmTasks: Record<
   | 'idempotency'
   | 'orderExpiry'
+  | 'dispatches'
   | 'holdReminders'
   | 'payments'
   | 'cardIntents'
@@ -83,6 +84,7 @@ export const alarmTasks: Record<
 > = {
   idempotency: idempotencyTask,
   orderExpiry: idle('orderExpiry'),
+  dispatches: idle('dispatches'),
   holdReminders: idle('holdReminders'),
   payments: idle('payments'),
   cardIntents: idle('cardIntents'),

@@ -23689,6 +23689,253 @@
         "x-comandes-access": "everyday"
       }
     },
+    "/events/{eventId}/orders/{orderId}/dispatch": {
+      "post": {
+        "operationId": "dispatchOrder",
+        "summary": "Send a ready delivery from the bar",
+        "description": "Marks an unclaimed, fully ready delivery on its way. After two minutes the room hands it over and assumes the unchanged balance was collected in cash or by external terminal if specified, unless payment is pending. No bank charge is initiated. Shared tablets can dispatch without naming a runner. The same device can undo an unchanged dispatch before completion.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
+        "tags": ["Orders"],
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventId"
+            }
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OrderId"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IdempotencyKey"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IfMatch"
+            }
+          },
+          {
+            "name": "Comandes-Csrf",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "const": "1"
+            },
+            "description": "Required when the session comes from the web cookie, against cross-site requests."
+          },
+          {
+            "name": "Comandes-Acting-Member",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MemberId"
+            },
+            "description": "Shared devices only: the member chosen on the device’s name picker. Actions are done in their name, marked as not verified (`selected`) in the audit log."
+          },
+          {
+            "name": "Comandes-Approval",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ApprovalToken"
+            },
+            "description": "A one-use approval from `POST /approvals`, for an action that needs a manager."
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "undo": {
+                    "const": true
+                  }
+                },
+                "required": ["undo"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation`: The request is not valid. `idempotencyKeyMissing`: `Idempotency-Key` is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: Not signed in, or the credentials are not valid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: Not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notFound`: Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotencyKeyInUse`: A request with this `Idempotency-Key` is still being processed. `eventNotOpen`: The event is not open. `invalidTransition`: The order can’t do that now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidTransitionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventNotOpenProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInUseProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "code"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`versionConflict`: Somebody changed it first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionConflictProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`idempotencyKeyReused`: `Idempotency-Key` is already used for a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "`preconditionRequired`: `If-Match` is required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreconditionRequiredProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rateLimited`: Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedProblem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Something went wrong on our side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "memberSession": []
+          },
+          {
+            "memberCookie": []
+          }
+        ],
+        "x-comandes-access": "everyday"
+      }
+    },
     "/events/{eventId}/orders/{orderId}/bring": {
       "post": {
         "operationId": "bringOrder",

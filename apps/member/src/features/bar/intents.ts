@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { LineId, OrderId, StationId } from '@comandes/contract';
 
 import type { TicketIntent } from './model.ts';
-import { BAR_MUTATION_PREFIX, HAND_OVER_KEY, TICKET_READY_KEY, TICKET_UNREADY_KEY } from './mutations.ts';
+import { BAR_MUTATION_PREFIX, DISPATCH_KEY, HAND_OVER_KEY, TICKET_READY_KEY, TICKET_UNREADY_KEY } from './mutations.ts';
 
 /**
  * The bar's changes still on their way to the API (pending, paused offline, or restored after a restart), oldest
@@ -33,6 +33,10 @@ function intentOf(mutation: MutationLike): TicketIntent | undefined {
     const { orderId, stationId, lineIds } = parsed.data.input;
     if (sameKey(key, TICKET_UNREADY_KEY)) return { kind: 'unready', orderId, stationId };
     return { kind: 'ready', orderId, stationId, ...(lineIds === undefined ? {} : { lineIds }) };
+  }
+  if (sameKey(key, DISPATCH_KEY)) {
+    const parsed = OrderVariables.safeParse(variables);
+    return parsed.success ? { kind: 'dispatch', orderId: parsed.data.input.orderId } : undefined;
   }
   if (sameKey(key, HAND_OVER_KEY)) {
     const parsed = OrderVariables.safeParse(variables);

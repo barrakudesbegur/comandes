@@ -471,6 +471,26 @@ export const takeOrders = operation({
   .input(z.object({ params: eventParams, headers, body: TakeInput }))
   .output(z.object({ orders: z.array(Order) }));
 
+export const dispatchOrder = operation({
+  ...orderCommand(
+    'dispatchOrder',
+    'dispatch',
+    'Send a ready delivery from the bar',
+    'Marks an unclaimed, fully ready delivery on its way. After two minutes the room hands it over and assumes ' +
+      'the unchanged balance was collected in cash or by external terminal if specified, unless payment is pending. ' +
+      'No bank charge is initiated. Shared tablets can dispatch without naming a runner. The same device can undo an unchanged dispatch before completion.',
+  ),
+  problems: ['invalidTransition', 'eventNotOpen', ...GUARD, ...IDEMPOTENCY],
+})
+  .input(
+    z.object({
+      params: orderParams,
+      body: z.object({ undo: z.literal(true) }).optional(),
+      headers: z.object({ ...idempotencyHeaders, 'if-match': IfMatch, ...memberHeaders }),
+    }),
+  )
+  .output(Order);
+
 export const bringOrder = operation({
   ...orderCommand(
     'bringOrder',
