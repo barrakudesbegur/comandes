@@ -4,12 +4,16 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from 'react-native-reanimated';
 
-import type { EventId, StockItemId } from '@comandes/domain';
+import { stockCountAction, type EventId, type EventStatus, type MemberId, type StockItemId } from '@comandes/domain';
 
 import { keys, queryClient, useOptimisticMutation, type StockItem } from '@/api';
+import { useMe } from '@/auth/session';
+import { withActor } from '@/features/bar/ActingMember';
+import { useActingMember } from '@/features/bar/stores';
+import { tb } from '@/features/bar/strings';
 import { listItem, springs } from '@/motion';
 import { haptics } from '@/platform/haptics';
-import { useEventEyebrow, useEventId } from '@/shell/event-context';
+import { useCurrentEvent, useEventEyebrow } from '@/shell/event-context';
 import { useTheme } from '@/theme';
 import {
   Button,
@@ -38,36 +42,65 @@ import { AddSheet, LinksSheet } from './StockSheets.tsx';
 /**
  * «Estoc»: the event's stock items, one card each with its count big, «de 25», where it's sold (Refresc · Nestea,
  * Combinat · Nestea) with «Canviar» to pick that again, − and + to correct it, and the count to type after counting.
- * «Afegir» starts from the menu: what to count, then its name. Managers only; on a shared tablet behind «Cal un
- * responsable», and each burst of taps asks one PIN.
+ * Members correct counts during service. Setup and changes outside service still need a manager.
  *
  * ± taps show at once and go as one change once they stop for a second (model.ts › TapBurst). A typed count goes
  * against the version the member saw: if a sale got there first, it says so and shows the count as it is now.
  */
 export function StockScreen(): ReactNode {
-  const eventId = useEventId();
+  const { id: eventId, status } = useCurrentEvent();
   const eyebrow = useEventEyebrow();
   const access = useManagerAccess();
+  const acting = useActingMember(access.shared ? eventId : undefined);
+  const { me } = useMe();
+  const needsName = access.shared && acting === undefined;
+  const duringService = status === 'open' && me !== undefined;
+  // A shared tablet can still offer setup: each such write asks for a manager's PIN in its sheet.
+  const setup = access.allowed || access.shared;
   return (
     <Screen
       title={m.stock.title}
       {...(eyebrow === undefined ? {} : { eyebrow })}
-      back={{ fallback: { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title } }}
+      back={{
+        fallback: access.allowed
+          ? { href: { pathname: '/[eventId]/manage', params: { eventId } }, label: m.hub.title }
+          : { href: { pathname: '/[eventId]/bar', params: { eventId } }, label: tb.title },
+      }}
     >
-      {access.allowed ? <Stock eventId={eventId} /> : <NotAllowed />}
+      {needsName && duringService ? (
+        <Button
+          label={tb.picker.ask}
+          variant="primary"
+          onPress={() => {
+            withActor(eventId, true, () => {
+              // The picker updates useActingMember, which shows the counts.
+            });
+          }}
+        />
+      ) : access.allowed || duringService ? (
+        <Stock
+          key={JSON.stringify([eventId, status, acting?.memberId])}
+          eventId={eventId}
+          status={status}
+          actingMember={acting?.memberId}
+          setup={setup}
+        />
+      ) : (
+        <NotAllowed />
+      )}
     </Screen>
   );
 }
 
 /** The burst of ± taps for this screen; what's left is sent when it closes. */
-function useTapBurst(eventId: EventId): {
+function useTapBurst(props: StockProps): {
   readonly burst: TapBurst;
   readonly pending: ReadonlyMap<StockItemId, PendingTaps>;
 } {
   const [burst] = useState(() => {
     const created: TapBurst = new TapBurst({
       onFlush: (stockItemId, delta) => {
-        void sendBurst(eventId, created, stockItemId, delta);
+        void sendBurst(props, created, stockItemId, delta);
       },
     });
     return created;
@@ -83,24 +116,32 @@ function useTapBurst(eventId: EventId): {
   return { burst, pending };
 }
 
-/** A burst's PIN (on a shared device), then the change. No PIN: the count goes back. */
-async function sendBurst(eventId: EventId, burst: TapBurst, stockItemId: StockItemId, delta: number): Promise<void> {
-  const guard = await guardChange({
-    title: m.stock.title,
-    confirmed: true,
-    action: 'menu.edit',
-    eventId,
-    targetId: stockItemId,
-  });
+/** A delayed burst belongs to the member who tapped, including after a reconnect. */
+async function sendBurst(
+  { eventId, status, actingMember }: StockProps,
+  burst: TapBurst,
+  stockItemId: StockItemId,
+  delta: number,
+): Promise<void> {
   const item = queryClient
     .getQueryData<StockItem[]>(keys.event.stockItems(eventId))
     ?.find((candidate) => candidate.id === stockItemId);
+  const guard =
+    item === undefined
+      ? null
+      : await guardChange({
+          title: m.stock.title,
+          confirmed: true,
+          action: stockCountAction(status, item.remaining),
+          eventId,
+          targetId: stockItemId,
+        });
   if (guard === null || item === undefined) {
     burst.dropSending(stockItemId);
     return;
   }
   burst.sent(stockItemId, item.version);
-  sendStockAdjust({ eventId, stockItemId, delta, ...guard });
+  sendStockAdjust({ eventId, stockItemId, delta, ...guard, ...(actingMember === undefined ? {} : { actingMember }) });
 }
 
 /** The id a pending «Afegir» shows its item under: its ± wait for the server's own. */
@@ -111,14 +152,22 @@ function localIdOf(variables: unknown): string | undefined {
   return typeof input.localId === 'string' ? input.localId : undefined;
 }
 
-function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
+interface StockProps {
+  readonly eventId: EventId;
+  readonly status: EventStatus | undefined;
+  readonly actingMember: MemberId | undefined;
+  readonly setup: boolean;
+}
+
+function Stock(props: StockProps): ReactNode {
+  const { eventId, setup } = props;
   const items = useQuery(stockItemsQuery(eventId));
   const menu = useQuery(menuEntriesQuery(eventId));
   const entries = menu.data ?? [];
   // Nothing on the menu yet: there's nothing to count, so «Afegir» sends to the menu first.
   const noMenu = menu.data?.length === 0;
   const uses = stockUses(entries);
-  const { burst, pending } = useTapBurst(eventId);
+  const { burst, pending } = useTapBurst(props);
   const creating = new Set<string | undefined>(
     useMutationState({
       filters: { mutationKey: createStockItem.key, status: 'pending' },
@@ -154,8 +203,8 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
         <SkeletonCard />
       ) : list.length === 0 ? (
         <EmptyState
-          title={noMenu ? m.stock.noMenu : m.stock.empty}
-          detail={noMenu ? m.stock.noMenuDetail : m.stock.emptyDetail}
+          title={!setup ? m.stock.nothing : noMenu ? m.stock.noMenu : m.stock.empty}
+          detail={!setup ? m.stock.askManager : noMenu ? m.stock.noMenuDetail : m.stock.emptyDetail}
           stickers={['variant-refresc-nestea', 'product-refresc', 'combination-combinat-gin-tonica']}
         />
       ) : (
@@ -168,6 +217,7 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
               layout={listItem.layout}
             >
               <StockCard
+                setup={setup}
                 item={item}
                 count={shownCount(item, pending.get(item.id))}
                 uses={uses.get(item.id) ?? []}
@@ -188,7 +238,7 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
           ))}
         </View>
       )}
-      {noMenu ? (
+      {!setup ? null : noMenu ? (
         <Button label={m.stock.toMenu} icon="menu" variant="primary" onPress={toMenu} />
       ) : (
         <Button
@@ -203,6 +253,7 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
       )}
       <AddSheet
         eventId={eventId}
+        actingMember={props.actingMember}
         open={adding}
         entries={entries}
         items={list}
@@ -212,6 +263,7 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
       />
       <LinksSheet
         eventId={eventId}
+        actingMember={props.actingMember}
         item={list.find((item) => item.id === linking)}
         entries={entries}
         items={list}
@@ -220,7 +272,7 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
         }}
       />
       <CountSheet
-        eventId={eventId}
+        {...props}
         item={counting}
         onClose={() => {
           setCounting(undefined);
@@ -231,6 +283,7 @@ function Stock({ eventId }: { readonly eventId: EventId }): ReactNode {
 }
 
 function StockCard({
+  setup,
   item,
   count,
   uses,
@@ -240,6 +293,7 @@ function StockCard({
   onCount,
   onUses,
 }: {
+  readonly setup: boolean;
   readonly item: StockItem;
   readonly count: number | undefined;
   readonly uses: readonly StockUse[];
@@ -279,20 +333,22 @@ function StockCard({
                 .map((use) => (use.quantity === 1 ? use.label : `${use.label} ${m.stock.perUnit(use.quantity)}`))
                 .join(', ')}`}
         </Text>
-        <Chip
-          variant="soft"
-          label={uses.length === 0 ? m.stock.pickUses : m.stock.changeUses}
-          accessibilityLabel={m.stock.usesAria(item.name)}
-          disabled={busy || !menuReady}
-          onPress={onUses}
-        />
+        {setup ? (
+          <Chip
+            variant="soft"
+            label={uses.length === 0 ? m.stock.pickUses : m.stock.changeUses}
+            accessibilityLabel={m.stock.usesAria(item.name)}
+            disabled={busy || !menuReady}
+            onPress={onUses}
+          />
+        ) : null}
       </View>
       {count === undefined ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <Text variant="bodyStrong" tone="secondary">
             {m.stock.notCounted}
           </Text>
-          <Button label={m.stock.countIt} size="sm" variant="soft" disabled={busy} onPress={onCount} />
+          {setup ? <Button label={m.stock.countIt} size="sm" variant="soft" disabled={busy} onPress={onCount} /> : null}
         </View>
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -369,10 +425,12 @@ function Count({ value, out }: { readonly value: number; readonly out: boolean }
 /** The count after counting: absolute, against the version seen when the sheet opened. */
 function CountSheet({
   eventId,
+  setup,
+  status,
+  actingMember,
   item,
   onClose,
-}: {
-  readonly eventId: EventId;
+}: StockProps & {
   readonly item: StockItem | undefined;
   readonly onClose: () => void;
 }): ReactNode {
@@ -405,11 +463,24 @@ function CountSheet({
             eventId,
             targetId: current.id,
           }
-        : { title: m.stock.title, confirmed: true, action: 'menu.edit', eventId, targetId: current.id },
+        : {
+            title: m.stock.title,
+            confirmed: true,
+            action: stockCountAction(status, current.remaining),
+            eventId,
+            targetId: current.id,
+          },
     );
     if (guard === null) return;
     set.mutate(
-      { eventId, stockItemId: current.id, remaining, version: current.version, ...guard },
+      {
+        eventId,
+        stockItemId: current.id,
+        remaining,
+        version: current.version,
+        ...guard,
+        ...(actingMember === undefined ? {} : { actingMember }),
+      },
       {
         onSuccess: () => {
           haptics.success();
@@ -438,7 +509,7 @@ function CountSheet({
               if (value !== undefined) void save(value);
             }}
           />
-          {current.remaining === undefined ? null : (
+          {!setup || current.remaining === undefined ? null : (
             <Button
               label={m.stock.stopCounting}
               variant="plain"

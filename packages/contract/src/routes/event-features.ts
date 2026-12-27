@@ -179,13 +179,15 @@ export const updateStockItem = operation({
   operationId: 'updateStockItem',
   summary: 'Set a stock item’s count, name or links',
   description:
+    'During an open event any event member may send a numeric `remaining` alone for an already counted item. ' +
+    'Starting or stopping a count, names, links and changes outside service require a manager. ' +
     'Absolute values, such as the count after counting the cans. `If-Match` is the version it was counted against: ' +
     'a sale meanwhile gets `versionConflict`, so look again and send the count again. Linked variants and options ' +
     'sell out, or come back, at once. `links` sets everything that takes from it, in one change; links don’t ' +
     'depend on the count, so `If-Match` only guards the name and the count.',
   tag: 'Stock',
   auth: ['member'],
-  access: 'manager',
+  access: 'everyday',
   problems: ['approvalRequired', 'conflict', 'invalidSelection', ...GUARD],
 })
   .input(z.object({ params: stockItemParams, headers: guarded, body: StockItemPatch }))
@@ -197,12 +199,12 @@ export const adjustStockItem = operation({
   operationId: 'adjustStockItem',
   summary: 'Add to or take from a stock item',
   description:
-    'Adds `delta` to the count (never below 0): a box arrived, a can broke. Sales don’t change what a ± means, so ' +
+    'Any event member during an open event, otherwise a manager. Adds `delta` to the count (never below 0): a box arrived, a can broke. Sales don’t change what a ± means, so ' +
     '`If-Match` is optional; each Idempotency-Key applies once. An item that isn’t counted gets `conflict`: set its ' +
     'count first.',
   tag: 'Stock',
   auth: ['member'],
-  access: 'manager',
+  access: 'everyday',
   problems: ['approvalRequired', 'conflict', ...GUARD, ...IDEMPOTENCY],
 })
   .input(z.object({ params: stockItemParams, headers: optionallyGuardedCreating, body: StockAdjustInput }))

@@ -1,7 +1,7 @@
 /**
  * The stock items' mutations («Estoc»), registered at startup (src/features/mutations.ts imports this file). Each one
  * changes the count on screen at once, and the menu with it (what the linked variants and options show), rolls back if
- * the API refuses, and carries its Idempotency-Key and, on a shared device, the manager's one-use approval.
+ * the API refuses, and carries its Idempotency-Key and, on a shared device, the manager's one-use approval when needed.
  *
  * A new item and what it counts are one change (`links` on create), and so are an item's links later (`links` on the
  * update): one request, one PIN on a shared tablet, all of it or nothing.
@@ -10,7 +10,7 @@
  */
 import { MutationObserver, type QueryClient } from '@tanstack/react-query';
 
-import type { EventId, StockItemId, StockLinkTarget } from '@comandes/domain';
+import type { EventId, MemberId, StockItemId, StockLinkTarget } from '@comandes/domain';
 
 import {
   defineMutation,
@@ -45,6 +45,11 @@ import {
 
 interface InEvent extends Guard {
   readonly eventId: EventId;
+  readonly actingMember?: MemberId;
+}
+
+function stockHeaders(key: string, input: InEvent) {
+  return { ...guarded(key, input), ...(input.actingMember === undefined ? {} : { actingMember: input.actingMember }) };
 }
 
 const SCOPE = 'stock';
@@ -134,7 +139,7 @@ export const adjustStockItem = defineMutation({
   run: async (input: AdjustStockInput, { idempotencyKey }) =>
     await backend.stock.adjust(
       { params: { eventId: input.eventId, stockItemId: input.stockItemId }, body: { delta: input.delta } },
-      guarded(idempotencyKey, input),
+      stockHeaders(idempotencyKey, input),
     ),
   optimistic: (client, input) => {
     const at = new Date().toISOString();
@@ -176,7 +181,7 @@ export const setStockCount = defineMutation({
   run: async (input: SetStockCountInput, { idempotencyKey }) =>
     await backend.stock.update(
       { params: { eventId: input.eventId, stockItemId: input.stockItemId }, body: { remaining: input.remaining } },
-      { ...guarded(idempotencyKey, input), ifMatch: input.version },
+      { ...stockHeaders(idempotencyKey, input), ifMatch: input.version },
     ),
   optimistic: (client, input) => {
     const at = new Date().toISOString();
@@ -210,7 +215,7 @@ export const createStockItem = defineMutation({
           ...(input.links === undefined || input.links.length === 0 ? {} : { links: [...input.links] }),
         },
       },
-      guarded(idempotencyKey, input),
+      stockHeaders(idempotencyKey, input),
     ),
   optimistic: async (client, input) => {
     const key = keys.event.stockItems(input.eventId);
@@ -266,7 +271,7 @@ export const setStockLinks = defineMutation({
   run: async (input: SetStockLinksInput, { idempotencyKey }) =>
     await backend.stock.update(
       { params: { eventId: input.eventId, stockItemId: input.stockItemId }, body: { links: [...input.links] } },
-      { ...guarded(idempotencyKey, input), ifMatch: input.version },
+      { ...stockHeaders(idempotencyKey, input), ifMatch: input.version },
     ),
   optimistic: async (client, input) => {
     await cancelMenus(client, input.eventId);

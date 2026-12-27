@@ -162,6 +162,7 @@
       },
       "Action": {
         "enum": [
+          "stock.count",
           "order.place",
           "order.giveAway",
           "order.markTicketReady",
@@ -18086,7 +18087,7 @@
       "patch": {
         "operationId": "updateStockItem",
         "summary": "Set a stock item’s count, name or links",
-        "description": "Absolute values, such as the count after counting the cans. `If-Match` is the version it was counted against: a sale meanwhile gets `versionConflict`, so look again and send the count again. Linked variants and options sell out, or come back, at once. `links` sets everything that takes from it, in one change; links don’t depend on the count, so `If-Match` only guards the name and the count.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "description": "During an open event any event member may send a numeric `remaining` alone for an already counted item. Starting or stopping a count, names, links and changes outside service require a manager. Absolute values, such as the count after counting the cans. `If-Match` is the version it was counted against: a sale meanwhile gets `versionConflict`, so look again and send the count again. Linked variants and options sell out, or come back, at once. `links` sets everything that takes from it, in one change; links don’t depend on the count, so `If-Match` only guards the name and the count.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Stock"],
         "parameters": [
           {
@@ -18299,14 +18300,14 @@
             "memberCookie": []
           }
         ],
-        "x-comandes-access": "manager"
+        "x-comandes-access": "everyday"
       }
     },
     "/events/{eventId}/stock-items/{stockItemId}/adjust": {
       "post": {
         "operationId": "adjustStockItem",
         "summary": "Add to or take from a stock item",
-        "description": "Adds `delta` to the count (never below 0): a box arrived, a can broke. Sales don’t change what a ± means, so `If-Match` is optional; each Idempotency-Key applies once. An item that isn’t counted gets `conflict`: set its count first.\n\n**Who:** A manager of the event, or an admin. On a shared device, or for a member who isn’t a manager, it needs a manager’s approval (`Comandes-Approval`).\n\n**Auth:** a member session.",
+        "description": "Any event member during an open event, otherwise a manager. Adds `delta` to the count (never below 0): a box arrived, a can broke. Sales don’t change what a ± means, so `If-Match` is optional; each Idempotency-Key applies once. An item that isn’t counted gets `conflict`: set its count first.\n\n**Who:** Any member at the event (everyday work).\n\n**Auth:** a member session.",
         "tags": ["Stock"],
         "parameters": [
           {
@@ -18548,7 +18549,7 @@
             "memberCookie": []
           }
         ],
-        "x-comandes-access": "manager"
+        "x-comandes-access": "everyday"
       }
     },
     "/events/{eventId}/stations": {

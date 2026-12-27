@@ -10,8 +10,8 @@ import { IDLE_TICK_MS, idleTick, shouldPersistActive, startActiveAt } from './id
 import { clearActingMember, currentActingMember, markActingActive } from './stores.ts';
 
 /**
- * Runs the idle rule (idle.ts) on a shared device while its bar view is mounted, which is always: it's the device's
- * home, and stays under whatever is pushed over it. It looks every few seconds, and at once when the app comes back to
+ * Runs the idle rule (idle.ts) for the whole event, including a direct visit to Estoc with no bar view mounted.
+ * It looks every few seconds, and at once when the app comes back to
  * the foreground, comparing timestamps rather than trusting a timer that slept.
  *
  * - A touch anywhere counts (the root layout notes every one, platform/updates.ts). On the web a mouse makes no touch

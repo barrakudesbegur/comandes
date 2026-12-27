@@ -13,6 +13,7 @@ import {
   managerCaller,
   person,
   secretKey,
+  sharedDevice,
 } from './event-fixtures.ts';
 import { call, type Call, expectStatus, field, idempotencyKey, text } from './helpers.ts';
 import {
@@ -448,16 +449,57 @@ describe('stock items', () => {
     expect(list(field(all.body, 'items'))).toEqual([]);
   });
 
-  it('are a manager’s to change, and only members link them', async () => {
+  it('let a member correct counts on a personal device and a shared tablet without changing stock setup', async () => {
     const d = await drinks();
     const stockItemId = await nesteaItem(d, 5);
     const member = await person();
-    const refused = await call(`/events/${d.night.eventId}/stock-items/${stockItemId}/adjust`, {
+    const path = `/events/${d.night.eventId}/stock-items/${stockItemId}`;
+    const adjusted = await call(`${path}/adjust`, {
       method: 'POST',
       headers: { ...member.auth, 'idempotency-key': idempotencyKey() },
       json: { delta: 1 },
     });
-    expect(refused.status).toBe(403);
+    expectStatus(adjusted, 200);
+    expect(adjusted.body).toMatchObject({ remaining: 6 });
+    const tablet = await sharedDevice(d.night.owner, d.night.eventId, d.night.stationId);
+    const acting = { ...tablet, 'comandes-acting-member': member.id };
+    const counted = await call(path, {
+      method: 'PATCH',
+      headers: { ...acting, 'if-match': '"2"' },
+      json: { remaining: 0 },
+    });
+    expectStatus(counted, 200);
+    expect(counted.body).toMatchObject({ remaining: 0 });
+    const [change] = await lastLogEntries(d.night.eventId);
+    expect(change).toMatchObject({
+      actor: { kind: 'member', memberId: member.id, identification: 'selected' },
+      audit: { action: 'stock.count', target: { kind: 'stockItem', id: stockItemId } },
+    });
+    const add = (headers: Record<string, string>) =>
+      call(`${path}/adjust`, {
+        method: 'POST',
+        headers: { ...headers, 'idempotency-key': idempotencyKey() },
+        json: { delta: 2 },
+      });
+    expectStatus(await add(acting), 200);
+    expect((await add(tablet)).status).toBe(403);
+    const uncounted = await createItem(d, { name: 'Aigua' });
+    const start = await call(`/events/${d.night.eventId}/stock-items/${text(uncounted.body, 'id')}`, {
+      method: 'PATCH',
+      headers: { ...acting, 'if-match': '"1"' },
+      json: { remaining: 10 },
+    });
+    expectProblem(start, 403, 'approvalRequired');
+    for (const json of [{ remaining: null }, { remaining: 4, name: 'Other' }, { remaining: 4, links: [] }]) {
+      const refused = await call(path, { method: 'PATCH', headers: { ...acting, 'if-match': '"4"' }, json });
+      expectProblem(refused, 403, 'approvalRequired');
+    }
+    const stale = await call(path, {
+      method: 'PATCH',
+      headers: { ...acting, 'if-match': '"3"' },
+      json: { remaining: 9 },
+    });
+    expectProblem(stale, 412, 'versionConflict');
     const seen = await call(`/events/${d.night.eventId}/stock-items`, { headers: member.auth });
     expectStatus(seen, 200);
 

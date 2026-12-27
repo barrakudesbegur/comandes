@@ -5,6 +5,7 @@ import {
   ACTIONS,
   approvalCovers,
   authorize,
+  stockCountAction,
   canPayAtHandover,
   canWorkAt,
   cents,
@@ -71,6 +72,20 @@ describe('who may work at an event', () => {
 });
 
 describe('authorize', () => {
+  it('lets the selected member correct a running count, even when sold out, only during service', () => {
+    expect(stockCountAction('open', 0)).toBe('stock.count');
+    expect(stockCountAction('open', undefined)).toBe('menu.edit');
+    expect(stockCountAction('draft', 5)).toBe('menu.edit');
+    expect(stockCountAction('closed', 5)).toBe('menu.edit');
+    expect(stockCountAction(undefined, 5)).toBe('menu.edit');
+    expect(
+      authorize({ action: 'stock.count', member: barrakudes, device: shared, event: open, isManager: false }),
+    ).toEqual({
+      ok: true,
+      value: { memberId: MEMBER, identification: 'selected' },
+    });
+  });
+
   it('lets any member do everyday work at an open event, identified by how they signed in', () => {
     expect(
       authorize({ action: 'order.place', member: barrakudes, device: personal, event: open, isManager: false }),

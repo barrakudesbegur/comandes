@@ -4,6 +4,7 @@ import type { EventId } from '@comandes/domain';
 
 import { keys, queryClient } from '@/api';
 import { useMe } from '@/auth/session';
+import { useActingIdle } from '@/features/bar/idle-watch';
 import { restoreActingMember } from '@/features/bar/stores';
 
 /**
@@ -15,6 +16,7 @@ import { restoreActingMember } from '@/features/bar/stores';
 export function useRestoredActingMember(eventId: EventId): void {
   const { me } = useMe();
   const kind = me?.device.kind;
+  useActingIdle(eventId, kind === 'shared');
   useEffect(() => {
     if (kind === undefined) return;
     const acting = restoreActingMember(eventId, kind === 'shared');

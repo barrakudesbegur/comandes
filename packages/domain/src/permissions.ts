@@ -27,6 +27,7 @@ const ANY: readonly EventStatus[] = ['draft', 'open', 'closed'];
 
 export const ACTION_RULES = {
   // Everyday work, at an open event
+  'stock.count': { level: 'member', eventStatuses: OPEN },
   'order.place': { level: 'member', eventStatuses: OPEN },
   'order.giveAway': { level: 'member', eventStatuses: OPEN },
   'order.markTicketReady': { level: 'member', eventStatuses: OPEN },
@@ -111,6 +112,14 @@ export function actionRule(action: Action): ActionRule {
 /** The actions a shared device must ask a PIN for: every manager and admin action. */
 export function needsApprovalOnSharedDevice(action: Action): boolean {
   return ACTION_RULES[action].level !== 'member';
+}
+
+/** Correcting an existing count during service is everyday work. Starting a count is stock setup. */
+export function stockCountAction(
+  status: EventStatus | undefined,
+  current: number | undefined,
+): 'stock.count' | 'menu.edit' {
+  return status === 'open' && current !== undefined ? 'stock.count' : 'menu.edit';
 }
 
 // Who may work at an event ----------------------------------------------------------------------------------------

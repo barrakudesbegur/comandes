@@ -179,7 +179,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
 - The "Comandes de clients" switch. A manager on their own device just confirms; anyone else is asked for a manager's PIN.
 - The connection state.
 - «Cercar»: «Cercar comandes», pushed over the bar, the same finder as the phone's «Comandes» with a number pad beside it on a tablet (two taps for «la 23?»). Looking needs nobody picked; a result opens the order's detail, whose actions ask «Qui ets?» as ever. Back says «‹ Cercar», then «‹ Barra».
-- «Estoc» and «Menú» (prices and «Esgotat»), for a manager or on a shared device (behind a manager's PIN); «Cobrades»; «Venda».
+- «Estoc» for every member during service. «Menú» (prices and «Esgotat») remains a manager tool. «Cobrades» and «Venda» are available to everyone at the bar.
 
 **Queue**
 - One card per station ticket, oldest first, in a **masonry layout**: columns where each ticket goes into the shortest column so far, so long tickets leave no gaps.
@@ -256,6 +256,7 @@ Three bottom tabs: «Comandes», the raised «+» for «Nova» in the middle (wh
   - Every change asks for confirmation, and the price history is shown.
   - Its «Estoc» section links one variant or option at a time, with how many units each one takes (×1 unless changed).
 - **Estoc** (stock items):
+  - During an open event any event member can correct existing counts, including the member selected on a shared tablet. Adding items, starting or stopping a count and changing links still need a manager, with a PIN on shared devices.
   - A card per item: its count big, «de N», and where it's sold («Es ven com: Refresc · Nestea, Combinat · Nestea») with «Canviar» («Triar» when it's sold nowhere yet). − and + correct the count; tapping it types the count after counting.
   - «Afegir» starts from the menu: «Què vols comptar?» lists each product's variants (a product with one hidden variant reads as the product) and its option groups' options, with their stickers, ticked to pick several, and searchable, accents aside, once the list is long. Something that already takes from another item says so («Estoc: Fanta»), and ticking it moves it after a confirm. Then the name, taken from the pick and free to change, and «Quantes n'hi ha?» (empty: counted later). The item and its links are one change.
   - «Canviar» opens the same list, with what the item counts ticked. Unticking something asks first («Deixar de descomptar …?»), since it then sells without a limit. All of it is one change.

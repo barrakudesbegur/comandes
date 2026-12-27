@@ -63,6 +63,8 @@ export const stockStrings = {
   countAria: (name: string, n: number, initial: number | undefined) =>
     initial === undefined ? `${name}: ${remaining(n)}` : `${name}: ${remaining(n)} de ${String(initial)}`,
   setCountAria: (name: string) => `Posar el compte: ${name}`,
+  nothing: 'No hi ha estoc per comptar',
+  askManager: 'Demana a un responsable que prepari l’estoc.',
   empty: 'Encara no comptes res',
   emptyDetail: 'Tria del Menú què vols comptar, com el Nestea del Refresc i el del Combinat.',
   /** «Refresc · Nestea i Combinat · Nestea», «A, B i C». */

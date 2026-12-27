@@ -46,7 +46,6 @@ import { useClockOnForeground, useNow } from './clock.ts';
 import { submitDelivery } from './delivery.ts';
 import { useBarConnection, useBarDevice } from './device.tsx';
 import { HeldStrip } from './HeldStrip.tsx';
-import { useActingIdle } from './idle-watch.ts';
 import { usePendingIntents } from './intents.ts';
 import { leaveTabletMode } from './leave.ts';
 import { columnsFor } from './masonry.ts';
@@ -139,8 +138,6 @@ export function BarView(): ReactNode {
   const device = useBarDevice();
   const { eventId, shared } = device;
   useScreenAwake();
-  // An optional name expires after five minutes idle.
-  useActingIdle(device.eventId, device.shared);
   useClockOnForeground();
   const theme = useTheme();
   const router = useRouter();
@@ -545,9 +542,9 @@ export function BarView(): ReactNode {
 
   const eyebrow =
     event.data === undefined ? undefined : t.events.eyebrow(event.data.name, t.events.status[event.data.status]);
-  // A shared tablet's or a manager's header also holds «Estoc» and «Menú» (and the acting member): below 1440 its
-  // full row would squeeze the station's name to «B…», as on an iPad in landscape.
-  const compact = windowWidth < (shared || device.manager ? 1440 : 1100);
+  // Leave the station name room when the header includes stock controls.
+  const showStock = device.demo === undefined && (shared || device.manager || event.data?.status === 'open');
+  const compact = windowWidth < (showStock ? 1440 : 1100);
   // As wide as the shelf needs without costing the queue a column (three on an 11" tablet, two on a small one).
   const sidebarWidth = windowWidth >= 1100 ? 340 : 316;
   const showSidebar = windowWidth >= SIDEBAR_MIN_WIDTH;
@@ -780,7 +777,7 @@ export function BarView(): ReactNode {
               : undefined
           }
           onStock={
-            working && (shared || device.manager) && device.demo === undefined
+            working && showStock
               ? () => {
                   act(() => {
                     router.push({ pathname: '/[eventId]/manage/stock', params: { eventId } });

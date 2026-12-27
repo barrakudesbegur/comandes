@@ -282,11 +282,14 @@ function bumped(item: StockItem, at: string): Pick<StockItem, 'version' | 'updat
 /** ± on a counted item, never below 0 (the server's `adjustedCount`). An item with no count stays as it is. */
 export function withAdjustedCount(item: StockItem, delta: number, at: string): StockItem {
   if (item.remaining === undefined || delta === 0) return item;
-  return { ...item, remaining: adjustedCount(item.remaining, delta), ...bumped(item, at) };
+  const remaining = adjustedCount(item.remaining, delta);
+  return remaining === item.remaining ? item : { ...item, remaining, ...bumped(item, at) };
 }
 
 /** A count set by hand (`null` stops counting). The first count it's given becomes `initial` («de 25»). */
 export function withCount(item: StockItem, remaining: number | null, at: string): StockItem {
+  // A no-op keeps the server version. Taking the next one here would hide a sale with that version.
+  if ((item.remaining ?? null) === remaining) return item;
   const { remaining: _remaining, ...rest } = item;
   if (remaining === null) return { ...rest, ...bumped(item, at) };
   return { ...rest, remaining, ...(item.initial === undefined ? { initial: remaining } : {}), ...bumped(item, at) };
