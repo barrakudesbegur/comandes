@@ -78,16 +78,16 @@ Then hand `.secrets/quina-production.json` to the quina session, as for staging.
 
 ## The venue map (the user)
 
-The Quina venue is data, not drawing: `packages/domain/src/quina-venue.ts` has the map the user described on 1 Dec (the member app's dev fake serves it too), and `apps/api/scripts/quina-venue.ts` saves it to one event through the API (`PUT /v1/events/{id}/venue-map` with `If-Match`), signed in as a manager of the event or an admin.
+The Quina venue is data, not drawing: `packages/domain/src/quina-venue.ts` has the map of the room as it was set up on 27 Dec (the member app's dev fake serves it too), and `apps/api/scripts/quina-venue.ts` saves it to one event through the API (`PUT /v1/events/{id}/venue-map` with `If-Match`), signed in as a manager of the event or an admin.
 
-- **The map:** 360 × 388 map units. Five long tables of five, each table a rectangle 56 × 52 (rotation 0), touching end to end: columns A to E from the left (centres x = 40, 110, 180, 250, 320), rows 1 to 5 from the top (y = 90, 142, 194, 246, 298), so A1 is the left table nearest the stage and E5 the right one nearest the bar. Three bands along the edges: «Premis» (icon `prizes`, centre 92, 28, 168 × 40) and «Escenari» (`stage`, 268, 28, 168 × 40) at the top, «Barra» (`bar`, 180, 360, 344 × 40) along the bottom. No areas. Every table stays 44 px or more on a 360 px phone.
-- **Ids:** each table gets a fresh 5-character id, kept forever. A rerun keeps the ids of the tables and landmarks it finds by label, so it's safe to run again: a map that's already this one isn't saved (the version stays).
+- **The map:** 360 × 485 map units. Six columns of tables touching end to end, A to F from the left, numbered from the bar: 1 is the nearest to it, and all the columns end on the same line there. 33 tables: A 5, B 5, C 4 (a projector stands at its stage end), D 6, E 6 and F 7 (shorter tables, so more fit). «Premis» and «Escenari» at the top, «Barra» along the bottom. No areas. Every table stays 44 px or more on a 360 px phone.
+- **Ids:** a table keeps its 5-character id forever. A new one gets the id its printed QR card points to (`PRINTED_TABLE_IDS`, the same as in quina's `data/editions/2026.qr.json`, with backup cards for tables that aren't placed), or a fresh one if it has no card. A rerun keeps the ids of the tables and landmarks it finds by label, so it's safe to run again: a map that's already this one isn't saved (the version stays).
 - **Only after the API that knows sized landmarks is deployed** (`npm run deploy:production`): an older API would drop the bands' size.
 
 From the repo root, on the laptop, with port 8081 free (stop Expo's dev server first), as for the data:
 
 ```sh
-node apps/api/scripts/quina-venue.ts --event quina-2026 --dry-run   # what it would do
+node apps/api/scripts/quina-venue.ts --event quina-2026 --dry-run   # what it would do, with every table's id
 node apps/api/scripts/quina-venue.ts --event quina-2026
 ```
 

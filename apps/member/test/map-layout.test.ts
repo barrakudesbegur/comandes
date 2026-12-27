@@ -12,17 +12,24 @@ import {
 const quina = {
   mapWidth: QUINA_VENUE.width,
   mapHeight: QUINA_VENUE.height,
-  smallestTable: Math.min(QUINA_VENUE.table.width, QUINA_VENUE.table.height),
+  smallestTable: Math.min(QUINA_VENUE.table.width, ...QUINA_VENUE.columns.map((column) => column.tableHeight)),
 };
 
 describe('fitting the map', () => {
   it('fits the Quina map to a 360 pt phone, every table a finger wide, with no scrolling', () => {
     const fit = fitMap({ ...quina, available: 360, maxHeight: 800 * 0.6 });
     expect(fit.scrolls).toBe(false);
-    expect(fit.width).toBeCloseTo(360);
-    expect(Math.min(QUINA_VENUE.table.width, QUINA_VENUE.table.height) * fit.scale).toBeGreaterThanOrEqual(
-      MIN_TABLE_POINTS,
-    );
+    // 485 units tall, so the height's cap (480 pt) takes 1 % off the width.
+    expect(fit.height).toBeCloseTo(480);
+    expect(fit.width).toBeGreaterThan(355);
+    expect(quina.smallestTable * fit.scale).toBeGreaterThanOrEqual(MIN_TABLE_POINTS);
+  });
+
+  it('keeps every table a finger wide on a short phone, past the height’s cap but with no scrolling', () => {
+    const fit = fitMap({ ...quina, available: 360, maxHeight: 640 * 0.6 });
+    expect(quina.smallestTable * fit.scale).toBeCloseTo(MIN_TABLE_POINTS);
+    expect(fit.width).toBeLessThan(360);
+    expect(fit.scrolls).toBe(false);
   });
 
   it('fits a wider phone too, and caps the height on a tablet', () => {

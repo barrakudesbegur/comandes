@@ -8,19 +8,20 @@
 // - `--origin`: production (the default), staging (https://comandes-staging.barrakudesbegur.org), or a local Worker
 //   (http://localhost:<port>). Staging and production sign in through Access in the browser, like production-data.ts
 //   (port 8081 must be free); a local Worker can use `--dev-login <email>` instead.
-// - `--dry-run`: prints what it would do and saves nothing.
+// - `--dry-run`: prints what it would do, with the id each table would have (new or kept), and saves nothing.
 // - `--replace`: also takes off the tables the Quina map doesn't have. Without it, the script stops if there are any:
 //   a removed table's id is retired, and its printed QR stops working.
 //
-// It can run again: tables and landmarks keep the ids they have (found by label, A1 to E5, «Premis», «Escenari»,
-// «Barra»), new ones get fresh ids, and a map that's already this one isn't saved again. It prints the tables' ids by
-// label, for the QRs.
+// It can run again: tables and landmarks keep the ids they have (found by label, A1 to F7, «Premis», «Escenari»,
+// «Barra»), a new table gets the id on its printed QR card (PRINTED_TABLE_IDS, the same as in quina's
+// data/editions/2026.qr.json) or a fresh one if it has no card, and a map that's already this one isn't saved again. It
+// prints the tables' ids by label, for the QRs.
 import { parseArgs } from 'node:util';
 
 import { z } from 'zod';
 
 import { Event, VenueMap } from '@comandes/contract';
-import { createIdFactory, newTableId, quinaVenueMap, type RandomBytes } from '@comandes/domain';
+import { createIdFactory, newTableId, printedTableId, quinaVenueMap, type RandomBytes } from '@comandes/domain';
 
 import { ApiError, signIn } from './member-session.ts';
 
@@ -75,7 +76,7 @@ try {
   const current = await session.call(VenueMap, 'GET', `/events/${event.id}/venue-map`);
   const { version, ...content } = current;
   const plan = quinaVenueMap(content, {
-    table: (taken) => newTableId(randomBytes, taken),
+    table: (taken, label) => printedTableId(label, taken) ?? newTableId(randomBytes, taken),
     landmark: () => newId('landmark'),
   });
   say(`Map now: version ${String(version)}, ${String(content.tables.length)} tables`);
@@ -88,6 +89,11 @@ try {
     if (plan.removedTables.length > 0) {
       say(`Tables taken off (their QR codes stop working): ${plan.removedTables.map((t) => t.label).join(', ')}`);
     }
+  }
+  if (values['dry-run']) {
+    const added = new Set(plan.added);
+    say('Table ids it would have:');
+    for (const { id, label } of plan.map.tables) say(`  ${label} ${id} ${added.has(label) ? 'new' : 'kept'}`);
   }
   const ids = () => plan.map.tables.map((table) => `${table.label} ${table.id}`).join(', ');
   if (plan.unchanged) {
