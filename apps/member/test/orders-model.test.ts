@@ -14,6 +14,7 @@ import {
   MARC,
   orders,
   PAU,
+  T0,
   table,
 } from '../src/features/orders/dev/fixtures.ts';
 import {
@@ -171,8 +172,10 @@ describe('Per portar: the board', () => {
   it('counts what’s announced to me: my tables, tables nobody has and places, untaken', () => {
     // 12 (🌵), 23 (10), 21 (11), 19 (12) at my tables, and 33 at a place; 15 is at Pau's table 27.
     expect(board.announced).toBe(5);
-    expect(badgeCounts(open, LAIA, assigned)).toStrictEqual({ comandes: 5, perPortar: 6 });
-    expect(badgeCounts(open, ARNAU, assigned).perPortar).toBe(1);
+    // Before pickup 27 has waited five minutes. orders-bring.test.ts covers the badge after it joins.
+    const beforePickup = T0 + 9 * 60_000;
+    expect(badgeCounts(open, LAIA, assigned, beforePickup)).toStrictEqual({ comandes: 5, perPortar: 6 });
+    expect(badgeCounts(open, ARNAU, assigned, beforePickup).perPortar).toBe(1);
   });
 
   it('ignores orders that aren’t ready deliveries', () => {
