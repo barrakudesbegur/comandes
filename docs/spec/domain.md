@@ -131,7 +131,7 @@ An event's Durable Object is the only writer for that event's data (ADR 0003). E
 **Stock item**
 - One physical thing counted for the event, such as the Nestea cans: `name`, `remaining` (absent: not counted), `initial` (the first count it was given), and a `version` for `If-Match`.
 - The same can is sold two ways, as Refresc · Nestea and as the Nestea in a Combinat, so both are linked to one stock item and take from one count.
-- Managers add them, set the count after counting, and add or take with ± (a box arrived, a can broke), in «Estoc».
+- Managers add items and start or stop counting them in «Estoc». During an open event any event member may correct an existing count by typing a number or tapping ±, including on a shared tablet after picking their name.
 - A new one starts from what it counts, picked from the menu (its variants and options), and is named after the pick (the name they share, else the first one's), which a manager can change. The item and its links are made in one step.
 - Copying an event copies its stock items, starting again from their first count.
 
@@ -414,12 +414,13 @@ stateDiagram-v2
   - change where an order goes;
   - put an unpaid order on hold, go to collect it, and let it through;
   - take payments;
+  - correct counts for items already being counted during an open event;
   - remove alcohol lines when an ID check fails;
   - cancel an unpaid order before it's ready;
   - make their own device a station's shared device, while the event is a draft too.
 - **Managers of the event:**
   - refunds, and cancelling paid or ready orders;
-  - the menu, prices, availability and stock;
+  - the menu, prices, availability and stock setup, plus counts outside service;
   - stations, the venue map and assigned tables;
   - collaborators' allowances, changes and removal;
   - pausing customer ordering and blocking customers;

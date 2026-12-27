@@ -72,7 +72,7 @@ export async function guardChange(options: GuardOptions, prompt = standalone): P
     });
     if (!yes) return null;
   }
-  if (!onSharedDevice()) return {};
+  if (!onSharedDevice() || options.action === 'stock.count') return {};
   const approval = await prompt.ask({
     action: options.action,
     ...(options.eventId === undefined ? {} : { eventId: options.eventId }),

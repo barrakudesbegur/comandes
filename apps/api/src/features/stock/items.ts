@@ -10,6 +10,7 @@ import {
   type StockItemId,
   type StockItemQuantity,
   type StockLinkTarget,
+  stockCountAction,
   stockLinkTargetIssue,
   withStockAvailability,
   withStockItemLinks,
@@ -57,8 +58,8 @@ function stockShown(room: RoomState, entry: MenuEntryDoc): string {
 
 interface WriteOptions {
   readonly type?: 'stock_item.created' | 'stock_item.updated';
-  /** `menu.edit` for a manager's change; `menu.stock` (the default) when an order moved it. */
-  readonly action?: 'menu.edit' | 'menu.stock';
+  /** Manual updates record their permission. An order moving stock uses the default menu.stock. */
+  readonly action?: 'menu.edit' | 'stock.count' | 'menu.stock';
   readonly before?: unknown;
   readonly after?: unknown;
   /** Entries the same command announces itself (their links change too): one message per entry per command. */
@@ -217,6 +218,12 @@ export const createItem = defineCommand({
   },
 });
 
+function countAccess(room: RoomState, id: StockItemId, patch?: z.output<typeof StockItemPatch>) {
+  // A mixed patch always needs a manager, even if its other fields would have no effect.
+  if (patch && (typeof patch.remaining !== 'number' || Object.keys(patch).length !== 1)) return 'menu.edit';
+  return stockCountAction(room.status, room.stockItem(id)?.remaining);
+}
+
 /**
  * Absolute: a name, the count after counting (`null` stops counting), or everything that takes from it (`links`). The
  * same values again change nothing. `If-Match` guards the name and the count; links don't depend on the count, so a
@@ -224,7 +231,11 @@ export const createItem = defineCommand({
  */
 export const updateItem = defineCommand({
   input: z.object({ stockItemId: StockItemIdSchema, ifMatch: z.int(), patch: StockItemPatch }),
-  access: { callers: ['member'], action: 'menu.edit', target: (input) => input.stockItemId },
+  access: {
+    callers: ['member'],
+    action: ({ patch, stockItemId }, room) => countAccess(room, stockItemId, patch),
+    target: (input) => input.stockItemId,
+  },
   run(ctx, input) {
     const item = requireItem(ctx.room, input.stockItemId);
     const { patch } = input;
@@ -238,7 +249,7 @@ export const updateItem = defineCommand({
       next = { ...counted(ctx, item, remaining), name };
       // An entry relinked here goes out once, from `applyLinks`, already showing the new count.
       writeStockItems(ctx, [next], {
-        action: 'menu.edit',
+        action: countAccess(ctx.room, item.id, patch),
         before: { name: item.name, remaining: item.remaining },
         after: { name: next.name, remaining: next.remaining },
         except: new Set(relinked.map((entry) => entry.id)),
@@ -252,7 +263,11 @@ export const updateItem = defineCommand({
 /** ± on a counted item, never below 0. Each Idempotency-Key applies once; `If-Match` only when sent. */
 export const adjustItem = defineCommand({
   input: z.object({ stockItemId: StockItemIdSchema, ifMatch: z.int().exactOptional(), body: StockAdjustInput }),
-  access: { callers: ['member'], action: 'menu.edit', target: (input) => input.stockItemId },
+  access: {
+    callers: ['member'],
+    action: (input, room) => countAccess(room, input.stockItemId),
+    target: (input) => input.stockItemId,
+  },
   idempotent: true,
   run(ctx, input) {
     const item = requireItem(ctx.room, input.stockItemId);
@@ -264,7 +279,7 @@ export const adjustItem = defineCommand({
     if (remaining === item.remaining) return item;
     const next = counted(ctx, item, remaining);
     writeStockItems(ctx, [next], {
-      action: 'menu.edit',
+      action: countAccess(ctx.room, item.id),
       before: { remaining: item.remaining },
       after: { remaining, delta: input.body.delta },
     });

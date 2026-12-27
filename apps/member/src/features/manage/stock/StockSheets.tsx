@@ -8,6 +8,7 @@ import {
   MAX_STOCK_ITEM_NAME_LENGTH,
   stockItemTargets,
   type EventId,
+  type MemberId,
   type StockItemId,
 } from '@comandes/domain';
 
@@ -44,12 +45,14 @@ function usedByLine(picks: readonly Linkable[]): string {
  */
 export function AddSheet({
   eventId,
+  actingMember,
   open,
   entries,
   items,
   onClose,
 }: {
   readonly eventId: EventId;
+  readonly actingMember: MemberId | undefined;
   readonly open: boolean;
   readonly entries: readonly MenuEntry[];
   readonly items: readonly StockItem[];
@@ -105,6 +108,7 @@ export function AddSheet({
     create.mutate(
       {
         eventId,
+        ...(actingMember === undefined ? {} : { actingMember }),
         localId: newId('stockItem'),
         name: trimmed,
         ...(remaining === undefined ? {} : { remaining }),
@@ -211,12 +215,14 @@ export function AddSheet({
  */
 export function LinksSheet({
   eventId,
+  actingMember,
   item,
   entries,
   items,
   onClose,
 }: {
   readonly eventId: EventId;
+  readonly actingMember: MemberId | undefined;
   readonly item: StockItem | undefined;
   readonly entries: readonly MenuEntry[];
   readonly items: readonly StockItem[];
@@ -263,7 +269,14 @@ export function LinksSheet({
     );
     if (guard === null) return;
     save.mutate(
-      { eventId, stockItemId: target.id, links: targetsOf(sent), version: target.version, ...guard },
+      {
+        eventId,
+        stockItemId: target.id,
+        links: targetsOf(sent),
+        version: target.version,
+        ...guard,
+        ...(actingMember === undefined ? {} : { actingMember }),
+      },
       {
         onSuccess: () => {
           haptics.success();

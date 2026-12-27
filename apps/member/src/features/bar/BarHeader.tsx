@@ -32,7 +32,7 @@ export interface BarHeaderProps {
   readonly onFind?: (() => void) | undefined;
   /** «Cobrades»: the orders and sales this station took money for, to refund one. */
   readonly onPaid?: (() => void) | undefined;
-  /** «Estoc»: the shared counts (the Nestea cans), for a manager; a shared tablet asks for one first. */
+  /** «Estoc»: the shared counts (the Nestea cans), editable by members during service. */
   readonly onStock?: (() => void) | undefined;
   /** «Menú»: prices and availability («Esgotat») of the menu's products, for a manager; a shared tablet asks a PIN. */
   readonly onMenu?: (() => void) | undefined;

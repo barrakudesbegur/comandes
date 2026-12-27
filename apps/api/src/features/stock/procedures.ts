@@ -5,8 +5,8 @@ import { os } from '../../api/orpc.ts';
 import { queryRoom } from '../../room/stub.ts';
 
 /**
- * Stock items' procedures: each runs one room command, which authorizes `menu.edit` (a manager, or a manager's PIN
- * approval on a shared device) against the room's own status. Members who can work at the event read them.
+ * Each room command checks the event and current count. Only setup or changes outside service need menu.edit.
+ * A manager's PIN on a shared device still covers those changes.
  */
 
 export const list = os.stock.list.handler(async ({ context: ctx, input }) => {

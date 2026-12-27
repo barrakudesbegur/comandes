@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
-import type { Action, EventId, MemberId } from '@comandes/domain';
+import type { ApprovalAction, EventId, MemberId } from '@comandes/domain';
 
 import { api, errorMessage, logApiError, newIdempotencyKey, toApiError, useOnline } from '@/api';
 import { haptics } from '@/platform/haptics';
@@ -27,7 +27,7 @@ export type ApprovalResult =
 export async function requestApproval(input: {
   readonly memberId: MemberId;
   readonly pin: string;
-  readonly action: Action;
+  readonly action: ApprovalAction;
   readonly eventId: EventId;
   readonly targetId: string;
 }): Promise<ApprovalResult> {
@@ -51,7 +51,7 @@ export interface ApprovalPadProps {
   /** Why it's needed: «Ja està pagada: torna 3,00 € de la teva caixa.» */
   readonly why: string;
   readonly managers: readonly RosterMember[];
-  readonly action: Action;
+  readonly action: ApprovalAction;
   readonly eventId: EventId;
   readonly targetId: string;
   /** Called once the PIN approved it, with the approval to send. */

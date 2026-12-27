@@ -27,6 +27,7 @@ const ANY: readonly EventStatus[] = ['draft', 'open', 'closed'];
 
 export const ACTION_RULES = {
   // Everyday work, at an open event
+  'stock.count': { level: 'member', eventStatuses: OPEN },
   'order.place': { level: 'member', eventStatuses: OPEN },
   'order.giveAway': { level: 'member', eventStatuses: OPEN },
   'order.markTicketReady': { level: 'member', eventStatuses: OPEN },
@@ -98,11 +99,16 @@ export const ACTION_RULES = {
 
 export type Action = keyof typeof ACTION_RULES;
 
+/** The v1 PIN API's vocabulary. Corrections never need their own approval. Setup still uses menu.edit. */
+export type ApprovalAction = Exclude<Action, 'stock.count'>;
+
 export function isAction(value: string): value is Action {
   return Object.hasOwn(ACTION_RULES, value);
 }
 
 export const ACTIONS: readonly Action[] = Object.keys(ACTION_RULES).filter(isAction);
+
+export const APPROVAL_ACTIONS: readonly ApprovalAction[] = ACTIONS.filter((action) => action !== 'stock.count');
 
 export function actionRule(action: Action): ActionRule {
   return ACTION_RULES[action];
@@ -111,6 +117,14 @@ export function actionRule(action: Action): ActionRule {
 /** The actions a shared device must ask a PIN for: every manager and admin action. */
 export function needsApprovalOnSharedDevice(action: Action): boolean {
   return ACTION_RULES[action].level !== 'member';
+}
+
+/** Correcting an existing count during service is everyday work. Starting a count is stock setup. */
+export function stockCountAction(
+  status: EventStatus | undefined,
+  current: number | undefined,
+): 'stock.count' | 'menu.edit' {
+  return status === 'open' && current !== undefined ? 'stock.count' : 'menu.edit';
 }
 
 // Who may work at an event ----------------------------------------------------------------------------------------

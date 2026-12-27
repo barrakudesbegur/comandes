@@ -272,6 +272,14 @@ describe('«Estoc»: changes before the server answers', () => {
     expect(withAdjustedCount(notCounted, 2, at)).toBe(notCounted);
   });
 
+  it('keeps the next version free for a sale after an unchanged count', () => {
+    const current = item(nesteaId, 'Nestea', 5);
+    const sale = item(nesteaId, 'Nestea', 4, current.version + 1);
+    expect(mergeStockItem([withCount(current, 5, at)], sale)).toStrictEqual([sale]);
+    const empty = item(nesteaId, 'Nestea', 0);
+    expect(withAdjustedCount(empty, -1, at)).toBe(empty);
+  });
+
   it('sets a count, keeps the first one as «de N», and stops counting with null', () => {
     const fresh = { id: nesteaId, name: 'Nestea', version: 1, updatedAt: at };
     expect(withCount(fresh, 25, at)).toMatchObject({ remaining: 25, initial: 25, version: 2 });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import {
-  ACTIONS,
+  APPROVAL_ACTIONS,
   DEVICE_KINDS,
   DEVICE_PLATFORMS,
   IDENTIFICATIONS,
@@ -43,8 +43,7 @@ export const MemberKind = component('MemberKind', z.enum(MEMBER_KINDS), {
 });
 export const MemberStatus = component('MemberStatus', z.enum(MEMBER_STATUSES));
 
-/** Every permission action, for approvals and the audit log. */
-export const Action = component('Action', z.enum(ACTIONS), {
+export const Action = component('Action', z.enum(APPROVAL_ACTIONS), {
   description: 'A permission action, as `approvalRequired` names it.',
 });
 
