@@ -10,13 +10,7 @@ import {
 } from 'react';
 import { View } from 'react-native';
 
-import {
-  needsApprovalOnSharedDevice,
-  type Action,
-  type ApprovalToken,
-  type EventId,
-  type MemberId,
-} from '@comandes/domain';
+import type { Action, ApprovalToken, EventId, MemberId } from '@comandes/domain';
 
 import { errorMessage, keys, queryClient, toApiError, type Me } from '@/api';
 import { useMe } from '@/auth/session';
@@ -78,7 +72,7 @@ export async function guardChange(options: GuardOptions, prompt = standalone): P
     });
     if (!yes) return null;
   }
-  if (!onSharedDevice() || !needsApprovalOnSharedDevice(options.action)) return {};
+  if (!onSharedDevice() || options.action === 'stock.count') return {};
   const approval = await prompt.ask({
     action: options.action,
     ...(options.eventId === undefined ? {} : { eventId: options.eventId }),

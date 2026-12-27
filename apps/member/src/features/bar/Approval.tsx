@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import type { Action, EventId, MemberId } from '@comandes/domain';
+import type { ApprovalAction, EventId, MemberId } from '@comandes/domain';
 
 import { newIdempotencyKey, toApiError, useOnline } from '@/api';
 import { arrival, fade } from '@/motion';
@@ -32,7 +32,7 @@ import type { ApprovalIssued, RosterMember } from './types.ts';
  * call `requestApproval` when a change comes back with `approvalRequired`.
  */
 export interface ApprovalPrompt {
-  readonly action: Action;
+  readonly action: ApprovalAction;
   readonly eventId: EventId;
   readonly targetId?: string;
   /** What's being approved, big: «Pausar les comandes de clients», «Retornar 2,50 €». */

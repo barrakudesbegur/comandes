@@ -6,7 +6,16 @@ import type {
   SharedDeviceEnrolled as SharedDeviceEnrolledSchema,
   Station as StationSchema,
 } from '@comandes/contract';
-import type { Action, ApprovalToken, DeviceId, EventId, LineId, MemberId, OrderId, StationId } from '@comandes/domain';
+import type {
+  ApprovalAction,
+  ApprovalToken,
+  DeviceId,
+  EventId,
+  LineId,
+  MemberId,
+  OrderId,
+  StationId,
+} from '@comandes/domain';
 
 import type { Api } from '@/api';
 
@@ -66,7 +75,7 @@ export interface CustomerOrderingInput extends Acted {
 }
 
 export interface ApprovalRequest {
-  readonly action: Action;
+  readonly action: ApprovalAction;
   readonly eventId: EventId;
   readonly targetId?: string;
 }

@@ -1,9 +1,9 @@
-import type { Action, ApprovalToken, EventId } from '@comandes/domain';
+import type { ApprovalAction, ApprovalToken, EventId } from '@comandes/domain';
 
 import { createQuestion } from '../bar/acting-gate.ts';
 
 interface ApprovalTarget {
-  readonly action: Action;
+  readonly action: ApprovalAction;
   readonly eventId?: EventId;
   readonly targetId?: string;
 }

@@ -1140,7 +1140,7 @@ export function actionForOrderCommand(
   order: Pick<Order, 'status' | 'lines'>,
   command: OrderCommand,
   context: Pick<CommandContext, 'payments' | 'refunds'>,
-): Action | undefined {
+): Extract<Action, `order.${string}`> | undefined {
   const everyday = allowedAuthorities(order, command, context).includes('member');
   switch (command.kind) {
     case 'settlePayment':

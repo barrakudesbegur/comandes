@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { cents, type DomainProblem, legalDocuments, PROBLEM_CODES, vatRate } from '@comandes/domain';
 
 import {
+  Action,
   assertProblemExtra,
   AvailabilityInput,
   components,
@@ -34,6 +35,11 @@ import {
   WebhookHeaders,
   WebhookPayload,
 } from '../src/index.ts';
+
+it('keeps internal count corrections out of the v1 approval actions', () => {
+  expect(Action.safeParse('stock.count').success).toBe(false);
+  expect(Action.safeParse('menu.edit').success).toBe(true);
+});
 
 const T = '2026-12-27T20:00:00.000Z';
 

@@ -162,7 +162,6 @@
       },
       "Action": {
         "enum": [
-          "stock.count",
           "order.place",
           "order.giveAway",
           "order.markTicketReady",

@@ -23,7 +23,7 @@ import {
   releasesOnPayment,
   sumCents,
   ZERO_CENTS,
-  type Action,
+  type ApprovalAction,
   type Cents,
   type DeliveryDestination,
   type GiveAwayReason,
@@ -721,7 +721,7 @@ export interface ChangeRule {
   /** Whether it's a manager's action here (paid, or ready). */
   readonly manager: boolean;
   /** The permission action, for `POST /approvals`. */
-  readonly action: Action | undefined;
+  readonly action: ApprovalAction | undefined;
   /** What goes back if it's done. */
   readonly refundCents: Cents;
 }

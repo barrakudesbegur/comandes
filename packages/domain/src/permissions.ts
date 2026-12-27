@@ -99,11 +99,16 @@ export const ACTION_RULES = {
 
 export type Action = keyof typeof ACTION_RULES;
 
+/** The v1 PIN API's vocabulary. Corrections never need their own approval. Setup still uses menu.edit. */
+export type ApprovalAction = Exclude<Action, 'stock.count'>;
+
 export function isAction(value: string): value is Action {
   return Object.hasOwn(ACTION_RULES, value);
 }
 
 export const ACTIONS: readonly Action[] = Object.keys(ACTION_RULES).filter(isAction);
+
+export const APPROVAL_ACTIONS: readonly ApprovalAction[] = ACTIONS.filter((action) => action !== 'stock.count');
 
 export function actionRule(action: Action): ActionRule {
   return ACTION_RULES[action];
