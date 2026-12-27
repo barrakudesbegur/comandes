@@ -56,7 +56,13 @@ export const Order = z.looseObject({
   number: z.int().optional(),
   status: z.enum(['awaitingPayment', 'placed', 'ready', 'handedOver', 'cancelled', 'expired']),
   handover: z.looseObject({ kind: z.enum(['pickup', 'delivery', 'onTheSpot']) }),
-  lines: z.array(z.looseObject({ id: z.string(), menuEntryId: z.string().optional() })),
+  lines: z.array(
+    z.looseObject({
+      id: z.string(),
+      menuEntryId: z.string().optional(),
+      handedOver: z.looseObject({ at: z.string() }).optional(),
+    }),
+  ),
   tickets: z.array(z.looseObject({ stationId: z.string(), status: z.string() })),
   money: z.looseObject({ dueCents: z.int(), paidCents: z.int(), balanceCents: z.int() }),
   seq: z.int(),
@@ -77,12 +83,15 @@ export const Stats = z.looseObject({
 });
 export type Stats = z.output<typeof Stats>;
 
+const StreamOrder = z.looseObject({ id: z.string(), status: Order.shape.status, version: z.int() });
+
 /** A message on any of the three channels: SSE (public, customer) or the member WebSocket. */
 export const StreamMessage = z.looseObject({
   type: z.string(),
   seq: z.int(),
   at: z.string(),
-  order: z.looseObject({ id: z.string(), status: z.string(), version: z.int() }).optional(),
+  order: StreamOrder.optional(),
+  orders: z.array(StreamOrder).optional(),
   change: z.looseObject({ kind: z.string().optional(), number: z.int().optional() }).optional(),
   entry: z.unknown().optional(),
 });
