@@ -43,19 +43,25 @@ function linesBody(lineIds: readonly LineId[] | undefined) {
   return lineIds === undefined ? {} : { body: { lineIds: [...lineIds] } };
 }
 
-/** «Llest»: the station's ticket (or part of it) is ready. Marking it again is harmless, so no If-Match. */
+/** «Llest»: the station's ticket (or part of it) is ready. An undoable tap must win its own revision. */
 export function markTicketReady(client: BarClient, input: TicketInput, options: SendOptions): Promise<Order> {
   const { eventId, orderId, stationId } = input;
   return client.orders.markTicketReady(
     { params: { eventId, orderId, stationId }, ...linesBody(input.lineIds) },
-    headersFor(input, options),
+    { ...headersFor(input, options), ...(input.version === undefined ? {} : { ifMatch: input.version }) },
   );
 }
 
 /** «Desfer»: the ticket goes back to the queue. */
 export function undoTicketReady(client: BarClient, input: TicketInput, options: SendOptions): Promise<Order> {
   const { eventId, orderId, stationId } = input;
-  return client.orders.undoTicketReady({ params: { eventId, orderId, stationId } }, headersFor(input, options));
+  return client.orders.undoTicketReady(
+    { params: { eventId, orderId, stationId }, ...linesBody(input.lineIds) },
+    {
+      ...headersFor(input, options),
+      ...(input.version === undefined ? {} : { ifMatch: input.version }),
+    },
+  );
 }
 
 /** «Recollida»: a ready pickup (or the part that's ready here) is handed over at the station. */

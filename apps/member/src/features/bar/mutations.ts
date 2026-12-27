@@ -7,10 +7,23 @@
  * the socket delivered meanwhile: the intent simply goes, the ticket shows as the server has it, and a toast says why.
  * Every change carries its acting member (commands.ts).
  */
-import { defineMutation, keys, optimisticUpdate, upsertOrder, type Event, type Order } from '@/api';
+import {
+  api,
+  defineMutation,
+  errorMessage,
+  keys,
+  optimisticUpdate,
+  queryClient,
+  upsertOrder,
+  type ApiError,
+  type Event,
+  type Order,
+} from '@/api';
+import { toast } from '@/ui/toast-store';
 
 import * as commands from './commands.ts';
 import { barClient } from './source.ts';
+import { tb } from './strings.ts';
 import type {
   CustomerOrderingInput,
   DispatchInput,
@@ -28,9 +41,33 @@ export const TICKET_UNREADY_KEY = [BAR_MUTATION_PREFIX, 'ticketUnready'] as cons
 export const DISPATCH_KEY = [BAR_MUTATION_PREFIX, 'dispatch'] as const;
 export const HAND_OVER_KEY = [BAR_MUTATION_PREFIX, 'handOver'] as const;
 
+// A stale button from a second tablet is normal. Fetch just that order, even when the live update was missed.
+// Never repeat the write against a newer balance or give the second tablet an undo for someone else's dispatch.
+function barError(error: ApiError, input: TicketInput | DispatchInput | HandOverInput): string | null {
+  if (!error.is('versionConflict') && !error.is('invalidTransition')) return errorMessage(error);
+  const { eventId, orderId } = input;
+  const detail = keys.orders.detail(eventId, orderId);
+  const current = queryClient.getQueryData<Order>(detail);
+  if (current?.taken !== undefined || current?.status === 'handedOver') {
+    toast.info(tb.ticket.alreadyMoved(current.number, current.status === 'handedOver'));
+  } else {
+    toast.info(tb.ticket.updatedElsewhere);
+  }
+  void api.orders.get({ params: { eventId, orderId } }).then(
+    (order) => {
+      upsertOrder(queryClient, order);
+    },
+    () => {
+      void queryClient.invalidateQueries({ queryKey: keys.orders.open(eventId) });
+    },
+  );
+  return null;
+}
+
 export const markTicketReady = defineMutation<TicketInput, Order>({
   key: [...TICKET_READY_KEY],
   run: (input, request) => commands.markTicketReady(barClient(), input, request),
+  errorMessage: barError,
   onSuccess: (client, order) => {
     upsertOrder(client, order);
   },
@@ -38,7 +75,12 @@ export const markTicketReady = defineMutation<TicketInput, Order>({
 
 export const undoTicketReady = defineMutation<TicketInput, Order>({
   key: [...TICKET_UNREADY_KEY],
-  run: (input, request) => commands.undoTicketReady(barClient(), input, request),
+  // A pre-upgrade queued undo has no revision. Refresh instead of undoing another tablet's work.
+  run: (input, request) =>
+    input.version === undefined
+      ? api.orders.get({ params: { eventId: input.eventId, orderId: input.orderId } })
+      : commands.undoTicketReady(barClient(), input, request),
+  errorMessage: barError,
   onSuccess: (client, order) => {
     upsertOrder(client, order);
   },
@@ -47,16 +89,16 @@ export const undoTicketReady = defineMutation<TicketInput, Order>({
 export const dispatchOrder = defineMutation<DispatchInput, Order>({
   key: [...DISPATCH_KEY],
   run: (input, request) => commands.dispatchOrder(barClient(), input, request),
+  errorMessage: barError,
   onSuccess: (client, order) => {
-    // An idempotent retry may replay the original take after the live stream already closed it.
-    const current = client.getQueryData<Order>(keys.orders.detail(order.eventId, order.id));
-    if (current === undefined || order.seq >= current.seq) upsertOrder(client, order);
+    upsertOrder(client, order);
   },
 });
 
 export const handOverOrder = defineMutation<HandOverInput, Order>({
   key: [...HAND_OVER_KEY],
   run: (input, request) => commands.handOverOrder(barClient(), input, request),
+  errorMessage: barError,
   onSuccess: (client, order) => {
     upsertOrder(client, order);
   },

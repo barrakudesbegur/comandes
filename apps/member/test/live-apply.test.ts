@@ -141,6 +141,16 @@ describe('the live socket into the cache', () => {
     expect(client.getQueryData<Order>(keys.orders.detail(eventId, exampleId('order', 1)))?.status).toBe('handedOver');
   });
 
+  it('does not put a ticket back after a different tablet has completed it', () => {
+    const client = new QueryClient();
+    const ready = order(1, 'ready', 4);
+    upsertOrder(client, ready);
+    upsertOrder(client, order(1, 'handedOver', 5));
+    upsertOrder(client, ready);
+    expect(client.getQueryData(keys.orders.open(eventId))).toStrictEqual([]);
+    expect(client.getQueryData<Order>(keys.orders.detail(eventId, ready.id))?.status).toBe('handedOver');
+  });
+
   it('ignores an older version of an order than the one it has', () => {
     const client = new QueryClient();
     client.setQueryData(keys.orders.open(eventId), [order(1, 'ready', 8)]);

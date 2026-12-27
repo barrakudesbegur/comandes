@@ -9,6 +9,7 @@ import { UNNAMED_MEMBER_ID, type LineId, type OrderId, type StationId } from '@c
 import {
   eventQuery,
   menuQuery,
+  newIdempotencyKey,
   openOrdersQuery,
   queryClient,
   reconnectLive,
@@ -42,6 +43,7 @@ import { requestApproval } from './Approval.tsx';
 import { useScreenAwake } from './awake.ts';
 import { BarHeader } from './BarHeader.tsx';
 import { useClockOnForeground, useNow } from './clock.ts';
+import { submitDelivery } from './delivery.ts';
 import { useBarConnection, useBarDevice } from './device.tsx';
 import { HeldStrip } from './HeldStrip.tsx';
 import { useActingIdle } from './idle-watch.ts';
@@ -226,7 +228,19 @@ export function BarView(): ReactNode {
   const unready = useOptimisticMutation(undoTicketReady);
   const handOver = useOptimisticMutation(handOverOrder);
   const ordering = useOptimisticMutation(setCustomerOrdering);
-  const dispatch = useOptimisticMutation(dispatchOrder);
+  // Never bring back an earlier order's undo when a slow HTTP response arrives out of sequence.
+  const lastTapRef = useRef(0);
+  // The other tablet may have sent this order before the eight seconds for «Desfer» are up.
+  const undoReadyRef = useRef<{ id: number; orderId: OrderId; version: number } | undefined>(undefined);
+  useEffect(() => {
+    const undo = undoReadyRef.current;
+    if (undo === undefined || !loaded) return;
+    const latest = orders.data.find((order) => order.id === undo.orderId);
+    if (latest === undefined || latest.version > undo.version) {
+      toast.dismiss(undo.id);
+      undoReadyRef.current = undefined;
+    }
+  }, [loaded, orders.data]);
   const hold = useOptimisticMutation(holdOrder);
   const release = useOptimisticMutation(releaseOrder);
   const stationActor: Actor = shared ? { actingMember: acting?.memberId ?? UNNAMED_MEMBER_ID } : {};
@@ -252,13 +266,14 @@ export function BarView(): ReactNode {
   };
 
   const markReady = (ticket: StationTicket, actor: Actor, lineIds?: readonly LineId[]): void => {
+    const tap = ++lastTapRef.current;
     const part = lineIds !== undefined && lineIds.length < ticket.lines.length;
     const input = {
       eventId,
       orderId: ticket.orderId,
       stationId: ticket.stationId,
       ...actor,
-      ...(part ? { lineIds } : {}),
+      lineIds: lineIds ?? ticket.lines.map((line) => line.id),
     };
     const waitingFor = ticket.placedBy === undefined ? undefined : memberName(ticket.placedBy);
     const order = effective.find((candidate) => candidate.id === ticket.orderId);
@@ -296,18 +311,44 @@ export function BarView(): ReactNode {
       });
       return;
     }
-    ready.mutate(input);
-    toast.show({
-      message: part ? tb.ticket.readyPartToast(ticket.number) : tb.ticket.readyToast(ticket.number, waitingFor),
-      duration: READY_UNDO_MS,
-      action: {
-        label: t.common.undo,
-        onPress: () => {
-          haptics.selection();
-          unready.mutate({ eventId, orderId: ticket.orderId, stationId: ticket.stationId, ...actor });
-        },
+    if (order === undefined) return;
+    const delivery = ticket.handover.kind === 'delivery';
+    const requested = { ...input, version: order.version };
+    const request = delivery
+      ? submitDelivery(queryClient, markTicketReady, requested, newIdempotencyKey())
+      : ready.mutateAsync(requested);
+    // Only the tablet whose write actually succeeded gets to undo it. In particular, do not enqueue a
+    // guessed version while offline: another tablet can pass through that same version before we reconnect.
+    void request.then(
+      (confirmed) => {
+        if (tap !== lastTapRef.current || confirmed.version <= order.version) return;
+        const latest = queryClient
+          .getQueryData(openOrdersQuery(eventId).queryKey)
+          ?.find((o) => o.id === ticket.orderId);
+        if (latest?.version !== confirmed.version) return;
+        const version = confirmed.version;
+        const id = toast.show({
+          message: part ? tb.ticket.readyPartToast(ticket.number) : tb.ticket.readyToast(ticket.number, waitingFor),
+          duration: READY_UNDO_MS,
+          action: {
+            label: t.common.undo,
+            onPress: () => {
+              haptics.selection();
+              const undo = { ...input, version };
+              if (delivery) {
+                void submitDelivery(queryClient, undoTicketReady, undo, newIdempotencyKey()).catch(() => undefined);
+              } else {
+                unready.mutate(undo);
+              }
+            },
+          },
+        });
+        undoReadyRef.current = { id, orderId: ticket.orderId, version };
       },
-    });
+      () => {
+        /* The mutation reports the conflict or error. */
+      },
+    );
   };
 
   // An order's detail over the bar view: charging, removing a line, cancelling or rejecting, from any device.
@@ -361,11 +402,17 @@ export function BarView(): ReactNode {
   const onCollect = (item: ShelfItem): void => {
     const order = effective.find((candidate) => candidate.id === item.orderId);
     if (order === undefined || (!item.collectable && !item.dispatchable)) return;
+    const tap = ++lastTapRef.current;
     if (item.dispatchable) {
       haptics.success();
       const input = { eventId, orderId: item.orderId, version: item.version, ...stationActor };
-      void dispatch.mutateAsync(input).then(
+      void submitDelivery(queryClient, dispatchOrder, input, newIdempotencyKey()).then(
         (sent) => {
+          if (tap !== lastTapRef.current) return;
+          const latest = queryClient
+            .getQueryData(openOrdersQuery(eventId).queryKey)
+            ?.find((o) => o.id === item.orderId);
+          if (latest?.version !== sent.version) return;
           toast.show({
             message: tb.sidebar.sentToast(item.number),
             duration: HANDOVER_UNDO_MS,
@@ -373,7 +420,12 @@ export function BarView(): ReactNode {
               label: t.common.undo,
               onPress: () => {
                 haptics.selection();
-                dispatch.mutate({ ...input, version: sent.version, undo: true });
+                void submitDelivery(
+                  queryClient,
+                  dispatchOrder,
+                  { ...input, version: sent.version, undo: true },
+                  newIdempotencyKey(),
+                ).catch(() => undefined);
               },
             },
           });
