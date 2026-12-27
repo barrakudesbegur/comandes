@@ -303,8 +303,8 @@ export const tb = {
     revoke:
       'Un responsable la pot treure quan vulgui: a la tauleta, tocant qui la fa servir › «Sortir del mode tauleta», o des de Persones.',
     submit: 'Configurar',
-    session: (name: string) => `Sessió: ${name} · responsable`,
-    managersOnly: 'Només un responsable pot configurar la tauleta.',
+    session: (name: string) => `Sessió: ${name}`,
+    alreadyShared: 'Aquesta tauleta ja és compartida.',
     eventClosed: "L'esdeveniment ja està tancat.",
     done: 'Tauleta configurada',
     doneDetail: (name: string) => `Caduca quan es tanqui l'esdeveniment. Configurada per ${name}.`,

@@ -243,7 +243,7 @@ export const enrollSharedDevice = operation({
     'session of its own, which expires when the event closes and can be revoked at any time.',
   tag: 'Devices',
   auth: ['member'],
-  access: 'manager',
+  access: 'everyday',
   successStatus: 201,
   problems: ['approvalRequired', 'eventNotOpen'],
 })

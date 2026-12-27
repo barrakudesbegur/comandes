@@ -31,7 +31,7 @@ Phones, sign-ins, PINs, notifications and updates are checked at home by 26 Dec,
 **Devices**
 - [ ] Every member's phone: the app installed and signed in; a PIN set (managers); notifications allowed; above 80% charge, with a power bank for each member on the floor.
 - [ ] Every phone on the newest update: open the app for a minute on a working connection. Tech checks with `node scripts/member/update.ts status --channel production` (each phone on the update marked `← newest`).
-- [ ] Bar tablets: enrolled as **shared devices** for their station by a manager; plugged in; auto-lock off; volume up; dark theme if the tent is dark; screen pinning (Android) or Guided Access (iPad) on.
+- [ ] Bar tablets: enrolled as **shared devices** for their station (any member can: Perfil › «Mode tauleta»); plugged in; auto-lock off; volume up; dark theme if the tent is dark; screen pinning (Android) or Guided Access (iPad) on.
 - [ ] Ready-board screens: a browser on `https://comandes.barrakudesbegur.org/<event slug>/llestes`, full screen, sleep off, plugged in. Tap once so the chime can play.
 - [ ] Sabadell Smart POS terminals: charged, paper in, signed in. Each takes and refunds (or voids) a €0.50 test.
 

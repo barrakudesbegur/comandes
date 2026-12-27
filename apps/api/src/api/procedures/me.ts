@@ -253,6 +253,10 @@ export const enrollShared = os.devices.enrollShared.handler(async ({ context: ct
   const who = await authorizeMember(ctx, 'device.enrollShared', { eventId });
   const { credential } = ctx.caller;
   if (credential.kind !== 'session') throw new ApiProblem('unauthorized');
+  // Any member may enrol their own device; one that's a station's already isn't theirs to move.
+  if (credential.device.kind === 'shared') {
+    throw new ApiProblem('forbidden', { action: 'device.enrollShared' }, 'This device is a shared device already.');
+  }
   const station = await queryRoom(
     ctx.env,
     eventId,
@@ -275,7 +279,7 @@ export const enrollShared = os.devices.enrollShared.handler(async ({ context: ct
     },
     now,
   );
-  // The device now acts as a shared device: the manager's own session on it ends.
+  // The device now acts as a shared device: the member's own session on it ends.
   await revokeSession(ctx.env.DB, credential.session.id, 'enrolledAsShared', now);
   const tokens = await issueSession(
     ctx.env.DB,
