@@ -41,7 +41,7 @@ The script seeds the server itself, through the same `POST /v1/internal/seed` th
 - **Setup:**
   - the seed;
   - 20 members and a manager sign in (dev login, synthetic `@barrakudesbegur.org` accounts);
-  - a Cuina station takes the pizza (limited to 40);
+  - a Cuina station takes Bikini (limited to 40). Setup resolves the required menu entries from the Quina seed keys and stops if one is missing or the kitchen assignment and stock limit failed;
   - three tablets are enrolled;
   - any webhook endpoint is disabled, because a local run must never deliver to quina's real URL. The night then waits for the room's 60 s endpoint cache to run out;
   - every member socket and both ready boards open.
@@ -50,25 +50,26 @@ The script seeds the server itself, through the same `POST /v1/internal/seed` th
   - A third sign in to quina's app first: they get a token and their own stream before ordering. The rest get both with their first order.
   - They order cards (40 %) or drinks and food, to a table or to pick up, paying at handover (Stripe is off locally).
   - When the price changed or the item sold out, they reload the menu and try once more.
-  - 3 % cancel.
+  - 3 % plan to cancel. When the time comes, they skip the action if the order is ready or any line has already been handed over, just as the customer app does. The report counts those skips separately. A `forbidden` response to a cancellation is still an error.
 - **Members:**
   - Orders on the spot at the till, on a phone or on a Barra tablet, paid at once in cash (75 %) or by Datàfon.
   - Deliveries and pickups.
   - «M'ho emporto» for one to three ready deliveries at a time, then payment at the table, which hands the order over.
   - The tablets mark tickets «Llest». 2 % are undone and marked again.
-  - At the bar, pickups are paid and handed over. Now and then an ID check fails and the alcohol line comes off.
+  - At the bar, pickups are paid and handed over. The runner gives the customer stream 30 s to show a ready pickup. A card can be ready already in the opening snapshot when the customer gets their token with the order. Later updates count too. Now and then an ID check fails and the alcohol line comes off.
   - 1 % of orders are rejected. The manager refunds 2 % and checks the metrics.
 - **quina's cloud** (secret key): 30 rounds. Each takes both card entries off sale, then puts them back at that round's price.
-- **The manager:** Clara sells out and comes back, and the pizza is restocked.
+- **The manager:** Clara sells out and comes back, and Bikini is restocked to 20.
 - **After the night:**
   - The script waits for every order to close.
-  - Then it calibrates: each operation alone, 20 times in a row, with every stream still open.
+  - Then it calibrates: each operation alone, 20 times in a row, with every stream still open. Aigua is delivered to a table and Birra is sold on the spot.
 
 ## What it measures
 
 | What | How |
 |---|---|
 | Latency and errors per operation | Each request is timed. Expected problems (sold out, price changed, a race lost) are counted apart from errors |
+| Kitchen coverage | Counters for orders with a Cuina ticket and orders with both Barra and Cuina tickets. The mix is random, so a short run may miss either scenario |
 | Rows written by the room | `GET /v1/internal/rooms/{eventId}/stats`, which answers only when `ENVIRONMENT=local`. It reads the room's own `rowsWritten` counters (what Cloudflare bills), in total and per command, since the room woke |
 | Fan-out delay | Every SSE and WebSocket message: from its `at` (when the room ran the command) to its arrival, per channel. And from when the command was sent, matched by `seq` |
 | CPU per operation | In the calibration: V8's sampling profiler on workerd's own inspector, for the JavaScript the Worker and the room run (one isolate locally). That's what Workers bill as CPU time |
@@ -83,4 +84,4 @@ The script seeds the server itself, through the same `POST /v1/internal/seed` th
   - Latencies are a floor, and CPU is the right order of magnitude.
 - Every request comes from one IP. That's close to the venue's Wi-Fi, but stricter than phones on carrier NAT.
 - Stripe is off, so phone payments (`payNow`, pay QR, Tap to Pay) and their webhooks aren't run. docs/ops/load-test.md adds them from `apps/api/ROWS.md`.
-- `npx tsc -p load` and `npx eslint load` check the script.
+- `npx tsc -p load`, `npx eslint load` and `npx vitest run --root load` check the script without running a night.

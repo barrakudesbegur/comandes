@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { Api, type Auth, parse } from './lib/api.ts';
 import { Metrics, percentiles } from './lib/metrics.ts';
 import { Profiler } from './lib/profiler.ts';
+import { canCustomerCancel, customerReadyIds, scenarioEntries } from './lib/scenario.ts';
 import {
   BearerSession,
   IssuedCustomer,
@@ -246,6 +247,12 @@ function track(kind: OrderKind, order: Order, sentAt: number, customer?: Custome
     alcoholLines: order.lines.filter((line) => alcoholic.has(line.menuEntryId ?? '')).map((line) => line.id),
   };
   tracked.set(order.id, entry);
+  if (order.tickets.some((ticket) => ticket.stationId === cuina)) {
+    metrics.count('orders with a Cuina ticket');
+    if (order.tickets.some((ticket) => ticket.stationId === barra)) {
+      metrics.count('orders with Barra and Cuina tickets');
+    }
+  }
   if (customer !== undefined) customer.openOrder = entry;
   absorb(order, sentAt);
   for (const ticket of order.tickets) {
@@ -350,7 +357,7 @@ async function memberOrder(kind: Exclude<OrderKind, 'customer'>): Promise<void> 
   const member = pick(members);
   const onTablet = kind === 'spot' && chance(0.5);
   const auth: Auth = onTablet ? actingFor(pick(tabletsAt(barra))) : memberAuth(member);
-  // A sale at the bar is mostly drinks: the pizza only now and then.
+  // A sale at the bar is mostly drinks, with a kitchen order now and then.
   const view = menu.filter((entry) => entry.stationId === barra || chance(0.1));
   const { lines } = cart(false, view);
   if (lines.length === 0) return;
@@ -531,6 +538,10 @@ async function deliver(member: Member, batch: readonly Tracked[]): Promise<void>
 async function customerCancel(entry: Tracked): Promise<void> {
   const customer = entry.customer;
   if (entry.closed || customer?.token === undefined) return;
+  if (!canCustomerCancel(entry.order)) {
+    metrics.count('customer cancellations skipped: already ready or partially handed over');
+    return;
+  }
   const result = await api.call('orders.cancel (customer)', eventPath(`/orders/${entry.id}/cancel`), {
     auth: { ...customer.auth, bearer: customer.token },
     ifMatch: entry.order.version,
@@ -615,10 +626,9 @@ function openCustomerStream(customer: Customer): void {
       metrics,
       onMessage: (message, receivedAt) => {
         correlate(message, receivedAt);
-        const order = message.order;
-        if (order?.status === 'ready') {
-          customer.seenReady.add(order.id);
-          customer.waiters.get(order.id)?.();
+        for (const id of customerReadyIds(message)) {
+          customer.seenReady.add(id);
+          customer.waiters.get(id)?.();
         }
       },
     }),
@@ -678,7 +688,9 @@ async function disableWebhooks(clientId: string): Promise<void> {
   }
 }
 
-async function setup(): Promise<void> {
+type ScenarioEntries = ReturnType<typeof scenarioEntries>;
+
+async function setup(): Promise<ScenarioEntries> {
   const vars = readFileSync(join(ROOT, 'apps', 'api', '.dev.vars'), 'utf8');
   const seedToken = /^SEED_TOKEN=(.+)$/mu.exec(vars)?.[1]?.trim();
   if (seedToken === undefined) throw new Error('No SEED_TOKEN in apps/api/.dev.vars');
@@ -703,7 +715,7 @@ async function setup(): Promise<void> {
     members.push(await signIn(`load-member-${String(i)}@barrakudesbegur.org`, `Membre ${String(i)}`, false));
   }
 
-  // A kitchen for the pizza, so some orders wait on two stations.
+  // Move one prepared item to a kitchen, so some orders wait on two stations.
   const station = await api.call('stations.create', eventPath('/stations'), {
     auth: memberAuth(admin),
     idempotent: true,
@@ -712,12 +724,18 @@ async function setup(): Promise<void> {
   cuina = parse('stations.create', Station, station.body).id;
   const fetched = await api.call('menu.get (customer)', eventPath('/menu'), { auth: { client: publishableKey } });
   menu = parse('menu.get', Menu, fetched.body).entries;
-  const pizza = menu.find((entry) => entry.name === 'Tall de pizza');
-  if (pizza !== undefined) {
-    await patchEntry('menu.patch (manager)', memberAuth(admin), pizza.id, {
-      stationId: cuina,
-      availability: { kind: 'limited', remaining: 40 },
-    });
+  const entries = scenarioEntries(menu);
+  await patchEntry('menu.patch (manager)', memberAuth(admin), entries.kitchen.id, {
+    stationId: cuina,
+    availability: { kind: 'limited', remaining: 40 },
+  });
+  const kitchen = menu.find((entry) => entry.id === entries.kitchen.id);
+  if (
+    kitchen?.stationId !== cuina ||
+    kitchen.availability.kind !== 'limited' ||
+    kitchen.availability.remaining !== 40
+  ) {
+    throw new Error(`Could not set up Cuina and limited stock for ${entries.kitchen.name}`);
   }
 
   // The bar tablets: two at the bar, the rest in the kitchen. Enrolling ends the manager's session on that device.
@@ -770,11 +788,12 @@ async function setup(): Promise<void> {
     opening.push(live.ready);
   }
   await Promise.all(opening);
+  return entries;
 }
 
 // The night ------------------------------------------------------------------------------------------------------------
 
-function schedule(): void {
+function schedule({ soldOut, kitchen }: ScenarioEntries): void {
   // Customers arrive over the first half. Half use quina's app (its client key), half the customer web app (same
   // origin). A third get a token before ordering (quina's app signs them in); the rest get one with their first order.
   for (let i = 0; i < CUSTOMERS; i += 1) {
@@ -826,16 +845,15 @@ function schedule(): void {
   const rounds = 30;
   const interval = NIGHT_MS / rounds;
   for (let index = 0; index < rounds; index += 1) at(index * interval + 1000, () => quinaRound(index, interval));
-  const named = (name: string) => menu.find((entry) => entry.name === name)?.id ?? '';
   const manager = memberAuth(admin);
   at(0.25 * NIGHT_MS, () =>
-    patchEntry('menu.patch (manager)', manager, named('Clara'), { availability: { kind: 'soldOut' } }),
+    patchEntry('menu.patch (manager)', manager, soldOut.id, { availability: { kind: 'soldOut' } }),
   );
   at(0.55 * NIGHT_MS, () =>
-    patchEntry('menu.patch (manager)', manager, named('Clara'), { availability: { kind: 'available' } }),
+    patchEntry('menu.patch (manager)', manager, soldOut.id, { availability: { kind: 'available' } }),
   );
   at(0.65 * NIGHT_MS, () =>
-    patchEntry('menu.patch (manager)', manager, named('Tall de pizza'), {
+    patchEntry('menu.patch (manager)', manager, kitchen.id, {
       availability: { kind: 'limited', remaining: 20 },
     }),
   );
@@ -865,7 +883,11 @@ interface Phase {
  * After the night, with every stream still open: each operation alone, N times in a row, for its CPU time and rows.
  * The fan-out to every open stream is part of each command's CPU.
  */
-async function calibrate(pids: readonly number[], profiler: Profiler | undefined): Promise<Phase[]> {
+async function calibrate(
+  pids: readonly number[],
+  profiler: Profiler | undefined,
+  { water, beer }: ScenarioEntries,
+): Promise<Phase[]> {
   const phases: Phase[] = [];
   const phase = async (op: string, run: (i: number) => Promise<boolean>): Promise<void> => {
     const before = await readRows();
@@ -893,10 +915,8 @@ async function calibrate(pids: readonly number[], profiler: Profiler | undefined
       p50Ms: round(percentiles(latencies).p50, 1),
     });
   };
-  const water = menu.find((entry) => entry.name === 'Aigua');
-  const beer = menu.find((entry) => entry.name === 'Cervesa');
   const card = seeded?.cards.normal;
-  if (water === undefined || beer === undefined || card === undefined) return phases;
+  if (card === undefined) throw new Error('No Quina card for calibration');
   const tablet = pick(tabletsAt(barra));
   const quina: Auth = { client: publishableKey };
   const tokens: string[] = [];
@@ -1067,7 +1087,7 @@ say(
     `${String(TABLETS)} tablets, ${String(BOARDS)} boards, ${String(MINUTES)} min (x${String(round(COMPRESSION, 1))})`,
 );
 const setupStarted = Date.now();
-await setup();
+const entries = await setup();
 const setupSummary = metrics.summary();
 const pids = workerdPids(port);
 const s0 = await readRows();
@@ -1089,7 +1109,7 @@ if (cacheLeft > 0) {
 const cpu0 = cpuMs(pids);
 nightStart = Date.now();
 metrics.start();
-schedule();
+schedule(entries);
 const dispatcher = dispatchDeliveries();
 // The whole workerd's CPU, a minute at a time, from `ps`: nothing attaches to the server during the night (a profiler
 // session at the peak stalled the isolate's inspector and slowed the room).
@@ -1128,7 +1148,7 @@ const requests = night.ops.reduce((sum, op) => sum + op.count, 0);
 say(`Calibrating (${String(CALIBRATE)} runs per operation, streams open)…`);
 const inspector = CALIBRATE > 0 ? await inspectorUrl(pids) : undefined;
 const profiler = inspector === undefined ? undefined : await Profiler.connect(inspector);
-const phases = CALIBRATE > 0 ? await calibrate(pids, profiler) : [];
+const phases = CALIBRATE > 0 ? await calibrate(pids, profiler, entries) : [];
 profiler?.close();
 const s2 = await readRows();
 for (const live of lives) live.close();
