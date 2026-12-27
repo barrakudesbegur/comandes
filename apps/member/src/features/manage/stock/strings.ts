@@ -45,7 +45,7 @@ export const stockStrings = {
   nameMissing: 'Posa-hi un nom',
   nameTaken: "Ja n'hi ha una amb aquest nom",
   startCount: "Quantes n'hi ha?",
-  startCountHint: 'Buit: ho comptes després.',
+  startCountHint: '0 per marcar-ho esgotat. En blanc per comptar-ho després.',
   added: (name: string) => `Afegit a l'estoc: ${name}`,
   countTitle: 'Quantes en queden?',
   countHint: 'El que has comptat ara mateix.',

@@ -1,6 +1,6 @@
 import { getRandomBytes } from 'expo-crypto';
-import { useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { type TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import {
@@ -14,9 +14,9 @@ import {
 import { useOptimisticMutation, type MenuEntry, type StockItem } from '@/api';
 import { fade } from '@/motion';
 import { haptics } from '@/platform/haptics';
-import { Button, Sheet, Text, TextField, toast } from '@/ui';
+import { Button, Text, TextField, toast } from '@/ui';
 
-import { guardChange } from '../guard.tsx';
+import { GuardedSheet, useSheetGuard } from '../guard.tsx';
 import { m } from '../strings.ts';
 import {
   currentPicks,
@@ -55,6 +55,7 @@ export function AddSheet({
   readonly items: readonly StockItem[];
   readonly onClose: () => void;
 }): ReactNode {
+  const { prompt, check } = useSheetGuard(open);
   const create = useOptimisticMutation(createStockItem);
   const [step, setStep] = useState<'pick' | 'details'>('pick');
   const [picks, setPicks] = useState<readonly Linkable[]>([]);
@@ -62,6 +63,8 @@ export function AddSheet({
   const [named, setNamed] = useState(false);
   const [count, setCount] = useState('');
   const [tried, setTried] = useState(false);
+  const nameRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const countRef = useRef<ComponentRef<typeof TextInput>>(null);
   const products = linkableProducts(entries);
   const trimmed = name.trim();
   const clash = items.some((item) => item.name.localeCompare(trimmed, 'ca', { sensitivity: 'base' }) === 0);
@@ -90,9 +93,14 @@ export function AddSheet({
     setTried(true);
     if (trimmed === '' || clash || countError !== undefined) {
       haptics.warning();
+      // The keyboard can hide the inline error on a short tablet.
+      const badName = trimmed === '' || clash;
+      const field = badName ? nameRef : countRef;
+      field.current?.focus();
+      toast.error(badName ? (clash ? m.stock.nameTaken : m.stock.nameMissing) : m.stock.countInvalid);
       return;
     }
-    const guard = await guardChange({ title: m.stock.addTitle, confirmed: true, action: 'menu.edit', eventId });
+    const guard = await check({ title: m.stock.addTitle, confirmed: true, action: 'menu.edit', eventId });
     if (guard === null) return;
     create.mutate(
       {
@@ -114,7 +122,8 @@ export function AddSheet({
   };
 
   return (
-    <Sheet
+    <GuardedSheet
+      prompt={prompt}
       open={open}
       onClose={close}
       title={step === 'pick' ? m.stock.pickTitle : m.stock.addTitle}
@@ -158,6 +167,7 @@ export function AddSheet({
             {usedByLine(picks)}
           </Text>
           <TextField
+            ref={nameRef}
             label={m.stock.name}
             placeholder={m.stock.namePlaceholder}
             hint={m.stock.nameHint}
@@ -169,9 +179,13 @@ export function AddSheet({
             maxLength={MAX_STOCK_ITEM_NAME_LENGTH}
             autoCapitalize="sentences"
             returnKeyType="next"
+            onSubmitEditing={() => {
+              countRef.current?.focus();
+            }}
             {...(nameError === undefined ? {} : { error: nameError })}
           />
           <TextField
+            ref={countRef}
             label={m.stock.startCount}
             hint={m.stock.startCountHint}
             value={count}
@@ -187,7 +201,7 @@ export function AddSheet({
           />
         </Animated.View>
       )}
-    </Sheet>
+    </GuardedSheet>
   );
 }
 
@@ -208,6 +222,7 @@ export function LinksSheet({
   readonly items: readonly StockItem[];
   readonly onClose: () => void;
 }): ReactNode {
+  const { prompt, check } = useSheetGuard(item !== undefined);
   const save = useOptimisticMutation(setStockLinks);
   const [openFor, setOpenFor] = useState<StockItemId | undefined>(undefined);
   // Kept while the sheet closes, so it slides away with its content.
@@ -234,7 +249,7 @@ export function LinksSheet({
     const sent = currentPicks(products, picks);
     const kept = new Set(sent.map((pick) => pick.key));
     const dropped = linked.filter((thing) => !kept.has(thing.key));
-    const guard = await guardChange(
+    const guard = await check(
       dropped.length === 0
         ? { title: m.stock.usesTitle(target.name), confirmed: true, action: 'menu.edit', eventId, targetId: target.id }
         : {
@@ -260,7 +275,8 @@ export function LinksSheet({
   };
 
   return (
-    <Sheet
+    <GuardedSheet
+      prompt={prompt}
       open={item !== undefined}
       onClose={onClose}
       title={m.stock.usesTitle(target.name)}
@@ -279,6 +295,6 @@ export function LinksSheet({
         <Text variant="sub">{m.stock.link.pickHint}</Text>
         <StockPicker products={products} picked={picks} items={items} self={target.id} onChange={setEdited} />
       </View>
-    </Sheet>
+    </GuardedSheet>
   );
 }
