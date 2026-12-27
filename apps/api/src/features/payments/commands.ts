@@ -9,6 +9,7 @@ import {
   type OrderId,
   type PaymentId,
   refundAmountForLines,
+  UNNAMED_MEMBER_ID,
   ZERO_CENTS,
 } from '@comandes/domain';
 
@@ -74,6 +75,7 @@ export const create = defineCommand({
   async prepare(ctx, input): Promise<TerminalPrepared> {
     const paymentId = newId('payment');
     if (input.payment.method !== 'tapToPay') return { paymentId };
+    if (ctx.caller.kind === 'member' && ctx.caller.member.id === UNNAMED_MEMBER_ID) throw new ApiProblem('forbidden');
     const doc = findOrder(ctx.room, input.orderId);
     if (doc === undefined) throw new ApiProblem('notFound');
     payableOrder(doc, 'payment.create');

@@ -85,6 +85,7 @@ describe('bar dispatch', () => {
       await call(`/events/${eventId}/orders/take`, { method: 'POST', headers: tablet.auth, json: { orderIds: [id] } }),
       403,
     );
+    expectStatus(await pay(tablet, eventId, id, { method: 'tapToPay', amountCents: 300 }), 403);
     const paid = await pay(tablet, eventId, id, { method: 'cash', amountCents: 300 });
     expectStatus(paid, 201);
     expect(paid.body).toMatchObject({ payment: { cashBoxId: night.cashBoxId, takenBy: { memberId: NOBODY.id } } });

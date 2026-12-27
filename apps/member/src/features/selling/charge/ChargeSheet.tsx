@@ -8,6 +8,7 @@ import {
   createIdFactory,
   formatEur,
   parseId,
+  UNNAMED_MEMBER_ID,
   ZERO_CENTS,
   type Cents,
   type MemberId,
@@ -706,6 +707,9 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
     if (method === 'stripeApp') void runStripeApp();
   };
 
+  // Unnamed counter sales and pickups use only station methods. Gifts and device card flows still need a member.
+  const allowed: readonly ChargeMethod[] | undefined =
+    acting === UNNAMED_MEMBER_ID ? ['cash', 'externalTerminal', 'payLink'] : props.methods;
   const methods = methodStates({
     amountCents: amount,
     balanceCents: balance,
@@ -720,7 +724,7 @@ function ChargeSheetBody(props: ChargeSheetProps): ReactNode {
         : numbered
           ? 'available'
           : 'noNumber',
-    ...(props.methods === undefined ? {} : { allowed: props.methods }),
+    ...(allowed === undefined ? {} : { allowed }),
   });
 
   // Apple 5.6: a card intent held while the methods show, so pressing Tap to Pay goes straight to Apple's screen.
