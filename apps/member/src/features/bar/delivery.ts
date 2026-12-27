@@ -25,7 +25,9 @@ function deliveryScope(client: QueryClient, orderId: OrderId): string {
       if (mutation.options.scope?.id !== 'comandes') return false;
       const pending = PendingOrder.safeParse(mutation.state.variables).data?.input;
       return (
-        pending?.orderId === orderId || pending?.target?.orderId === orderId || pending?.orderIds?.includes(orderId)
+        pending?.orderId === orderId ||
+        pending?.target?.orderId === orderId ||
+        pending?.orderIds?.includes(orderId) === true
       );
     });
   return waiting ? 'comandes' : `bar:${orderId}`;
