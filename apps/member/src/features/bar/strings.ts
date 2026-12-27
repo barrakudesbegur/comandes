@@ -3,7 +3,7 @@
  * GLOSSARY.md: «membre», «responsable», «estació», «tauleta compartida». Shared words (Desfer, Tancar, the
  * connection pill) come from `t` in src/strings.ts.
  */
-import { formatEur, type Cents } from '@comandes/domain';
+import { changeToBring, formatEur, type Cents, type HandoverPayment } from '@comandes/domain';
 
 import { t } from '@/strings';
 
@@ -109,6 +109,9 @@ export const tb = {
     nothingDue: 'Res a cobrar',
     alsoAt: (stations: string) => `També a ${stations}`,
     ready: 'Llest',
+    deliver: 'Lliurar',
+    ageCheck: 'Comproveu l’edat en lliurar-la',
+    deliverAria: (label: string, where: string) => `Lliurar la ${label.toLocaleLowerCase('ca')} · ${where}`,
     updatedElsewhere: 'La comanda ha canviat en un altre dispositiu.',
     alreadyMoved: (n: number | undefined, done: boolean) =>
       `${n === undefined ? 'La comanda' : `La comanda ${count(n)}`} ${done ? 'ja està lliurada' : 'ja és de camí'}.`,
@@ -393,3 +396,16 @@ export const tb = {
     restoreConnection: 'Tornar a connectar',
   },
 } as const;
+
+export function collectionMethod(item: {
+  readonly payment: HandoverPayment | undefined;
+  readonly paymentPending: boolean;
+  readonly owedCents: Cents;
+}): string {
+  if (item.paymentPending) return tb.sidebar.paymentPending;
+  if (item.payment === undefined) return tb.sidebar.askMethod;
+  if (item.payment.method === 'card') return tb.sidebar.terminal;
+  const change = changeToBring(item.payment, item.owedCents);
+  if (change === undefined) return tb.held.cash;
+  return change === 0 ? tb.held.exact : tb.sidebar.cashChange(change);
+}

@@ -7,12 +7,12 @@ import { boxShadow } from '@comandes/theme';
 import { clockTime } from '@/features/orders/model';
 import { haptics } from '@/platform/haptics';
 import { fontFamily, useTheme } from '@/theme';
-import { Button, Divider, Glyph, Pill, stateProps, Sticker, Text, type GlyphName, type PillTone } from '@/ui';
+import { AgeSign, Button, Divider, Glyph, Pill, stateProps, Sticker, Text, type GlyphName, type PillTone } from '@/ui';
 
 import { useNow } from './clock.ts';
 import { ageLevel, ageMinutes, isNewTicket, type AgeLevel, type Handover, type StationTicket } from './model.ts';
 import { allStruck } from './strikes.ts';
-import { tb } from './strings.ts';
+import { collectionMethod, tb } from './strings.ts';
 
 /**
  * One station ticket (BarView › `.tk`): the big number, its age, the handover and the customer, the lines to tap
@@ -278,6 +278,28 @@ export function TicketCard({
           <PaymentTag ticket={ticket} />
         </View>
       )}
+      {ticket.dispatchable && ticket.toGive.length > 0 ? (
+        <View style={{ gap: 6 }}>
+          {ticket.toGive.map((line) => (
+            <Text key={line.id} variant="lead" size={16} color={colors.primary}>
+              {tb.sidebar.giveAria(line.title, line.otherPicks)}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+      {ticket.handover.kind === 'delivery' && ticket.owedCents > 0 ? (
+        <Text variant="lead" size={17} color={colors.badText}>
+          {collectionMethod(ticket)}
+        </Text>
+      ) : null}
+      {ticket.dispatchable && ticket.alcohol ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <AgeSign size={22} />
+          <Text variant="bodyStrong" size={15}>
+            {tb.ticket.ageCheck}
+          </Text>
+        </View>
+      ) : null}
       {ticket.otherStations.length === 0 ? null : (
         <View style={{ flexDirection: 'row' }}>
           <Pill
@@ -304,12 +326,12 @@ export function TicketCard({
         />
       ) : null}
       <Button
-        label={tb.ticket.ready}
+        label={ticket.dispatchable ? tb.ticket.deliver : tb.ticket.ready}
         variant="ok"
         size="lg"
         icon="check"
         haptic={false}
-        accessibilityLabel={tb.ticket.readyAria(label)}
+        accessibilityLabel={ticket.dispatchable ? tb.ticket.deliverAria(label, kind.label) : tb.ticket.readyAria(label)}
         onPress={() => {
           haptics.success();
           onReady(ticket);

@@ -63,6 +63,13 @@ export interface TicketLine {
 }
 
 export interface StationTicket {
+  /** Everything already prepared or handed out with the tray, including bingo cards. */
+  readonly toGive: readonly TicketLine[];
+  readonly alcohol: boolean;
+  /** Whether finishing this ticket can send the entire delivery now. */
+  readonly dispatchable: boolean;
+  readonly payment: HandoverPayment | undefined;
+  readonly paymentPending: boolean;
   /** `orderId:stationId`. */
   readonly key: string;
   readonly orderId: OrderId;
@@ -236,6 +243,17 @@ export function stationQueue(orders: readonly Order[], stationId: StationId): re
     const live = liveStations(order);
     tickets.push({
       key: ticketKey(order.id, stationId),
+      toGive: order.lines
+        .filter(isMenuEntryLine)
+        .filter((line) => isLeft(order, line) && isLineReady(line) && line.taken === undefined)
+        .map((line) => ticketLine(order.id, line)),
+      alcohol: order.lines.some((line) => isLeft(order, line) && line.alcohol),
+      dispatchable:
+        order.handover.kind === 'delivery' &&
+        completesOrder(order, stationId) &&
+        !order.lines.some((line) => isLeft(order, line) && line.taken !== undefined),
+      payment: order.money.balanceCents > 0 ? order.handoverPayment : undefined,
+      paymentPending: order.money.pendingCents > 0,
       orderId: order.id,
       stationId,
       number: order.number,
@@ -441,6 +459,7 @@ export function allDayCounts(
 export type TicketIntent =
   | {
       readonly kind: 'ready';
+      readonly dispatch?: true;
       readonly orderId: OrderId;
       readonly stationId: StationId;
       /** Only these lines: part of the ticket (ADR 0010). */

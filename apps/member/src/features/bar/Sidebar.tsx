@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { changeToBring, formatEur, type MemberId, type StationId } from '@comandes/domain';
+import { formatEur, type MemberId, type StationId } from '@comandes/domain';
 import { boxShadow } from '@comandes/theme';
 
 import { arrival, fade, listItem } from '@/motion';
@@ -12,7 +12,7 @@ import { AgeSign, Button, Divider, Pill, readAs, Sticker, Text, type StickerSour
 
 import { useNow } from './clock.ts';
 import { ageMinutes, waitedTooLong, type CountRow, type ShelfItem, type TicketLine } from './model.ts';
-import { tb } from './strings.ts';
+import { collectionMethod, tb } from './strings.ts';
 import { ticketLabel } from './TicketCard.tsx';
 
 /**
@@ -170,15 +170,6 @@ function shelfTitle(item: ShelfItem, memberName: (memberId: MemberId) => string 
       return waiting === undefined ? tb.ticket.onTheSpot : tb.ticket.waitingFor(waiting);
     }
   }
-}
-
-function collectionMethod(item: ShelfItem): string {
-  if (item.paymentPending) return tb.sidebar.paymentPending;
-  if (item.payment === undefined) return tb.sidebar.askMethod;
-  if (item.payment.method === 'card') return tb.sidebar.terminal;
-  const change = changeToBring(item.payment, item.owedCents);
-  if (change === undefined) return tb.held.cash;
-  return change === 0 ? tb.held.exact : tb.sidebar.cashChange(change);
 }
 
 function ShelfRow({

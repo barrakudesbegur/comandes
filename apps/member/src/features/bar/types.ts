@@ -34,6 +34,8 @@ export interface Acted {
 }
 
 export interface TicketInput extends Acted {
+  /** A full delivery card also sends the tray. Absent for older queued taps and for partial readiness. */
+  readonly dispatch?: true;
   /** An undo applies to the specific ready revision shown, even if it is replayed offline. */
   readonly version?: number;
   readonly eventId: EventId;
