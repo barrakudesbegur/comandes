@@ -116,6 +116,28 @@ describe('handing over a part', () => {
     expect(wine).not.toBe(water);
   });
 
+  it('names the lines unless everything left is ready, so what nobody marked «Llest» is handed over too', () => {
+    const order = drinksAndBite();
+    const [wine, water, slice] = ids(order);
+    const all = [wine, water, slice];
+    // Nothing ready, everything ticked: without names the server has nothing to hand over, and refuses it.
+    expect(optimisticHandOver(order, NOW, undefined, MARC)).toBe(order);
+    expect(handoverPlan(order, all).lineIds).toEqual(all);
+    expect(optimisticHandOver(order, NOW, handoverPlan(order, all).lineIds, MARC)).toMatchObject({
+      status: 'handedOver',
+    });
+    // Half ready, everything ticked: all of it goes, not just the ready half.
+    const half = optimisticTicketReady(order, BAR, NOW, [wine]);
+    expect(handoverPlan(half, all).lineIds).toEqual(all);
+    expect(optimisticHandOver(half, LATER, handoverPlan(half, all).lineIds, MARC)).toMatchObject({
+      status: 'handedOver',
+    });
+    // Everything ready and picked needs no names; a part always does.
+    const ready = optimisticTicketReady(order, BAR, NOW);
+    expect(handoverPlan(ready, all).lineIds).toBeUndefined();
+    expect(handoverPlan(ready, [water]).lineIds).toEqual([water]);
+  });
+
   it('leaves an order that can’t change as it is', () => {
     const order = drinksAndBite();
     expect(optimisticHandOver(order, NOW)).toBe(order);
