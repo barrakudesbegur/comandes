@@ -197,7 +197,11 @@ export function BarView(): ReactNode {
             // Once it leaves the counter, it remains in search and on the customer’s screen, off the ready shelf.
             !(item.handover.kind === 'delivery' && !item.takeable && item.waitingStations.length === 0) &&
             !collecting.has(item.orderId) &&
-            !intents.some((intent) => intent.kind === 'dispatch' && intent.orderId === item.orderId),
+            !intents.some(
+              (intent) =>
+                intent.orderId === item.orderId &&
+                (intent.kind === 'dispatch' || (intent.kind === 'ready' && intent.dispatch === true)),
+            ),
         );
   const held = stationId === undefined ? [] : heldOrders(effective, stationId, now);
   const counts = allDayCounts(queue, strikes.struck);
@@ -313,7 +317,8 @@ export function BarView(): ReactNode {
     }
     if (order === undefined) return;
     const delivery = ticket.handover.kind === 'delivery';
-    const requested = { ...input, version: order.version };
+    const send = ticket.dispatchable && !part;
+    const requested = { ...input, version: order.version, ...(send ? { dispatch: true as const } : {}) };
     const request = delivery
       ? submitDelivery(queryClient, markTicketReady, requested, newIdempotencyKey())
       : ready.mutateAsync(requested);
@@ -327,14 +332,19 @@ export function BarView(): ReactNode {
           ?.find((o) => o.id === ticket.orderId);
         if (latest?.version !== confirmed.version) return;
         const version = confirmed.version;
+        const sent = send && confirmed.taken !== undefined;
         const id = toast.show({
-          message: part ? tb.ticket.readyPartToast(ticket.number) : tb.ticket.readyToast(ticket.number, waitingFor),
+          message: sent
+            ? tb.sidebar.sentToast(ticket.number)
+            : part
+              ? tb.ticket.readyPartToast(ticket.number)
+              : tb.ticket.readyToast(ticket.number, waitingFor),
           duration: READY_UNDO_MS,
           action: {
             label: t.common.undo,
             onPress: () => {
               haptics.selection();
-              const undo = { ...input, version };
+              const undo = { ...input, version, ...(sent ? { dispatch: true as const } : {}) };
               if (delivery) {
                 void submitDelivery(queryClient, undoTicketReady, undo, newIdempotencyKey()).catch(() => undefined);
               } else {

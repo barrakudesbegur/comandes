@@ -13,6 +13,7 @@ import {
   revokeThisDevice,
   undoTicketReady,
 } from '../src/features/bar/commands.ts';
+import { createFakeBar } from '../src/features/bar/fake.ts';
 import { DEMO_BARRA, DEMO_EVENT_ID, demoOrders } from '../src/features/bar/fixtures.ts';
 
 /**
@@ -61,6 +62,73 @@ function harness(answer: unknown) {
 }
 
 const ticket = { eventId: DEMO_EVENT_ID, orderId: order.id, stationId: DEMO_BARRA };
+
+describe('Lliurar on the preparation ticket', () => {
+  it('marks ready and dispatches, then recalls before undoing readiness', async () => {
+    const fake = createFakeBar({ now: () => NOW, delayMs: 0 });
+    const delivery = fake.orders().find((item) => item.number === 19);
+    if (!delivery) throw new Error('Missing delivery fixture');
+    const input = {
+      ...ticket,
+      orderId: delivery.id,
+      version: delivery.version,
+      dispatch: true as const,
+      actingMember: UNNAMED_MEMBER_ID,
+    };
+    const sent = await markTicketReady(fake.client, input, { idempotencyKey: 'one-tap-00000000001' });
+    expect(sent.taken?.memberId).toBe(UNNAMED_MEMBER_ID);
+    expect(sent.payments).toEqual(delivery.payments);
+    const recalled = await undoTicketReady(
+      fake.client,
+      { ...input, version: sent.version },
+      { idempotencyKey: 'undo-tap-00000000001' },
+    );
+    expect(recalled.status).toBe('placed');
+    expect(recalled.taken).toBeUndefined();
+    expect(fake.calls.map((c) => c.operation)).toEqual(['markTicketReady', 'dispatch', 'dispatch', 'undoTicketReady']);
+    expect(fake.calls.every((c) => c.actingMember === UNNAMED_MEMBER_ID)).toBe(true);
+  });
+
+  it('uses the confirmed version and stable keys on replay, without issuing a payment request', async () => {
+    const example = demoOrders(NOW).find((item) => item.number === 19);
+    if (!example) throw new Error('Missing delivery fixture');
+    const input = {
+      ...ticket,
+      orderId: example.id,
+      version: 6,
+      dispatch: true as const,
+      actingMember: UNNAMED_MEMBER_ID,
+    };
+    const { client, requests } = harness({ ...example, version: 7, status: 'ready' });
+    for (let i = 0; i < 2; i += 1) await markTicketReady(client, input, { idempotencyKey: 'one-tap-00000000002' });
+    expect(requests.map((r) => r.url.split('/').at(-1))).toEqual(['ready', 'dispatch', 'ready', 'dispatch']);
+    expect(requests.map((r) => r.headers.get('if-match'))).toEqual(['"6"', '"7"', '"6"', '"7"']);
+    expect(requests.map((r) => r.headers.get('idempotency-key'))).toEqual([
+      '"one-tap-00000000002"',
+      '"one-tap-00000000002.dispatch"',
+      '"one-tap-00000000002"',
+      '"one-tap-00000000002.dispatch"',
+    ]);
+  });
+
+  it('does not send partial orders, pickups or taps queued by an older app', async () => {
+    const partial = demoOrders(NOW).find((item) => item.number === 14);
+    const pickup = demoOrders(NOW).find((item) => item.number === 11);
+    if (!partial || !pickup) throw new Error('Missing fixtures');
+    for (const answer of [partial, pickup]) {
+      const { client, requests } = harness({ ...answer, version: 3 });
+      await markTicketReady(
+        client,
+        { ...ticket, orderId: answer.id, version: 2, dispatch: true },
+        { idempotencyKey: 'one-tap-00000000003' },
+      );
+      expect(requests).toHaveLength(1);
+    }
+    const { client, requests } = harness({ ...partial, version: 3, status: 'ready' });
+    await markTicketReady(client, { ...ticket, version: 2 }, { idempotencyKey: 'one-tap-00000000004' });
+    expect(requests).toHaveLength(1);
+  });
+});
 
 describe('acting-member headers', () => {
   it('sends and undoes dispatch using the version and the station identity, even after someone picks a name', async () => {

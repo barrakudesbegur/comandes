@@ -133,6 +133,25 @@ describe('cards at the bar', () => {
     expect(stationQueue([collected], BAR).map((ticket) => ticket.number)).toEqual([35]);
   });
 
+  it('shows the age reminder, collection method and ready extras on the final preparation ticket', () => {
+    const table = { table: CACTUS, label: '🌵' };
+    const placed = order(45, table, [{ entry: 'Cervesa' }, card]);
+    const [ticket] = stationQueue([{ ...placed, handoverPayment: { method: 'card' } }], BAR);
+    expect(ticket).toMatchObject({
+      dispatchable: true,
+      alcohol: true,
+      payment: { method: 'card' },
+      paymentPending: false,
+    });
+    expect(ticket?.toGive.map((line) => line.title)).toEqual(['2 Cartrons normals']);
+    expect(stationQueue([order(46, 'pickup', [{ entry: 'Cervesa' }])], BAR)[0]?.dispatchable).toBe(false);
+    const mixed = order(47, table, [{ entry: 'Cervesa' }, { entry: 'Patates xips', at: 'kitchen' }]);
+    expect(stationQueue([mixed], BAR)[0]?.dispatchable).toBe(false);
+    const kitchen = withTicketReady(mixed, KITCHEN, NOW);
+    expect(stationQueue([kitchen], BAR)[0]?.dispatchable).toBe(true);
+    expect(stationQueue([optimisticTake(kitchen, MARC, NOW)], BAR)[0]?.dispatchable).toBe(false);
+  });
+
   it('lists the cards on a delivery, for whoever takes it, until a member carries them', () => {
     const table = { table: CACTUS, label: '🌵' };
     const placed = withTicketReady(order(36, table, [{ entry: 'Cervesa' }, card]), BAR, NOW);

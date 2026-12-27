@@ -44,14 +44,18 @@ export const HAND_OVER_KEY = [BAR_MUTATION_PREFIX, 'handOver'] as const;
 // A stale button from a second tablet is normal. Fetch just that order, even when the live update was missed.
 // Never repeat the write against a newer balance or give the second tablet an undo for someone else's dispatch.
 function barError(error: ApiError, input: TicketInput | DispatchInput | HandOverInput): string | null {
-  if (!error.is('versionConflict') && !error.is('invalidTransition')) return errorMessage(error);
+  const conflict = error.is('versionConflict') || error.is('invalidTransition');
+  // If only the first write of a delivery succeeded, recover the ready tray on the shelf.
+  if (!conflict && !('dispatch' in input)) return errorMessage(error);
   const { eventId, orderId } = input;
   const detail = keys.orders.detail(eventId, orderId);
   const current = queryClient.getQueryData<Order>(detail);
-  if (current?.taken !== undefined || current?.status === 'handedOver') {
-    toast.info(tb.ticket.alreadyMoved(current.number, current.status === 'handedOver'));
-  } else {
-    toast.info(tb.ticket.updatedElsewhere);
+  if (conflict) {
+    if (current?.taken !== undefined || current?.status === 'handedOver') {
+      toast.info(tb.ticket.alreadyMoved(current.number, current.status === 'handedOver'));
+    } else {
+      toast.info(tb.ticket.updatedElsewhere);
+    }
   }
   void api.orders.get({ params: { eventId, orderId } }).then(
     (order) => {
@@ -61,7 +65,7 @@ function barError(error: ApiError, input: TicketInput | DispatchInput | HandOver
       void queryClient.invalidateQueries({ queryKey: keys.orders.open(eventId) });
     },
   );
-  return null;
+  return conflict ? null : errorMessage(error);
 }
 
 export const markTicketReady = defineMutation<TicketInput, Order>({

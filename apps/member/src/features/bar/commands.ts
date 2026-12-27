@@ -43,23 +43,50 @@ function linesBody(lineIds: readonly LineId[] | undefined) {
   return lineIds === undefined ? {} : { body: { lineIds: [...lineIds] } };
 }
 
-/** «Llest»: the station's ticket (or part of it) is ready. An undoable tap must win its own revision. */
-export function markTicketReady(client: BarClient, input: TicketInput, options: SendOptions): Promise<Order> {
+/**
+ * «Lliurar» is one persisted mutation. The ready and dispatch writes each have a stable key, so retrying
+ * after a lost response resumes the same operation. Only the exact revision made ready here may be sent.
+ */
+export async function markTicketReady(client: BarClient, input: TicketInput, options: SendOptions): Promise<Order> {
   const { eventId, orderId, stationId } = input;
-  return client.orders.markTicketReady(
+  const ready = await client.orders.markTicketReady(
     { params: { eventId, orderId, stationId }, ...linesBody(input.lineIds) },
     { ...headersFor(input, options), ...(input.version === undefined ? {} : { ifMatch: input.version }) },
   );
+  if (
+    input.dispatch !== true ||
+    input.version === undefined ||
+    ready.version !== input.version + 1 ||
+    ready.status !== 'ready' ||
+    ready.handover.kind !== 'delivery' ||
+    ready.taken !== undefined
+  ) {
+    return ready;
+  }
+  return dispatchOrder(
+    client,
+    { ...input, version: ready.version },
+    { idempotencyKey: `${options.idempotencyKey}.dispatch` },
+  );
 }
 
-/** «Desfer»: the ticket goes back to the queue. */
-export function undoTicketReady(client: BarClient, input: TicketInput, options: SendOptions): Promise<Order> {
+/** Undo the trip first, which cancels the payment timer. Only undo readiness for the lines this tap prepared. */
+export async function undoTicketReady(client: BarClient, input: TicketInput, options: SendOptions): Promise<Order> {
   const { eventId, orderId, stationId } = input;
+  let version = input.version;
+  if (input.dispatch === true && version !== undefined) {
+    const returned = await dispatchOrder(
+      client,
+      { ...input, version, undo: true },
+      { idempotencyKey: `${options.idempotencyKey}.recall` },
+    );
+    version = returned.version;
+  }
   return client.orders.undoTicketReady(
     { params: { eventId, orderId, stationId }, ...linesBody(input.lineIds) },
     {
       ...headersFor(input, options),
-      ...(input.version === undefined ? {} : { ifMatch: input.version }),
+      ...(version === undefined ? {} : { ifMatch: version }),
     },
   );
 }

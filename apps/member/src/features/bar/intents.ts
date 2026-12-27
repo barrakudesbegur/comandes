@@ -13,7 +13,13 @@ import { BAR_MUTATION_PREFIX, DISPATCH_KEY, HAND_OVER_KEY, TICKET_READY_KEY, TIC
  */
 const LineIds = z.array(LineId).optional();
 const TicketVariables = z.object({
-  input: z.object({ orderId: OrderId, stationId: StationId, lineIds: LineIds, version: z.int().positive().optional() }),
+  input: z.object({
+    orderId: OrderId,
+    stationId: StationId,
+    lineIds: LineIds,
+    version: z.int().positive().optional(),
+    dispatch: z.literal(true).optional(),
+  }),
 });
 const OrderVariables = z.object({ input: z.object({ orderId: OrderId, lineIds: LineIds }) });
 
@@ -43,7 +49,13 @@ function intentOf(mutation: MutationLike): TicketIntent | undefined {
         version,
       };
     }
-    return { kind: 'ready', orderId, stationId, ...(lineIds === undefined ? {} : { lineIds }) };
+    return {
+      kind: 'ready',
+      orderId,
+      stationId,
+      ...(lineIds === undefined ? {} : { lineIds }),
+      ...(parsed.data.input.dispatch === true ? { dispatch: true } : {}),
+    };
   }
   if (sameKey(key, DISPATCH_KEY)) {
     const parsed = OrderVariables.safeParse(variables);
