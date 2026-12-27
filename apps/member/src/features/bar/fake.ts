@@ -7,11 +7,12 @@ import {
   StationId as StationIdSchema,
   toProblemBody,
 } from '@comandes/contract';
-import type { OrderId } from '@comandes/domain';
+import { UNNAMED_MEMBER_ID, parseId, type OrderId } from '@comandes/domain';
 
 import type { Event, Order } from '@/api';
 // The fake throws what the real client's errors become, without pulling in the client (it's unit tested).
 import { ApiError } from '@/api/errors';
+import { optimisticTake } from '@/features/orders/model';
 
 import { DEMO_ARRIVALS, DEMO_PIN, demoEvent, demoMenu, demoOrder, demoOrders, demoRoster } from './fixtures.ts';
 import { withHandedOver, withTicketReady, withTicketUnready } from './model.ts';
@@ -101,6 +102,18 @@ export function createFakeBar(options: { readonly now?: () => number; readonly d
         record('undoTicketReady', call?.actingMember);
         const stationId = StationIdSchema.parse(params.stationId);
         return change(OrderIdSchema.parse(params.orderId), (order) => withTicketUnready(order, stationId));
+      },
+      dispatch: async ({ params, body }, call) => {
+        record('dispatch', call.actingMember);
+        if (body?.undo === true) {
+          return change(OrderIdSchema.parse(params.orderId), (order) => {
+            const { taken: _previous, ...rest } = order;
+            return { ...rest, lines: order.lines.map(({ taken: _taken, ...line }) => line) };
+          });
+        }
+        return change(OrderIdSchema.parse(params.orderId), (order, at) =>
+          optimisticTake(order, parseId('member', call.actingMember) ?? UNNAMED_MEMBER_ID, at),
+        );
       },
       handOver: async ({ params }, call) => {
         record('handOver', call?.actingMember);

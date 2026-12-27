@@ -385,6 +385,7 @@ export interface DemoOrder {
   readonly handover: DemoHandover;
   readonly customerName?: string;
   readonly paid: boolean;
+  readonly handoverPayment?: { readonly method: 'cash' | 'card' };
   readonly minutesAgo: number;
   readonly lines: readonly DemoLine[];
   /** `ready` puts it on the shelf; `readyAt: 'barra'` makes only the bar's ticket ready. */
@@ -509,6 +510,7 @@ export function demoOrder(spec: DemoOrder, now: number, seq: number): Order {
       lineIds: lines.filter((line) => line.stationId === ticket.stationId).map((line) => line.id),
     })),
     ...(taken === undefined ? {} : { taken }),
+    ...(spec.handoverPayment === undefined ? {} : { handoverPayment: spec.handoverPayment }),
     paymentState: spec.paid ? 'paid' : 'unpaid',
     refunded: false,
     money: {
@@ -521,7 +523,22 @@ export function demoOrder(spec: DemoOrder, now: number, seq: number): Order {
       pendingCents: 0,
       vat: [],
     },
-    payments: [],
+    // Optimistic transitions recompute the balance from the payment records.
+    payments:
+      spec.paid && due > 0
+        ? [
+            {
+              id: exampleId('payment', spec.n),
+              orderId: exampleId('order', spec.n),
+              method: 'externalTerminal',
+              amountCents: due,
+              status: 'succeeded',
+              createdAt: iso(placedAt),
+              succeededAt: iso(placedAt),
+              takenBy: { memberId: demoMember('Arnau'), deviceId: exampleId('device', 5) },
+            },
+          ]
+        : [],
     refunds: [],
     createdAt: iso(placedAt),
     placedAt: iso(placedAt),
@@ -663,6 +680,7 @@ export const DEMO_ARRIVALS: readonly Omit<DemoOrder, 'n' | 'number' | 'minutesAg
   },
   {
     handover: { kind: 'table', label: '31' },
+    handoverPayment: { method: 'card' },
     paid: false,
     lines: [
       { product: 'Combinat', quantity: 1, variant: 'Vodka', option: 'Llimona' },

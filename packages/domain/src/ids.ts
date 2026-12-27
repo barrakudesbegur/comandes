@@ -109,6 +109,11 @@ export function parseId<K extends IdKind>(kind: K, value: unknown): Id<K> | unde
   return isId(kind, value) ? value : undefined;
 }
 
+// A time-zero ULID is never issued to a person. Shared tablets can explicitly act as the station.
+const unnamed = parseId('member', `mem_${'0'.repeat(26)}`);
+if (unnamed === undefined) throw new Error('Invalid unnamed member id');
+export const UNNAMED_MEMBER_ID = unnamed;
+
 /** Which kind of id this is, from its prefix and shape. */
 export function idKindOf(value: string): IdKind | undefined {
   return ID_KINDS.find((kind) => isId(kind, value));

@@ -89,13 +89,31 @@ describe('«De camí» on the shelf', () => {
   });
 });
 
-describe('«Lliurar» on the shelf', () => {
+describe('«Enviar» on the shelf', () => {
   const ids = delivery.lines.map((line) => line.id);
 
-  it('is offered on a delivery, carried or not, naming its ready lines; never on a pickup', () => {
-    expect(shelfItem(delivery)).toMatchObject({ deliverable: true, lineIds: ids });
-    expect(shelfItem(optimisticTake(delivery, MARC, NOW))).toMatchObject({ deliverable: true, lineIds: ids });
-    expect(shelfItem(pickup)).toMatchObject({ deliverable: false, collectable: true });
+  it('sends only an unclaimed ready delivery and shows its outstanding method', () => {
+    expect(shelfItem({ ...delivery, handoverPayment: { method: 'card' } })).toMatchObject({
+      dispatchable: true,
+      version: delivery.version,
+      payment: { method: 'card' },
+    });
+    expect(shelfItem({ ...delivery, handoverPayment: { method: 'cash' } }).payment?.method).toBe('cash');
+    expect(shelfItem(optimisticTake(delivery, MARC, NOW)).dispatchable).toBe(false);
+    expect(shelfItem(pickup).dispatchable).toBe(false);
+    expect(
+      shelfItem({
+        ...delivery,
+        money: { ...delivery.money, balanceCents: delivery.money.paidCents },
+        handoverPayment: { method: 'card' },
+      }).payment,
+    ).toBeUndefined();
+  });
+
+  it('includes all the ready lines for delivery details, never a pickup', () => {
+    expect(shelfItem(delivery)).toMatchObject({ lineIds: ids });
+    expect(shelfItem(optimisticTake(delivery, MARC, NOW))).toMatchObject({ lineIds: ids });
+    expect(shelfItem(pickup)).toMatchObject({ collectable: true });
   });
 
   it('hands over what another member carries, and the row goes', () => {

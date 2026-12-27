@@ -78,6 +78,11 @@ function reserved(room: RoomState): Map<string, Reserved> {
   return map;
 }
 
+// Between starting the request and writing its pending payment, an automatic collection must wait.
+export function bizumInFlight(room: RoomState, orderId: string): boolean {
+  return [...reserved(room).values()].some((record) => record.orderId === orderId);
+}
+
 const StoredRequest = z.object({
   id: z.string(),
   at: z.number(),
@@ -185,6 +190,8 @@ async function prepareBizum(
 
   const phoneKey = await hashToken(ctx.config.sessionPepper, `bizum-phone:${phone}`);
   // From here to the reservation nothing awaits, so two requests at once can't both pass the limits.
+  const current = findOrder(ctx.room, doc.id);
+  if (current?.version !== doc.version) throw new ApiProblem('conflict');
   const waiting = doc.payments.some((payment) => payment.bizumRequest === true && payment.status === 'pending');
   const next = { orderId: doc.id, customerKey: input.customerKey, phoneKey };
   const verdict = bizumRequestVerdict(history(ctx.room, nowMs), { ...next, waiting }, nowMs);

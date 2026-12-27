@@ -121,6 +121,18 @@ export function applyCommand(
   const { order, effects } = result.value;
   if (effects.length === 0) return { doc, types: [], refunds: [], changed: false };
   let next = toDoc(order, doc);
+  // A manual change to the journey supersedes the bar's timer, even if some taken lines survive it.
+  if (
+    next.barDispatch !== undefined &&
+    (command.kind === 'changeHandover' ||
+      command.kind === 'handOver' ||
+      command.kind === 'undoTicketReady' ||
+      command.kind === 'take' ||
+      command.kind === 'cancel')
+  ) {
+    const { barDispatch: _timer, ...manual } = next;
+    next = manual;
+  }
   const types: EventLogEntryType[] = [];
   const refunds: RefundDoc[] = [];
   for (const effect of effects) {

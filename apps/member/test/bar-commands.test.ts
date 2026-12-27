@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { createComandesClient } from '@comandes/client';
 import { ApprovalIssued, exampleId } from '@comandes/contract';
+import { UNNAMED_MEMBER_ID } from '@comandes/domain';
 
 import { strictClient } from '../src/api/strict.ts';
 import {
   createApproval,
+  dispatchOrder,
   handOverOrder,
   markTicketReady,
   revokeThisDevice,
@@ -61,6 +63,18 @@ function harness(answer: unknown) {
 const ticket = { eventId: DEMO_EVENT_ID, orderId: order.id, stationId: DEMO_BARRA };
 
 describe('acting-member headers', () => {
+  it('sends and undoes dispatch using the version and the station identity, even after someone picks a name', async () => {
+    const { client, requests } = harness(order);
+    const input = { ...ticket, version: 4, actingMember: UNNAMED_MEMBER_ID };
+    await dispatchOrder(client, input, { idempotencyKey: 'key-0000000000000031' });
+    await dispatchOrder(client, { ...input, version: 5, undo: true }, { idempotencyKey: 'key-0000000000000032' });
+    expect(requests[0]?.url).toContain(`/orders/${order.id}/dispatch`);
+    expect(requests[0]?.headers.get('comandes-acting-member')).toBe(UNNAMED_MEMBER_ID);
+    expect(requests[0]?.headers.get('if-match')).toBe('"4"');
+    expect(requests[1]?.headers.get('if-match')).toBe('"5"');
+    expect(await requests[1]?.json()).toEqual({ undo: true });
+  });
+
   it('send the member kept with the change, not whoever is picked now', async () => {
     const { client, requests } = harness(order);
     await markTicketReady(client, { ...ticket, actingMember: laia }, { idempotencyKey: 'key-0000000000000001' });

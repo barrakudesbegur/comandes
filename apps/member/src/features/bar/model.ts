@@ -104,6 +104,10 @@ export interface HeldItem {
 }
 
 export interface ShelfItem {
+  readonly version: number;
+  readonly payment: HandoverPayment | undefined;
+  readonly paymentPending: boolean;
+  readonly dispatchable: boolean;
   readonly key: string;
   readonly orderId: OrderId;
   readonly number: number | undefined;
@@ -122,7 +126,7 @@ export interface ShelfItem {
   readonly waitingStations: readonly StationId[];
   /**
    * What the row's button hands over. «Recollida»: the ready lines here and the lines to give with them (`toGive`).
-   * «Lliurar»: every ready line of the delivery still to hand over, whoever carries it and whatever its station, as
+   * A delivery includes every ready line still to hand over, whoever carries it and whatever its station, as
    * one take carries them all (ADR 0012).
    */
   readonly lineIds: readonly LineId[];
@@ -134,12 +138,7 @@ export interface ShelfItem {
   readonly toGive: readonly TicketLine[];
   /** A pickup with something ready here: the station hands it over («Recollida»). */
   readonly collectable: boolean;
-  /** A delivery with something ready: the bar can mark it delivered («Lliurar»), whether or not somebody carries it. */
-  readonly deliverable: boolean;
-  /**
-   * A delivery with ready lines nobody carries: the bar can mark it on its way, as a runner's («De camí» on a shared
-   * tablet, «M'ho emporto» on someone's own device). Taking marks every ready line nobody carries (ADR 0012).
-   */
+  /** Ready lines still at the bar, even when waiting for another station. */
   readonly takeable: boolean;
   /**
    * A pickup: since when something of it has waited to be collected (the first part ready, at any station), for
@@ -337,7 +336,7 @@ export function nonPreparingStations(
 /**
  * The ready shelf (screens.md › Sidebar): what this station finished and hasn't been handed over yet, the whole
  * ticket or the part that's ready (ADR 0010), with what no station prepares to give with it (a bingo card). Ready
- * pickups get «Recollida», which hands over both; deliveries wait for a member («Esperant algú», «De camí · Marc»).
+ * pickups get «Recollida». Only a complete, unclaimed delivery can be sent in one tap.
  * An order whose only ready part is a card is here too: its number is on the ready board at once. An order with a
  * part still being prepared here or at another station shows which.
  *
@@ -376,6 +375,14 @@ export function readyShelf(
       number: order.number,
       handover: order.handover,
       customerName: order.customerName,
+      version: order.version,
+      payment: order.money.balanceCents > 0 ? order.handoverPayment : undefined,
+      paymentPending: order.money.pendingCents > 0,
+      dispatchable:
+        order.handover.kind === 'delivery' &&
+        order.status === 'ready' &&
+        handsOver.length > 0 &&
+        handsOver.every((line) => line.taken === undefined),
       readyAt: latest(collected.map((line) => line.readyAt)) ?? order.readyAt ?? order.updatedAt,
       lineIds: handsOver.map((line) => line.id),
       toGive: toGive.map((line) => ticketLine(order.id, line)),
@@ -386,7 +393,6 @@ export function readyShelf(
       placedBy: order.placedBy?.memberId,
       waitingStations,
       collectable: order.handover.kind === 'pickup',
-      deliverable: order.handover.kind === 'delivery' && handsOver.length > 0,
       takeable: order.handover.kind === 'delivery' && linesToTake(order).length > 0,
       waitingSince: pickupWaitingSince(order),
       alcohol: order.lines.some((line) => line.removed === undefined && line.alcohol),
@@ -440,6 +446,7 @@ export type TicketIntent =
       /** Only these lines: part of the ticket (ADR 0010). */
       readonly lineIds?: readonly LineId[];
     }
+  | { readonly kind: 'dispatch'; readonly orderId: OrderId }
   | { readonly kind: 'unready'; readonly orderId: OrderId; readonly stationId: StationId }
   | { readonly kind: 'handOver'; readonly orderId: OrderId; readonly lineIds?: readonly LineId[] };
 
@@ -472,6 +479,9 @@ export function withHandedOver(order: Order, now: string, lineIds?: readonly Lin
 export function applyIntent(order: Order, intent: TicketIntent, now: string): Order {
   if (order.id !== intent.orderId) return order;
   switch (intent.kind) {
+    case 'dispatch':
+      // BarView keeps this row out of the shelf until the authoritative take arrives.
+      return order;
     case 'ready':
       return withTicketReady(order, intent.stationId, now, intent.lineIds);
     case 'unready':

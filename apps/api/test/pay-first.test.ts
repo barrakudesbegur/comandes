@@ -261,6 +261,33 @@ describe('paying at handover an order that was to be paid now', () => {
     expect(paid).toMatchObject({ status: 'placed', number: 1, paymentState: 'paid', refunds: [] });
   });
 
+  it('lets a late bank success settle a dispatch without assuming cash and refunding the actual payment', async () => {
+    const { night, orderId, token, order } = await waiting();
+    expectStatus(
+      await ownCommand(night, orderId, token, 'POST', 'pay-at-handover', { handoverPayment: { method: 'cash' } }),
+      200,
+    );
+    const prepared = await orderAction(night.owner, night.eventId, orderId, `tickets/${night.stationId}/ready`);
+    expectStatus(
+      await orderAction(night.owner, night.eventId, orderId, 'dispatch', {
+        version: version(prepared.body),
+        headers: { 'idempotency-key': crypto.randomUUID() },
+      }),
+      200,
+    );
+    await later(night.eventId, 123_000);
+    expect(await getOrder(night.owner, night.eventId, orderId)).toMatchObject({
+      status: 'handedOver',
+      paymentState: 'unpaid',
+    });
+    await redsysPaid(order, 600);
+    expect(await getOrder(night.owner, night.eventId, orderId)).toMatchObject({
+      paymentState: 'paid',
+      payments: [{ method: 'customerPhone', status: 'succeeded' }],
+      refunds: [],
+    });
+  });
+
   it('gives it back when a member had charged already', async () => {
     const { night, orderId, token, order } = await waiting();
     expectStatus(await ownCommand(night, orderId, token, 'POST', 'pay-at-handover'), 200);

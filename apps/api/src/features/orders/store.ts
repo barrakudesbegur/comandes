@@ -183,6 +183,15 @@ export const OrderDoc = OrderSchema.omit({
   history: z.array(OrderHistoryEntry),
   /** When it got its number (a log seq), so the next number follows the last one issued. */
   placedSeq: z.int().min(1).exactOptional(),
+  /** Only a bar dispatch schedules completion. Existing takes have no timer. Never sent to clients. */
+  barDispatch: z
+    .object({
+      at: Timestamp,
+      by: TakenBy,
+      version: z.int().positive(),
+      cashBoxId: CashBoxId.exactOptional(),
+    })
+    .exactOptional(),
 });
 export type OrderDoc = z.output<typeof OrderDoc>;
 
@@ -416,7 +425,16 @@ export function moneyView(money: OrderMoney): MoneyView {
 
 /** The contract's Order. Members also get its history; customers never see orders' internals. */
 export function orderView(doc: OrderDoc, audience: Audience): OrderView {
-  const { tickets: _tickets, payments, refunds, history, placedSeq: _placedSeq, lines, ...rest } = doc;
+  const {
+    tickets: _tickets,
+    payments,
+    refunds,
+    history,
+    placedSeq: _placedSeq,
+    barDispatch: _dispatch,
+    lines,
+    ...rest
+  } = doc;
   const money = moneyOf(doc);
   return {
     ...rest,

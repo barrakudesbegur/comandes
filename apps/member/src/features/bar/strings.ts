@@ -19,9 +19,9 @@ export const tb = {
   header: {
     acting: (name: string) => `Ara: ${name}`,
     actingAria: (name: string) => `Ara: ${name}. Canviar qui fa servir la tauleta`,
-    /** Nobody picked: a normal state; a change asks «Qui ets?» first. */
-    nobody: 'Ningú',
-    nobodyAria: 'Ningú fa servir la tauleta. Toca per triar qui ets',
+    /** A name is optional for routine work. */
+    nobody: 'Compartida',
+    nobodyAria: 'Tauleta compartida. Pots triar el teu nom',
     sale: 'Venda',
     saleAria: 'Venda al taulell',
     paid: 'Cobrades',
@@ -187,11 +187,15 @@ export const tb = {
     collectAria: (n: number | undefined) =>
       n === undefined ? 'Marcar com a recollida' : `Comanda ${count(n)} recollida`,
     collectedToast: (n: number | undefined) => (n === undefined ? 'Recollida' : `Comanda ${count(n)} recollida`),
-    /** A delivery is with its table: marked from the bar, whoever carried it. */
-    deliver: 'Lliurar',
-    deliverAria: (n: number | undefined) =>
-      n === undefined ? 'Marcar com a lliurada' : `Comanda ${count(n)} lliurada`,
-    deliveredToast: (n: number | undefined) => (n === undefined ? 'Lliurada' : `Comanda ${count(n)} lliurada`),
+    send: 'Enviar',
+    sendAria: (n: number | undefined, where: string) =>
+      n === undefined ? `Enviar a ${where}` : `Enviar la comanda ${count(n)} a ${where}`,
+    sentToast: (n: number | undefined) => (n === undefined ? 'De camí' : `Comanda ${count(n)} de camí`),
+    toCharge: 'Per cobrar',
+    terminal: 'Datàfon',
+    askMethod: 'Cal confirmar com paga',
+    paymentPending: 'Pagament en curs · comprova’l',
+    cashChange: (amount: Cents) => `Efectiu · canvi ${formatEur(amount)}`,
     /** A row read out: what opens, then who or where it's for, its price and what's still to charge. */
     rowAria: (open: string, title: string, price: string | undefined, owed: string | undefined) =>
       [open, title, price, owed].filter((part) => part !== undefined).join('. '),
@@ -206,20 +210,6 @@ export const tb = {
     waitingMember: 'Esperant algú',
     taken: (name: string) => `De camí · ${name}`,
     takenSomeone: 'De camí',
-    /**
-     * A delivery nobody carries yet: on a shared tablet the bar marks it on its way, for whoever carries it
-     * («Qui se l'emporta?»); on someone's own device, they take it, as on their phone.
-     */
-    onItsWay: 'De camí',
-    onItsWayAria: (n: number | undefined) =>
-      n === undefined ? "De camí: tria qui se l'emporta" : `Comanda ${count(n)} de camí: tria qui se l'emporta`,
-    takeMine: "M'ho emporto",
-    takeMineAria: (n: number | undefined) => (n === undefined ? "M'ho emporto" : `M'emporto la comanda ${count(n)}`),
-    takenToast: (n: number | undefined, name: string) =>
-      n === undefined ? `De camí · ${name}` : `Comanda ${count(n)}: de camí · ${name}`,
-    /** On a shared tablet, the «De camí · Marta» chip changes who carries it (the domain moves it to them). */
-    changeRunnerAria: (name: string | undefined) =>
-      name === undefined ? 'De camí. Canviar qui la porta' : `De camí · ${name}. Canviar qui la porta`,
     waitingStations: (names: string) => `Falta ${names}`,
     /** What no station prepares (a bingo card), listed on its order's row: it isn't on the counter. */
     giveAria: (title: string, picks: readonly string[]) => `Per donar: ${[title, ...picks].join(', ')}`,
@@ -289,7 +279,7 @@ export const tb = {
   /** The offer on a wide screen (TabletModeBanner.tsx), and its row in the profile's «Eines». */
   tabletMode: {
     title: 'Aquesta pantalla pot ser la tauleta de la barra',
-    detail: "Les comandes hi arriben soles, i cada membre s'hi tria amb un toc.",
+    detail: 'Les comandes hi arriben soles. Triar el nom és opcional.',
     enable: 'Activar',
     later: 'Ara no',
     laterA11y: 'Ara no: amagar aquest avís',
@@ -300,7 +290,7 @@ export const tb = {
   enrol: {
     newTablet: 'Tauleta nova',
     title: 'Configurar aquesta tauleta',
-    subtitle: 'Serà una tauleta compartida: qui la faci servir triarà el seu nom amb un toc.',
+    subtitle: 'Serà una tauleta compartida. No cal triar cap nom per preparar i enviar comandes.',
     event: 'Esdeveniment',
     station: 'Estació',
     stationBox: "Amb la caixa de l'estació",
