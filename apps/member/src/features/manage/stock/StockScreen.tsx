@@ -19,7 +19,6 @@ import {
   IconButton,
   PressableScale,
   Screen,
-  Sheet,
   SkeletonCard,
   Sticker,
   Tag,
@@ -30,7 +29,7 @@ import {
 
 import { NotAllowed } from '../components.tsx';
 import { menuEntriesQuery, stockItemsQuery } from '../data/queries.ts';
-import { guardChange, useManagerAccess } from '../guard.tsx';
+import { guardChange, GuardedSheet, useManagerAccess, useSheetGuard } from '../guard.tsx';
 import { m } from '../strings.ts';
 import { parseCount, shownCount, stockSticker, stockUses, TapBurst, type PendingTaps, type StockUse } from './model.ts';
 import { createStockItem, sendStockAdjust, setStockCount } from './mutations.ts';
@@ -377,13 +376,18 @@ function CountSheet({
   readonly item: StockItem | undefined;
   readonly onClose: () => void;
 }): ReactNode {
+  const { prompt, check } = useSheetGuard(item !== undefined);
   const set = useOptimisticMutation(setStockCount);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(item?.remaining === undefined ? '' : String(item.remaining));
+  const [openFor, setOpenFor] = useState(item?.id);
   const [shown, setShown] = useState<StockItem | undefined>(item);
-  // A new item starts from its count (state adjusted while rendering, as React recommends).
-  if (item !== undefined && item.id !== shown?.id) {
-    setShown(item);
-    setText(item.remaining === undefined ? '' : String(item.remaining));
+  // Reopening the same item starts from its latest count, never from a cancelled edit.
+  if (item?.id !== openFor) {
+    setOpenFor(item?.id);
+    if (item !== undefined) {
+      setShown(item);
+      setText(item.remaining === undefined ? '' : String(item.remaining));
+    }
   }
   const current = item ?? shown;
   if (current === undefined) return null;
@@ -391,7 +395,7 @@ function CountSheet({
   const error = text.trim() !== '' && value === undefined ? m.stock.countInvalid : undefined;
 
   const save = async (remaining: number | null): Promise<void> => {
-    const guard = await guardChange(
+    const guard = await check(
       remaining === null
         ? {
             title: m.stock.stopAsk(current.name),
@@ -419,7 +423,8 @@ function CountSheet({
   };
 
   return (
-    <Sheet
+    <GuardedSheet
+      prompt={prompt}
       open={item !== undefined}
       onClose={onClose}
       title={current.name}
@@ -461,6 +466,6 @@ function CountSheet({
         }}
         {...(error === undefined ? {} : { error })}
       />
-    </Sheet>
+    </GuardedSheet>
   );
 }

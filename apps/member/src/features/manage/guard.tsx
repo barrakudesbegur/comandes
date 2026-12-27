@@ -1,5 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type ComponentRef,
+  type ReactNode,
+} from 'react';
 import { View } from 'react-native';
 
 import type { Action, ApprovalToken, EventId, MemberId } from '@comandes/domain';
@@ -11,7 +19,9 @@ import { haptics } from '@/platform/haptics';
 import { useOptionalEventId } from '@/shell/event-context';
 import { useTheme } from '@/theme';
 import { Avatar, confirm, PinPad, PressableScale, Sheet, Text } from '@/ui';
+import { useInitialFocusOnWeb } from '@/ui/a11y-state';
 
+import { createApprovalPrompt, type ApprovalPrompt } from './approval.ts';
 import { backend, usingFake } from './data/backend.ts';
 import { rosterQuery } from './data/queries.ts';
 import type { RosterMember } from './data/types.ts';
@@ -50,7 +60,9 @@ export function onSharedDevice(): boolean {
   return queryClient.getQueryData<Me>(keys.me())?.device.kind === 'shared';
 }
 
-export async function guardChange(options: GuardOptions): Promise<Guard | null> {
+const standalone = createApprovalPrompt();
+
+export async function guardChange(options: GuardOptions, prompt = standalone): Promise<Guard | null> {
   if (options.confirmed !== true) {
     const yes = await confirm({
       title: options.title,
@@ -61,12 +73,12 @@ export async function guardChange(options: GuardOptions): Promise<Guard | null> 
     if (!yes) return null;
   }
   if (!onSharedDevice()) return {};
-  const approval = await requestApproval({
+  const approval = await prompt.ask({
     action: options.action,
     ...(options.eventId === undefined ? {} : { eventId: options.eventId }),
     ...(options.targetId === undefined ? {} : { targetId: options.targetId }),
   });
-  return approval === null ? null : { approval };
+  return approval === undefined ? null : { approval };
 }
 
 /** The call options a guarded mutation passes: its key, and the approval when there is one. */
@@ -76,74 +88,78 @@ export function guarded(idempotencyKey: string, guard: Guard): { idempotencyKey:
 
 // The PIN pad --------------------------------------------------------------------------------------------------------
 
-interface ApprovalRequest {
-  readonly action: Action;
-  readonly eventId?: EventId;
-  readonly targetId?: string;
-  readonly resolve: (approval: ApprovalToken | null) => void;
-}
+type Request = NonNullable<ReturnType<ApprovalPrompt['current']>>;
 
-let pending: ApprovalRequest | null = null;
-const listeners = new Set<() => void>();
-
-function emit(): void {
-  for (const listener of listeners) listener();
-}
-
-function requestApproval(request: Omit<ApprovalRequest, 'resolve'>): Promise<ApprovalToken | null> {
-  pending?.resolve(null);
-  return new Promise((resolve) => {
-    pending = { ...request, resolve };
-    emit();
-  });
-}
-
-function settle(approval: ApprovalToken | null): void {
-  const current = pending;
-  pending = null;
-  emit();
-  current?.resolve(approval);
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-const read = (): ApprovalRequest | null => pending;
-
-/** Mount once per stack that makes manager changes (the manage and admin layouts). */
+/** Mount once per stack for changes made outside a sheet. */
 export function ApprovalHost(): ReactNode {
-  const request = useSyncExternalStore(subscribe, read, read);
+  const request = useSyncExternalStore(standalone.subscribe, standalone.current, standalone.current);
   if (request === null) return null;
-  return <ApprovalSheet request={request} />;
-}
-
-function ApprovalSheet({ request }: { readonly request: ApprovalRequest }): ReactNode {
-  const { me } = useMe();
-  const eventId = request.eventId ?? me?.device.eventId;
-  return eventId === undefined ? (
+  return (
     <Sheet
       open
       onClose={() => {
-        settle(null);
+        standalone.answer(request.id);
       }}
       title={m.guard.title}
     >
-      <Text variant="sub">{m.guard.noManagers}</Text>
+      <ApprovalContent key={request.id} prompt={standalone} request={request} />
     </Sheet>
-  ) : (
-    <ApprovalPad request={request} eventId={eventId} />
   );
 }
 
+/** Keep the PIN in the sheet presenting the form. On iOS its parent can't present another modal over it. */
+export function useSheetGuard(open: boolean) {
+  const [prompt] = useState(createApprovalPrompt);
+  useEffect(() => {
+    if (!open) prompt.cancel();
+    return prompt.cancel;
+  }, [open, prompt]);
+  return { prompt, check: (options: GuardOptions) => guardChange(options, prompt) };
+}
+
+export function GuardedSheet({
+  prompt,
+  ...form
+}: ComponentProps<typeof Sheet> & { readonly prompt: ApprovalPrompt }): ReactNode {
+  const request = useSyncExternalStore(prompt.subscribe, prompt.current, prompt.current);
+  if (request === null) return <Sheet {...form} />;
+  const cancel = (): void => {
+    prompt.answer(request.id);
+  };
+  return (
+    <Sheet
+      open={form.open}
+      title={m.guard.title}
+      onClose={cancel}
+      onBack={cancel}
+      backLabel={form.title}
+      step={{ key: 'approval', depth: (form.step?.depth ?? 0) + 1 }}
+    >
+      <ApprovalContent key={request.id} prompt={prompt} request={request} />
+    </Sheet>
+  );
+}
+
+function ApprovalContent({
+  prompt,
+  request,
+}: {
+  readonly prompt: ApprovalPrompt;
+  readonly request: Request;
+}): ReactNode {
+  const { me } = useMe();
+  const eventId = request.question.eventId ?? me?.device.eventId;
+  if (eventId === undefined) return <Text variant="sub">{m.guard.noManagers}</Text>;
+  return <ApprovalPad prompt={prompt} request={request} eventId={eventId} />;
+}
+
 function ApprovalPad({
+  prompt,
   request,
   eventId,
 }: {
-  readonly request: ApprovalRequest;
+  readonly prompt: ApprovalPrompt;
+  readonly request: Request;
   readonly eventId: EventId;
 }): ReactNode {
   const { colors } = useTheme();
@@ -153,6 +169,9 @@ function ApprovalPad({
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
 
+  const pickerRef = useRef<ComponentRef<typeof View>>(null);
+  useInitialFocusOnWeb(pickerRef, approver === undefined && managers.length > 0);
+
   const submit = async (memberId: MemberId, pin: string): Promise<void> => {
     setBusy(true);
     try {
@@ -160,13 +179,12 @@ function ApprovalPad({
         body: {
           memberId,
           pin,
-          action: request.action,
+          action: request.question.action,
           eventId,
-          ...(request.targetId === undefined ? {} : { targetId: request.targetId }),
+          ...(request.question.targetId === undefined ? {} : { targetId: request.question.targetId }),
         },
       });
-      haptics.success();
-      settle(issued.approval);
+      if (prompt.answer(request.id, issued.approval)) haptics.success();
     } catch (failure) {
       setError(errorMessage(toApiError(failure)));
     } finally {
@@ -174,59 +192,49 @@ function ApprovalPad({
     }
   };
 
-  return (
-    <Sheet
-      open
-      onClose={() => {
-        settle(null);
-      }}
-      title={m.guard.title}
-    >
-      {approver === undefined ? (
-        <View style={{ gap: 12 }}>
-          <Text variant="h">{m.guard.pick}</Text>
-          {managers.length === 0 && !roster.isPending ? <Text variant="sub">{m.guard.noManagers}</Text> : null}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-            {managers.map((member) => (
-              <PressableScale
-                key={member.id}
-                accessibilityLabel={member.name}
-                onPress={() => {
-                  setError(undefined);
-                  setApprover(member);
-                }}
-                style={{
-                  width: 96,
-                  minHeight: 96,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  borderRadius: 22,
-                  backgroundColor: colors.surface2,
-                }}
-              >
-                <Avatar name={member.shortName} seed={member.id} photo={member.avatarUrl} size={48} />
-                <Text variant="bodyStrong" numberOfLines={1}>
-                  {member.shortName}
-                </Text>
-              </PressableScale>
-            ))}
-          </View>
-        </View>
-      ) : (
-        <View style={{ gap: 12, alignItems: 'center' }}>
-          <Text variant="h">{m.guard.pin(approver.shortName)}</Text>
-          <PinPad
-            size="compact"
-            busy={busy}
-            error={error}
-            onComplete={(pin) => {
-              void submit(approver.id, pin);
+  return approver === undefined ? (
+    <View ref={pickerRef} style={{ gap: 12 }}>
+      <Text variant="h">{m.guard.pick}</Text>
+      {managers.length === 0 && !roster.isPending ? <Text variant="sub">{m.guard.noManagers}</Text> : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        {managers.map((member) => (
+          <PressableScale
+            key={member.id}
+            accessibilityLabel={member.name}
+            onPress={() => {
+              setError(undefined);
+              setApprover(member);
             }}
-          />
-        </View>
-      )}
-    </Sheet>
+            style={{
+              width: 96,
+              minHeight: 96,
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              borderRadius: 22,
+              backgroundColor: colors.surface2,
+            }}
+          >
+            <Avatar name={member.shortName} seed={member.id} photo={member.avatarUrl} size={48} />
+            <Text variant="bodyStrong" numberOfLines={1}>
+              {member.shortName}
+            </Text>
+          </PressableScale>
+        ))}
+      </View>
+    </View>
+  ) : (
+    <View style={{ gap: 12, alignItems: 'center' }}>
+      <Text variant="h">{m.guard.pin(approver.shortName)}</Text>
+      <PinPad
+        size="compact"
+        busy={busy}
+        error={error}
+        onComplete={(pin) => {
+          void submit(approver.id, pin);
+        }}
+      />
+    </View>
   );
 }
 
