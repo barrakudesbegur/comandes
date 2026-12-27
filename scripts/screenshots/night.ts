@@ -419,7 +419,7 @@ export async function buildNight(options: BuildOptions): Promise<Night> {
     members.set(who.key, { id: session.member.id, token: session.accessToken });
   }
 
-  // The Quina's venue map (A1–E5, «Premis», «Escenari», «Barra»), through the API's own script.
+  // The Quina's venue map (A1–F7, «Premis», «Escenari», «Barra»), through the API's own script.
   execFileSync(
     'node',
     [
@@ -458,8 +458,8 @@ export async function buildNight(options: BuildOptions): Promise<Night> {
   // Who serves which tables, and who is coming to play.
   const assigned: [MemberKey, readonly string[]][] = [
     ['pau', ['A1', 'A2', 'A3', 'A4', 'A5', 'B1', 'B2', 'B3', 'B4', 'B5']],
-    ['biel', ['C1', 'C2', 'C3', 'C4', 'C5', 'D1', 'D2', 'D3', 'D4', 'D5']],
-    ['ona', ['E1', 'E2', 'E3', 'E4', 'E5']],
+    ['biel', ['C1', 'C2', 'C3', 'C4', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6']],
+    ['ona', ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7']],
   ];
   for (const [key, labels] of assigned) {
     await api.call(Ignored, managerCaller, 'PUT', `/events/${eventId}/assignments`, {
@@ -573,7 +573,7 @@ export async function buildNight(options: BuildOptions): Promise<Night> {
   await at(3);
   await ready(context, marc);
   await take(context, 'ona', [wine]);
-  await customerOrder(context, 'Jan', { kind: 'table', table: 'C5' }, [
+  await customerOrder(context, 'Jan', { kind: 'table', table: 'D5' }, [
     { entry: 'Xarrup', options: ['Rom'], quantity: 3 },
     { entry: 'Refresc', variant: 'Aquarius' },
   ]);
