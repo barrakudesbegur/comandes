@@ -52,6 +52,10 @@ The quina side (the player's ordering screens, table links, quina cloud's webhoo
 
 ## Later
 
+- **How members run the bar at the 2027 Quina.** Customer ordering worked well in 2026. Members got through service with the [bar view](spec/screens.md#bar-view-the-member-app-at-a-station-a-tablet-or-anyones-phone) on the tablet and raised few complaints. An organizer saw members hesitate over what to do next and felt that one person had to watch the tablet throughout service. Members didn't use their phones to manage orders.
+
+  Before redesigning the screen, ask the members who served how they divided the work and how they'd prefer to do it. Walk through a busy spell with them, from an incoming order to preparation and handover. Can someone step in, see what's already taken and pick up the next task without a dedicated tablet operator? Ask where a phone would help, if anywhere.
+
 - **Apple Pay and Google Pay, next year.** Banco Sabadell doesn't offer them on its Redsys terminal (its answer of 18 Dec), although its sites say it does, and PAYCOMET promised them for 2027 behind a monthly fee. Before the next event, consider a second bank account or provider that allows Apple Pay and Google Pay buttons on our own page at a low fee. Stripe allows them, but its fees were too high in person (17 Dec). A kept card (ADR 0020) is this year's answer to typing the card each time.
 
 ## Decisions log
