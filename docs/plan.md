@@ -56,7 +56,13 @@ The quina side (the player's ordering screens, table links, quina cloud's webhoo
 
   Before redesigning the screen, ask the members who served how they divided the work and how they'd prefer to do it. Walk through a busy spell with them, from an incoming order to preparation and handover. Can someone step in, see what's already taken and pick up the next task without a dedicated tablet operator? Ask where a phone would help, if anywhere.
 
-- **Apple Pay and Google Pay, next year.** Banco Sabadell doesn't offer them on its Redsys terminal (its answer of 18 Dec), although its sites say it does, and PAYCOMET promised them for 2027 behind a monthly fee. Before the next event, consider a second bank account or provider that allows Apple Pay and Google Pay buttons on our own page at a low fee. Stripe allows them, but its fees were too high in person (17 Dec). A kept card (ADR 0020) is this year's answer to typing the card each time.
+- **Stock and the actual seating plan.** Extra tables went in after the last map change. Walk the final layout with a runner, including tables near the stage and outside the bar. Check the destination on each QR before opening. «Exterior» needs a meeting point if several tables share it.
+
+  Water went off sale and returned with a count. Bikinis ran out. The team hid Daura and replaced the fuet plate with «Palitos i formatge». Before copying the menu, review hidden variants, stock links, sold-out flags and prices. Count opening stock, top-ups, leftovers and waste separately. Include walk-up sales when estimating demand. Try one additional simple food, such as pizza slices or frankfurts, only if the team can serve it alongside the busiest orders.
+
+- **Paying by phone in 2027.** Bizum accounted for most phone payments. Repeat customers generally kept their first choice, which the app remembers. Ask why customers chose to pay on delivery before assuming they distrusted card entry. When evaluating the checkout, distinguish the initial choice, a later change, successful payment and [automatic collection after dispatch](../apps/api/src/features/orders/dispatch.ts). A cancelled attempt can precede a successful payment on the same order.
+
+  Keep Bizum available. [Banco Sabadell's December 2026 answer](research/2026-12-07-redsys-sabadell.md) left wallets unavailable on this terminal. Recheck [Apple Pay](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-apple-pay/) and [Google Pay](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/) separately for 2027. Confirm activation, dates, fees and where the button appears. Test each on a real phone before changing providers. If needed, compare PAYCOMET's proposed monthly fee with Stripe's online fees and check whether Bizum can stay in the same checkout.
 
 ## Decisions log
 
