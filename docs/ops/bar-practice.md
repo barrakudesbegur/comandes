@@ -24,6 +24,18 @@ Repartiu els papers de client, barra, cuina, repartiment i responsable. Podeu co
 
 **Abans d’obrir**, feu que una altra persona expliqui i repeteixi els passos sense ajuda. Anoteu on s’ha encallat. Aneu fins a l’última taula i acordeu un punt clar per a les de fora. Tanqueu la prova i retireu els cartells de prova. Confirmeu l’esdeveniment i l’estoc reals amb el responsable.
 
+## Prova de relleu amb les dues tauletes
+
+Feu-la després de la primera pràctica, amb el mateix entorn aïllat. Si no en teniu, simuleu les dues funcions en perfils separats del portàtil.
+
+1. Trieu qui coordina les comandes i qui li farà el relleu. Reviseu «Persones» → «Fer responsable» si cal gestionar el menú o la caixa. A «Caixes» → «Posar el fons», anoteu el canvi de prova. Doneu una bossa de canvi numerada a qui reparteix i apunteu quant en surt.
+2. A la primera tauleta, organitzeu una cervesa, dues aigües i un bikini. Simuleu que ja està pagada amb una venda en efectiu de prova. Feu una segona comanda per a la mateixa taula que encara s’hagi de cobrar. Repartiu la feina de viva veu i ratlleu el que ja teniu. Les ratlles només es veuen en aquella tauleta.
+3. Poseu una targeta esborrable amb taula i número a cada safata. Abans de sortir, contrasteu «Pagada» o l’import pendent i el canvi amb la pantalla. Qui reparteix ha de poder agafar la safata correcta sense haver de buscar la comanda pel contingut.
+4. Mentrestant, a la segona tauleta, feu una «Venda» al taulell amb dos productes per donar «Ara». Comproveu que no tornen a sortir per preparar. Proveu també un producte per a «Després». Eviteu que dues persones cantin la mateixa comanda.
+5. Simuleu que no trobeu el client. Recupereu el número de comanda, reviseu el cobrament i torneu la bossa amb el canvi. Separeu el fons dels diners cobrats. Feu el recompte i expliqueu les diferències abans de tancar. La persona de suport tècnic s’ha de poder quedar amb els presentadors.
+
+[Design and rehearsal notes](../research/2026-12-30-bar-coordination.md)
+
 ## Technical setup
 
 **Recommended for a shared practice order today** — use a single development laptop with separate browser profiles pointed at the same local API. The [2026 integration rehearsal](rehearsal.md) used real payments and refunds. A staging label, a copied event or Quina's «Mode proves» alone cannot guarantee a charge-free exercise.
