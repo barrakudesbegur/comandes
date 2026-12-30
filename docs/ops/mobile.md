@@ -9,6 +9,8 @@ From Expo we keep only open-source code: the SDK, Expo Router, the native module
 
 The web build is in [deploy.md](deploy.md), the secrets in [secrets.md](secrets.md), the Workers in [infra.md](infra.md).
 
+**For the next season**, start with [publishing through the association](association-accounts.md). Check enrollment and the Apple nonprofit waiver early. The variants below describe the current personal-team setup.
+
 ## In short
 
 | What | How | Where |
@@ -34,7 +36,7 @@ Each variant is a file in `apps/member/variants/`, with the switches `app.config
 | `production-personal` | «Comandes», grape | `org.barrakudesbegur.comandes.personal`, TestFlight with the public link | (not used) | production | the same as `production` |
 
 - **Channels:** prova builds are the `preview` channel; `production` and `production-personal` are the `production` channel. The update URL tells the two apart, so phones send no channel.
-- **The temporary iOS ids** `….preview` and `….personal` exist because a bundle id registered on the personal Apple account can't move to the organization's later. The real id stays free for the organization. Prova and production are two iPhone apps, as on Android, so a phone never mixes staging and production.
+- **The temporary iOS ids** `….preview` and `….personal` keep the eventual organization identifier separate. Apple requires a previously released App Store version for an app transfer. The real id stays free for the organization. Prova and production are two iPhone apps, as on Android, so a phone never mixes staging and production.
 - **Android** has no account problem, so production uses the real package from the start, through Play. Stripe's issue #1124 makes a Play-installed build the one to test Tap to Pay with.
 - **The URL scheme** is `comandes` for every variant, because `comandes://auth` is the redirect registered in Access. On Android, with two variants installed, sign-in may ask which app should open the link.
 - **Icons and splash** come from `design/app-icon/` (README there). The iOS icon is an Icon Composer file per variant: Xcode makes the iOS 26 Liquid Glass icon and the iOS 18 light, dark and tinted ones from it.
