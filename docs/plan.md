@@ -64,6 +64,8 @@ The quina side (the player's ordering screens, table links, quina cloud's webhoo
 
   Keep Bizum available. [Banco Sabadell's December 2026 answer](research/2026-12-07-redsys-sabadell.md) left wallets unavailable on this terminal. Recheck [Apple Pay](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-apple-pay/) and [Google Pay](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/) separately for 2027. Confirm activation, dates, fees and where the button appears. Test each on a real phone before changing providers. If needed, compare PAYCOMET's proposed monthly fee with Stripe's online fees and check whether Bizum can stay in the same checkout.
 
+- **Keep rehearsals out of everyday event lists.** [The proposed grouping and checks](research/2026-12-30-practice-events.md) cover the member picker, Admin, historical records and the separate store-review event. Keep the ability to find old tests without giving them the same prominence as real events.
+
 ## Decisions log
 
 Agents add one line per decision the spec didn't settle: the date, the workstream, the decision and why.
