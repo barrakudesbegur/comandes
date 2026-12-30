@@ -1,5 +1,7 @@
 # L'assaig: the rehearsal script
 
+**2026 live integration checks.** For training the bar team, use [Bar practice without real payments](bar-practice.md).
+
 **There's no rehearsal on 22 Dec** (the user, 17 Dec). The rehearsal is the one by video call on Thu 17 Dec, and some checks can be done in the venue on the morning of Sun 27 Dec. So the scenarios below are split over three moments, and nothing that can be proven earlier waits for that morning.
 
 Everything runs on **production, with live payments** (Redsys's live terminal, the bank's, and Stripe's live mode). Customers pay on Redsys's page by default, with the switch to Stripe and back drilled in 10 (ADR 0015, 0017). Real payments of €0.50–€1.50, all refunded. The night's runbook is [runbook.md](runbook.md).

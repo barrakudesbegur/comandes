@@ -54,6 +54,8 @@ The quina side (the player's ordering screens, table links, quina cloud's webhoo
 
 - **How members run the bar at the 2027 Quina.** Customer ordering worked well in 2026. Members got through service with the [bar view](spec/screens.md#bar-view-the-member-app-at-a-station-a-tablet-or-anyones-phone) on the tablet and raised few complaints. An organizer saw members hesitate over what to do next and felt that one person had to watch the tablet throughout service. Members didn't use their phones to manage orders.
 
+  Protect a [20-minute practice with simulated cash](ops/bar-practice.md) before event day. The 2026 setup delay left no time for bar practice at the venue. Repeat a delivery and a stock correction on site. If several tablets need to share training orders next year, assess a separate practice environment that cannot charge, notify customers or write into live stock, reports or payments.
+
   Before redesigning the screen, ask the members who served how they divided the work and how they'd prefer to do it. Walk through a busy spell with them, from an incoming order to preparation and handover. Can someone step in, see what's already taken and pick up the next task without a dedicated tablet operator? Ask where a phone would help, if anywhere.
 
 - **Stock and the actual seating plan.** Extra tables went in after the last map change. Walk the final layout with a runner, including tables near the stage and outside the bar. Check the destination on each QR before opening. «Exterior» needs a meeting point if several tables share it.
